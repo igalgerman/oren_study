@@ -383,6 +383,8 @@ def _input_at(runs, gh_at):
     ra = _usage_read_at(_raw(runs, "usage.json"))
     return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
 
+ICONS = ("icon-cloud.svg", "icon-local.svg")   # the panel's own icons, copied with the view (main.js draws them from mods/factory-board/)
+
 def view_sync(runs, app_home=None):
     """#3398: the panel herdr shows is a COPY made by install.sh. When it differs from the repo, copy the new files into the mod's own folder
     (mods/factory-board) and nothing else: never app settings, keys or layouts. A copy that still reads runs/board.json is moved to read runs/panel/board.json
@@ -400,7 +402,7 @@ def view_sync(runs, app_home=None):
         elif norm(cur) == norm(str(Path(runs) / PANEL_DIR / "board.json")): want = cur
         else: return []
         new_main = text(here / "main.js").replace('const BOARD = "__BOARD_JSON__";', f'const BOARD = "{want}";', 1)
-        files = {"main.js": new_main, "board.js": text(here / "board.js"), "mod.json": text(here / "mod.json")}
+        files = {"main.js": new_main, **{n: text(here / n) for n in ("board.js", "mod.json", *ICONS)}}      # owner 21 Dec: + the two place icons (cloud / this PC)
         todo = [n for n, body in files.items() if not (dest / n).is_file() or text(dest / n) != body]
         for n in todo: (dest / n).write_text(files[n], encoding="utf-8")
     except OSError: return []

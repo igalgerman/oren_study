@@ -1130,7 +1130,7 @@ class Panel2786(unittest.TestCase):
     def _install(self, runs, board_path):
         here, home = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp())
         dest = home / "mods" / "factory-board"; dest.mkdir(parents=True)
-        for n in ("board.js", "mod.json"): shutil.copy(here / n, dest / n)
+        for n in ("board.js", "mod.json", *B.ICONS): shutil.copy(here / n, dest / n)      # install.sh copies the place icons too (owner 21 Dec)
         (dest / "main.js").write_text((here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", board_path), encoding="utf-8")
         return here, home, dest
 
@@ -1144,6 +1144,8 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.view_sync(runs, home), ["board.js"])
         self.assertEqual((dest / "board.js").read_text(encoding="utf-8"), (here / "board.js").read_text(encoding="utf-8"))
         self.assertEqual(B.view_sync(runs, home), [])
+        (dest / "icon-cloud.svg").unlink()   # an install made before the icons: the watchdog adds them
+        self.assertEqual(B.view_sync(runs, home), ["icon-cloud.svg"]); self.assertTrue((dest / "icon-cloud.svg").is_file())
         _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
         self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
 
@@ -1155,7 +1157,7 @@ class Panel2786(unittest.TestCase):
         before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}
         self.assertEqual(B.view_sync(runs, home), ["main.js"])
         self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}, before)
-        self.assertEqual(sorted(p.name for p in home.rglob("*") if p.is_file() and dest in p.parents), ["board.js", "main.js", "mod.json"])
+        self.assertEqual(sorted(p.name for p in home.rglob("*") if p.is_file() and dest in p.parents), ["board.js", "icon-cloud.svg", "icon-local.svg", "main.js", "mod.json"])
 
     def test_view_that_reads_the_old_file_moves_to_the_watched_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "board.json").as_posix())

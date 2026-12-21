@@ -8,7 +8,7 @@ import json, os, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FILES = ("main.js", "board.js", "mod.json")
+FILES = ("main.js", "board.js", "mod.json", "icon-cloud.svg", "icon-local.svg")   # + the place icons (owner 21 Dec)
 EVERY_S, TODO_EVERY_S = 60, 120
 LOCK_S, OFF_WAIT_S = 120, 30      # a data round holds once.lock; `off` waits for it (at most OFF_WAIT_S) before it puts the old panel back; a lock older than LOCK_S is a dead round's
 
@@ -29,7 +29,7 @@ def is_preview(path): return "/panel-preview/" in str(path).replace("\\", "/")
 
 def view_files(board_path):
     main = (HERE / "main.js").read_text(encoding="utf-8").replace("\r\n", "\n").replace('const BOARD = "__BOARD_JSON__";', f'const BOARD = "{board_path}";', 1)
-    return {"main.js": main, **{n: (HERE / n).read_text(encoding="utf-8").replace("\r\n", "\n") for n in ("board.js", "mod.json")}}
+    return {"main.js": main, **{n: (HERE / n).read_text(encoding="utf-8").replace("\r\n", "\n") for n in FILES[1:]}}
 
 def todos(out):
     """The open to-do rows with their issue and steps (read only, at most every 2 min). After the merge the watchdog keeps these itself. None = not read."""

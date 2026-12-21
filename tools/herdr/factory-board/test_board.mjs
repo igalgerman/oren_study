@@ -127,7 +127,7 @@ const HOURS = (at) => {
     hour(2, 3), hour(3, 3), hour(4, null), hour(5, 2, [{ t: 'gap', title: 'לא נמדד, 30 דקות', why: 'המחשב ישן', from: '15:00', to: '15:30', open: false }], { gap: true, short_min: 0, run_min: 30, gap_min: 30 }), hour(6, 3, [], { yday: true })]
 }
 const STEPQ = Array.from({ length: 5 }, (_, i) => ({ text: `צעד מספר ${i + 1}`, en: '', window: '', url: '', title: '', merge: false, todo: true, old: false, since: now - 3600 }))   // the to-do rows of the one list (#5060: the number is the rows)
-const PROV = { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 34, state: 'working' }, { name: 'codex', title: 'Codex', mode: 'local', week: null, state: 'no new tasks' }], move: null, stuck: null }
+const PROV = { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 34, state: 'working', stop: 97, limit: null }, { name: 'codex', title: 'Codex', mode: 'local', week: null, state: 'no new tasks', stop: 50, limit: 60 }], move: null, stuck: null }
 const rdBoard = () => ({ ...full, redesign: RD(now, HOURS(now)), owner_q: 7, owner_qs: [QD[0], QD[1], ...STEPQ] })
 t('4104: the hour sentence names only the short stretches, not first-to-last; a partly measured hour keeps its red and its hatched minutes', () => {
   const hrs = HOURS(now)
@@ -578,8 +578,8 @@ await (async () => {
     const b = { ...viewBoard(), providers: { ...PROV, move: { issue: 7, text: 'Codex astra high -> Claude opus high' } }, running: [{ ...fresh().running[0], by: { provider: 'codex', mode: 'local', model: 'astra', effort: 'high' } }, fresh().running[1]] }
     const { v } = await mount({ board: JSON.stringify(b), shared: OPEN })
     const s = shown(v)
-    for (const w of ['✦ Claude · ענן · שבוע 34%', 'שבוע לא ידוע', 'בלי משימות חדשות', '◈ Codex · astra · high', 'ספק נחסם, המשימה עברה', 'לא בשבילך: הסוכנים מטפלים בזה']) assert.ok(s.includes(w), w)
-    assert.ok(s.indexOf('Claude · ענן') < s.indexOf('Calm the board'), 'the provider rows come first in the workers list')
+    for (const w of ['Claude', '34%', 'לא ידוע', 'בלי משימות חדשות', 'astra · high', 'במחשב', 'עצירה 50% · סוף 60%', 'ספק נחסם, המשימה עברה', 'לא בשבילך: הסוכנים מטפלים בזה']) assert.ok(s.includes(w), w)
+    assert.ok(s.indexOf('34%') > s.indexOf('תקציב'), 'the provider week rows are in the budget fold, not in the workers list (owner 21 Dec)')
     assert.ok(!shown((await mount({ board: JSON.stringify({ ...viewBoard(), providers: PROV }), shared: OPEN })).v).includes('ספק נחסם'), 'no move line when nothing moved')
   })
   await run('4055 main.js: a stale PREVIEW board says the writer stopped and how to start it again or go back', async () => {
@@ -755,7 +755,7 @@ t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/
   writeFileSync(path.join(home, 'layouts', 'main.json'), shipped())
   execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname], { env: { ...process.env, HERDR_APP_HOME: home, HERDR_OLD_MODS: old, RUNNER_RUNS: runs, BOARD_PATH_FORM: 'C:/x/runs', HERDR_APP_BIN: '/nonexistent/herdr-app' } })
   const d = path.join(home, 'mods', 'factory-board')
-  assert.deepEqual(readdirSync(d).sort(), ['board.js', 'main.js', 'mod.json'])
+  assert.deepEqual(readdirSync(d).sort(), ['board.js', 'icon-cloud.svg', 'icon-local.svg', 'main.js', 'mod.json'], 'the view + its two place icons (owner 21 Dec)')
   const mod = JSON.parse(readFileSync(path.join(d, 'mod.json'), 'utf8'))
   assert.equal(mod.place, 'none', 'the layout docks it, not place (#1233)'); assert.equal(typeof mod.size, 'number'); assert.ok(!('palette' in mod), 'no palette: mod.open only makes a popup')
   const main = readFileSync(path.join(d, 'main.js'), 'utf8')
@@ -934,19 +934,25 @@ t('3954: a long Hebrew line is broken on the logical text by its real width, and
 })
 
 // ---- ported from main (PR 5084, #5061 / #5060 / #3954 / #4055), drawn in this design's own style: no new tile or screen
-t('5061: the workers list has one row per enabled provider: icon, mode, week % (unknown says so, never 0), one state word; none = the list as before; no new tile', () => {
-  const rows = L({ ...full, providers: PROV }).panel.workers.rows
-  assert.equal(rows.length, 2 + full.running.length, 'provider rows first, then the running rows')
-  assert.ok(rows[0].prov && rows[0].title.includes('Claude') && rows[0].title.includes('ענן') && rows[0].title.includes('שבוע 34%') && rows[0].title.includes('✦'), rows[0].title); assert.equal(rows[0].pill.text, 'עובד')
-  assert.ok(rows[1].title.includes('מקומי') && rows[1].title.includes('שבוע לא ידוע') && !rows[1].title.includes('0%'), rows[1].title); assert.equal(rows[1].pill.text, 'בלי משימות חדשות')
-  assert.ok(rows[0].hover.includes('34% מתקציב השבוע') && rows[1].hover.includes('אין קריאה עדכנית של השבוע'))
-  assert.equal(L({ ...full, providers: null }).panel.workers.rows.length, full.running.length); assert.equal(L({ ...full, providers: { rows: 'x' } }).panel.workers.rows.length, full.running.length)
-  assert.deepEqual(L({ ...full, providers: { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 1, state: 'blocked' }, { name: 'agy', title: 'Agy', mode: '', week: null, state: 'off' }], move: null, stuck: null } }).panel.workers.rows.map(r => r.pill.text).slice(0, 2), ['חסום', 'כבוי'])
-  assert.equal(L({ ...full, providers: PROV }).panel.tiles.length, 6, 'no new tile'); assert.equal(L({ ...full, providers: PROV }).panel.workers.num, '2', 'the count is the running rows, not the provider rows')
+t('5061 (owner 21 Dec): one row per enabled provider in the BUDGET fold (icon, name, where it runs, week bar + %, one state word), never in the workers list; no new tile', () => {
+  const l = L({ ...full, providers: PROV }).panel, rows = l.folds.find(f => f.id === 'budget').prov
+  assert.equal(l.workers.rows.length, full.running.length, 'the workers list holds only the work that runs')
+  assert.deepEqual(rows.map(r => [r.name, r.icon, r.places, r.week, r.weekText, r.pill.text]), [['Claude', 'icons/claude.svg', ['cloud'], 34, '34%', 'עובד'], ['Codex', 'icons/codex.svg', ['local'], null, 'לא ידוע', 'בלי משימות חדשות']])
+  assert.ok(rows[0].hover.includes('34% מתקציב השבוע') && rows[0].hover.includes('בענן') && rows[1].hover.includes('אין קריאה עדכנית של השבוע'))
+  assert.deepEqual(L({ ...full, providers: { rows: [{ name: 'codex', title: 'Codex', mode: 'local/online', week: 140, state: 'blocked' }], move: null, stuck: null } }).panel.folds.find(f => f.id === 'budget').prov.map(r => [r.places, r.week, r.pill.text]), [[['local', 'cloud'], 100, 'חסום']], 'both places; the bar never passes 100')
+  assert.deepEqual(L({ ...full, providers: null }).panel.folds.find(f => f.id === 'budget').prov, []); assert.deepEqual(L({ ...full, providers: { rows: 'x' } }).panel.folds.find(f => f.id === 'budget').prov, [])
+  const sum = L({ ...full, providers: { ...PROV, rows: [PROV.rows[0], { ...PROV.rows[1], week: 4 }] } }).panel.folds.find(f => f.id === 'budget').summary.map(x => x.t).join(' ')
+  const lim = L({ ...full, providers: { ...PROV, rows: [{ ...PROV.rows[0], stop: 97, limit: null }, { ...PROV.rows[1], stop: 50, limit: 60 }, { name: 'agy', title: 'Agy', mode: 'local', week: 1, state: 'off' }] } }).panel.folds.find(f => f.id === 'budget').prov
+  assert.deepEqual(lim.map(r => [r.stop, r.limit, r.limits]), [[97, null, 'עצירה 97%'], [50, 60, 'עצירה 50% · סוף 60%'], [null, null, 'בלי קו עצירה']], 'the stop and end lines of the week (owner 21 Dec)')
+  assert.ok(lim[1].hover.includes('מ-50% לא מתחילה משימה חדשה') && lim[1].hover.includes('ב-60% כל ריצה נגמרת'), lim[1].hover)
+  assert.ok(sum.includes('Codex 4%'), 'the closed budget line names the other provider\'s week: ' + sum)
+  assert.equal(l.tiles.length, 6, 'no new tile'); assert.equal(l.workers.num, '2', 'the count is the running rows')
 })
 t('5061: a running row names its provider, model and effort when its record says so; no record = nothing invented; an owner row too', () => {
   const l = L({ ...full, running: [{ ...full.running[0], by: { provider: 'codex', mode: 'local', model: 'astra', effort: 'high' } }, full.running[1], { n: 103, title: 'Owner one', state: 'running', own: true, by: { provider: 'claude', model: 'opus', effort: 'medium' } }] }).panel.workers.rows
-  assert.deepEqual(l.map(r => r.by), ['◈ Codex · astra · high', '', '✦ Claude · opus · medium'])
+  assert.deepEqual(l.map(r => [r.by, r.byIcon]), [['astra · high', 'icons/codex.svg'], ['', ''], ['opus · medium', 'icons/claude.svg']], 'the icon says the provider: no word next to it (owner 21 Dec)')
+  assert.deepEqual(l.map(r => r.place), ['local', '', ''], 'where it runs comes from its record (or the owner row\'s where); none = no icon')
+  assert.deepEqual(L({ ...full, running: [], owner_workers: { rows: [{ issue: 7, state: 'running', where: 'cloud', title: 'Mine' }] } }).panel.workers.rows.map(r => r.place), ['cloud'])
 })
 t('5061: ONE folded line only while a provider move or a stuck task lasts; gone when resolved', () => {
   assert.equal(L({ ...full, providers: PROV }).panel.workers.alarm, null)

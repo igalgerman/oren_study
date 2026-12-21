@@ -255,7 +255,8 @@ function tileRow(b, tiles, needs, health) {
       else if (t.key === 'health') { sub = health.bad ? `${plh(health.bad, 'בעיה אחת', 'בעיות')}${health.handled ? ', בטיפול' : ''}` : 'הכול תקין'; if (t.tone === 'done') value = '0' }
       else if (t.key === 'week') sub = 'מהתקציב נוצלו'
     }
-    if (t.key === 'workers' && !stale && t.tone !== 'unknown' && ownRunning(b)) sub = `${sub} · ${ownRunning(b)} שלך`
+    if (t.key === 'workers' && !stale && t.tone !== 'unknown' && cn.extra > 0) sub = `${sub} · +${cn.extra} מחוץ למכסה`   // owner 21 Dec: "what is the +1?": the tile says it (your own or express work, not counted in the lanes)
+    else if (t.key === 'workers' && !stale && t.tone !== 'unknown' && ownRunning(b)) sub = `${sub} · ${ownRunning(b)} שלך`
     return { key: t.key, value, label: t.label, sub, tone: t.tone === 'plain' ? 'text' : t.tone, to: JUMP[t.key], hover: t.hover }
   })
 }
@@ -303,9 +304,12 @@ function stripBars(b, now) {
   return { bars, ticks: ticks.map((x, i) => ({ ...x, span: (i + 1 < ticks.length ? ticks[i + 1].at : n) - x.at })) }
 }
 
-// #5061 (minimal, no new tile or screen): one row per ENABLED provider inside the workers list (mode, week %, one state word), the provider + model + effort under a running row, and ONE line only while a provider move / stuck lasts
-const PROV_ICON = { claude: '✦', codex: '◈', agy: '◇', opencode: '○' }, PROV_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Agy', opencode: 'OpenCode' }
+// #5061 (minimal, no new tile or screen): one row per ENABLED provider in the budget fold (owner 21 Dec: the week % is not a worker; the week tile opens it), the provider + model + effort under a running row, and ONE line only while a provider move / stuck lasts
+// the icon = herdr's own program icon (a path in herdr's home folder, drawn with image(); the same files herdr's agents list uses)
+const PROV_ICON = { claude: 'icons/claude.svg', codex: 'icons/codex.svg', agy: 'icons/antigravity.svg', opencode: 'icons/opencode.svg' }, PROV_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Agy', opencode: 'OpenCode' }
 const MODE_HE = { local: 'מקומי', online: 'ענן' }
+// owner 21 Dec: every worker says where it runs (this PC or the cloud), with an icon; a provider can have both
+const placeOf = m => m === 'online' || m === 'cloud' ? 'cloud' : m === 'local' ? 'local' : '', PLACE_HE = { cloud: 'בענן', local: 'במחשב' }
 const PROV_STATE = { working: ['עובד', 'run'], 'no new tasks': ['בלי משימות חדשות', 'quiet'], blocked: ['חסום', 'bad'], off: ['כבוי', 'quiet'] }
 function providersOf(b, now) {
   const P = b.providers && typeof b.providers === 'object' && Array.isArray(b.providers.rows) ? b.providers : null
@@ -313,14 +317,19 @@ function providersOf(b, now) {
   const at = b.input_at && b.input_at.lanes
   const rows = P.rows.filter(r => r && typeof r === 'object').map(r => {
     const [w, tone] = PROV_STATE[r.state] || PROV_STATE.off
-    const h = hov(now, at, `${PROV_NAME[r.name] || r.title}: ${w}`, isN(r.week) ? `${r.week}% מתקציב השבוע` : 'אין קריאה עדכנית של השבוע')
-    return { prov: true, own: false, title: `${PROV_ICON[r.name] || '•'} ${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, ref: '', by: '', pill: { text: w, tone }, url: null, hover: h }
+    const places = [...new Set(String(r.mode || '').split('/').map(placeOf).filter(Boolean))]
+    const h = hov(now, at, `${PROV_NAME[r.name] || r.title}: ${w}${places.length ? ` · רץ ${places.map(x => PLACE_HE[x]).join(' וגם ')}` : ''}`, `${isN(r.week) ? `${r.week}% מתקציב השבוע` : 'אין קריאה עדכנית של השבוע'}${isN(r.stop) ? `. מ-${Math.round(r.stop)}% לא מתחילה משימה חדשה` : ''}${isN(r.limit) ? `. ב-${Math.round(r.limit)}% כל ריצה נגמרת` : ''}`)
+    const stop = isN(r.stop) ? Math.round(r.stop) : null, limit = isN(r.limit) ? Math.round(r.limit) : null
+    return { icon: PROV_ICON[r.name] || '', name: PROV_NAME[r.name] || String(r.title || r.name || ''), places, stop, limit,   // owner 21 Dec: the stop (no new task) and end (every run ends) lines of the week
+      limits: [stop != null ? `עצירה ${stop}%` : '', limit != null ? `סוף ${limit}%` : ''].filter(Boolean).join(' · ') || 'בלי קו עצירה', week: isN(r.week) ? Math.max(0, Math.min(100, Math.round(r.week))) : null, weekText: isN(r.week) ? `${Math.round(r.week)}%` : 'לא ידוע', title: `${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, pill: { text: w, tone }, hover: h }
   })
   const m = P.move, st = P.stuck
   const text = m && m.text ? `ספק נחסם, המשימה עברה: ${m.text}${isN(m.issue) ? ` (#${m.issue})` : ''}` : st ? `אין ספק פנוי${isN(st.issue) ? ` למשימה #${st.issue}` : ''}: היא מחכה` : ''
   return { rows, alarm: text ? { text, tone: 'need', hover: hov(now, at, text) } : null }
 }
-const byText = x => x && typeof x === 'object' && x.model ? `${PROV_ICON[x.provider] || '•'} ${PROV_NAME[x.provider] || x.provider || ''} · ${x.model}${x.effort ? ` · ${x.effort}` : ''}` : ''
+const byOk = x => x && typeof x === 'object' && x.model
+const byText = x => byOk(x) ? `${PROV_ICON[x.provider] ? '' : `${x.provider || ''} · `}${x.model}${x.effort ? ` · ${x.effort}` : ''}` : ''   // owner 21 Dec: the icon says the provider, no word next to it
+const byIcon = x => byOk(x) ? PROV_ICON[x.provider] || '' : ''
 function workersSec(b, now) {
   const W = b.redesign && b.redesign.workers, D = b.redesign && b.redesign.day, cn = b.counts || {}
   const running = W ? W.running : cn.working, allowed = W ? W.allowed : cn.allowed
@@ -331,15 +340,14 @@ function workersSec(b, now) {
   const rows = (Array.isArray(b.running) ? b.running : []).filter(r => !done.has(r.n)).map(r => {
     const [w0, tone] = RUN_WORD[r.state] || RUN_WORD.running, w = r.own ? `שלך · ${w0}` : w0   // #5068: the owner's own worker is a row of running
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
-    return { own: !!r.own, title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, by: byText(r.by), pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
+    return { own: !!r.own, title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, by: byText(r.by), byIcon: byIcon(r.by), place: placeOf((r.by || {}).mode || r.where), pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
   })
   // #4105: the owner's own workers are outside the lanes and the N-of-M count, but they are working now: a marked row each (closed and merged ones are not rows)
   const OWN = { running: ['רץ', 'run'], waiting: ['מחכה לך', 'need'], 'waiting-owner': ['מחכה לך', 'need'], parked: ['מחכה לך', 'need'] }
   const inRun = new Set((Array.isArray(b.running) ? b.running : []).map(r => r.n))   // #5068: a worker already a row of running is not drawn twice
-  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקוע', tone: 'bad' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
+  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, by: '', place: placeOf(r.where), pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקוע', tone: 'bad' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
   rows.push(...own)
-  const PV = providersOf(b, now)
-  rows.unshift(...PV.rows)   // #5061: the provider rows come first
+  const PV = providersOf(b, now)   // #5061: only its move / stuck line is here; the provider rows are in the budget fold
   let missing = null
   if (under) {
     const since = W.missing_since
@@ -448,10 +456,13 @@ function tasksFold(b) {
     reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} חסומות` : `למה ${P[k].n} לא בתור כרגע`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
 }
 
-function budgetFold(b, showPaid) {
+function budgetFold(b, showPaid, now) {
+  const prov = providersOf(b, now).rows   // #5061 (owner 21 Dec): the per-provider week rows live here, under the one week number
   const wk = (Array.isArray(b.tiles) ? b.tiles : []).find(x => x && x.key === 'week'), u = b.usage && typeof b.usage === 'object' ? b.usage : {}, C = b.credit && typeof b.credit === 'object' ? b.credit : null
   const P = C && C.pace && isN(C.pace.left) && isN(C.pace.per_day) && isN(C.pace.need_per_day) ? C.pace : null
   const summary = [{ t: isN(u.week) ? `נוצלו ${Math.round(u.week)}% מהשבוע` : 'השבוע: אין קריאה', tone: 'mute' }]
+  const others = (b.providers && Array.isArray(b.providers.rows) ? b.providers.rows : []).filter(r => r && typeof r === 'object' && r.name !== 'claude' && r.state !== 'off')
+  if (others.length) summary.push({ t: `· ${others.map(r => `${PROV_NAME[r.name] || r.title} ${isN(r.week) ? `${r.week}%` : 'לא ידוע'}`).join(', ')}`, tone: 'mute' })   // the closed line names the others' week too
   const lines = []
   const reset = resetHe(u.week_reset)
   const ahead = wk && String(wk.why || '').match(/צפי (\d+)%/), resetAt = reset.match(/^(\S+) (\d{1,2}:\d{2})$/)
@@ -484,7 +495,7 @@ function budgetFold(b, showPaid) {
     if (!P && typeof C.warn === 'string' && C.warn) paid.push({ t: usdHe(C.warn), tone: 'need' })
   } else if (showPaid) paid.push({ t: 'אין נתוני קרדיט API.', tone: 'mute' })
   const read = typeof u.read_at_local === 'string' ? `המספרים נקראו ב-${u.read_at_local}. ` : ''
-  return { summary, lines, paid, paidTitle: 'הבדיקות בתשלום (מה שמוציא את הקרדיט)', foot: `${read}אלה הערכות מהרישום שלנו. היתרה המדויקת נמצאת בדף החיוב של ספק ה-API.` }
+  return { summary, prov, lines, paid, paidTitle: 'הבדיקות בתשלום (מה שמוציא את הקרדיט)', foot: `${read}אלה הערכות מהרישום שלנו. היתרה המדויקת נמצאת בדף החיוב של ספק ה-API.` }
 }
 
 const noRef = t => String(t).replace(/\s*\(#\d+\)\s*$/, '')   // the number is shown on its own, never cut in half
@@ -608,7 +619,7 @@ function tableSec(b, ui, showTopics) {
 function panelOf(b, now, ui) {
   const hidden = (ui && ui.hidden) || {}, open = (ui && ui.open) || {}
   const health = healthFold(b), needs = needsSec(b, now)
-  const folds = [{ id: 'health', title: 'בריאות', ...health }, { id: 'tasks', title: 'כל המשימות', ...tasksFold(b) }, { id: 'budget', title: 'תקציב', ...budgetFold(b, !hidden.credit) }].map(f => ({ ...f, open: !!open[f.id] }))
+  const folds = [{ id: 'health', title: 'בריאות', ...health }, { id: 'tasks', title: 'כל המשימות', ...tasksFold(b) }, { id: 'budget', title: 'תקציב', ...budgetFold(b, !hidden.credit, now) }].map(f => ({ ...f, open: !!open[f.id] }))
   return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
 }
 

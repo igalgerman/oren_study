@@ -32,6 +32,10 @@ const vflex = () => (typeof base.v_flex === "function" ? base.v_flex() : S(div()
 const hrow = () => S(hflex(), ["flex_row_reverse"]);   // #3474: right to left: the first child sits on the right
 const grow = (el) => S(el, ["flex_1"], ["min_w", 0]);
 const kids = (list) => list.filter(Boolean).map((k) => ["child", k]);
+// owner 21 Dec: real icons. A provider = herdr's own program icon (full colour, image()); where a worker runs = this mod's own one-colour icon (svg(), tinted). No icon API or no file = no icon, the words stay.
+const img = (p, n) => { const f = kit.image || base.image; return p && typeof f === "function" ? S(f(p), ["w", n], ["h", n], ["flex_none"]) : null; };
+const ico = (p, n, c) => { const f = kit.svg || base.svg; return p && typeof f === "function" ? S(f(p), ["size", n], ["flex_none"], ["text_color", c]) : null; };
+const PLACE = { cloud: ["mods/factory-board/icon-cloud.svg", "בענן"], local: ["mods/factory-board/icon-local.svg", "במחשב"] };
 const col_ = (calls, ...list) => S(vflex(), ...calls, ...kids(list));
 const row_ = (calls, ...list) => S(hrow(), ...calls, ...kids(list));
 const LINE = 1.45;
@@ -298,8 +302,14 @@ export default class FactoryBoard extends View {
         col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.over + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.over }, () => sq("need", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
         grow(div()), pill(K.pill, 26, 13));
       const card = (calls, ...list) => S(hrow(), ["w_full"], ["items_start"], ["gap", 10], ["rounded", 10], ["px", 11], ["py", 9], ...calls, ...kids(list));
-      // #5061: a provider row (dim mark, no number), and the provider + model + effort of a running row under its name
-      const worker = (r, i) => tip(linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq(r.prov ? "gap" : "run")]), grow(col_([["w_full"]], S(div(), ["child", rich([{ t: r.title, bold: !r.prov }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)]), r.by ? T(r.by, { s: 11.5, c: C.mute, w: inner - 180 }) : null)), pill(r.pill)), r.url, "w" + i), r.hover);
+      // #5061 + owner 21 Dec: under a running row's name: its provider (icon, model, effort) and where it runs (cloud / this PC icon); the week % is in the budget fold, not here
+      const meta = (r) => {
+        const pl = PLACE[r.place];
+        if (!r.by && !pl) return null;
+        return row_([["w_full"], ["items_center"], ["gap", 5], ["mt", 4]], r.by ? img(r.byIcon, 14) : null, r.by ? T(r.by, { s: 12, c: C.mute }) : null,
+          r.by && pl ? S(div(), ["flex_none"], ["w", 1], ["h", 11], ["mx", 3], ["bg", C.line]) : null, pl ? tip(ico(pl[0], 13, C.mute) || T(pl[1], { s: 12, c: C.mute }), "רץ " + pl[1]) : null);   // owner 21 Dec: an icon needs no word (the word is the hover, or the fallback when there is no icon API)
+      };
+      const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("run")]), grow(col_([["w_full"]], S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)]), meta(r))), pill(r.pill)), r.url, "w" + i);
       const M = K.missing;
       const missing = M ? card([["bg", mix(C.bad, C.card, 8)], ["border_1"], ["border_color", alpha(C.bad, 35)]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("miss")]),
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
@@ -374,6 +384,24 @@ export default class FactoryBoard extends View {
         grow(S(div(), ["child", rich(f.summary.map((s) => ({ t: s.t, c: col(s.tone), s: 12.5 })), inner - 130, 12.5)])), chev(f.open)), "fold-" + f.id, () => this.toggle(f.id, f.open));
       let body = null;
       const subTitle = (s) => S(div(), ["w_full"], ["mt", 6], ["child", T(s, { s: 12, c: C.mute, bold: true })]);
+      // #5061 + owner 21 Dec: one row per provider: its icon, name, where it runs, a week bar, the % and one state word
+      // the week bar, right to left: the used part, then a tick at the stop line (amber) and at the end line (red); an unknown week is hatched, its ticks still drawn
+      const meter = (v, stop, end) => {
+        const fill = v == null ? null : v >= (end ?? 101) ? C.bad : v >= (stop ?? 101) ? C.need : C.run;
+        const cuts = [...new Set([v ?? 0, stop, end, 100].filter((x) => x != null && x > 0 && x <= 100))].sort((a, b) => a - b);
+        const parts = []; let from = 0;
+        for (const x of cuts) {
+          parts.push(S(div(), ["flex_grow", x - from], ["flex_basis", 0], ["h", 6], ["bg", v != null && x <= v ? fill : C.raise]));
+          if (x === stop || x === end) parts.push(S(div(), ["flex_none"], ["w", 2], ["h", 12], ["rounded", 1], ["bg", x === end ? C.bad : C.need]));
+          from = x;
+        }
+        return row_([["w_full"], ["h", 12], ["items_center"]], ...parts);
+      };
+      // owner 21 Dec: icons, not words: the provider's icon (its name only when there is no icon), where it runs, the bar with its stop / end ticks, the %, the state; the limits in small words under the bar
+      const prov = (r) => tip(col_([["w_full"], ["gap", 3], ["px", 10], ["py", 8], ["rounded", 8], ["bg", C.card]],
+        row_([["w_full"], ["items_center"], ["gap", 8]], img(r.icon, 18) || T(r.name, { s: 13.5, bold: true }), ...(r.places || []).map((x) => PLACE[x] ? ico(PLACE[x][0], 13, C.mute) : null),
+          grow(S(div(), ["px", 4], ["child", meter(r.week, r.stop, r.limit)])), S(div(), ["flex_none"], ["child", T(r.weekText, { s: 13, bold: r.week != null, c: r.week == null ? C.mute : C.text })]), pill(r.pill)),
+        T(r.limits, { s: 11.5, c: C.dim })), r.hover);
       if (f.open && f.id === "health") body = [
         ...f.rows.map((r) => row_([["w_full"], ["items_start"], ["gap", 8]], pill(r.pill), grow(col_([["w_full"]], rich([{ t: r.name }, { t: r.detail ? `· ${r.detail}` : "", c: C.mute, s: 12.5 }], inner - 80, 13), chips(r.chips, inner - 100))))),
         f.who ? T(f.who.t, { s: 12.5, c: col(f.who.tone), w: inner }) : null,
@@ -387,6 +415,7 @@ export default class FactoryBoard extends View {
             f.next.link ? linked(out(f.next.link.t, { s: 12.5, c: C.run, bold: true }), f.next.link.url, "all-ready", false) : null) : null)] : []),
         ...f.reasons.flatMap((g) => [subTitle(g.title), S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 4], ...kids(g.chips.map((c) => chip({ t: c }, inner - 30))))])];
       else if (f.open && f.id === "budget") body = [
+        ...(f.prov && f.prov.length ? [col_([["w_full"], ["gap", 6]], ...f.prov.map(prov))] : []),
         ...f.lines.map((x) => T(x.t, { s: 13, c: col(x.tone), w: inner })),
         ...(f.paid.length ? [subTitle(f.paidTitle), ...f.paid.map((x) => T(x.t, { s: 13, c: col(x.tone), w: inner }))] : []),
         T(f.foot, { s: 12.5, c: C.dim, w: inner })];
