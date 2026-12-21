@@ -52,4 +52,43 @@ assert "#3 pr_wait" in RH.text(sp) and RH.reasons(issues, c["prs"], 1, runner=R)
 # the startable count startup.py shows (health.ready_split of the cache) drops by that issue
 sp2 = H.ready_split(c, R)
 assert sp2 is not None and 3 not in sp2["startable"] and 3 in sp2.get("pr_wait", []), sp2
+
+# --- 3. (approver REJECT) a spent budget skips only the GitHub reads: the read-free start checks still refuse a cache-fresh issue,
+# at all three call sites (start-checks, open-pr, fresh-work)
+cache(lanes={"6-2": "2026-12-20T09:00:00Z"})
+assert R.cache_fresh(2) and not R.cache_fresh(6), "lane/<n>-<k> counts as a branch of n"
+def body(f): return f"## Acceptance\n1. `{f}` works"
+two = {**mk(2), "body": body("tools/a.py")}; three = {**mk(3), "body": body("tools/b.py")}
+other = {**mk(9), "labels": ["in-progress", "pack"], "body": body("tools/b.py")}      # in progress, names the same file as #3
+ISS = [two, three, other]
+def run3(hh=lambda n: False, lg=lambda n: False):
+    R.REFUSED.clear()
+    loc = lambda n: R.local_refuse(n, ISS, hh, lg)
+    picks = R.pass_choice([two, three], 0, 3, {**GV1, "lanes": 2}, 0, lambda n: False, refuse=R.refuse_safe("start-checks", spent, fresh=R.cache_fresh, local=loc), off=lambda n: False)
+    later = {}
+    for step in ("open-pr", "fresh-work"):
+        d = {}; later[step] = ([c["number"] for c in R.read_ok_each(step, [two, three], lambda cs: spent(cs[0]["number"]), d, fresh=R.cache_fresh, local=loc)], d)
+    return [c["number"] for c, _ in picks], dict(R.REFUSED), later
+# same-file overlap (#2881): #3 is refused, #2 starts
+p, ref, later = run3()
+assert p == [2] and ref == {3: "stale-session"}, (p, ref)
+assert all(k == [2] and set(d) == {3} for k, d in later.values()), later
+# a start-gate hold (#4344, HH.refuse) on #2: refused, never started
+p, ref, later = run3(hh=lambda n: n == 2)
+assert p == [] and ref == {2: "start-gate", 3: "stale-session"}, (p, ref)
+assert all(k == [] and d[2].endswith("start-gate") for k, d in later.values()), later
+# the issue lock held by another runner process (a live session, #843): refused
+_FL = R.FileLock
+class Held:
+    def __init__(self, name): self.name = name
+    def held_by_other(self): return self.name == "issue-2"
+R.FileLock = Held
+try:
+    p, ref, later = run3()
+    assert p == [] and ref.get(2) == "stale-session", (p, ref)
+    assert all(k == [] for k, d in later.values()), later
+finally: R.FileLock = _FL
+# the Acceptance quality gate (#4324) still holds on a spent budget
+p, ref, _ = run3(lg=lambda n: n == 2)
+assert p == [] and ref.get(2) == "acceptance-quality", (p, ref)
 print("ok")
