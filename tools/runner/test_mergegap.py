@@ -397,3 +397,22 @@ MG.tick(lambda *a, **k: (0, json.dumps([pr(31, ago=45)])) if a[:2] == ("pr", "li
 assert not _al2, _al2
 assert MG.retry_later("REFUSED: PR #3: cannot read the owner gate of PR #3 (merge-OK)") and not MG.retry_later("REFUSED: PR #3: PR has label owner-merge")
 print("ok #4983 mergegap: approved head every pass, unreadable approver check is no refusal")
+# ---- #4988: a pinned head whose approval is gone (approved(r) turns false, or the approver rejected it) is unpinned: back to the per-pass limit ----
+for _rej in (False, True):
+    _st, _seen, _ok = {}, [], {"v": True}
+    def _merge2(k): _seen.append(int(k)); return 1, "REFUSED: PR #%s: " % k + R.APPROVER_UNREADABLE % k
+    def _pass2(now):
+        _seen.clear()
+        MG.tier_r_step(_rows, _st, _merge2, lambda *a: None, now, card=lambda r: "", gate=lambda r: "closed", first=lambda r: "merge-system", stuck=lambda r: "running",
+                       approved=lambda r: r["pr"] == 21 and _ok["v"], rejected=lambda r: _rej and r["pr"] == 21 and not _ok["v"], card_open=lambda r: True, escalate=lambda r: "", declined=lambda r: False, limit=2)
+    _rows[0]["sha"] = f"{21:040d}"
+    _pass2(NOW); assert _st["21"].get("appr") == _rows[0]["sha"], _st
+    _ok["v"] = False; _pass2(NOW + 300)
+    assert "appr" not in _st["21"], ("the approval is gone: the head is unpinned", _rej, _st["21"])
+    _visits = 0
+    for i in range(2, 7):
+        _pass2(NOW + i * 300)
+        _vis = {r["pr"] for r in _rows if _st[str(r["pr"])].get("chk") == NOW + i * 300}
+        assert len(_vis) == 2, ("only the limit is visited once unpinned", _rej, i, _vis); _visits += 21 in _vis
+    assert _visits <= 3, ("21 is visited by rotation only, not every pass", _rej, _visits)
+print("ok #4988 mergegap: a pinned head whose approval is gone is unpinned")

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 VERBS = ("list", "read", "send", "keys", "status", "run", "kill", "wait")
+CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to the dot's command runner (dot_ops._run) is a seam call: it goes to runner.hc_raw, never to a subprocess
 
 def available(hc_path):
     """Is the herdr CLI there? False -> the runner keeps its old hidden `claude -p` path."""

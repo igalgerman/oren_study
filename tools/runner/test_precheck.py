@@ -67,22 +67,28 @@ assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "C
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
 orig = R.gh
-try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX text at once
-    seq = [T_PENDING, T_PENDING, GOOD]; sl = []
-    R.gh = lambda *a, **k: (0, json.dumps({**seq.pop(0), "body": GOOD["body"]}) if len(seq) > 1 else json.dumps(GOOD))
+try:   # live state (#5019: the named checks by REST, prfake): pending -> waits (sleeps), then green -> None; red -> FIX text at once
+    seq = [T_PENDING, T_PENDING, GOOD]; got = {"n": 0}
+    def _now():
+        return seq[min(got["n"], len(seq) - 1)]
+    _f = prfake.gh(_now); sl = []
+    def _seq_gh(*a, **k):
+        if a and a[0] == "api" and a[1].split("?")[0].endswith("/pulls/5"): got["n"] += 1
+        return _f(*a, **k)
+    got["n"] = -1; R.gh = _seq_gh
     assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and len(sl) == 2, sl
-    R.gh = lambda *a, **k: (0, json.dumps(T_PENDING)); sl = []
+    R.gh = prfake.gh(T_PENDING); sl = []
     assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=300, step_s=60) == "timeout" and len(sl) == 5
     R.gh = lambda *a, **k: (1, ""); assert R.wait_tools_green(7, 5, sleep=lambda s: None) == "green", "unreadable: the review starts as before"
-    # #2162: under a low budget the wait does not poll at all (no gh read, no sleep); back to normal it polls again
-    calls = []; R.gh = lambda *a, **k: (calls.append(1), (0, json.dumps(T_PENDING)))[1]; sl = []
+    # #2162/#5019: under a low budget the wait still waits (no green on a pending check) but polls 5x slower: few reads
+    calls = []; R.gh = prfake.gh(T_PENDING, calls=calls); sl = []
     ob = R.ghcache.budget.level
     try:
         for lv in ("slow", "critical"):
             R.ghcache.budget.level = lambda lv=lv: lv; calls.clear(); sl.clear()
-            assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and not calls and not sl, lv
-        R.ghcache.budget.level = lambda: "normal"
-        assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls
+            assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "timeout" and sl == [300, 300], (lv, sl)
+        R.ghcache.budget.level = lambda: "normal"; sl.clear()
+        assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls and sl == [60, 60]
     finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
 assert src.index("def tests_gate") < src.index("wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s)") < src.index("return precheck_text(n, pr, log)"), "#3676: the wait comes before the pre-check, both inside the tests gate"
