@@ -2,6 +2,7 @@
 """Issue runner: one pass = pick ready GitHub issues, run each in its own headless Claude session
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
 import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
+sys.modules.setdefault("runner", sys.modules[__name__])   # #4912: moved runner_*.py code reads patched names through sys.modules["runner"], also when this runs as __main__
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,201 +36,7 @@ DENY_TOOLS = ["Bash(gh pr merge:*)"]   # #636: only the runner merges (ci_integr
 READ_TOOLS = COMMON_TOOLS + ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
 REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
-def lane_a_cli(tools):
-    """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
-    return owner_order.LANE_A_CLI if list(tools) == owner_order.LANE_A_TOOLS else []
-
-def owner_order_tools(labels, lane):
-    """#1860: lane A of an owner order (label owner-order on a review issue): the strict read-only list, no scripts, no git writes; None = the usual list."""
-    return owner_order.LANE_A_TOOLS if lane == "review" and OWNER_ORDER in labels else None
-
-# ---------- pure logic (unit-tested in test_runner.py) ----------
-def lane_of(labels):
-    for l in ("core", "pack", "review"):
-        if l in labels:
-            return l
-    return "core"
-
-def priority_of(labels):
-    """0-3 from a P0..P3 label; P2 (normal) when missing."""
-    for n in range(4):
-        if f"P{n}" in labels:
-            return n
-    return 2
-
-def tier_of(labels):
-    """#437: 1-3 from a tier-1..tier-3 label; tier 1 when missing."""
-    return next((n for n in (1, 2, 3) if f"tier-{n}" in labels), 1)
-
-OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first in the queue, nothing else changes (no extra lane, no brake bypass)
-
-def queue_key(i):
-    """#1860: owner-order first; #437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
-    l = i["labels"]; p = priority_of(l)
-    return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, tier_of(l), "bug" not in l, p, i["createdAt"])
-
-MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
-_MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]
-
-def model_name(labels):
-    """#65: short name from a model:<x> label; MODEL (config, sonnet) when missing or unknown. Two labels: the most capable wins."""
-    found = [m for m in _MODEL_RANK if f"model:{m}" in labels]
-    return found[-1] if found else MODEL
-
-def model_of(labels):
-    """Value for `claude --model`."""
-    return MODEL_IDS.get(model_name(labels), MODEL)
-
-_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-
-def raise_effort(level):
-    """#713: the floor is medium everywhere; `low` is never used."""
-    return level if level in _EFFORTS[1:] else "medium"
-
-def effort_of(labels):
-    """#713: level for `claude --effort` from an effort:<level> label; default medium, never below medium; two labels: the highest wins."""
-    found = [e for e in _EFFORTS if f"effort:{e}" in labels]
-    return raise_effort(found[-1] if found else None)
-
-def with_effort(start, effort, model=None, **fixed):
-    """#713: a cloud `start` that adds --effort (and, #714, a fixed --model unless the call gives one) to every session of this run."""
-    fixed = {k: v for k, v in fixed.items() if v is not None}
-    if model: return lambda *a, **k: start(*a, effort=effort, **{"model": model, **fixed, **k})
-    return lambda *a, **k: start(*a, effort=effort, **{**fixed, **k})
-
-STATUS_ROLES = {"dashboard_ai", "summary"}   # #714: the only roles that may run on Haiku (pure status/summary steps)
-
-def floors(role, model, effort=None, labels=()):
-    """#714: the owner's quality floors in ONE place -> (model, effort) a step may run with.
-    Effort never below medium. Reviewer always opus: medium, high when the issue is effort:high|xhigh (#4806: model:opus alone stays medium, docs/agents/models.md).
-    Haiku only for STATUS_ROLES; any other role on haiku is raised to sonnet."""
-    eff = raise_effort(effort)
-    if role == "reviewer":
-        high = "effort:high" in labels or "effort:xhigh" in labels
-        want = "high" if high else "medium"
-        if _EFFORTS.index(eff) < _EFFORTS.index(want): eff = want
-        return "opus", eff
-    if model in (None, "haiku") and role not in STATUS_ROLES: model = "sonnet"
-    return model or "haiku", eff
-
-# #716: each failed review/test moves the next fix run one rung up; max/fable stay owner-only. #4806: Sonnet high is no rung: Sonnet medium climbs straight to Opus medium.
-LADDER = [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
-OPUS_HIGH = LADDER.index(("opus", "high"))
-
-def _rung_index(model, effort):
-    eff = raise_effort(effort)
-    if model == "opus": return 1 + min(_EFFORTS.index(eff) - 1, 2)
-    return 0                                         # sonnet (and a haiku raised to sonnet) at any effort: the next rung is opus medium
-
-def next_rung(model, effort):
-    """#716: (model, effort) one rung up the ladder; never above opus-xhigh; fable (and effort max) stay as they are."""
-    if model == MODEL_IDS["fable"] or effort == "max": return model, effort
-    return LADDER[min(_rung_index(model, effort) + 1, len(LADDER) - 1)]
-
-def concrete_fix(review_text):
-    """Pure (#1654): True when a FIX review already gives the concrete fix (every RED comes with it, CLAUDE.md): a `VERDICT: FIX` line with at least
-    CONCRETE_MIN characters of points after it. A bare or missing verdict, a tester FAIL (a repro, not a fix) or no review text is not concrete."""
-    for l in reversed((review_text or "").splitlines()):
-        l = l.strip()
-        if l.upper().startswith("VERDICT: FIX"): return len(l[len("VERDICT: FIX"):].strip()) >= CONCRETE_MIN
-    return False
-
-CONCRETE_MIN = 20
-
-def fix_step_up_round():
-    """#1340: the fix round from which the model steps up (default 2: the first FIX keeps the worker's rung). 1 = off = the old rule (every FIX steps up).
-    [stage_models] fix_step_up_round in config.toml; a broken value gives the default."""
-    v = (CFG.get("stage_models") or {}).get("fix_step_up_round", 2)
-    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else 2
-
-def tester_model(level):
-    """#1340: the model a tester of this level really runs on: [stage_models] tester (a model name, default sonnet, every level including T3);
-    "" or an unknown name = off = the old rule (tester.model_for: T3 Opus). The reviewer stage has no switch: always Opus (floors)."""
-    m = (CFG.get("stage_models") or {}).get("tester", "sonnet")
-    return m if m in MODEL_IDS else tester.model_for(level)
-
-def fix_rung(rnd, model, effort, concrete=False, from_round=None):
-    """#716: the rung of fix round rnd (1, 2). #1340: fix rounds before from_round (config fix_step_up_round, default 2) keep the worker's rung; from there each
-    round steps up (from_round=1 = the old rule: rnd steps from the worker's rung). The last round (FIX_ROUNDS) is at least opus-high.
-    #1654 concrete: the review already named the fix, so the round runs at most at the normal high effort (opus-high), not xhigh; a review-less or unclear case keeps its rung."""
-    cur = (model, effort)
-    if from_round is None: from_round = fix_step_up_round()
-    for _ in range(max(0, rnd - from_round + 1)): cur = next_rung(*cur)
-    if rnd >= FIX_ROUNDS and cur[0] != MODEL_IDS["fable"] and _rung_index(*cur) < OPUS_HIGH and cur[1] != "max": cur = LADDER[OPUS_HIGH]
-    if concrete and cur[0] == "opus" and cur[1] == "xhigh": cur = LADDER[OPUS_HIGH]
-    return cur
-
-def apply_shift(shift, model, effort, lane):
-    """#719: the governor's budget shift (0 or +1, #711) at the start of a worker run: +1 and a core task move one rung up the ladder
-    (sonnet -> opus medium -> opus high ...); 0 changes nothing; never lowers (no negative shift). Floors are applied by the caller."""
-    if shift != 1 or lane != "core": return model, effort
-    return next_rung(model, effort)
-
-def read_block_kind(n):
-    """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
-    try: return causes.restart_rung((RUNS / str(n) / "rung.blocked").read_text())
-    except OSError: return None
-
-def restart_pick(n, wm, eff):
-    """#3852 (was inline in process_locked): (model, effort, upgrade, kept, block_kind) of a start. A blocked restart (rung file) starts one rung above
-    its last run after a model failure (#716), keeps the rung after a wait/infra block (#3348); the rung.blocked marker is consumed. No earlier run: unchanged."""
-    upgrade = kept = bk = None
-    if read_rung(n):
-        bk = read_block_kind(n)
-        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
-        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
-        try: (RUNS / str(n) / "rung.blocked").unlink()
-        except OSError: pass
-    return wm, eff, upgrade, kept, bk
-
-def read_rung(n):
-    """#716: the last (model, effort) a run of issue n used, when that run ended blocked (rung + rung.blocked files); else None."""
-    try:
-        if not (RUNS / str(n) / "rung.blocked").exists(): return None
-        m, e = (RUNS / str(n) / "rung").read_text().split()
-        return m, e
-    except (OSError, ValueError): return None
-
-def write_rung(n, model, effort):
-    try:
-        (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
-        (RUNS / str(n) / "rung").write_text(f"{model} {effort}")
-    except OSError: pass
-
-def rung_name(model, effort):
-    return f"{'fable' if model == MODEL_IDS['fable'] else model}-{effort}"
-
-def red_escalation(n, reviews):
-    """#303: comment when the reviewer is still RED after the last fix round: every review, for the orchestrator (never the owner)."""
-    each = 9000 // max(1, len(reviews))
-    parts = [f"### Review {i}\n```\n{(t or '').strip()[-each:]}\n```" for i, t in enumerate(reviews, 1)]
-    missing = (f" (an auto-resume starts with none: these are the reviews of this run only, {len(reviews)} of {FIX_ROUNDS + 1})"
-               if len(reviews) != FIX_ROUNDS + 1 else "")             # #1127: count FIX_ROUNDS, not the reviews this run holds
-    return (f"Runner: the reviewer is still RED after {FIX_ROUNDS} fix rounds (the last one with Opus). "
-            f"For the orchestrator: decide (fix by hand, split, or close). All reviews of #{n}{missing}:\n\n" + "\n\n".join(parts))
-
-def reviewer_model(labels):
-    """Reviewer: always opus (#714, via floors)."""
-    return floors("reviewer", None, None, labels)[0]
-
-# #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
-# review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
-RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
-RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
-
-def diff_files(diff):
-    """Pure (#1478): the changed paths of a unified diff (`gh pr diff`); [] when empty or unreadable."""
-    return re.findall(r"^diff --git a/\S+ b/(\S+)", diff or "", re.M)
-
-def rule_file(path):
-    """Pure (#1478): rules the agents follow (CLAUDE.md, FLOW.md, any *CLAUDE.md, docs/roles, docs/agents, .claude/, prompts): a change there keeps the full review."""
-    p = (path or "").replace("\\", "/")
-    return (p in RULE_FILES or p.startswith(RULE_DIRS) or p.rsplit("/", 1)[-1].endswith("CLAUDE.md")
-            or "prompt" in p.lower())
-
-def docs_only(files):
-    """Pure (#1478): every changed file is a doc (.md/.txt), none a rule file or a Tier R path. [] -> False."""
-    return bool(files) and all(f.lower().endswith((".md", ".txt")) and not rule_file(f) and not tier_r_path(f) for f in files)
+from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -247,15 +54,6 @@ LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Ski
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
 NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
              "RED only for a missed note or a broken build, everything else is `VERDICT: PASS`.")
-
-def review_plan(labels, title, diff, effort=None):
-    """#1478: how this PR is reviewed -> {model, effort, light, polish}. always Opus (floors, medium or higher; #4397: no Sonnet exception for the canary or a docs-only PR);
-    an unreadable diff, a Tier R issue label and any rule/Tier R path keep the full review."""
-    model = floors("reviewer", None, effort, labels)[0]
-    effort, why = review_effort_pick(labels, diff_files(diff), effort)                 # #4339: Opus medium by default; high for Tier R, core, money, security
-    tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
-    light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
-    return {"model": model, "effort": effort, "why": why, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
 
 def review_effort_pick(labels, files, effort=None):
     """#4339: (effort, why) of an Opus review by the [review_effort] rule in config.toml (review_effort.py); a broken module = the previous rule (floors)."""
