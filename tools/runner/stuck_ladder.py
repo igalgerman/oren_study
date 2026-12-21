@@ -24,12 +24,13 @@ import json, re, time
 from pathlib import Path
 
 STATE = "stuck_ladder.json"
+REFUSED_KEEP_S = 21600      # a refused review start: the action clears the mark that shows it, so the item is gone until the next refusal; its tries are kept 6 h per PR head (two tries, then the ONE alarm)
 IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
             "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
          "card": "card_min", "labels": "labels_min", "question": "question_min"}
-SOURCES = {"idle": ("terms", "gh"), "stalled": ("terms", "gh"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
+SOURCES = {"idle": ("terms", "gh", "asked"), "stalled": ("terms", "gh", "asked"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
            "card": ("cards",), "labels": ("labels",), "question": ("roles",)}
 LADDER = {"idle": ("continue", "restart"), "stalled": ("status", "restart"), "pr_green": ("merge_gate", "merge_gate"), "pr_red": ("fix_round", "fix_round"), "ready_free": ("pass", "pass"),
           "held": ("unpark", "line"), "chain": ("line",), "card": ("remind",), "labels": ("line",), "question": ("reply",)}
@@ -99,17 +100,20 @@ def candidates(facts, rules, now):
                 if "stalled" in ok: out.append(_item("stalled", f"{name} dialog", "a permission dialog of the harness is open in the tab (only a person answers it)", None, lab, n, issue=n, tab=w["tab"], no_act=True, immediate=True, next="a person answers the dialog in the tab"))
             elif w.get("status") in ("idle", "done"):
                 if "idle" in ok and w.get("open_items") and w.get("idle_s") is not None:
-                    out.append(_item("idle", name, f"tab idle {_m(float(w['idle_s']))}, the progress file has open items, no PR", now - float(w["idle_s"]), lab, n, issue=n, tab=w["tab"]))
+                    out.append(_item("idle", name, f"tab idle {_m(float(w['idle_s']))}, the progress file has open items, no PR", now - float(w["idle_s"]), lab, n, issue=n, tab=w["tab"], keep_s=IDLE_KEEP_S))
             elif "stalled" in ok and w.get("last_change"):
                 out.append(_item("stalled", name, "running, no commit, PR or progress-file change", w["last_change"], lab, n, issue=n, tab=w["tab"]))
     for p in f.get("prs") or []:
         r = "pr_green" if p.get("kind") == "green" else "pr_red" if p.get("kind") in ("red", "refused") else ""
-        if r not in ok or p.get("reason") == "owner card" or (r == "pr_red" and p.get("fix_busy")): continue
-        labs = set(p.get("labels") or ()) - ({"owner-merge", "no-automerge"} if p.get("approved") else set())      # the merge approver approved exactly this head: the owner-merge guard no longer hides it (the merge guard still decides)
+        card, own = p.get("card"), set(p.get("labels") or ()) & {"owner-merge", "no-automerge"}      # card: an owner card is open for exactly this head: True / False / None = not known
+        if r not in ok or card is True or (p.get("reason") == "owner card" and card is not False) or (r == "pr_red" and p.get("fix_busy")): continue
+        orphan = bool(r == "pr_green" and card is False and own and not p.get("approved"))      # only the owner may merge it and NOBODY asks him (or his yes was given and the merge refused): no action, but ONE alarm, never silence
+        labs = set(p.get("labels") or ()) - (own if p.get("approved") or orphan else set())      # the merge approver approved exactly this head: the owner-merge guard no longer hides it (the merge guard still decides)
         guard = guard_of(labs, p.get("n")) or ("the owner said 'not now' for this head" if p.get("owner_no") else "")
-        why = (f"green and reviewed, not merged ({p.get('reason') or 'other'})" + ("; the merge approver approved this head" if p.get("approved") else "") + (f"; gate: {p['gate']}" if p.get("gate") else "")
+        why = (f"green and reviewed, not merged ({p.get('reason') or 'other'})" + ("; the merge approver approved this head" if p.get("approved") else "") + ("; only the owner may merge it, and no owner card is open for this head" if orphan else "") + (f"; gate: {p['gate']}" if p.get("gate") else "")
                if r == "pr_green" else "the review start was refused or failed: no logged verdict for this head, no review running" if p.get("kind") == "refused" else "red review and no fix run is going")
-        it = _item(r, f"PR {p['n']}", why, p.get("since"), (), None, pr=p["n"], issue=p.get("issue"), head=p.get("head"), red=p.get("red"), prkind=p.get("kind"), approved=bool(p.get("approved"))); it["guard"] = guard or it["guard"]; out.append(it)
+        refused = p.get("kind") == "refused"
+        it = _item(r, f"PR {p['n']}" + (f" review of {str(p.get('head') or '')[:7]}" if refused else ""), why, p.get("since"), (), None, pr=p["n"], issue=p.get("issue"), head=p.get("head"), red=p.get("red"), prkind=p.get("kind"), approved=bool(p.get("approved")), no_act=orphan, keep_s=REFUSED_KEEP_S if refused else 0, **({"next": "make its owner card (python3 tools/runner/card_now.py <pr>), or see why the merge was refused after his yes"} if orphan else {})); it["guard"] = guard or it["guard"]; out.append(it)
     L = f.get("lanes") or {}
     if "ready_free" in ok and not L.get("waiting") and int(L.get("allowed") or 0) > int(L.get("working") or 0) and int(L.get("ready") or 0) > 0:
         held = ", ".join(f"{len(v)} {k}" for k, v in (L.get("held") or {}).items() if v)
@@ -117,7 +121,7 @@ def candidates(facts, rules, now):
     for r in f.get("roots") or []:
         if "held" not in ok: break
         if "picker: owner" in str(r.get("why")): continue       # waits for the owner merge-OK, whose card exists: the owner's, not stuck
-        it = _item("held", f"#{r['n']}", f"held ({r.get('why')}) and holds {len(r.get('blocks') or [])} issue(s): " + ", ".join(f"#{b}" for b in (r.get("blocks") or [])[:6]), None, r.get("labels") or (), r["n"], issue=r["n"], bare=bool(r.get("bare")), ladder=None if r.get("bare") else ("line",))      # only a bare label can be taken off; any other hold gets its ONE line, not two
+        it = _item("held", f"#{r['n']}", f"held ({r.get('why')}) and holds {len(r.get('blocks') or [])} issue(s): " + ", ".join(f"#{b}" for b in (r.get("blocks") or [])[:6]), None, r.get("labels") or (), r["n"], issue=r["n"], bare=bool(r.get("bare")), triage=bool(r.get("triage")), ladder=None if r.get("bare") else ("line",))      # only a bare label can be taken off; any other hold gets its ONE line, not two
         out.append(it)
     held_n = {r["n"] for r in f.get("roots") or []}
     for c in f.get("chains") or []:
@@ -165,7 +169,7 @@ def _save(p, st):
     except OSError: pass
 
 def alarm_text(f, now, e):
-    return (f"STUCK {f['item']} ({f['rule']}): {f['why']}; stuck {_m(now - f['since'])}; {e.get('tries', 0)} automatic action(s) tried: " + " | ".join((e.get("log") or [])[-2:]) + f". Next: {f['next']}.")
+    return (f"STUCK {f['item']} ({f['rule']}): {f['why']}; stuck {_m(now - f['since'])}; {e.get('tries', 0)} automatic action(s) tried: " + " | ".join((e.get("log") or [])[-2:]) + f". Next: {f['next']}. Who acts: {'the inspector' if f['rule'] == 'question' else 'the orchestrator (the inspector hands it over)'}.")
 
 def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=lambda f, line: None, tell=lambda f, text: None, log=lambda t: None, state_file=None):
     """One pass. acts = {rung name: fn(finding) -> (ok, one line)} (ok None = could not act safely, still a try); alarm(key, text); resolve(key) when an alarmed item is solved;
@@ -179,8 +183,8 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
     for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
     for k in [k for k in items if k not in live and k.split(":", 1)[0] in ok]:         # resolved (its source was read and the condition is gone): forget it, clear its alarm
         e = items[k]
-        if k.startswith("idle:") and e.get("tries") and not e.get("alarmed") and now - e["last"] < IDLE_KEEP_S:
-            if not e.get("gone"): e["gone"] = True; log(f"stuck: {k} works again; its {e['tries']} try(s) are kept for 2 h")
+        if e.get("tries") and not e.get("alarmed") and now - e["last"] < float(e.get("keep_s") or 0):
+            if not e.get("gone"): e["gone"] = True; log(f"stuck: {k} is gone for now; its {e['tries']} try(s) are kept for {_m(e['keep_s'])}")
             continue
         if e.get("alarmed"): resolve(k); out["resolved"].append(k)
         items.pop(k)
@@ -203,7 +207,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
-            spent += 1; e["tries"] += 1; e["last"] = now
+            spent += 1; e["tries"] += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)
@@ -241,7 +245,7 @@ def _chains(by, ready_nums):
     groups = {}
     for c in sorted(b for b in deps if live[b]):
         for r in [x for x, _ in sorted(leaves(c).items(), key=lambda q: (-q[1], q[0]))[:1]]: groups.setdefault(r, set()).add(c)
-    return [{"root": r, "members": sorted(m | {x for c in m for x in deps.get(c, [])}), "startable": r in ready_nums, "labels": sorted(BH.names(by[r]))} for r, m in sorted(groups.items())]
+    return [{"root": r, "members": sorted(m | {x for c in m for x in deps.get(c, [])}), "startable": r in ready_nums or bool(BH.names(by[r]) & {"in-progress", "owner-worker"}), "labels": sorted(BH.names(by[r]))} for r, m in sorted(groups.items())]
 
 def build_facts(src, now):
     """src (None = that source could not be read): gh (the shared cache: open, prs, lanes), working (.runs/working.json), terms (hc ls terminals), workers (owner_task.workers_of), progress(issue) -> (text, mtime),
@@ -252,17 +256,20 @@ def build_facts(src, now):
     w = w if isinstance(w, dict) and not w.get("unknown") and now - float(w.get("at") or 0) <= 300 else None
     terms = {t.get("name"): t for t in src["terms"] if t.get("state") == "live"} if src.get("terms") is not None else None
     ok = {"gh": gh is not None, "working": w is not None and gh is not None, "terms": terms is not None, "cards": src.get("cards") is not None, "roles": src.get("roles") is not None,
-          "labels": src.get("labels") is not None}
+          "labels": src.get("labels") is not None, "asked": src.get("asked") is not None}
     f = {"ok": ok, "frozen": bool(src.get("frozen")), "workers": [], "prs": list(src.get("prs_green") or []) + list(src.get("prs_red") or []), "lanes": {}, "roots": [], "chains": [],
          "cards": src.get("cards") or [], "labels": src.get("labels") or {}, "roles": src.get("roles") or []}
     from owner_task import open_items
+    own = {i["number"]: i for i in (gh or {}).get("open") or []}
     for wk in (src.get("workers") or []) if terms is not None and gh is not None else []:
         t = terms.get(f"owner-task-{wk['issue']}")
         if not t or wk.get("state") != "running" or wk.get("where") != "local": continue
         n, text, mt = wk["issue"], *(src.get("progress") or (lambda i: (None, None)))(wk["issue"])
-        pr = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}"]
-        last = max([mt or 0, _iso((gh.get("lanes") or {}).get(f"lane/{n}"))] + [_iso(p.get("createdAt")) for p in pr] + [_iso(c.get("committedDate")) for p in pr for c in p.get("commits") or []])
-        f["workers"].append({"issue": n, "tab": t.get("name"), "status": t.get("status"), "idle_s": t.get("idle_s"), "state": "running", "where": "local", "labels": wk.get("labels") or ["owner-worker"],
+        mine = lambda branch: branch == f"lane/{n}" or str(branch or "").startswith(f"lane/{n}-")      # one job may work on several branches (lane/<n>-<part>)
+        pr = [p for p in gh.get("prs") or [] if mine(p.get("headRefName"))]
+        last = max([mt or 0] + [_iso(v) for b, v in (gh.get("lanes") or {}).items() if mine(b)] + [_iso(p.get("createdAt")) for p in pr] + [_iso(c.get("committedDate")) for p in pr for c in p.get("commits") or []])
+        f["workers"].append({"issue": n, "tab": t.get("name"), "status": t.get("status"), "idle_s": t.get("idle_s"), "state": "running", "where": "local", "labels": sorted(BH.names(own[n])) if n in own else ["owner-worker"],      # the issue's real labels: keep-owner and the like guard a worker too
+                            
                              "pr": bool(wk.get("pr")), "asked": n in (src.get("asked") or ()), "open_items": bool(open_items(text)) if text is not None else False, "last_change": last or None})
     if w is not None and gh is not None:
         by = {i["number"]: i for i in gh.get("open") or []}
@@ -271,7 +278,7 @@ def build_facts(src, now):
         r = BH.review(list(by.values()), w.get("held"), named - set(by) if gh.get("open_complete") else ())
         def root(x):
             L, i = BH.names(by[x["n"]]), by[x["n"]]
-            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & ({"later", "ready-for-human", "needs-info"} | NL.NO_LANE)}
+            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & ({"later", "ready-for-human", "needs-info", "needs-orchestrator"} | NL.NO_LANE), "triage": "needs-triage" in L}
         f["roots"] = [root(x) for x in r["roots"]]
         f["chains"] = _chains(by, set(w.get("ready_nums") or ()))
         f["stale"] = sum(len(v) for v in r["stale"].values())

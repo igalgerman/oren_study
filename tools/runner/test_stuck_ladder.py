@@ -14,7 +14,7 @@ BAD = []
 def check(name, cond, extra=""):
     if not cond: BAD.append(f"{name}{': ' + str(extra) if extra else ''}")
 
-OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels")}
+OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels", "asked")}
 def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "labels": {}, "roles": [], **kw}
 def worker(now, **kw): return {"issue": 5068, "tab": "owner-task-5068", "status": "idle", "idle_s": now - T0, "state": "running", "where": "local", "open_items": True, "labels": ["owner-worker"], **kw}
 
@@ -104,6 +104,9 @@ kinds = [k for _, k, _ in run(FAKE["stalled"], rules={**RULES, "tries": 0}, unti
 one = lambda n, *b: (n, {"number": n, "title": "t", "labels": [], "body": "".join(f"Blocked by: #{x}\n" for x in b)})
 C = S._chains(dict([one(9, 10), one(10, 11, 12), one(11), one(12, 13), one(13)]), set())
 check("chain: the deepest root", [c["root"] for c in C] == [13], C)
+busy = dict([one(9, 10), one(10, 13), one(13)]); busy[13]["labels"] = [{"name": "in-progress"}]
+check("chain: a root that is being worked on is not stuck", S._chains(busy, set())[0]["startable"] is True, S._chains(busy, set()))
+check("chain: a root nobody works on and no lane may pick is stuck", S._chains({**busy, 13: one(13)[1]}, set())[0]["startable"] is False)
 
 # 3. SAFETY: labelled / future-plan items get ONE line, never an action or an alarm
 def hit(facts, rules=RULES, until=None):
@@ -136,6 +139,14 @@ calls, ev, told = hit(lambda now: base(workers=[worker(now, open_items=False)]))
 check("an idle worker with nothing open is finished, not stuck", not calls and not ev, (calls, ev))
 calls, ev, told = hit(lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "owner card", "since": T0, "labels": [], "head": "a"}]))
 check("a green PR that waits for the owner card is the owner's, not stuck", not calls and not ev, (calls, ev))
+own = lambda **k: lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "owner card", "since": T0, "labels": ["owner-merge"], "head": "a", **k}])
+calls, ev, told = hit(own(card=True)); check("an owner card is open for this head: his, nothing at all", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own()); check("the cards could not be read: no claim", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False)); check("only the owner may merge it and NO card is open (never asked, or his yes was refused): no action, ONE alarm", not calls and len(ev) == 1 and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False), until=T0 + 7000); check("the same, before 2 h: nothing", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False, approved=True)); check("no card, but the merge approver approved this head: the merge gate is tried, then ONE alarm", len(calls) == 2 and len(ev) == 1, (calls, ev, told))
+calls, ev, told = hit(own(card=False, owner_no=True)); check("the owner said 'not now' for this head: one line, no alarm", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(own(card=False, labels=["owner-merge", "keep-owner"])); check("keep-owner still guards it", not calls and not ev and len(told) == 1, (calls, ev, told))
 calls, ev, told = hit(lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "fix_busy": True, "head": "b"}]))
 check("a red PR with a fix run going is not stuck", not calls and not ev, (calls, ev))
 
@@ -168,7 +179,7 @@ check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and
 evs = []; runs = {}
 for t in range(T0, T0 + 4 * 86400, 600): S.tick(t, runs, FAKE["held"](t), RULES, {"unpark": lambda f: (True, "asked"), "line": lambda f: (True, "told")}, lambda k, x: evs.append(x))
 txt = evs[0] if evs else ""
-check("the alarm text: item, reason, time stuck, next action", all(x in txt for x in ("#4870", "held (blocked)", "stuck", "Next:", "owner card")), txt)
+check("the alarm text: item, reason, time stuck, next action", all(x in txt for x in ("Who acts: the orchestrator", "#4870", "held (blocked)", "stuck", "Next:", "owner card")), txt)
 check("a held root needs its 24 h before the first action", S.limit_s("held", RULES) == 86400.0)
 
 # 7. role tab questions
@@ -222,6 +233,16 @@ check("facts: the chain and its root", len(F["chains"]) == 1 and F["chains"][0][
 check("facts: a bare `blocked` label is bare, a manual one with a reason is not", S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(4901, ["blocked"], "x"), iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1].get("bare") is True)
 check("facts: the lanes line", F["lanes"]["allowed"] == 1 and F["lanes"]["working"] == 0 and F["lanes"]["ready"] == 1, F["lanes"])
 check("facts: the worker: last change = newest of progress file / PR commit", F["workers"][0]["last_change"] > 1_700_000_000 and F["workers"][0]["open_items"] and F["workers"][0]["status"] == "working", F["workers"])
+F2 = S.build_facts({**src, "gh": {**GH, "prs": [], "lanes": {"lane/5068": "2026-12-21T10:00:00Z", "lane/5068-stuck": "2026-12-21T19:00:00Z", "lane/50689": "2026-12-21T23:00:00Z"}}}, T0)
+check("facts: a job's other branches count as its work, another issue's do not", F2["workers"][0]["last_change"] == S._iso("2026-12-21T19:00:00Z"), F2["workers"])
+kept = S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(5068, ["owner-worker", "keep-owner"])]}}, T0)["workers"][0]
+check("facts: a worker carries its issue's real labels (keep-owner guards it)", "keep-owner" in kept["labels"] and S.guard_of(kept["labels"], 5068), kept)
+hold = S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(4901, ["blocked", "needs-orchestrator"], "x"), iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1]
+check("facts: blocked + needs-orchestrator is the orchestrator's hold, never a bare label", hold["n"] == 4901 and not hold["bare"], hold)
+import stall_alarm as SA      # the reason as the live code gives it: from the label alone, with or without a card
+real_p = {"number": 5071, "labels": [{"name": "owner-merge"}], "state": "OPEN", "files": []}
+calls, ev, told = hit(own(card=False, reason=SA.reason(real_p, []))); check("the live reason of an owner-merge PR with no card still ends in ONE alarm", SA.reason(real_p, []) == "owner card" and not calls and len(ev) == 1, (SA.reason(real_p, []), calls, ev))
+check("facts: owner questions unreadable = no idle and no stalled claim", not S.readable(S.build_facts({**src, "asked": None}, T0)) & {"idle", "stalled"} and "idle" in S.readable(F))
 check("facts: a stale working.json is not read (no lane claim)", not S.build_facts({**src, "working": {**WK, "at": T0 - 1000}}, T0 + 10)["ok"]["working"])
 check("facts: an unreadable cache reads nothing", not any(S.build_facts({**src, "gh": None}, T0)["ok"][k] for k in ("gh", "working")) and not S.readable(S.build_facts({**src, "terms": None}, T0)) & {"idle", "stalled"})
 check("facts: the findings of the built facts reach the table", {c["rule"] for c in S.candidates(F, RULES, T0 + 10)} >= {"held", "chain"}, S.candidates(F, RULES, T0 + 10))
@@ -241,7 +262,17 @@ rf = lambda now: base(prs=[{"n": 5071, "kind": "refused", "since": None, "labels
 evs2, _ = run(rf, until=T0 + 3 * 3600)
 acts2 = sorted(t for t, k, _ in evs2 if k == "act"); al2 = [t for t, k, _ in evs2 if k == "alarm"]
 check("a refused review start is the red-PR rule: action at 1 h, second 1 h later, ONE alarm", len(acts2) == 2 and len(al2) == 1 and T0 + 3600 <= acts2[0] < T0 + 3720, (acts2, al2))
-check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071": T0})[0]["why"])
+# the real shape: the action clears the mark, so the item is GONE after it, and the review is refused again 50 min later: still two tries, then ONE alarm; a new head starts fresh
+def comes_back(head_at=lambda t: "abc"):
+    runs, st, acts3, al3 = {}, {"until": 0}, [], []
+    def fix(f): acts3.append((t, f["item"])); st["until"] = t + 3000; return True, "cleared its review-gap mark"
+    for t in range(T0, T0 + 6 * 3600, 60):
+        facts = base(prs=[{"n": 5071, "kind": "refused", "since": None, "labels": [], "issue": 5068, "head": head_at(t)}] if t >= st["until"] else [])
+        S.tick(t, runs, facts, RULES, {"fix_round": fix}, lambda k, x: al3.append(k))
+    return acts3, al3
+a3, l3 = comes_back(); check("a refused review whose mark comes back: two tries, then ONE alarm", len(a3) == 2 and len(l3) == 1, (a3, l3))
+a3, l3 = comes_back(lambda t: "abc" if t < T0 + 2 * 3600 else "new"); check("a new head starts with fresh tries", len([x for x in a3 if x[1].endswith("new")]) == 2 and len(l3) <= 1, (a3, l3))
+check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071 review of abc": T0})[0]["why"])
 
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)

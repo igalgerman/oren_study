@@ -53,7 +53,9 @@ if ("card", "7") not in acts or [a for a in acts if a[0] == "merge"]: BAD.append
 ok, line, acts = do("unpark", bare=False)
 if ok is not None or acts: BAD.append(f"unpark with a written reason: {ok, line, acts}")
 ok, line, acts = do("unpark", bare=True)
-if ok is not True or acts != [("gh", "issue", "edit", "5068", "--remove-label", "blocked")]: BAD.append(f"unpark of a bare label: {ok, line, acts}")
+if ok is not True or acts != [("gh", "issue", "edit", "5068", "--add-label", "ready-for-agent")]: BAD.append(f"unpark of a bare label: off, and ready for a lane: {ok, line, acts}")
+ok, line, acts = do("unpark", bare=True, triage=True)
+if ok is not True or acts != [("gh", "issue", "edit", "5068", "--remove-label", "blocked")]: BAD.append(f"unpark of an issue that needs triage must not make it ready: {ok, line, acts}")
 ok, line, acts = do("line")
 if acts != [("msg", "orchestrator")]: BAD.append(f"line: {acts}")
 

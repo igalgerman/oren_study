@@ -40,16 +40,20 @@ def idle_for(mem, terms, now):
 
 def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
-    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts
-    try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
-    except Exception: cards = []
-    owner_prs, held = [m[0] for m in cards if m], set()
+    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap
+    try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() if isinstance(q, dict)]
+    except Exception: cards = None      # not readable: no claim about a card
+    owner_prs, held = [m[0] for m in cards or [] if m], set()
+    def card(p): return None if cards is None else (p["number"], p.get("headRefOid")) in {tuple(m) for m in cards if m}
     for p in gh.get("prs") or []:
         try:
             if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.add(p["number"])
         except Exception: pass
     def labels(p): return [l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []]
-    def last(p): return max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
+    def last(p):      # when the PR became ready or red: the last of its head commit, the verdict on it and the tester's PASS (a PR reviewed a minute ago is not stuck since its old commit)
+        t = max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
+        try: return max(t, mergegap._ready_since(p, W.R.pr_resume_info(p))[1])
+        except Exception: return t
     R = W.R; rows, mem = [], mem if mem is not None else {}
     try: why = json.loads((R.RUNS / "mergegap_why.json").read_text(encoding="utf-8"))      # the text MERGE-GAP used to alarm with (watchdog.merge_gap_note): which gate holds the PR
     except (OSError, ValueError): why = {}
@@ -67,7 +71,7 @@ def pr_rows(W, gh, now, mem=None, terms=None):
     for p in SA.waiting(gh.get("prs")):
         n = p["number"]; ap = approved(p)
         rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": last(p), "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
-                     "approved": ap, "gate": " ".join(str(why.get(f"pr-{n}") or snap.get(str(n)) or "").split())[:240]})
+                     "approved": ap, "card": card(p), "gate": " ".join(str(why.get(f"pr-{n}") or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
         seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
@@ -80,7 +84,7 @@ def pr_rows(W, gh, now, mem=None, terms=None):
     except Exception: pass
     for p in gh.get("prs") or []:
         r = red_stale.red_of(p)
-        if r: rows.append({"n": p["number"], "kind": "red", "since": r[3] or None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
+        if r: rows.append({"n": p["number"], "kind": "red", "since": last(p) if r[3] else None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
                            "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other()})
     return rows
 
@@ -195,8 +199,9 @@ def acts(W, now):
         rc, out = R.spawn_out([]); return rc == 0, f"runner pass started (rc {rc}); {f['why'][:120]}"
     def unpark(f):
         if f.get("bare") and f.get("issue"):
-            rc = R.gh("issue", "edit", str(f["issue"]), "--remove-label", "blocked")[0]
-            return rc == 0, "removed the bare `blocked` label (no written reason: it holds nothing by the daily rule)"
+            ready = [] if f.get("triage") else ["--add-label", "ready-for-agent"]      # without it no lane may pick it: free, but still not startable
+            rc = R.gh("issue", "edit", str(f["issue"]), "--remove-label", "blocked", *ready)[0]
+            return rc == 0, "removed the bare `blocked` label (no written reason: it holds nothing by the daily rule)" + ("; it still needs triage" if f.get("triage") else " and made it ready-for-agent")
         return None, "nothing to take off: the hold has a written reason"
     def line(f):
         import msg
