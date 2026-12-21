@@ -23,11 +23,14 @@ def term_name(issue): return f"owner-task-{issue}"
 PROGRESS_DIR = "C:/work/Oren_study/reports"
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
+KEEP_GOING = ("Do not stop until the goal is met: every Acceptance line done and the PR merged or handed to the merge gate. A progress summary or a Next list is not a stopping point. "
+              "End your turn only when that is done, for the fresh restart at a context notice, or for a real owner question asked through owner_q.")      # #5069 (owner): in the start message and in every follow-up; CONTINUE below re-sends the short form to an idle worker
+
 def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
-            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
+            + KEEP_GOING + " When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -592,6 +595,7 @@ def main(argv=None):
             print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        text += " " + KEEP_GOING
         if dry: print("would send:", text); return 0
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]

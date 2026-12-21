@@ -30,6 +30,14 @@ for sid in ("", "spc1"):
 assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
 assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open"
 assert "read it FIRST" in c[-1], c[-1]   # #4830
+# #5069: the start message and every follow-up tell the worker to go on until the goal is met; the idle nudge says it in short
+for w in ("Do not stop until the goal is met", "every Acceptance line done", "handed to the merge gate", "is not a stopping point", "real owner question"): assert w in O.KEEP_GOING, w
+assert O.KEEP_GOING in c[-1], c[-1]
+import contextlib, io
+_o = io.StringIO()
+with contextlib.redirect_stdout(_o): _rc = O.main(["follow-up", "9001", "--same-task", "and add a bye file", "--dry"])
+assert _rc == 0 and "and add a bye file " + O.KEEP_GOING in _o.getvalue(), _o.getvalue()
+assert "Go on with them now" in O.CONTINUE and "real owner question" in O.CONTINUE
 assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
