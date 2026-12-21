@@ -75,6 +75,13 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 ## Runs without questions (#5061)
 `approval_policy=never` with the sandbox `workspace-write`: a refused command goes back to the model, nobody is asked. `windows.sandbox` stands before `exec` on the command line: codex 0.177 ignores it after it, and the whole run is then read-only. The check before every run starts Codex once without a login (no model call) and reads in its log that the sandbox is on; it also writes the hard-stop rules again. Proof with one tiny real call: `codex_task.py dry`.
 
+What the hard-stop rules (`HARD_STOPS` in `codex_task.py`) deny (#5087): the delete commands whole (a patch deletes a file), the web commands, the secret tools, a `git` push, in their POSIX, Windows and PowerShell names, short names and `.exe` names. A rule compares only the first words of a command, letter for letter, so it cannot see:
+- a command inside another shell's quotes (`cmd /c "..."`, `powershell -Command "..."`, `bash -c "..."`) when Codex does not take the quotes apart itself, or one started by a script or by Python;
+- a name with a full path before it, or in odd letter case (the usual, small and capital spellings are listed);
+- a git option with its value glued on (`--git-dir=x`) or more than two options before the push word. The options that take a value are denied before any git subcommand, because the value cannot be listed.
+
+There the sandbox holds: a run writes only in its own folder, and it has no GitHub login and no `.git`. Its limits, the network too, are under "Limits to know". Test: `test_codex_rules.py`; with `--codex <path>` it runs the same cases through the real `codex execpolicy check` (offline, free).
+
 ## Limits to know
 - The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.
 - A folder made at the top of `C:\` after the setup is open to the Codex user until the owner command runs again; until then the check refuses every run. Files lying directly in `C:\` are readable by it.
