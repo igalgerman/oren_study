@@ -20,8 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blocker_hygiene as BH, label_rules as LR, batch_lists as BL, no_lane as NL
 
 STATE = "tree_state.json"
-CLASSES = ("system", "running", "hand", "manual", "later", "batch", "blocked", "ready", "waiting", "pr", "no-state")
-CLASS_HE = {"system": "רשימות מערכת", "running": "בעבודה", "hand": "עבודת יד", "manual": "צעד שלך", "later": "נדחו", "batch": "באצווה", "blocked": "חסומות", "ready": "מוכנות", "waiting": "ממתינות למישהו", "pr": "ב-PR פתוח", "no-state": "בלי מצב"}
+CLASSES = ("system", "running", "hand", NL.OWNER_STEP, "later", "batch", "blocked", "ready", "waiting", "pr", "no-state")
 FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old")
 COUNT_ONLY = ("dead-root", "manual-no-card", "later-old")      # alarmed by stuck_ladder's `held` / `chain` / `labels`: the tree only counts them
 TEXT = {"no-state": "has no state label", "blocker-closed": "names a closed blocker", "blocker-missing": "names a blocker that does not exist", "cycle": "is in a Blocked-by cycle",
@@ -78,7 +77,7 @@ def _raises(issues, cards):
     """The owner's priority rule (unblock_priority.raises, built on its own branch): {number: {from, to, blocks, why}}. Not there yet, or failing = no raise is shown."""
     try:
         import unblock_priority as UP
-        r = UP.raises(issues, cards); return r if isinstance(r, dict) else {}
+        r = UP.raises(issues, cards if cards is not None else ()) if UP.on() else {}; return r if isinstance(r, dict) else {}
     except Exception: return {}
 
 def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=True, live=None, since=None, raises=None):
@@ -105,7 +104,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         if NL.system_item(l) or l & SYSTEM_LABELS or _title(i).startswith(BH.ROLLING) or EPIC.match(_title(i)): c = "system"
         elif l & set(BH.RUNS_NOW) or (n in held and not l & STATE_LABELS and not edges[n]): c = "running"
         elif NL.HAND in l: c = "hand"
-        elif NL.OWNER_STEP in l: c = "manual"
+        elif NL.OWNER_STEP in l: c = NL.OWNER_STEP
         elif "later" in l: c = "later"
         elif "ready-for-agent" not in l and (n in bm or BL.named_batch(i) in by): c = "batch"
         elif edges[n] or "blocked" in l: c = "blocked"
@@ -142,7 +141,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     for r in sorted(dep):
         if edges[r]: continue
         l, i = L[r], by[r]
-        owned = cls[r] in ("running", "hand", "waiting", "pr", "batch") or (cls[r] == "ready" and not any(f["n"] == r for f in faults["ready-unpickable"])) or (cls[r] == "manual" and (cards is None or r in cards)) \
+        owned = cls[r] in ("running", "hand", "waiting", "pr", "batch") or (cls[r] == "ready" and not any(f["n"] == r for f in faults["ready-unpickable"])) or (cls[r] == NL.OWNER_STEP and (cards is None or r in cards)) \
             or (cards is not None and r in cards) or r in pr_of or BH.has_reason(i) or LR.future_plan(i, now)
         if not owned: add("dead-root", r, f"holds {len(dep[r])} issue(s): {', '.join(f'#{x}' for x in sorted(dep[r])[:6])}; no owner, PR, card, reason or date", blocks=sorted(dep[r]))
     for f in LR.findings(list(by.values()), cards, now, since or {}):
@@ -228,7 +227,7 @@ def _live_memo(runs, now):
     except (OSError, ValueError, AttributeError): return {}
     return {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 2 and v[0] in ("CLOSED", "OPEN", "MISSING") and isinstance(v[1], (int, float)) and now - v[1] < LIVE_S}
 
-def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda t: None):
+def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda t: None, raises=None):
     """One watchdog pass (called by blockers_tick, no step of its own). gh = the shared cache dict (None / not complete = unknown); read_state(n) -> 'CLOSED' | 'OPEN' | 'MISSING' | None (None = the read failed: nothing is concluded).
     A blocker number that is neither open nor known closed is read live (READS_MAX per pass, remembered for an hour) before it can be called closed or missing. Writes the state file. -> the check result."""
     gh = gh if isinstance(gh, dict) else {}
@@ -236,7 +235,8 @@ def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda
     shut = {i["number"] for i in gh.get("closed") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)}
     prs = open_prs if open_prs is not None else [p for p in gh.get("prs") or [] if isinstance(p, dict) and p.get("state") == "OPEN"]
     memo = _live_memo(runs, now)
-    kw = dict(closed=shut, cards=cards, open_prs=prs, now=now, complete=full, since=since)
+    if raises is None and full: raises = _raises(gh["open"], cards)      # asked once, not once per check
+    kw = dict(closed=shut, cards=cards, open_prs=prs, now=now, complete=full, since=since, raises=raises)
     r = check(gh.get("open"), live={int(k): v[0] for k, v in memo.items()}, **kw)
     if not r.get("unknown"):
         todo = sorted({b for bs in r["unconfirmed"].values() for b in bs} - {int(k) for k in memo})[:READS_MAX]
