@@ -65,6 +65,18 @@ assert views == [7], views
 assert all("mergeStateStatus" not in p for p in first + second), "added for the reuse only"
 STATE.clear()
 
+# 3b. the wait for the other reader ran out: only the changed PR is read, an old but unchanged entry is used (never a second full refill)
+reset(); views = []; gh = fake(20, views); wait0, PL.FLIGHT_WAIT_S = PL.FLIGHT_WAIT_S, 0.05
+with PL.reusing(300):
+    PL.read(gh, FIELDS); views.clear()
+    for k, v in list(PL._heavy.items()): PL._heavy[k] = (*v[:3], v[3] - 900, v[4])      # read 15 min ago: past the normal reuse
+    STATE[7] = "BLOCKED"; PL._flight.acquire()
+    try: waited = PL.read(gh, FIELDS)
+    finally: PL._flight.release()
+    assert views == [7] and len(waited) == 20, (views, waited and len(waited))
+    views.clear(); PL.read(gh, FIELDS); assert len(views) == 19, ("with the lock the normal 300 s reuse holds again", len(views))
+PL.FLIGHT_WAIT_S = wait0; STATE.clear()
+
 # 4. a PR that cannot be read still makes the whole read unreadable (None), and the lock is free after it
 reset(); bad_gh = lambda *a, **k: (1, "x") if a[:2] == ("pr", "view") else fake(5, [])(*a)
 with PL.reusing(90): assert PL.read(bad_gh, FIELDS) is None

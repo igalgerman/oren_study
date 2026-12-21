@@ -23,6 +23,7 @@ def _list(gh, fields, limit, repo=""):
 SIGN = ("updatedAt", "headRefOid", "mergeStateStatus")      # what says that a PR did not change (_fill_heavy)
 _flight = threading.Lock()   # #5068: one heavy refill at a time
 FLIGHT_WAIT_S = 60
+WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
 _heavy = {}    # #3949: (repo, number) -> (updatedAt, head, mergeStateStatus (#5068), read at, heavy fields dict)
 
 _ctx = threading.local()   # #5068: .s = the reuse_s a read of THIS thread takes when it passes none
@@ -55,10 +56,10 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     prs = _list(gh, ask, limit, repo)[0]                                   # the retry, once
     if prs is None: return None
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
-    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S reads on its own (a stuck reader never blocks a step for good).
+    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
     held = _flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
     if held and own_clock: now = time.time()                       # the wait may have been long: judge the other reader's fresh entries by the clock now
-    try: prs = _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock)
+    try: prs = _fill_heavy(gh, prs, heavy, reuse_s if held or reuse_s <= 0 else max(reuse_s, WAITED_REUSE_S), now, repo, own_clock)
     finally:
         if held: _flight.release()
     for p in prs or []:

@@ -34,7 +34,7 @@ def make_prs(n):
 
 def run_tick(prs, calls, fresh=True):
     """One orch_idle_tick over `prs` with a fake gh; the heavy PR list is refused as too large (the real failure), `pr view` answers per PR.
-    fresh=False keeps the 90 s reuse of unchanged PRs a run before made."""
+    fresh=False keeps the reuse (watchdog.PR_HEAVY_REUSE_S) of unchanged PRs a run before made."""
     by = {p["number"]: p for p in prs}
     def gh(*a, **k):
         calls.append(a)
