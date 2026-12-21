@@ -602,6 +602,15 @@
    "reason": "settings",
    "added": "2026-12-19T20:35:00Z",
    "note": "done: the owner ran owner_run.py --only 4788 on 20 Dec 20:13 Israel (ALL PASSED); PR 4977 brings the line to main. owner 19 Dec (#4788): drops the merge-system merge OK from the CLAUDE.md KEEP line (the Opus approver decides); edits CLAUDE.md, so his command: python tools/owner_run.py --cmd 4788"
+  },
+  {
+   "id": "5044",
+   "file": "install_tokens_stop_hook.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T14:00:00Z",
+   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
   }
  ]
 }
