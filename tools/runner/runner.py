@@ -5380,7 +5380,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
 @staged("fix")
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
-    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
+    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> one more try (the start itself names the model, #5108).
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way.
     fresh (#3349) = a function that builds the short brief: the round then always starts a NEW session with it (the saved session is not used).
@@ -7015,7 +7015,7 @@ def process_locked(issue, where="local"):
         rounds = [0]
         def resolve(files):
             try: return ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files)      # #3894: a CI-red round waits for a lane like a review fix round
-            finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
+            finally: stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
         def resolve_round(files):
             rounds[0] += 1
             stat(n, lane, "resolve", model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1], where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks

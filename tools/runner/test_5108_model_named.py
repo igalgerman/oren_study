@@ -1,6 +1,6 @@
 """#5108: every Claude start names its model. A start without --model runs on the PC default (Opus), not on the model the inbox chose.
 1. walk: every start in tools/ (cloud: remote.start / launch / routed_start; local: a command list that starts claude) and every command line in
-   .claude/commands and docs/agents. It fails with the LIST of the starts that name no model. An unknown way to pass a start on fails too.
+   .claude (commands, skills), docs/agents, docs/roles and the root guides. It fails with the LIST of the starts that name no model. An unknown way to pass a start on fails too.
 2. the listed paths run for real, only the process call is faked: the command holds --model and --effort, equal to the stats line.
 Run: python3 tools/runner/test_5108_model_named.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
@@ -87,9 +87,8 @@ bad, seen = [], 0
 for p in sorted((ROOT / "tools").rglob("*.py")):
     if p.name.startswith("test_") or "node_modules" in p.parts: continue
     b, k = scan(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k
-for d in (".claude/commands", "docs/agents"):
-    for p in sorted((ROOT / d).rglob("*.md")):
-        b, k = scan_text(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k
+for p in [q for d in (".claude/commands", ".claude/skills", "docs/agents", "docs/roles") for q in sorted((ROOT / d).rglob("*.md"))] + [ROOT / "ORCHESTRATOR.md", ROOT / "FLOW.md", ROOT / "HOWTO.md"]:
+    b, k = scan_text(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k
 assert not bad, "Claude starts with no --model:\n  " + "\n  ".join(bad)
 assert seen >= 30, f"the walk sees too few starts ({seen}): did a start function change its name?"
 for (f, fn) in ALLOWED: assert f"def {fn}(" in (HERE / f).read_text(encoding="utf-8"), ("an exception with no function", f, fn)
@@ -121,6 +120,7 @@ for labels, want in ((["pack", "model:sonnet"], ("sonnet", "medium")), (["pack",
     R.remote_resume(7, "pack", False, "", "yes", None, go, done, lambda s: None, lambda: 0); assert flags() == want, ("resume", labels, flags())
     R.remote_fix(7, "", "VERDICT: FIX x", None, go, done, lambda s: None, lambda: 0); assert flags() == want, ("fix", labels, flags())
 src = (HERE / "runner.py").read_text(encoding="utf-8")
+assert '"resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])' in src      # the line that carries the resolve run's tokens
 assert "rstart = with_effort(remote.start, eff, wm)" in src and 'wm, eff = prov.get("model", wm), prov.get("effort", eff); write_rung(n, wm, eff)' in src      # the start and its stats line read the same wm, eff
 
 # a fix round started by hand: the issue's labels; unreadable = the config default
@@ -164,6 +164,6 @@ desks.run_once(lambda *a: None); assert got == [inbox] * len(desks.ROLES), got
 W._gh_read = lambda *a, **k: (0, json.dumps([{"number": 9, "title": "t", "labels": [{"name": "needs-triage"}], "createdAt": "2026-11-04"}]))
 W.alarm = lambda *a, **k: None; R.run = fake; W.check_intake([])
 assert "intake-9" in ran[-1] and flags() == inbox, ran[-1]
-idea = (ROOT / ".claude" / "commands" / "idea.md").read_text(encoding="utf-8")
-assert f"claude --model {inbox[0]} --effort {inbox[1]} " in idea, "idea.md: the model of [control_models] inbox"
+for f in (".claude/commands/idea.md", "docs/agents/orchestrator-reference.md"):
+    assert f"claude --model {inbox[0]} --effort {inbox[1]} " in (ROOT / f).read_text(encoding="utf-8"), (f, "not the model of [control_models] inbox")
 print(f"ok every Claude start names its model (#5108): {seen} starts walked")

@@ -568,8 +568,8 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
-    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)}"
-    return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
+    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)} ({model} {effort})"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)} ({model} {effort})"
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
