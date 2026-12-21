@@ -597,7 +597,7 @@
   "issue": 3382,
   "title_he": "לנקות מהמחשב קבצי מצב מתים בתיקיית .runs (עם גיבוי zip)",
   "steps_he": [
-   "בתיקיית הריפו ב-PowerShell: C:/Users/97254/miniforge3/python.exe tools/owner_run.py --only 3382",
+   "ONE_COMMAND:3382",
    "הפקודה מגבה ל-zip לפני, ומדפיסה איך משחזרים",
    "בדיקה: הרצת --check מדפיסה No dead files; ללחוץ עשיתי"
   ],

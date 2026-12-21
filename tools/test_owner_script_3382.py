@@ -54,14 +54,26 @@ rc, o = run(runs, home, restore=bad); assert rc == 1 and not (runs.parent / "evi
 runs, home, dead, live = setup(); mk(runs, "pregen.log", 0); mk(runs, "dashboard.html", 0); mk(runs, "credit_jobs.json", 0)
 rc, o = run(runs, home); assert rc == 0 and names(runs) == sorted(live), (o, names(runs))
 # every .runs name the live runner code writes that a dead pattern matches is in LIVE (a new live writer fails here)
-import fnmatch, re
+import ast, fnmatch, json, re
+def written_names(text):
+    """#4954: the .runs names a source writes: RUNS / "x", RUNS / f"x", single quotes, and .joinpath("x")."""
+    return set(re.findall(r"""(?:RUNS|runs)\)?\s*/\s*f?["']([^"'{]+)["']""", text)) | set(re.findall(r"""(?:RUNS|runs)\)?\.joinpath\(\s*f?["']([^"'{]+)["']""", text))
+assert written_names('RUNS / f"a{n}.json"') == set() and written_names("runs / 'b.bak'") == {"b.bak"} and written_names('RUNS.joinpath("c.bak")') == {"c.bak"} and written_names('(RUNS) / "d.tmp"') == {"d.tmp"}, "drift regex"
 written = set()
 for f in list((HERE / "runner").glob("*.py")) + list(HERE.glob("*.py")):
     if f.name.startswith("test_"): continue
-    written |= set(re.findall(r'(?:RUNS|runs)\)?\s*/\s*f?"([^"{]+)"', f.read_text(encoding="utf-8")))
+    written |= written_names(f.read_text(encoding="utf-8"))
 assert len(written) > 50, len(written)
 hit = {n for n in written if any(fnmatch.fnmatch(n, g) for g in S.PATTERNS)}
 assert hit <= S.LIVE and "credit_jobs.json" in hit, hit - S.LIVE
+# #4954 note 1: no assert statement in the script (python -O drops them)
+assert not [n for n in ast.walk(ast.parse(SCRIPT.read_text(encoding="utf-8"))) if isinstance(n, ast.Assert)], "assert in script"
+# #4954 note 3: --restore into a missing .runs folder: a clear message, exit 1, no traceback
+rc, o = run(Path(tempfile.mkdtemp()) / "nope", home, restore=zips[0]); assert rc == 1 and "No .runs folder" in o, (rc, o)
+# #4954 note 4: the owner to-do card has no hard-coded python path (the one command comes from ONE_COMMAND:3382)
+seed = json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))
+card = [c for c in seed if c.get("slug") == "clear-dead-runs-3382"][0]
+assert "ONE_COMMAND:3382" in card["steps_he"] and not any("python" in x.lower() for x in card["steps_he"]), card["steps_he"]
 # an unknown flag exits 2 before any change
 r = subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True, text=True); assert r.returncode == 2, r
 print("ok #3382")

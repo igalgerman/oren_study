@@ -47,7 +47,8 @@ def main(check=False, restore=None, runs=None, home=None, now=None, out=print, a
         zp.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
             for p in files: z.write(p, p.name)
-        with zipfile.ZipFile(zp) as z: assert sorted(z.namelist()) == sorted(p.name for p in files) and z.testzip() is None
+        with zipfile.ZipFile(zp) as z:
+            if sorted(z.namelist()) != sorted(p.name for p in files) or z.testzip() is not None: raise RuntimeError("zip check failed")   # #4954: no assert (python -O drops it)
     except Exception as e:
         out("The backup failed (%s). Nothing was removed." % type(e).__name__); zp.unlink(missing_ok=True); return 1
     out("Backup: %s" % zp)
@@ -61,6 +62,7 @@ def main(check=False, restore=None, runs=None, home=None, now=None, out=print, a
 
 def do_restore(zp, runs, out):
     if not zp.is_file(): out("No such backup: %s. Nothing changed." % zp); return 1
+    if not runs.is_dir(): out("No .runs folder at %s. Nothing changed." % runs); return 1   # #4954
     try:
         with zipfile.ZipFile(zp) as z:
             ns = z.namelist()
