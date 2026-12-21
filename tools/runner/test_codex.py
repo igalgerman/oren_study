@@ -496,7 +496,9 @@ for n, name, codex, word in (
         (8, "a question", Codex({"a.txt": "half\n"}, "QUESTION: which one? (recommend: a)"), "QUESTION: which one?")):
     env = Env(codex)
     check(go(env, n) == 1 and word in env.said[-1], f"{name}: {env.said[-2:]}")
-    check(remote(f"lane/{n}")[0] != 0 and not any(c[1:3] == ["pr", "create"] for c in env.gh), f"{name}: nothing is pushed, no PR")
+    made = [c for c in env.gh if c[1:3] == ["pr", "create"]]
+    if n == 7: check(remote("lane/7")[1] == "half\n" and len(made) == 1 and "--draft" in made[0], "a limit: the unfinished work is saved in a draft PR (#5061)")
+    else: check(remote(f"lane/{n}")[0] != 0 and not made, f"{name}: nothing is pushed, no PR")
     check(env.stats and env.codex.folder.exists(), f"{name}: usage recorded, Codex's files kept")
 env = Env(Codex({"a.txt": "leak gho_dummyOwnerToken0123456789\n"}))
 check(go(env, 9) == 1 and "known secret" in env.said[-1] and remote("lane/9")[0] != 0, f"the owner's GitHub token is refused: {env.said}")
