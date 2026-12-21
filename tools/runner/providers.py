@@ -15,7 +15,7 @@ TIER_OF = {"haiku": "small", "sonnet": "standard", "opus": "strong", "fable": "s
 TIERS = ("small", "standard", "strong")
 EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
 TIE_POINTS = 3.0
-BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30}
+BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
 # what each launcher really passes, per provider + mode (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
@@ -103,13 +103,14 @@ def need_of(labels, c=None):
     base = {**NEED, **((c or {}).get("grades") or {}).get("need", {})}[tier]
     return tier, base + max([EFFORT_ADD.get(x[7:], 0) for x in l if x.startswith("effort:")] or [0])
 
-def usable(c, st, usage, role, now, live=None):
+def usable(c, st, usage, role, now, live=None, skip=()):
     """The entries that can take a NEW step of this role now: the role is in the provider's `roles`, no block, week under stop_pct and limit_pct."""
     out = []
     for e in entries(c, live):
         p = c["providers"][e["provider"]]
         if role not in p.get("roles", ROLES) or not allowed(e["provider"], p, e["mode"]): continue
-        if role != "status" and e["model"] == "haiku": continue                     # the owner's floor (#714)
+        if e["provider"] in skip or e["model"] == "haiku": continue                 # haiku: the owner's floor (#714)
+        if role == "reviewer" and e["model"] not in p.get("review_models", p["models"]): continue
         pct = (usage.get(e["provider"]) or {}).get("pct")
         if over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
         out.append(e)
@@ -123,11 +124,11 @@ def pace(c, usage, provider, now):
     gone = min(1.0, max(0.0, 1 - (reset - now) / (7 * 86400))) if reset else 0.0
     return (u.get("pct") or 0) / target - gone
 
-def pick(c, role, labels, st, usage, now, live=None, avoid=""):
+def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=()):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
     another provider whenever one is good enough. A provider:<x> label goes first while that provider can work."""
     tier, need = need_of(labels, c)
-    pool = usable(c, st, usage, role, now, live)
+    pool = usable(c, st, usage, role, now, live, skip)
     pins = {l[9:] for l in labels or () if l.startswith("provider:")}
     def best(floor, among):
         ok = [e for e in among if e["grade"] >= floor]
@@ -189,19 +190,20 @@ def note_record(n, role, who, runs=None, now=None, **extra):
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Agy", "opencode": "OpenCode"}
 def label(e): return f"{NAMES.get(e['provider'], e['provider'])} {e['model']} {e['effort']}"
 
-def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None):
+def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=()):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
-    -> the entry, or None = nothing fits: the task waits (one alarm until something fits again)."""
+    skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
+    only busy with another task is no alarm)."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid)
+    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, skip)
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):
         st["unready"] = bad; save_state(st, runs)
         if bad and alarm: alarm(f"PROVIDERS: {', '.join(bad)} is switched on without a permission setup that works unattended: the router does not use it.")
     if e is None:
-        if not st.get("stuck"):
+        if not st.get("stuck") and not any(b.get("kind") == "busy" and b.get("until", 0) > now for b in (st.get("blocks") or {}).values()):
             st["stuck"] = {"at": now, "issue": n, "role": role}; save_state(st, runs)
             if alarm: alarm(f"PROVIDERS: no provider can take #{n} ({role}): every one that is good enough is blocked or at its limit. The task waits and starts by itself when one is free.")
         return None
@@ -214,6 +216,7 @@ def word(c, st, usage, name, now):
     """The one state word of a provider row: working / no new tasks / blocked / off."""
     p = c["providers"][name]; pct = (usage.get(name) or {}).get("pct")
     if not p.get("enabled") or not modes(p): return "off"
+    st = {"blocks": {k: b for k, b in (st.get("blocks") or {}).items() if b.get("kind") != "busy"}}      # busy with a task = working
     if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
@@ -224,7 +227,7 @@ def view(c=None, runs=None, now=None, usage=None):
     rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now)}
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")
-    live = bool(mv) and any(k.startswith(mv["from"] + "/") and b.get("until", 0) > now for k, b in (st.get("blocks") or {}).items())
+    live = bool(mv) and any(k.startswith(mv["from"] + "/") and b.get("until", 0) > now and b.get("kind") != "busy" for k, b in (st.get("blocks") or {}).items())
     return {"rows": rows, "move": mv if live else None, "stuck": st.get("stuck")}
 
 # ---------------------------------------------------------------- adaptive grades

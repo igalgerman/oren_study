@@ -442,6 +442,7 @@ week_aim = 100
 stop_pct = 0
 limit_pct = 0                   # the governor's own week rules stay (governor_stop)
 roles = ["worker", "reviewer", "tester"]
+review_models = ["opus"]        # a review on Claude is always Opus (#714)
 models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
 permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
 

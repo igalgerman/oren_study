@@ -41,6 +41,7 @@ class Sys(L.System):
         self.codex, self.cred, self.calls, self.busy_lock, self.fail, self.python_ok = codex, cred, [], busy_lock, fail, python_ok
         self.top = b"OPEN:Windows\r\nOPEN:Users\r\nOPEN:$Recycle.Bin\r\nOPEN:CodexWorker\r\n"
         self.auth = AUTH
+    selected, rules_ok = "unelevated", True
     def credential(self, target): return self.cred
     def lock(self, path): return None if self.busy_lock else object()
     def unlock(self, h): pass
@@ -64,7 +65,10 @@ class Sys(L.System):
         if " sandbox " in line: (Path(cwd) / "probe.txt").write_text("ok"); return 0, b"", b"", False
         if str(CLOSED) in line: return 1, b"", b"", False
         if "auth.json" in line: return (0 if self.auth else 1), self.auth.encode(), b"", False
+        if "sandbox selection" in line: return 0, f"x.log:[2026-12-21 codex.exe] Windows sandbox selection: {self.selected}\r\n".encode(), b"", False
         if "findstr" in line: return (0, self.codex.tokens(line), b"", False) if self.codex and self.codex.tokens(line) else (1, b"", b"", False)
+        if "CODEX_HOME=" in line: return 1, b"", b"Not logged in", False      # #5061: the free start check
+        if "hardstops.rules" in line: return (0 if self.rules_ok else 1), b"", b"", False
         if " exec " in line: return self.codex.run(Path(cwd), stdin.decode("utf-8"), line)
         return 1, b"", b"", False
 
@@ -161,6 +165,10 @@ for f in ("apps", "plugins", "remote_plugin", "browser_use", "computer_use", "ho
     check(f"--disable {f}" in line, f"{f} is off")
 check("web_search=disabled" in line and "windows.sandbox=unelevated" in line and "--ignore-user-config" in line, "web search off, sandbox set, no user config")
 check("approval_policy=never" in argv and "workspace-write" in argv, "#5061: asks nothing, sandbox on")
+check(argv.index("windows.sandbox=unelevated") < argv.index("exec"), "#5061: the sandbox switch is before exec (after it codex 0.177 ignores it and the run is read-only)")
+for k, v in (("selected", "disabled"), ("rules_ok", False)):
+    s5 = Sys(); setattr(s5, k, v); bad5 = [n for n, ok, _ in L.checks(CFG, s5) if not ok]
+    check(len(bad5) == 1, f"#5061: a run is refused when {k} = {v}: {bad5}")
 check(not any(w in line for w in ("dangerously", "danger-full-access", "--search", "--approve-for-me", "--add-dir")), "no bypass flag")
 check(argv[-1] == "-" and argv[argv.index("-m") + 1] == "some-model" and "model_reasoning_effort=high" in argv, "model and effort per run, prompt on stdin")
 check(len(L.with_python(CFG, line)) < L.CMD_MAX, "the run line with the PATH fits the limit")
