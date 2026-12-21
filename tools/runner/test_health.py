@@ -402,6 +402,12 @@ lkc = {"open": [{"number": 3, "labels": lab("owner-merge")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkc}) == (0.0, "g") and val("S3", {**base, "cache": lkc, "dirty_seen": {9: T0 - 90 * M}}) == (0.0, "g"), "owner label only on the issue"
 lkn = {"open": [{"number": 3, "labels": lab("P1")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkn})[1] == "r" and val("S3", {**base, "cache": lkn, "dirty_seen": {9: T0 - 90 * M}})[1] == "r", "no owner label anywhere: still counted"
+# #5028: a PR whose issue is STACKED (#3047) on a still-open blocker whose PR waits for the owner waits for the owner too: S2 skips it
+sk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/31", "labels": []}
+(Path(os.environ["RUNNER_RUNS"]) / "31").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "31" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [sk]}}) == (0.0, "g"), "stacked on an open owner-held blocker"
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}], "prs": [sk]}})[1] == "r", "blocker closed (merged): the stacked PR counts again"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
