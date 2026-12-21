@@ -197,3 +197,13 @@ for _id in ("1635a", "1635b"):
     assert G.todo_label(_p) != "needs you", _id
 assert _regs["1637"]["kind"] == "owner-only" and G.eligible(REG.parent / _regs["1637"]["file"]).startswith("never:")
 print("ok #4666 repo-move scripts go through the gate, T5 stays owner-only")
+
+# #4666: a script with a required argument reaches the approver (--check gets the args), and the read-back gets them too
+req = mk("req.py", GOOD.replace('ap.add_argument("--check"', 'ap.add_argument("--repo", required=True); ap.add_argument("--check"'))
+MARK.unlink(missing_ok=True); calls.clear(); cards.clear()
+r = G.request(req, ["--repo", "o/n"], "w", approver=approve, **kw)
+assert r["status"] == "ran" and len(calls) == 1 and not cards and MARK.read_text() == "x" and "CHECK: would write" in r["readback"], r
+# a "--" in the args must not turn the pre-approval --check into a real run
+MARK.unlink(); calls.clear(); r = G.request(req, ["--repo", "o/n", "--"], "w", approver=deny, **kw)
+assert r["status"] == "owner_card" and not MARK.exists(), r
+print("ok #4666 required args reach the approver")
