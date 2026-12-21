@@ -22,6 +22,9 @@ def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get
 def rolling(i): return "followup" in names(i) or NL.system_item(names(i)) or str(i.get("title") or "").startswith(ROLLING)   # #5068: the marker label counts as well as the title
 def never_blocks(i): return "later" in names(i) or rolling(i)
 def in_line(body): return [int(x) for ln in (body or "").splitlines() if LINE.match(ln) for x in re.findall(r"#(\d+)", ln)]      # = runner.blockers (a test keeps them equal)
+def live_edges(by):
+    """{n: [open blockers that really hold it, in line order]}: the ONE reading of 'Blocked by' for the picker's rule (never itself, never a rolling list or a `later` issue). Used by review(), the chain facts (stuck_ladder) and the tree check."""
+    return {n: [b for b in dict.fromkeys(in_line(i.get("body"))) if b in by and b != n and not never_blocks(by[b])] for n, i in by.items()}
 def has_reason(i): return bool(REASON.search(str(i.get("body") or "")) or any(re.search(r"^\s*(?:Hold:|Parked\b)", str((c or {}).get("body") or ""), re.I | re.M) for c in i.get("comments") or []))
 
 def strip_closed(body, closed):
@@ -47,7 +50,7 @@ def review(open_issues, held=None, closed=()):
     """The whole picture, pure. open_issues = the FULL open list; held = working.json's {kind: [numbers]} (what the picker holds and why); closed = numbers known closed.
     -> {stale: {n: [closed blockers]}, roots: [{n, blocks, why}], chains: [n], no_reason: [n], blocked: [n], free: n, ready: [n], total, share}."""
     by = {i["number"]: i for i in open_issues}; kind = {n: k for k, ns in (held or {}).items() for n in ns}
-    live = {n: [b for b in dict.fromkeys(in_line(i.get("body"))) if b in by and b != n and not never_blocks(by[b])] for n, i in by.items()}
+    live = live_edges(by)
     stale = {n: [b for b in dict.fromkeys(in_line(i.get("body"))) if b in set(closed) and b not in by] for n, i in by.items()}
     deps = {}
     for n, bs in live.items():

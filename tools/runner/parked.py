@@ -32,22 +32,8 @@ def epoch(s):
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
-def is_batch(i): return (i.get("title") or "").startswith("Batch:")
-def is_polish(i): return (i.get("title") or "").startswith("Polish backlog (")
-
-def members(b):
-    """Member numbers of a batch issue: the '(#a, #b)' in its title + its '- [ ] #n' list lines."""
-    t = re.search(r"\(([^)]*)\)\s*$", b.get("title") or "")
-    out = {int(x) for x in re.findall(r"#(\d+)", t[1])} if t else set()
-    out |= {int(x) for x in re.findall(r"(?m)^\s*-\s*\[[ xX]\]\s*#(\d+)", b.get("body") or "")}
-    return out
-
-def batch_map(issues):
-    """member number -> its batch issue (the newest batch that lists it)."""
-    out = {}
-    for b in sorted((i for i in issues if is_batch(i)), key=lambda i: i["number"]):
-        for n in members(b) - {b["number"]}: out[n] = b
-    return out
+import batch_lists as BL      # #5068: the pure batch readers live in batch_lists.py (the tree check reads them too, without importing the runner)
+is_batch, is_polish, members, batch_map = BL.is_batch, BL.is_polish, BL.members, BL.batch_map
 
 def batch_safe(b):
     return b is not None and b["state"] == "OPEN" and bool({"ready-for-agent", "in-progress"} & set(b["labels"]))

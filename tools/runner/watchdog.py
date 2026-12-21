@@ -2747,8 +2747,21 @@ def blockers_tick():
         f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
         return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
-    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
-            alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+                alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    if r is not None: tree_pass(c, log)
+
+def tree_pass(c, log):
+    """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
+    board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
+    import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
+    def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
+        rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state")
+        s = (out or "").strip().upper()
+        return s if rc == 0 and s in ("OPEN", "CLOSED") else "MISSING" if rc != 0 and ("404" in (out or "") or "Not Found" in (out or "")) else None
+    now = time.time()
+    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
+    except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():

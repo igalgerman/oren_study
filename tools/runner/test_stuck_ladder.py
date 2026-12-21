@@ -14,8 +14,8 @@ BAD = []
 def check(name, cond, extra=""):
     if not cond: BAD.append(f"{name}{': ' + str(extra) if extra else ''}")
 
-OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels")}
-def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "labels": {}, "roles": [], **kw}
+OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels", "tree")}
+def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "labels": {}, "roles": [], "tree": {}, **kw}
 def worker(now, **kw): return {"issue": 5068, "tab": "owner-task-5068", "status": "idle", "idle_s": now - T0, "state": "running", "where": "local", "open_items": True, "labels": ["owner-worker"], **kw}
 
 # one stuck item per rule, as a function of the pass time (an item with a known `since` keeps it; the others start at their first pass)
@@ -29,6 +29,7 @@ FAKE = {
     "chain": lambda now: base(chains=[{"root": 4666, "members": [4667, 4668], "startable": False, "labels": []}]),
     "card": lambda now: base(cards=[{"ref": "card-77", "key": "q77", "age_s": now - T0}]),
     "labels": lambda now: base(labels={"manual_no_card": [{"n": 4974, "since": T0}], "later_old": []}),
+    "tree": lambda now: base(tree={"faults": {"no-state": [{"n": 5076, "labels": ["pack"], "title": "a task"}]}}),
     "question": lambda now: base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": now - T0, "tail": "Done with the plan.\napprove running tools/runner/foo.py now?"}]),
 }
 assert set(FAKE) == set(S.LIMIT) == set(S.LADDER) == set(S.SOURCES), "every rule needs a fake item"

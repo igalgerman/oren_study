@@ -74,12 +74,25 @@ def pr_rows(W, gh, now, mem=None, terms=None):
                            "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other()})
     return rows
 
+def cards_now(now):
+    """The issue numbers with an open owner card or owner question (label_rules.open_cards), None when either list is unknown. The labels rule and the tree check read the same set."""
+    try:
+        import label_rules, owner_todo, parked
+        return label_rules.open_cards(owner_todo.open_snapshot(now), parked.owner_q_issues())
+    except Exception: return None
+
+def first_seen_since(runs):
+    """label_rules' {(n, label): epoch} from .runs/label_first_seen.json (label_state keeps it)."""
+    try: st = json.loads((Path(runs) / "label_first_seen.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in st.items()} if isinstance(st, dict) else {}
+
 def label_state(W, gh, now):
     """Area c's rule (label_rules.findings): `manual` with no open owner card, `later` over 7 days. The cards list unknown (to-do snapshot or owner questions unreadable) = no claim (None).
     The first time a label was seen is kept in .runs/label_first_seen.json (label_rules.first_seen). -> {manual_no_card: [{n}], later_old: [{n}]} or None."""
     try:
-        import label_rules, owner_todo, parked
-        cards = label_rules.open_cards(owner_todo.open_snapshot(now), parked.owner_q_issues())
+        import label_rules
+        cards = cards_now(now)
         if cards is None or not gh: return None
         p = W.R.RUNS / "label_first_seen.json"
         try: st = json.loads(p.read_text(encoding="utf-8"))
@@ -120,7 +133,8 @@ def sources(W, now, mem):
                 if tail is not None: roles.append({"name": role, "status": t.get("status"), "idle_s": t.get("idle_s", 0), "tail": tail, "addr": t.get("address") or role})
     prs = pr_rows(W, gh, now, mem, terms) if gh else []
     labels = label_state(W, gh, now)
-    return {"gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
+    import tree_check as TC
+    return {"tree": TC.load_state(R.RUNS, now), "gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
             "asked": W.asked_issues(qs) if qs is not None else None, "allowed": gv["lanes"], "waiting": "budget zero" if gv.get("budget_zero") else "governor stop" if gv.get("stop") or gv.get("limit_hit") else "",
             "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
             "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}
@@ -196,7 +210,39 @@ def acts(W, now):
         import msg
         r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f, R.CFG.get("stuck", {}).get("allow") or SL.DEFAULTS["allow"]))
         return r.get("rc") == 0, f"one message to {f['item']} ({'allow list: ' + f['action'] if f.get('action') else 'nothing approved'})"
-    return {"continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
+    def tree_fix(f):
+        """The automatic part of the tree rule: a closed / missing blocker number off its line (blocker_hygiene.clean, its live read of every number), a missing lane or model label (the filing rule's defaults), `needs-triage` on an issue with no state."""
+        import blocker_hygiene as BH, tree_check as TC
+        fix, fault = f.get("fix") or [], f.get("fault")
+        def read(n):
+            rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
+            try: return json.loads(out) if rc == 0 else None
+            except ValueError: return None
+        def say(n, t): R.gh("issue", "comment", str(n), "--body", "Runner (#5068 task tree): " + t)
+        if fault in ("blocker-closed", "blocker-missing"):
+            import tempfile
+            gone = {b for e in fix for b in e.get("blockers") or []} if fault == "blocker-missing" else set()
+            def read2(n): return {"state": "CLOSED", "body": "", "labels": []} if n in gone else read(n)      # a number a live read already found missing counts as gone
+            def write(n, body):
+                p = Path(tempfile.mkdtemp(prefix="tree-")) / "body.md"; p.write_text(body, encoding="utf-8", newline="\n")
+                return R.gh("issue", "edit", str(n), "--body-file", str(p))[0] == 0
+            done = BH.clean({e["n"]: e.get("blockers") or [] for e in fix}, read2, write, lambda n, t: say(n, t), W.log)
+            return bool(done), f"cleaned the 'Blocked by' line of {', '.join(f'#{n}' for n in done)}" if done else "nothing was cleaned (the live read says not closed, the issue is `blocked` (ticket_groom owns it), or the edit failed)"
+        add = {}
+        for e in fix:
+            if fault == "no-state": add[e["n"]] = [TC.TRIAGE]
+            elif fault == "ready-unpickable" and e.get("need"):
+                i = read(e["n"]) or {}
+                if "area:game" in BH.names(i) or "game" in BH.names(i): continue      # a game issue: core or pack is a judgement (the core limit), the line decides
+                import sys as _s; _s.path.insert(0, str(Path(__file__).resolve().parents[1])); import file as F
+                have = sorted(BH.names(i)); new = [x for x in F.with_defaults(have, re.findall(r"[\w./-]+\.\w+", i.get("body") or "")) if x not in have and (x in F.LANES or x.startswith("model:"))]
+                if new: add[e["n"]] = new
+        if not add: return None, "no safe automatic edit for these issues"
+        done = []
+        for n, labs in sorted(add.items())[:5]:
+            if R.gh("issue", "edit", str(n), "--add-label", ",".join(labs))[0] == 0: say(n, f"added {', '.join(labs)} (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong)."); done.append(n)
+        return bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"
+    return {"tree_fix": tree_fix, "continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 
 def note_on_item(W):
     """The one line ON the item: a comment on its issue / PR (gh write, at most 2 per item)."""
