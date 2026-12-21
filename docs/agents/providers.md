@@ -18,8 +18,7 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 ## The choice
 1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`:
 2. Needed grade = the tier (`tier:small`, `tier:standard`, `tier:strong` = 40, 60, 80; the old labels `model:haiku`, `model:sonnet`, `model:opus` mean the same three) plus the effort (`high` +5, `xhigh` +8).
-3. Of the models that can do the role now: the lowest grade that is enough. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first.
-   Steps 2 and 3 compare all providers only while Claude cannot start; else each side (Claude lanes, extra slot) picks its own model by them.
+3. Of the models that can do the role now: the lowest grade that is enough. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first. All providers are compared only while Claude cannot start; else the Claude lanes and the extra slot each pick from their own models.
 4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
 5. A retry that stepped up the ladder (`models.md`) keeps its higher model and effort as the need.
 

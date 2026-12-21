@@ -191,9 +191,10 @@ def sweep(R, now=None):
     alive = lanes.held(R.RUNS, R.pid_alive) if old else ()
     for n in old:
         if n in alive or R.FileLock(f"issue-{n}").held_by_other(): continue
-        if R.find_pr(n): end_extra(n, R.RUNS)
+        pr = R.find_pr(n)
+        if pr: end_extra(n, R.RUNS)
         else: give_back(R, n, now + SKIP_S)
-        R.log_line(f"{R.now()} #{n}: its extra run (another provider) is gone; the task is free again (#5098)")
+        R.log_line(f"{R.now()} #{n}: its extra run (another provider) is gone; " + (f"its PR {pr} goes on" if pr else "the task is free again") + " (#5098)")
 
 def _choose(R, refuse):
     """The pass choice for the extra slot. A task with an open PR is Claude's or codex_auto's; the reasons the real pass saved for its own picks stay."""
