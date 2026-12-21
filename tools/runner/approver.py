@@ -47,7 +47,7 @@ def merge_system_path(path):
     """Pure (#4806): True for a merge-system file (MERGE_SYSTEM) that is not also an owner path: the Opus approver decides it (kind 'merge-system')."""
     p = _p(path); return p.startswith(MERGE_SYSTEM) and not approval_path(p)
 
-KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
+KEEP_WORD_SAFE = ("oren2/tests/budget.", "tools/runner/d1_budget.json")       # #2781: the game tests' time budget (seconds per suite); #4921: the D1 rows-read budget per tick step: neither is money, the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
 
 def moved_path(path):
     """Pure (#3295): True for a path whose owner card moved to the Opus approver: a privacy-named file, FLOW.md or an owner area path (owner_areas.AREAS).
@@ -371,6 +371,24 @@ def carried_from(pr, head, comments, codes, same, trusted=lambda c: True):
         for m in RE_APPROVE.finditer(c.get("body") or ""):
             old = m[2]
             if m[1] != str(pr) or m[4] != code or old == head or approval_state(pr, old, comments, code, trusted) != "approved": continue
+            try: ok = bool(same(old, head))
+            except Exception: ok = False
+            if ok: return old
+    return ""
+
+def rejected_from(pr, head, comments, codes, same, trusted=lambda c: True):
+    """Pure (#4962): the older head H whose approver REJECT (one of `codes`) was an OWNER-ONLY one (severity.owner_only_reject: the owner decides, so no worker fix can change it)
+    and only main moved since H (same(H, head) is True: mechsync.only_main_moved, the PR's own diff is unchanged). The same diff gets the same answer: the new head is
+    rejected too, with no new Opus run (20 Dec: 5 of 18 approver runs re-judged an unchanged diff). '' when none: an APPROVE, a fixable REJECT (OWNER-ONLY: no, the worker's
+    new head is a new diff), another PR, an edited or untrusted comment, or same() False / raising. Never raises."""
+    import severity
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return ""
+    for code in codes or []:
+        c = approver_comment(code, comments, trusted)
+        if c is None: continue
+        for m in RE_APPROVE.finditer(c.get("body") or ""):
+            old = m[2]
+            if m[1] != str(pr) or m[4] != code or old == head or approval_state(pr, old, comments, code, trusted) != "rejected" or not severity.owner_only_reject(c.get("body") or ""): continue
             try: ok = bool(same(old, head))
             except Exception: ok = False
             if ok: return old

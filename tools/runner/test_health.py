@@ -329,7 +329,7 @@ assert H.flaky_text({"flaky": {"x": T0}}) == "Q6 flaky causes: 1 commit, cause n
 assert H.flaky_text({}) == ""
 pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
 H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
-H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
+H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down")) if u == "http://x/" else 200); assert st5["probes"][-1]["ok"] is False
 # G1 (#4766): one transient blip (timeout / reset) must not count as a down site: the probe retries once at once
 _calls = []
 def _blip(u):
@@ -338,6 +338,11 @@ def _blip(u):
     return 200
 st6 = {}; H.probe_site(st6, T0, "http://x/", _blip); assert st6["probes"][-1]["ok"] is True and len(_calls) == 2, "retry once after a failure"
 st7 = {}; H.probe_site(st7, T0, "http://x/", lambda u: 503); assert st7["probes"][-1]["ok"] is False, "a real outage still fails"
+# G1 (#4766, 2nd red): the probing PC's own network down (after sleep, wifi drop) is not a site outage: when the site fails AND the
+# control host (another provider) gives no answer at all, the probe is not counted; a control answer (any status) = network up, the failure counts
+st8 = {}; H.probe_site(st8, T0, "http://x/", lambda u: (_ for _ in ()).throw(OSError("no network"))); assert not st8.get("probes"), "local network down: not counted"
+assert not st8.get("site_hist") and st8["probe_at"] == T0, "nothing recorded; the next probe waits its 5 min"
+st9 = {}; H.probe_site(st9, T0, "http://x/", lambda u: 503 if u == H.CONTROL_URL else (_ for _ in ()).throw(OSError("x"))); assert st9["probes"][-1]["ok"] is False, "control answered: site down counts"
 for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
 assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
 
@@ -402,6 +407,12 @@ lkc = {"open": [{"number": 3, "labels": lab("owner-merge")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkc}) == (0.0, "g") and val("S3", {**base, "cache": lkc, "dirty_seen": {9: T0 - 90 * M}}) == (0.0, "g"), "owner label only on the issue"
 lkn = {"open": [{"number": 3, "labels": lab("P1")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkn})[1] == "r" and val("S3", {**base, "cache": lkn, "dirty_seen": {9: T0 - 90 * M}})[1] == "r", "no owner label anywhere: still counted"
+# #5028: a PR whose issue is STACKED (#3047) on a still-open blocker whose PR waits for the owner waits for the owner too: S2 skips it
+sk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/31", "labels": []}
+(Path(os.environ["RUNNER_RUNS"]) / "31").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "31" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [sk]}}) == (0.0, "g"), "stacked on an open owner-held blocker"
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}], "prs": [sk]}})[1] == "r", "blocker closed (merged): the stacked PR counts again"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"

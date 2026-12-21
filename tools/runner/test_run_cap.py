@@ -8,6 +8,7 @@ RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 time.sleep = lambda s_: None   # #4758: no real waits (this file took 186 s in CI, F7); nothing here needs a real pause
 import starts, run_cap, remote
+starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 
 HERE = Path(__file__).resolve().parent
 NOW = 1_800_000_000
@@ -590,9 +591,49 @@ for name_, text_ in (("worker", R4032.worker_prompt(5, "pack")), ("review", R403
     check("LIVE-PROOF" in text_ and "phone" in text_, f"#4032: the {name_} prompt names the live/phone proof rule")
 check("LIVE-PROOF" in R4032.worker_prompt(5, "pack", review_text="VERDICT: FIX x"), "#4032: so does a fix round's prompt")
 
-if fails:
-    print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
-print("ok: test_run_cap")
+# ---------- #4411: on_cap killed between the label write and the diagnosis: the next tick finishes it, never a silent hand-like hold
+class Killed(BaseException): pass                     # a process kill (the watchdog restarting itself), not an Exception on_cap catches
+class Dies(World):
+    def __init__(s): super().__init__(); s.die = True
+    def set_labels(s, n, add=(), remove=()):
+        super().set_labels(n, add, remove)
+        if s.die and "blocked" in add: s.die = False; raise Killed()
+K = Dies(); K.labels[4411] = {"in-progress", "manual"}
+for _ in range(6): starts.take(4411, "worker", runs=RUNS, lim=6)
+try: run_cap.on_cap(4411, "6 model starts", **K.kw()); check(False, "#4411 setup: the kill must stop on_cap")
+except Killed: pass
+check("blocked" in K.labels[4411] and not K.issues and not K.comments, "#4411 setup: the label landed, no diagnosis, no comment")
+check(run_cap.cap_hold(4411, RUNS), "#4411: a hold left by an interrupted cap is the cap's own hold, never a hand hold")
+got = run_cap.watchdog_tick([{"number": 4411, "labels": ["blocked", "manual"], "updatedAt": ""}], **K.kw(), lim=6)
+check(4411 in got, f"#4411: the next tick finishes the interrupted cap flow ({got})")
+check(len(K.issues) == 1 and "#4411" in K.issues[0][0], f"#4411: one diagnosis issue filed on the next tick ({K.issues})")
+check(len([c for c in K.comments if c[0] == 4411]) == 1, f"#4411: one runner comment on the task ({K.comments})")
+check(len(K.planner) == 1, "#4411: one planner run")
+d4411 = starts._read(4411, RUNS)
+check(d4411.get("stage") == "replanned" and not d4411.get("cap_pending") and d4411.get("diag") == 9001, f"#4411: the stage is saved ({d4411})")
+for t in range(2):                                    # finishing twice: nothing new
+    run_cap.watchdog_tick([{"number": 4411, "labels": ["blocked", "manual"], "updatedAt": ""}], **{**K.kw(), "now": NOW + 60 * (t + 1)}, lim=6)
+    run_cap.on_cap(4411, "6 model starts", **K.kw())
+check(len(K.issues) == 1 and len([c for c in K.comments if c[0] == 4411]) == 1 and len(K.planner) == 1, "#4411: finishing twice makes no second comment, diagnosis issue or planner run")
+# killed after the diagnosis issue was filed (before the stage was saved): the resume files no second one
+class DiesAfterFile(World):
+    def __init__(s): super().__init__(); s.die = True
+    def start_planner(s, diag, n, prompt):
+        if s.die: s.die = False; raise Killed()
+        return super().start_planner(diag, n, prompt)
+K2 = DiesAfterFile(); K2.labels[4412] = {"in-progress"}
+for _ in range(6): starts.take(4412, "worker", runs=RUNS, lim=6)
+try: run_cap.on_cap(4412, "6 model starts", **K2.kw())
+except Killed: pass
+check(len(K2.issues) == 1 and run_cap.cap_hold(4412, RUNS), "#4412 setup: diagnosis filed, then killed; still the cap's hold")
+run_cap.watchdog_tick([{"number": 4412, "labels": ["blocked", "manual"], "updatedAt": ""}], **K2.kw(), lim=6)
+run_cap.watchdog_tick([{"number": 4412, "labels": ["blocked", "manual"], "updatedAt": ""}], **K2.kw(), lim=6)
+check(len(K2.issues) == 1 and len(K2.planner) == 1 and len([c for c in K2.comments if c[0] == 4412]) == 1 and starts._read(4412, RUNS).get("stage") == "replanned",
+      f"#4411: a resume after the diagnosis was filed files no second issue ({K2.issues}, {K2.comments})")
+# an old state file without the pending key loads as before (no cap hold, nothing to finish)
+starts._write(4413, {"count": 1}, RUNS)
+check(not run_cap.cap_hold(4413, RUNS) and run_cap.watchdog_tick([{"number": 4413, "labels": ["manual", "blocked"], "updatedAt": ""}], **K.kw(), lim=6) == [],
+      "#4411: an old state without cap_pending: a plain hand hold, untouched")
 
 # 1b. a PR stacked on another unmerged PR waits for it without a start (#4032 Acceptance 1, "or for another PR")
 starts._write(4120, {"count": 2, "log": []}, RUNS)
@@ -601,3 +642,7 @@ before_ = starts.count(4120, RUNS)
 check("stacked on #4121" in R4032.stack_refusal([4120], state=lambda b: "OPEN", labels=lambda b: []), "#4032: a PR stacked on an open blocker waits")
 check(starts.count(4120, RUNS) == before_ and len(starts._read(4120, RUNS).get("log", [])) == 0, "#4032: the stacked wait takes no start and logs none")
 check(R4032.stack_refusal([4120], state=lambda b: "CLOSED", labels=lambda b: []) == "", "#4032: it is free once the blocker is merged")
+
+if fails:
+    print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
+print("ok: test_run_cap")

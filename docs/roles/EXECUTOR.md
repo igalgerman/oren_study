@@ -30,7 +30,7 @@ When a task is done or stuck, send ONE line back to whoever sent the task (the o
 `hc` is the herdr-core CLI (`hc.exe`); Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
-At a milestone (task done, owner decision, long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work.
+Once at turn end, not per decision: update `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the current request first.
 
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md; no usage analysis on your own, only the daily report line; deeper: governor issue, Sonnet.

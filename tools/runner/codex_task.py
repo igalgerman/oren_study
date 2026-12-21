@@ -51,6 +51,13 @@ def _inside(rel):
         raise Refused(f"a path outside the task folder: {rel}")
     return rel
 
+_rmtree = shutil.rmtree      # the tests make a delete that leaves files behind through this
+
+def clear_folder(task):
+    """#4158: delete the run folder before a hand-in; one that is still there refuses the run (old files would be copied back with the fix)."""
+    if Path(task).exists(): _rmtree(task, ignore_errors=True)
+    if Path(task).exists(): raise Refused(f"the run folder {task} could not be removed (files of the Codex user?): refused, nothing copied or pushed")
+
 def hand_in(src, task, files):
     """Copy the tracked files (never .git) into the new task folder -> manifest {path: sha256}. A path that leaves the folder is refused."""
     manifest = {}
@@ -184,18 +191,18 @@ def exec_argv(cfg, folder, model, effort, resume=None):
 
 def parse(out, err, rc, late):
     """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success."""
-    thread, final, errors, completed, failed = None, "", [], False, False
+    thread, final, errors, completed, failed, started = None, "", [], False, False, False
     for line in out.splitlines():
         try: e = json.loads(line)
         except ValueError: continue
         if not isinstance(e, dict): continue
         kind = e.get("type")
-        if kind == "thread.started": thread = e.get("thread_id")
+        if kind == "thread.started": thread, started = e.get("thread_id"), True
         elif kind == "turn.completed": completed = True
         elif kind == "turn.failed": failed = True; errors.append(json.dumps(e.get("error")))
         elif kind == "error": errors.append(str(e.get("message")))
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "agent_message": final = str(e["item"].get("text") or "")
-    res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final}
+    res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
     said = RESULT_RE.findall(final)
     if late: return {**res, "status": "failed", "why": "timed out"}
     if rc != 0 or failed or not completed:
@@ -265,7 +272,8 @@ def check_plan(mode, pct, at, now, lim):
     """pure -> '' when a run may start, else why not. A missing or old reading refuses (we cannot tell the week is under the limit)."""
     if pct is None: return "the Codex plan usage is unknown (no fresh reading): refused, run `usage` after using Codex"
     age = (now - at) / 60
-    if age > lim["max_age_min"]: return f"the Codex plan usage reading is {age:.0f} min old (limit {lim['max_age_min']} min): refused"
+    if age > lim["max_age_min"]: return (f"the Codex plan usage reading is {age:.0f} min old (limit {lim['max_age_min']} min): refused; "
+                                         "use Codex once (any small prompt), then `usage` shows a fresh reading (docs/agents/codex.md)")
     if mode == "run" and pct >= lim["start_pct"]: return f"the Codex plan week is at {pct:g}% (no new task from {lim['start_pct']}%): refused"
     if mode == "fix" and pct >= lim["max_pct"]: return f"the Codex plan week is at {pct:g}% (a task stops at {lim['max_pct']}%): fix refused"
     return ""
@@ -299,16 +307,23 @@ def note_round(env, n):
     f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
 
 def watch(env, cfg, n, run, lim):
-    """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct every process of the Codex user is ended
-    -> (run's result, stopping reading or None). The result of a stopped run is never used."""
-    box, stop = {}, []
+    """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
+    every process of the Codex user is ended -> (run's result, (status, why) of the stop or None). The result of a stopped run is never used.
+    One bad poll is no stop: a single failed read of the Codex user's files, or the first model call of the run not written yet."""
+    box, stop, bad = {}, [], 0
     t = threading.Thread(target=lambda: box.update(r=run()), daemon=True); t.start()
     while t.is_alive():
         t.join(lim["poll_s"])
-        if not t.is_alive(): break
-        pct, _ = env.plan(cfg)
-        if pct is not None and pct >= lim["max_pct"] and not stop:
-            stop.append(pct)
+        if not t.is_alive() or stop: continue
+        pct, at = env.plan(cfg)
+        age = (time.time() - at) / 60 if at else float("inf")      # no time = no fresh reading
+        bad = 0 if pct is not None and age <= lim["max_age_min"] else bad + 1
+        if pct is not None and pct >= lim["max_pct"]:
+            stop.append(("limit", f"stopped: the plan week reached {pct:g}% (a task stops at {lim['max_pct']}%)"))
+        elif bad >= 2:
+            what = "unknown (no reading)" if pct is None else f"{age:.0f} min old (limit {lim['max_age_min']} min)"
+            stop.append(("failed", f"stopped: the Codex plan usage reading is {what} on two polls in a row, so the {lim['max_pct']}% stop cannot work"))
+        if stop:
             with contextlib.suppress(Refused): L.kill_all(cfg, env.system)
     t.join()
     if "r" not in box: raise Refused("the Codex start failed unexpectedly")
@@ -506,7 +521,10 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     task, out_dir = old or Path(cfg["work"]) / "ws" / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"      # a resume works in the same folder path
     out_dir.mkdir(parents=True, exist_ok=True)
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
-    if task.exists(): shutil.rmtree(task, ignore_errors=True)
+    try: clear_folder(task)
+    except Refused:
+        if mode == "fix": note_round(env, n)      # #4158: a round, so the automatic fix stops after FIX_ROUNDS instead of retrying every pass
+        raise
     manifest = hand_in(wt, task, files)      # the updated branch files
     task.parent.mkdir(parents=True, exist_ok=True)
     _base_file(task).write_text(_sh(env.sh, ["git", "rev-parse", "HEAD"], wt).strip(), encoding="utf-8")      # #4669
@@ -520,25 +538,31 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         argv = exec_argv(cfg, task, model, effort, resume=resume)
         return watch(env, cfg, n, lambda: L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)),
                                                    L.system32("cmd.exe"), cwd=task, stdin=ask, timeout=minutes * 60), lim)      # #4149: the Codex user's own Python is first on PATH
-    session, stopped_at = "new session", None
+    session, stopped, kept = "new session", None, ""
     if thread:
         session = "resumed session"
-        (rc, out, err, late), stopped_at = go(thread)
+        (rc, out, err, late), stopped = go(thread)
         res = parse(out, err, rc, late)
-        if stopped_at is None and res["status"] == "failed" and res["why"].startswith("codex exit"):      # the session is gone or cannot resume: say so, start a new one
-            session = "new session (resume failed)"
-            env.say(f"Codex #{n}: the session {thread} could not be resumed: starting a new session")
-            shutil.rmtree(task, ignore_errors=True)
-            manifest = hand_in(wt, task, files); made = set(generated(wt, manifest))
-            thread = None
+        # #4158: only a session that never started (no thread.started) is gone; one that started and then crashed is a failed run, not run twice
+        if stopped is None and res["status"] == "failed" and res["why"].startswith("codex exit") and not res["started"]:
+            try: clear_folder(task)
+            except Refused as e:
+                kept = str(e)
+                env.say(f"Codex #{n}: the session {thread} could not be resumed and its folder stays: no new session")
+            else:
+                manifest = hand_in(wt, task, files); made = set(generated(wt, manifest))
+                session = "new session (resume failed)"
+                env.say(f"Codex #{n}: the session {thread} could not be resumed: starting a new session")
+                thread = None
     if not thread:
-        (rc, out, err, late), stopped_at = go(None)
+        (rc, out, err, late), stopped = go(None)
         res = parse(out, err, rc, late)
     env.say(f"Codex #{n}: {session}")
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
-    if stopped_at is not None:      # #4152: at max_pct a run in progress is stopped; whatever it wrote is not used and nothing is pushed
-        res = {**res, "status": "limit", "why": f"stopped: the plan week reached {stopped_at:g}% (a task stops at {lim['max_pct']}%)"}
+    if stopped is not None:      # #4152/#4160: at max_pct, or with no fresh reading, a run in progress is stopped; whatever it wrote is not used, nothing is pushed
+        res = {**res, "status": stopped[0], "why": stopped[1]}
+    if kept: res = {**res, "status": "failed", "why": kept}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]

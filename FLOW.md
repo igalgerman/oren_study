@@ -45,7 +45,7 @@ Test level (#618): before the VERDICT line the reviewer writes a line `TEST: T0|
 A missing (or unknown) TEST line counts as `T2` (`tools/runner/tester.py parse_level`).
 
 ## If you are a TESTER (cloud session `test-<n>`, #618)
-Runs after a review PASS and **before merge**, for T2+ only (T0 and, #2481, T1 go straight to merge). Changes no files. Plays the changed flows in a real browser on the PR's Cloudflare Pages preview `https://pr-<pr>.oren-game.pages.dev` (desktop 1366x768 + phone 390x844; T3 with two browsers), runs the regression tour `node oren2/ci/tour.js <url>`, and does the fit check (one main action per screen, same controls, no conflict with an open PR). ONE PR comment, last line `TEST: PASS` or `TEST: FAIL <repro steps>`; FAIL goes back to the worker like a RED review (FIX loop, #303); no TEST line in 90 min -> `blocked` + `needs-orchestrator`. A T2+ head never merges untested. #1624: a reviewed PR waiting for its tester (resume step `merge`) takes no plan lane (`select(tester=...)`; governor stop and start limit still apply). The preview has its own D1 + KV, never the live save or log (#1682). Models, preview, tour, fit check and auto-resume details: `docs/agents/flow-runner.md` ('Tester details').
+Moved to the skill `flow-tester` (.claude/skills/flow-tester/SKILL.md): read it when this applies.
 
 ## Inspector noise (#2356)
 - Executor and orchestrator send the inspector only `NEEDS OWNER:` / `NEEDS YOU:` (an answer to its ask is `NEEDS YOU:`), max 3 lines + a report path; status/FYI: `journal_events.py note <source> <text>` (#3357). Over 5 untagged a day: ONE alarm to the orchestrator (`inspector_notes.py`, nightly).
@@ -95,19 +95,18 @@ Runner internals (only when you work on them; read `docs/agents/flow-runner.md` 
 Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers; revert: use /undo: [flow-health](docs/agents/flow-health.md). No owner step.
 
 ## Owner scripts and owner steps (#1667, #3972)
-Agents run owner scripts themselves (`tools/runner/script_gate.py`) wherever the hard stops allow; what stays his is ONE ready command, never manual steps. A merged PR that leaves a step only he can do needs a line `OWNER-ACTION: <step>` or the label `owner-action`. Details: `docs/agents/owner-apply.md`.
+Moved to the skill `flow-upkeep` (.claude/skills/flow-upkeep/SKILL.md): read it when this applies.
 
 Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
 
 ## Owner asks ledger (#2602)
-Each owner chat message is split into items, each ONE line in the private ledger (`tools/runner/ask_ledger.py`, file `ask_ledger.json` in the private folder, never GitHub): the owner's words, the issue number or the answer given, the status. The inspector runs `python3 tools/runner/ask_ledger.py add "<message>"` at the start of its turn and closes every item with `file <id> <issue>` or `answer <id> <text>`; `list` shows the queue (a repeated ask is `REPEAT`, keeps its first date and is listed first). An item with no issue or answer after 10 min raises ONE alarm to the orchestrator (watchdog `ask_ledger_tick`, every loop; ids and counts only). Before ending a reply the inspector prints `python3 tools/runner/ask_ledger.py check` (`asks: asked N, answered or filed N`); a mismatch exits 1 and the Stop hook `.claude/hooks/ask_gate.py` blocks the inspector's reply (other roles never; fails open on error). Test: `tools/runner/test_ask_ledger.py`.
+Moved to the skill `flow-inspector` (.claude/skills/flow-inspector/SKILL.md): read it when this applies.
 
 ## Backlog upkeep (#3293)
-- The watchdog runs `tools/runner/backlog_upkeep.py` once a day (07:00, no model): needs-triage > 1 h goes to the inbox; an open issue is closed with a comment only on evidence (a PR merged > 24 h ago with `Fixes #n`, or an exact duplicate title), never an owner-order / owner-decision / ready-for-human / in-progress / core / game issue; ready work below 2 per lane goes to the orchestrator as a note; one `BACKLOG UPKEEP:` line in watchdog.log; no run for 26 h = alarm `BACKLOG-UPKEEP-IDLE`. State: `upkeep_*` keys in `nightly.state.json`. Test: `tools/runner/test_backlog_upkeep.py`. AI groomer: #4345.
+Moved to the skill `flow-upkeep` (.claude/skills/flow-upkeep/SKILL.md): read it when this applies.
 
 ## State files (#2488)
-- A change of a state file format (anything under `.runs`, e.g. `gh_limited.json`) must keep reading the old format: add the old shape as a fixture in `tools/runner/testdata/state/<name>` and keep its case in `tools/runner/test_state_formats.py` green. A new state file needs a fixture and a case there, or the test fails with its name (#2304).
-- Before every push the push guard (`GIT_PUSH`) runs `tools/pre_push_rules.py` when the diff touches `tools/` (#2027): the repo-rule tests a PR's own CI fails most (new state file without a fixture, `no_window` lint, infra/game split, utf8run, projects, watchdog guard). A failure names the test; fix it before the push, not after a red CI run.
+Moved to the skill `flow-upkeep` (.claude/skills/flow-upkeep/SKILL.md): read it when this applies.
 
 ## After a watchdog change deploys (#2970)
 - The orchestrator confirms one `sweep:` line in `watchdog.log` after the deploy (a fix once passed its tests but never fired live, #558); none = file an issue.

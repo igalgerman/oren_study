@@ -235,7 +235,7 @@ def auto_carry(pr, head, qcs, git, main_ref):
 
 def harmless_path(path):
     """Pure (#4719): True for a file whose change keeps the owner's yes: a test file or a doc, and NOT a path of the approval rules, a gate file, settings, hooks, workflows,
-    CLAUDE.md / FLOW.md, a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
+    CLAUDE.md / FLOW.md, any .md under tools/ (an agent prompt, #4731), a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
     import approver
     p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
     if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
@@ -695,6 +695,7 @@ def rejection_reason(pr, head, issues):
     try:
         import json, runner as R, approver
         code = R._approver_code(pr, head, [int(n) for n in issues or []])
+        if not code and (old := R._approver_rcarry_of(pr, head, [int(n) for n in issues or []])): code = R._approver_code(pr, old, [int(n) for n in issues or []])      # #4962: a carried REJECT: the reason is the older head's
         if not code: return ""
         cs = json.loads(R.gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
@@ -799,7 +800,38 @@ def open_card(pr, head, open_qs=None):
     if qs is None: return None
     return any(mark_of(q.get("text")) == (pr, head) or mark_of(q.get("en")) == (pr, head) for q in qs if isinstance(q, dict))
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None):
+FINAL_FIELDS = "headRefOid,isDraft,mergeable,statusCheckRollup,comments,commits,files"
+
+def not_final(pj, head, carried=""):
+    """Pure (#4864): '' when PR `pj` (`gh pr view --json FINAL_FIELDS`) is final for a merge card on `head`, else the plain reason: the head moved, a draft,
+    a conflict with main, a check not green (red, pending or none), the head's last verdict is no PASS / PASS-NOTES (a FIX after the PASS), a TEST: FAIL
+    on the head, or no TEST: PASS where the review level needs the tester. `carried` = the head's PASS line from the review log (only main merged in, #2943)."""
+    import runner as R, merge_rules, tester
+    if not isinstance(pj, dict) or not pj.get("headRefOid"): return "the PR could not be read"
+    if pj["headRefOid"] != head: return f"PR head moved to {pj['headRefOid'][:7]}"
+    if pj.get("isDraft"): return "PR is a draft"
+    if (pj.get("mergeable") or "").upper() == "CONFLICTING": return "PR conflicts with main"
+    if not merge_rules.rollup_green(pj.get("statusCheckRollup")): return "CI is not all green on this head (red, pending or none)"
+    info = R.pr_resume_info(pj)
+    v = info.get("verdict") or carried
+    if not verdict_passes(v): return f"the head's last verdict is not PASS ({(v or 'none')[:60]!r}): a fix is pending"
+    if tester.parse_result(info.get("test"))[0] == "fail": return "TEST: FAIL on this head"
+    level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in pj.get("files") or []))
+    if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": return "no TEST: PASS yet for a review level that needs the tester"
+    return ""
+
+def _final(pr, head):
+    """#4864: one live read of the PR -> not_final ('' = final), None when unreadable (no card now, the next pass asks again). Never raises."""
+    try:
+        import json, runner as R
+        rc, out = R.gh("pr", "view", str(pr), "--json", FINAL_FIELDS)
+        pj = json.loads(out) if rc == 0 and (out or "").strip() else None
+        if not isinstance(pj, dict): return None
+        return not_final(pj, head, log_verdict(pr, head))
+    except Exception: return None
+FINAL = _final          # tests swap in a fake (#4864)
+
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None, working=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
     #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
@@ -812,9 +844,9 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
-        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered)
+        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered, working)
 
-def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None, answered=None):
+def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None, answered=None, working=None):
     import owner_q as OQ
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
@@ -829,6 +861,8 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         a = (answered or (lambda: answered_head(pr, head, issues)))()
         if a is None: return None
         if a: return ""
+        w = (working or (lambda: approver_working(pr, head, issues) if post is None else False))()      # #4963: the cards were retired as 'rerouted to the Opus approver' (retire_stale) and the approver still works on / has approved this head: a new card would be retired again by the next owner_q pass and posted again by the next sweep (35 posts for one head on 20 Dec)
+        if w: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not re-posted: the Opus approver works on this head, its earlier cards were retired (#4963)"); return ""
     mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
     known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
@@ -842,6 +876,10 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         _read_ok(pr, head)
         why_text = area
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
+    if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
+        fin = FINAL(pr, head)
+        if fin is None: return None
+        if fin: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: not final: {fin}"); return ""
     text = question(pr, head, title, verdict, repo, why_text, plain=plain)
     if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
     r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")

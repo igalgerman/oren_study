@@ -44,7 +44,7 @@ Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effo
 
 ## Size rule
 
-An estimate above ~500 changed lines, or a batch of 8+ items, is split before it gets a model. A bigger model does not rescue a too-big task.
+An estimate above ~200 changed lines, or a batch of 8+ items, is split before it gets a model, at plan or filing time (#4340): into parts of at most ~200 changed lines each, in order, part k with `Blocked by: #<part k-1>`, the Acceptance points dealt out in their order (`python3 tools/runner/split_plan.py plan --title T --est N --point ... [--file]`; if a later part is refused it prints the numbers already filed). A task that cannot be split says why in one line on the issue: `Cannot split: <why>`. A bigger model does not rescue a too-big task. Why 200: first-pass rate by PR size was 72% under 50 lines, 57% for 50-150, 56% for 150-300, 41% for 300-600, 0 of 3 above 600. Measure after 14 days: `python3 tools/runner/split_plan.py measure` (first-pass by size: a first review PASS, PASS-NOTES or PURPLE; share of PRs above 200).
 
 ## Fable
 
@@ -52,9 +52,9 @@ Only the owner chooses Fable, and only for a task he names. A session never pick
 
 ## Helpers and reviewers
 
-Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker.
+Helpers (sub-agents): a worker MAY start its own helpers for independent read-only work (search, screenshots, a content check), Haiku or Sonnet, never more expensive than the worker, at most 2 at a time, only when it saves real time. Writing code stays with the worker. Control roles (orchestrator, inspector, inbox, executor): a read-only look-up or summary sub-agent (find a file, read a log, summarise a thread) is Haiku 5.5 (#4909).
 
-Reviewers: always Opus, medium; high for the Opus-high rows (tricky bug, security/save/sync, kid game UI), that is `effort:high` issues. Today `runner.floors()` also reviews every `model:opus` issue on high; making that `effort:high` only is a code step of #4788. A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus. Floors live in `runner.floors()` (#714).
+Reviewers: always Opus, medium by default (#4339); high only for a Tier R file (or the `no-automerge` / `owner-merge` label) and the `core`, `money` and `security` labels; never below medium. The rule lives in ONE place, `config.toml` `[review_effort]` (`review_effort.py`); the runner log and the review log row name the effort and why. `tiered = false`, or the quality guard (fix verdicts down more than 5 points over 50 reviews, or escapes up), brings back the previous rule (the issue's effort: `effort:high` -> high, via `runner.floors()`, #714). A failed review or test climbs the ladder (#716), and work where the owner named Opus stays on Opus.
 
 Check: the nightly `MODELS:` line (#3068) counts, per model and effort, issues that needed more (UNDER) or less (OVER) than they got; 3+ hits in a week names the row to change, and the inbox changes it.
 
