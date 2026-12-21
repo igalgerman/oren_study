@@ -1522,3 +1522,15 @@ try:
 finally:
     OQ.post_app = _pa4973; OQ._save(_st4973)
 print("ok owner_q #4973 flush_answers matches keys by marker")
+
+# ---- #4745 fix round 4: inside a watchdog tick (answers_tick, the retire pass) a failed gate read never sleeps (backoff 5+15 s, reset waits up to 300 s) and is tried once ----
+_rw4745, _gr4745 = ghcache.reset_wait, OQ._gate_read
+slept4745, reads4745 = [], []
+ghcache.reset_wait = lambda now=None: 100
+OQ._gate_read = lambda n, secs: (reads4745.append(n), (None, None))[1]
+try:
+    with R.tick_mode(30): ics, qcs = OQ.gate_read(5, sleep=slept4745.append)
+    assert ics is None and slept4745 == [] and reads4745 == [5], f"a tick waits for nothing and reads once (slept {slept4745}, reads {reads4745})"
+    OQ.gate_read(5, backoff=(1,), sleep=slept4745.append); assert slept4745, "outside a tick it still waits (#908, #911)"
+finally: ghcache.reset_wait, OQ._gate_read = _rw4745, _gr4745
+print("ok owner_q #4745 gate_read does not sleep inside a watchdog tick")
