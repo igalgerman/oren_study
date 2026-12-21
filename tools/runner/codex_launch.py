@@ -155,7 +155,30 @@ def checks(cfg, system):
     rc, so, se, late = launch(cfg, system, subprocess.list2cmdline(argv), cfg["codex"], cwd=work / "ws", timeout=CHECK_S)
     out.append(("sandbox writes in its folder", bool(not late and system.exists(probe)), f"rc={rc} late={late} {(se or so).strip()[-300:]}"))
     system.remove(probe)
+    out += [sandbox_on(cfg, system), install_rules(cfg, system)]
     return out
+
+def install_rules(cfg, system):
+    """#5061 -> (name, ok, detail): the hard-stop rules (codex_task.RULES) in the Codex user's own ~/.codex/rules, written again before every run and
+    compared. There, not in the task folder: a task cannot write outside its folder, so it cannot change them."""
+    import codex_task
+    src = Path(cfg["work"]) / "ws" / "hardstops.rules"
+    src.parent.mkdir(parents=True, exist_ok=True); src.write_bytes(codex_task.RULES.encode())
+    d = r"%USERPROFILE%\.codex\rules"
+    rc, so, se, late = launch(cfg, system, cmd_line(f'(if not exist "{d}" mkdir "{d}")& copy /y "{src}" "{d}\\hardstops.rules" >nul && fc /b "{src}" "{d}\\hardstops.rules" >nul'), system32("cmd.exe"), timeout=CHECK_S)
+    return "the hard stops are denied by its rules", rc == 0 and not late, f"rc={rc} late={late}"
+
+def sandbox_on(cfg, system):
+    """#5061 -> (name, ok, detail): does a real `codex exec` start with the Windows sandbox selected? Without it the run is silently read-only (0.177.4).
+    Free: the start runs in an empty CODEX_HOME (no login, so no model call) and Codex's own sandbox log says what it selected."""
+    import codex_task
+    home = Path(cfg["work"]) / "ws" / "sbx"
+    launch(cfg, system, cmd_line(f'if not exist "{home}" mkdir "{home}"'), system32("cmd.exe"), timeout=CHECK_S)
+    line = subprocess.list2cmdline(codex_task.exec_argv(cfg, home, "none", "low"))
+    launch(cfg, system, cmd_line(f'set "CODEX_HOME={home}"&& {line}'), system32("cmd.exe"), cwd=Path(cfg["work"]) / "ws", stdin="ok", timeout=CHECK_S)
+    _, so, _, late = launch(cfg, system, cmd_line(f'findstr /s /c:"sandbox selection" "{home}\\.sandbox\\*.log"'), system32("cmd.exe"), timeout=CHECK_S)
+    last = so.strip().splitlines()[-1].rsplit(":", 1)[-1].strip() if so.strip() else "no log line"
+    return "a run starts with its sandbox on", not late and last == SANDBOX, f"selection: {last}"
 
 # ---------------------------------------------------------------- the real Windows
 class System:
