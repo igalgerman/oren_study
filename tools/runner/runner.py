@@ -1109,6 +1109,8 @@ def _approver_reject_carried(pr, head, issues, cs=None, log=None):
 def _approver_ok(pr, head, d):
     """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this
     head by the approver run this runner started: its one-time code). No started run, a cut file list or an owner reason -> False (the owner decides).
+    #4988: 'cut' = GitHub lists fewer files than the PR changed because it has more than 3000 (-> False); a file count that differs from
+    changed_files below that, or any failed gh read, is a FAILED read (-> None, retried), never 'cut' (_approver_files_read).
     #4983: None (falsy: still no merge) when a GitHub read of a started run failed (file list or comments): merge_block then says 'cannot read', so the
     merge gap retries the head on its next pass instead of a 'PR has label owner-merge' refusal (PR #4972 waited an hour on one failed read)."""
     import approver
