@@ -91,4 +91,53 @@ _m = hook("gh pr merge 5").stderr
 assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
 _m = hook("echo $(gh pr merge 5)")
 assert _m.returncode == 2 and "BLOCKED" in _m.stderr
+# #5076: a step that only writes text naming refused steps passes. Text for the shell, an interpreter or a later run is still read.
+# The first stop (#5065): one python heredoc that writes docs (rebuilt from its report; the exact text was not saved).
+DOCS_PY = """cd /x && python3 - <<'EOF'
+from pathlib import Path
+import re
+p = Path("docs/agents/codex.md")
+s = p.read_text(encoding="utf-8")
+s = re.sub("old", "new", s)
+p.write_text(s + "A push to main is refused.\\nNever `gh pr merge`.\\n", encoding="utf-8")
+Path("docs/agents/providers.md").write_text('''Before the push: merge main.
+git push origin main is blocked.
+''')
+EOF"""
+# The second stop (#3985): commit, push to a claude/ branch and a draft PR whose body is a heredoc, next to a python3 call.
+PR_STEP = """git commit -m x && python3 tools/name_guard.py origin/main..HEAD && git push -u origin claude/x && gh pr create --draft --base main --head claude/x --title t --body "$(cat <<'EOF'
+Before the push: merge main. Never `gh pr merge`.
+EOF
+)\""""
+DOCS = [
+    DOCS_PY, PR_STEP,
+    "python3 tools/x.py && cat > docs/notes.md <<'EOF'\nbefore the push: merge main\n`gh pr merge` is refused\nEOF\ngit add docs/notes.md",
+    "cat <<'EOF' >> docs/notes.md\ngit push origin main\nEOF",
+    "gh pr create --head claude/x --body-file - <<'EOF'\nrun python3 before the push to main\nEOF",
+]
+bad = [c for c in DOCS if G.check(c, branch=lane)]; assert not bad, ("#5076 should allow", [(c, G.check(c, branch=lane)) for c in bad])
+PY = "python3 - <<'EOF'\n%s\nEOF"
+STILL = [
+    PY % "import subprocess\nsubprocess.run('git push origin main', shell=True)",
+    PY % "import os\nos.system('git push origin main')",
+    PY % "from os import system\nsystem('git push origin main')",
+    PY % "import pathlib\npathlib.os.system('git push origin main')",
+    PY % "__import__('os').system('git push origin main')",
+    PY % "exec('git push origin main')",
+    "python3 - <<EOF\nprint('$(git push origin main)')\nEOF",                                      # an unquoted heredoc is read by the shell
+    PY % "open('x.sh','w').write('git push origin main')" + "\nbash x.sh",                          # written, then run in the same step
+    "cat > x.sh <<'EOF'\ngit push origin main\nEOF\nbash x.sh",
+    "cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md",
+    "cat <<'EOF' | bash\ngit push origin main\nEOF",
+    "cat <<'EOF' > x.md | bash\ngit push origin main\nEOF",
+    "cat <<'EOF' | python3\nimport os\nos.system('git push origin main')\nEOF",
+    "python3 -c \"$(cat <<'EOF'\nimport os; os.system('git push origin main')\nEOF\n)\"",
+    "bash -c \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+    "gh pr comment 5 --body \"$(cat <<'EOF'\nx\nEOF\n)\"; git push origin main",
+    "gh pr comment 5 --body \"$(cat <<'EOF'\nx\nEOF\ngit push origin main\n)\"",
+    "git -c alias.x='!sh' x -m \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+]
+bad = [c for c in STILL if not G.check(c, branch=lane)]; assert not bad, ("#5076 should still block", bad)
+# a real inline script while on a protected branch still stops
+assert G.check(PY % "import subprocess\nsubprocess.run(['git', 'push'])  # push main", branch=mainb)
 print("ok guard #800")
