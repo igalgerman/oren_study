@@ -43,7 +43,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### FLOW
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
-| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
+| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
@@ -85,7 +85,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
-| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
+| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
 | S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human` | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 

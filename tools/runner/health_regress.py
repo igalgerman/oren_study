@@ -8,7 +8,7 @@ H10 step change: change point = the best two-level fit of the last 12 h; a step 
 consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
 suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
 at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
-ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. Revert: use /undo."""
+ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step on a GREEN metric files nothing and reopens nothing (#4037, #1879). A drift or a step is never an owner alarm. Revert: use /undo."""
 import statistics, sys, time
 from pathlib import Path
 
@@ -261,7 +261,17 @@ def make_filer(gh, repo):
         return HA.file_express(id, title, body, gh, repo, key="Health regression: ", labels=labels)
     return filer
 
-def _body(id, kind, m, cause=None, step=None, match=None):
+EVIDENCE_ROWS, BODY_MAX = 48, 5600                                     # #4898: < 6000 with room for the Acceptance block file_express adds on create
+
+def _num(x):
+    return f"{x:.6g}" if isinstance(x, (int, float)) else str(x if x is not None else "")
+
+def evidence_rows(rows, id, k=EVIDENCE_ROWS):
+    """#4898: this metric's last k hourly rollup rows, newest first, as table lines '| hour | p50 | max | n |' (numbers only, no play data)."""
+    mine = sorted((r for r in rows or [] if r.get("id") == id and isinstance(r.get("hour"), (int, float))), key=lambda r: r["hour"], reverse=True)[:k]
+    return [f"| {time.strftime('%Y-%m-%d %H:%M', time.gmtime(r['hour']))} | {_num(r.get('p50'))} | {_num(r.get('max'))} | {_num(r.get('n'))} |" for r in mine]
+
+def _body(id, kind, m, cause=None, step=None, match=None, rows=None):
     lab = (H.SPECS.get(id) or {}).get("label", "")
     lines = [f"System health (#1068): metric {id} ({lab}) moved the wrong way ({kind}). Current value {m.get('v')}, colour {m.get('c')}. Numbers only, no play data."]
     if step:
@@ -272,8 +282,13 @@ def _body(id, kind, m, cause=None, step=None, match=None):
         elif sus: lines.append("no single suspect; relevant infra PRs in the window, none blamed: " + ", ".join(f"#{p['number']}" for p in sus) + ".")
         else: lines.append("No relevant infra PR in the window." + (" Other infra PRs there: " + ", ".join(f"#{p['number']}" for p in mt.get("others") or []) + "." if mt.get("others") else ""))
     if cause: lines.append(f"Likely cause: {cause}.")
-    lines.append("Find the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).")
-    return "\n".join(lines)
+    tbl = evidence_rows(rows, id)
+    tail = "Find the cause and fix it once, or say it is expected. Evidence: the table above (more detail: .runs/health on the PC)."
+    def text(t):
+        ev = ["", "Evidence (hourly, UTC), newest first:", "", "| hour | p50 | max | n |", "|---|---|---|---|", *t, ""] if t else [""]
+        return "\n".join(lines + ev + [tail])
+    while tbl and len(text(tbl)) >= BODY_MAX: tbl = tbl[:-1]           # cut the oldest rows first
+    return text(tbl)
 
 # ---------- the hourly run ----------
 def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False):
@@ -294,11 +309,11 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
     def file(id, kind, m, cause=None, step=None, match=None):
         if id in NO_ISSUE: return
         if m.get("c") == "r" and id in acts: return             # the ladder acts on it
-        if kind == "drift" and m.get("c") == "g": return       # #4037: no filing or reopening for drift on a green metric
+        if m.get("c") == "g": return                            # #4037, #1879: no filing or reopening for a drift or a step on a green metric
         if now - filed_ts.get(id, 0) < PER_METRIC_S or len(rg["issues"]) >= NEW_PER_DAY or filer is None: return
         express = m.get("c") == "r"
         lab = (H.SPECS.get(id) or {}).get("label", "")
-        how, n = filer(id, f"Health regression: {id} {lab} ({kind})"[:100], _body(id, kind, m, cause, step, match), express)
+        how, n = filer(id, f"Health regression: {id} {lab} ({kind})"[:100], _body(id, kind, m, cause, step, match, rows), express)
         if how == "wait": return                               # #4037: a closed issue inside its metric window: not filed, the next hour looks again
         filed_ts[id] = int(now); out["filed"].append(id)
         if how in ("created", "reopened"): rg["issues"].append(int(now))

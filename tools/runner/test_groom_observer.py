@@ -7,6 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import groom as G, groom_review as GR, groom_ladder as GL, hygiene_log as HL, groom_fake as K
 from groom_fake import NOW, issue, FakeGH, line, merged_pr
+G.CHECKED_MIN = 0                                   # #4715: these tests run with the gate open (the gate is tested in test_groom.py)
 
 fails = []
 def check(name, ok, extra=""):

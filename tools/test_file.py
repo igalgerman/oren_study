@@ -3,6 +3,7 @@ import json, os, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"
+os.environ["HYGIENE_MEASURED"] = "off"   # #4916 has its own test (test_task_hygiene.py); this one is about UTF-8
 import file as F
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'runner'))
 

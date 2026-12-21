@@ -1,5 +1,6 @@
 """#2472: why did a runner start / a fix round happen? A cause code on every `start` event and on every fix event of .runs/stats.jsonl,
 and the daily CAUSES line of the night report (top causes of starts and fix events, share of fix events with a cause). Pure, read-only."""
+import re
 FIX_EVENTS = ("review_fix", "precheck_fix", "test_fail", "resolve", "fix_done")
 _AFTER = {"review_fix": "review_fix", "fix_done": "review_fix", "resolve": "review_fix", "precheck_fix": "review_fix", "test_fail": "review_fix",
           "parked": "limit_park", "blocked": "blocked", "red_escalated": "blocked", "waiting": "retry", "retry": "retry", "merged": "already_merged", "deployed": "already_merged"}
@@ -23,7 +24,7 @@ def sent_cause(verdict, main_red=()):
     main_red = the names of the checks failing on main at that time."""
     v = verdict or ""
     if "CI check failed:" in v:
-        bad = {x.strip() for x in v.split("CI check failed:", 1)[1].splitlines()[0].split(",") if x.strip()}
+        bad = {x.strip() for x in (v.split("CI check failed:", 1)[1].splitlines() or [""])[0].split(",") if x.strip()}
         return "main_red" if bad and bad <= set(main_red or ()) else "own_ci"
     return "conflict" if "conflict" in v.lower() else "reviewer"
 
@@ -41,14 +42,41 @@ def skip_split(events):
         if e.get("event") == "review_skip": out[e.get("cause") if e.get("cause") in out else "same-head"] += 1
     return out
 
-def sent_text(fixes, total, split, skips=None):
+ESCAPE_BASE = 10.7    # #4958: % of merges followed within 24 h by more work on the same issue, 9-15 Dec 2026 (48 of 448; token re-measure of 20 Dec, #4358)
+ESCAPE_EVENTS = ("start", "review_fix", "resolve")
+
+def escapes(events, since, until, reverts=(), hours=24):
+    """Pure (#4958): the escape proxy. A merged issue (stat `merged`, ts in [since, until)) is an ESCAPE when, within `hours` after the merge, the same issue
+    gets a new `start`, `review_fix` or `resolve` event, or a revert commit names it (`reverts` = [{"ts", "subject"}] of commits on main; a subject that starts
+    with Revert and holds #<issue> counts, a PR number only matches when it equals the issue number). -> {"count", "total", "rate" (% or None), "prs" (issues)}."""
+    ev = [e for e in events if isinstance(e, dict) and "issue" in e]
+    rv = [(c.get("ts", 0), {int(x) for x in re.findall(r"#(\d+)", c.get("subject") or "")}) for c in reverts or () if (c.get("subject") or "").startswith("Revert")]
+    merges = [e for e in ev if e.get("event") == "merged" and since <= e.get("ts", 0) < until]
+    bad = []
+    for m in merges:
+        lo, hi, n = m["ts"], m["ts"] + hours * 3600, m["issue"]
+        if any(e.get("issue") == n and e.get("event") in ESCAPE_EVENTS and lo < e.get("ts", 0) <= hi for e in ev) or \
+           any(lo < t <= hi and n in nums for t, nums in rv): bad.append(n)
+    return {"count": len(bad), "total": len(merges), "rate": round(100 * len(bad) / len(merges), 1) if merges else None, "prs": bad}
+
+def escape_text(esc):
+    """Pure (#4958): the report clause for escapes(): the 7-day rate next to the baseline, and the plain rule line when the rate is above it."""
+    if not esc or esc.get("rate") is None: return "escapes (merge followed by more work on it within 24 h, 7 d): no merges to count"
+    s = f"escapes 7 d: {esc['count']} of {esc['total']} merges ({esc['rate']}%), baseline 9-15 Dec {ESCAPE_BASE}%"
+    return s + ("; no further review cut while the escape rate is above the baseline" if esc["rate"] > ESCAPE_BASE else "")
+
+def sent_text(fixes, total, split, skips=None, esc=None):
     """Pure (#2526): 'sent back 115 of 286 (main red N, own CI N, reviewer points N, conflict N)'.
-    #4444: with `skips` (skip_split) the skipped reviews follow, and the report says plainly that escapes (a bug on main after a review PASS) are not measured."""
+    #4444: with `skips` (skip_split) the skipped reviews follow; #4958: with `esc` (escapes()) the 7-day escape rate follows next to the send-back rate."""
     s = f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
     if skips is not None:
-        s += (f"; reviews skipped {sum(skips.values())} (same head {skips.get('same-head', 0)}, main merge {skips.get('main-merge', 0)})"
-              "; escapes after a PASS: not measured (no link from a bug on main to the PR that merged before it)")
+        s += f"; reviews skipped {sum(skips.values())} (same head {skips.get('same-head', 0)}, main merge {skips.get('main-merge', 0)})"
+    if esc is not None: s += "; " + escape_text(esc)
     return s
+
+def escapes_now(events, now, reverts=()):
+    """Pure (#4958): the 7-day escapes() for the reports: merges from 7 d to 24 h ago (younger ones have not had their 24 h yet)."""
+    return escapes(events, now - 7 * 86400, now - 86400, reverts)
 
 TAGS = (("spec_miss", ("acceptance", "not implemented", "spec miss", "not done")), ("test_missing", ("no test", "test missing", "untested", "without a test", "missing test")),
         ("loose_regex", ("regex", "too loose", "too broad")), ("style_rule", ("claude.md", "nikud", "flow.md", "simplicity", "style rule")))
@@ -57,7 +85,7 @@ def point_tags(verdict):
     """Pure (#2582): short reason tags of a reviewer FIX verdict (keyword match): spec_miss | test_missing | loose_regex | style_rule | other.
     A CI-failure or empty verdict gives [] (those have their own `sent` cause)."""
     v = (verdict or "")
-    v = (v.split("VERDICT: FIX", 1)[1].splitlines()[0] if "VERDICT: FIX" in v else v).lower()   # only the FIX points, not the review boilerplate
+    v = ((v.split("VERDICT: FIX", 1)[1].splitlines() or [""])[0] if "VERDICT: FIX" in v else v).lower()   # only the FIX points, not the review boilerplate
     if not v.strip() or "ci check failed:" in v: return []
     return [t for t, kws in TAGS if any(k in v for k in kws)] or ["other"]
 

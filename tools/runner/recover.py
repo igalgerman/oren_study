@@ -19,12 +19,12 @@ FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 
              "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
-                "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~600 lines or a batch of 8+ items first. "
+                "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~200 lines (tools/runner/split_plan.py, #4340) or a batch of 8+ items first. "
                 "Every issue gets exactly one project tag, a label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game), and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one sub-project label sub:<slug> from that table; file.py picks both from the paths and title, pass --area and --sub to set them and fix a wrong one. On EVERY new task also check whether a new project or sub-project is needed (owner standing rule, 13 Dec): if so, propose it to the owner as an owner question (python3 tools/file.py question ... --keep judgment) and give the issue the closest existing one meanwhile. Never create a project, a sub-project or an area: or sub: label on your own: only after his OK. Every issue body you write or triage also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to the owner; write it exactly with that start; never the kid's name). "
                 "Run the mattpocock-skills:triage steps on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
                 "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
 TRIAGE_STEPS = ("Run the mattpocock-skills:triage steps on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
-                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines.")
+                "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), one area: tag label and, where that project has sub-projects, one sub: label (#3957, docs/agents/triage-labels.md; if a new project or sub-project is needed, propose it to the owner, never create it yourself), one body line שם בעברית: <short Hebrew title in plain words>, 'Blocked by: #n' lines. A reversible choice you take by rule: record it for the weekly owner round with `python tools/runner/owner_todo.py notice --issue <n> --text '<one Hebrew line>'` (#4074).")
 ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes). "
               "Review PRs with the mp-code-review skill (the project skill, .claude/skills/mp-code-review); group small ready issues with the batch skill (.claude/skills/batch).")
 ORCH_PROMPT += FREE_RULE
@@ -35,6 +35,12 @@ INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
 PACKET_LINE = "First run `python tools/runner/state_packet.py` (the shared state packet: lanes, ready issues, merge rate) and look up only what it lacks (#4451)."
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
+# #4810: the start pack. Before a control role starts, recover writes its handoff, a fresh state packet and the live state into ONE file, so the
+# first turn reads that file once instead of running handoff.py show, state_packet.py and startup.py state (and their follow-ups). A file, not the
+# prompt text itself: the session starts through claude.CMD (cmd.exe: 8191-character line, no newlines, quotes and % are parsed).
+START_PACK_LINE = ("It is already done for you: your handoff, a fresh state packet and the live state are in ONE file, {pack} (start pack, #4810). "
+                   "Read that file once; do not run handoff.py show, state_packet.py or startup.py state at the start.")
+INSPECTOR_SHOW = "Run `python tools/runner/handoff.py show inspector` first, then read"
 
 # ---------- pure logic (test_recover.py) ----------
 def ensure_handoff(path, template):
@@ -88,12 +94,36 @@ def rc_name(role, now=None):
     import israel_time
     return f"{RC_PREFIX}{role}-{israel_time.now_il(now).strftime('%d%m-%H%M')}"
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, role_env=False):
+def start_pack_text(role, handoff_text, packet_line, live_state, stamp=""):
+    """#4810 pure: the start pack file of a control role: its handoff (handoff.py show), the state packet line and the live state (startup.py state)."""
+    return (f"# Start pack of the {role}" + (f" (written {stamp})" if stamp else "") + "\n"
+            "Written by recover.py just before this session started (#4810). It replaces handoff.py show, state_packet.py and startup.py state at the start.\n\n"
+            f"## HANDOFF (handoff.py show {role})\n{(handoff_text or '').strip()}\n\n"
+            f"## STATE PACKET (state_packet.py)\n{(packet_line or '').strip()}\n\n"
+            f"## LIVE STATE (startup.py state)\n{(live_state or '').strip()}\n")
+
+def start_prompt(role, hpy, role_prompt, mc, pack=None):
+    """#4810 pure: the start prompt of a control role. The handoff line stays first (usage_entities.classify and prompt_role name the role by it).
+    pack = the start pack path: one file to read; None = the old prompt (run handoff.py show, state_packet.py, startup.py state)."""
+    tail = f" The repo is {mc}: run its repo-relative paths from there." if role == "inspector" else ""
+    if pack:
+        p = role_prompt.replace(INSPECTOR_SHOW, "Read") if role == "inspector" else role_prompt
+        return HANDOFF_LINE.format(role=role, handoff=hpy) + " " + START_PACK_LINE.format(pack=pack) + " " + p + tail
+    return HANDOFF_LINE.format(role=role, handoff=hpy) + " " + PACKET_LINE + " " + role_prompt + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + tail
+
+# #4841: lean launch. MCP servers a control role (its own turns and its sub-agents) never called in the 30 days to 20 Dec 2026 (measured from
+# its transcripts) are denied at launch (--disallowedTools, server level): their tools leave the session's tool list. A server it used even once stays.
+UNUSED_MCP = {"orchestrator": ("claude-artifacts", "claude_ai_Sw-factory_MCP", "plugin_playwright_playwright"),
+              "inbox": ("claude-artifacts", "claude_ai_Cloudflare_Developer_Platform", "claude_ai_Slack", "claude_ai_Sw-factory_MCP", "plugin_playwright_playwright"),
+              "inspector": ("claude_ai_Cloudflare_Developer_Platform", "claude_ai_Sw-factory_MCP", "plugin_playwright_playwright"),
+              "executor": ("claude-artifacts", "claude_ai_Sw-factory_MCP")}
+
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, role_env=False, pack=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
-    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
+    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md). pack = the start pack path (#4810), None = the old prompt."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
-    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + PACKET_LINE + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
+    hl = lambda r, p: start_prompt(r, hpy, p, mc, pack)
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
@@ -102,11 +132,13 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
         if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
-        if role == "executor":     # #1482: its sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md)
-            guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
-            st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
+        # #1482: the executor's sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md).
+        # #4841: the other control roles get only its Fable check (--fable-only): Fable only on the owner's Fable order (#4803).
+        guard = f'"{python}" "{Path(mc) / "tools" / "runner" / "executor_guard.py"}"' + ("" if role == "executor" else " --fable-only")
+        st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", rc_name(role), *rest]
+        dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -399,6 +431,34 @@ def spaces(R):
     try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
     except Exception: return {}
 
+def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
+    """#4810: write .runs/roles/<role>-start.md just before the role starts: the handoff (handoff.show), a freshly written state packet (the watchdog
+    saves it here, not the role) and startup.py state. -> its path (posix text), or None when the handoff cannot be read or the file not written
+    (then the start prompt is the old one). show/packet/live/stamp: test seams. A packet or live-state failure only leaves that part 'unknown'."""
+    import handoff
+    try: hand = (show or (lambda r: handoff.show(r, dict(runs=R.RUNS, template=handoff.template_path(mc)))))(role)
+    except Exception: return None
+    def _packet():
+        import state_packet as SP
+        SP.write(SP.collect(R.RUNS), path=Path(R.RUNS) / "state_packet.json"); return SP.stamp_line(SP.read(path=Path(R.RUNS) / "state_packet.json"))
+    def _live():
+        import startup, ghcache
+        with ghcache.cli_mode(): return startup.live_state(runs=R.RUNS)
+    try: pk = (packet or _packet)()
+    except Exception as e: pk = "state packet: unknown (run python tools/runner/state_packet.py if you need it)"; handoff._log(R.RUNS, f"start pack {role}: state packet unknown ({e!r})")
+    try: ls = (live or _live)()
+    except Exception as e: ls = "unknown (run python tools/runner/startup.py state if you need it)"; handoff._log(R.RUNS, f"start pack {role}: live state unknown ({e!r})")
+    try:
+        if stamp is None:
+            import israel_time; stamp = israel_time.now_il().strftime("%Y-%m-%d %H:%M") + " Israel time"
+    except Exception: stamp = ""
+    p = handoff.live_path(role, R.RUNS).with_name(f"{role}-start.md")
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(start_pack_text(role, hand, pk, ls, stamp), encoding="utf-8", newline="\n")
+    except OSError: return None
+    return p.resolve().as_posix()
+
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
@@ -410,9 +470,10 @@ def start_control(R, name, space_id=None):
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
+    pack = write_start_pack(R, name, mc) if name in CONTROL else None      # #4810: one file with the handoff, packet and live state; None = the old prompt
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True)
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True, pack=pack)
     if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))
         if changed:                                   # #1128: a role's model never changes silently
@@ -483,6 +544,14 @@ def subagent_reason(role, screen="", check=None):
     if any(re.search(p, screen or "", re.I) for p in SUBAGENT_PATTERNS) or (callable(check) and check()):
         return f"{role} has a sub-agent running, restart waits until it ends"
     return ""
+
+def transcript_subagent_check(role, sessions, root, cwd, now, known, classify):
+    """#3999: -> callable for subagent_reason: True when the role's transcript has a sub-agent file changed in the last 5 min (the signal the auto tick has). Reads at call time."""
+    def check():
+        import handoff
+        tp = handoff.find_transcript(role, sessions, root, cwd, now, known, classify)
+        return bool(tp) and handoff.recent_subagent(tp, now)
+    return check
 
 def busy_reason(role, status, queue_text="", screen="", patterns=None):
     """#923: why a control session must not be refreshed now, else ''. Pure."""
@@ -614,6 +683,11 @@ def refresh(role, d):
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
     mid = bool(d.get("mid_turn"))      # #1654: a never-idle role (handoff_never_idle_roles): its HANDOFF NOW was sent at d["sent_at"]; 'working' does not hold it, 'blocked' still does
+    live = Path(d["live_file"])
+    before = live.stat().st_mtime if live.exists() else None
+    ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
+    import handoff as _H      # #4810: the watchdog's restart of an IDLE skip-save role whose handoff is fresh: no HANDOFF NOW, no save turn, no wait (the busy rules below still hold)
+    skip = bool(d.get("skip_save")) and not pend and not mid and _H.save_skippable(before, d["now"](), ot, float(d.get("skip_save_min", _H.SKIP_SAVE_MIN)))
     if pend:      # #4204: resumed: the role is writing its handoff (working is expected); only 'blocked' still holds it
         why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
     elif mid:
@@ -624,12 +698,9 @@ def refresh(role, d):
         why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
     why = subagent_reason(role, screen, d.get("subagent")) or why      # #3961: forced, mid-turn or not: a running sub-agent always holds the restart (retried next tick, so it happens by itself after the sub-agent ends)
     if why: return 4, f"refresh {role}: busy ({why})"
-    live = Path(d["live_file"])
-    before = live.stat().st_mtime if live.exists() else None
     sent_at = d.get("sent_at") if mid else None
     if pend: before, sent_at = pend.get("before"), pend.get("sent_at")      # #4204: what the first call saw, so the wait goes on where it was
-    ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
-    fresh = (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
+    fresh = skip or (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
     saved_before = pend["saved_before"] if pend else saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
     if fresh: sent_at = None
@@ -691,7 +762,7 @@ def refresh(role, d):
     rc = d["start"](role)
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
-    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
+    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip else "")
     d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
@@ -701,9 +772,10 @@ def refresh(role, d):
     # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1, nowait=False):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1, nowait=False, skip_save=False):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
-    #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
+    #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'.
+    #4810 skip_save: the watchdog's restart of a role in handoff_skip_save_roles whose handoff is fresh: no HANDOFF NOW (the manual refresh never passes it)."""
     import handoff
     mid_turn = bool(mid_turn) and sent_at is not None and (bool(hard) or role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",))))      # #2098 hard: over the hard cap any role
     def find(r):
@@ -719,7 +791,19 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
+        skip_save=bool(skip_save) and role in handoff.skip_save_roles(R.CFG), skip_save_min=handoff.skip_save_min(R.CFG),      # #4810
+        subagent=_role_subagent(R, role),      # #3999: a manual refresh sees the transcript signal too
         outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old)))      # #3572
+
+def _role_subagent(R, role):
+    """#3999: the transcript sub-agent check of a control role for refresh_role (same lookup as the watchdog's handoff tick)."""
+    import usage_entities as UE
+    try: sessions = json.loads((Path(R.RUNS) / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    def check():
+        mc = R.CFG.get("main_checkout", str(R.ROOT))
+        return transcript_subagent_check(role, sessions, UE.projects_root(), control_argv(role, mc, "", model_dir=None)[0], time.time(), UE.known_prompts(), UE.classify)()
+    return check
 
 def _outgoing(R, role, t):
     """#3572: the session a handover replaces: id and Remote Control title from control_sessions.json (recorded at its start); the title in a

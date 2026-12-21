@@ -74,6 +74,14 @@ def _check_text(label, s, names):
     low = s.lower()
     if any(n in low for n in names): raise Refused(f"{label}: holds a private name")
 
+def private_names():
+    """#3862 the private names the writer refuses (public: other modules check a value the same way, they do not reach into the helpers above)."""
+    return _names()
+
+def check_text(label, s, names=None):
+    """#3862 the writer's own text check, public: raises Refused when `s` is too long, looks like a credential or personal data, or holds a private name (`names` None = the current list)."""
+    _check_text(label, s, private_names() if names is None else names)
+
 def _ident(label, v, names, required=False):
     if v is None or v == "":
         if required: raise Refused(f"{label} is required")

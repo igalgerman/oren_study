@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3344 One send command between roles: `python3 tools/runner/msg.py send <to> <KIND> <text> [--re <id>] [--from <role>]`.
-KIND = ASK, ANSWER, TASK, RESULT, ALARM. The text goes through runner.hc and starts with the header `[from>to KIND id]` (a reply: `[from>to KIND id re=<id>]`),
+KIND = ASK, ANSWER, TASK, RESULT, ALARM. The text goes through runner.hc and starts with the header `[from>to KIND id YYYY-MM-DD HH:MM IL]` (a reply: `[from>to KIND id re=<id> YYYY-MM-DD HH:MM IL]`; the Israel time, #4825),
 so the receiver tells an agent's text from the owner's typing (the owner-ask recorder of #3310 skips a head that starts with `[`).
 - Journal (journal_events, source `messages`, event `msg_sent`): from, to, kind, id, re, rc. Never the text.
 - An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
@@ -33,8 +33,22 @@ def shared_runs(here):
     except Exception: return Path(here) / ".runs"
 
 def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or shared_runs(HERE))
+# #4909 (4788 A): another role does not open an ASK/TASK/ALARM with the inspector unless it waits on the owner (or is P0); status/FYI is a journal note, a task goes to its owning role.
+NOT_TO_INSPECTOR = ("orchestrator", "executor", "inbox")
+INSPECTOR_OK = OWNER_WAIT + ("P0",)
+def inspector_refused(frm, to, kind, text):
+    """-> hint text when this send should go to the owning role / the journal instead of the inspector, else ''."""
+    if to != "inspector" or frm not in NOT_TO_INSPECTOR or str(kind).upper() not in ("ASK", "TASK", "ALARM"): return ""
+    if str(text).lstrip().upper().startswith(INSPECTOR_OK): return ""
+    return ("msg.py: refused (#4909): the inspector gets only NEEDS OWNER / NEEDS YOU / P0 items. Status or FYI: python3 tools/runner/journal_events.py note <role> <text>; "
+            "a task: send it to the role that owns it (orchestrator, executor, inbox).")
 def new_id(): return "m" + secrets.token_hex(3)
-def header(frm, to, kind, mid, re=None): return f"[{frm}>{to} {kind} {mid}" + (f" re={re}" if re else "") + "]"
+def header(frm, to, kind, mid, re=None, now=None):
+    """#4825: the header ends with the Israel time `YYYY-MM-DD HH:MM IL` (israel_time.fmt), so the receiver needs no israel_time.py call; it counts as a fresh reading for that turn."""
+    try:
+        sys.path.insert(0, str(HERE)); import israel_time; stamp = f" {israel_time.fmt(now)} IL"
+    except Exception: stamp = ""
+    return f"[{frm}>{to} {kind} {mid}" + (f" re={re}" if re else "") + stamp + "]"
 
 def load(runs=None):
     try: d = json.loads((_runs(runs) / STATE).read_text(encoding="utf-8"))
@@ -54,7 +68,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None):
     kind = str(kind).upper()
     if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
     now = time.time() if now is None else now
-    mid = new_id(); head = header(frm, to, kind, mid, re); out = {"id": mid, "header": head}
+    mid = new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
     rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]; out["rc"] = rc
     try:
@@ -139,6 +153,8 @@ def main(argv):
         opts[rest[i]] = rest[i + 1]; i += 2
     if not opts["--from"].strip():      # #3344: no sender = no way to alarm it; OREN_ROLE is set at role start (recover.control_argv)
         print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
+    why = inspector_refused(opts["--from"], to, kind, text)
+    if why: print(why, file=sys.stderr); return 2
     r = send(opts["--from"], to, kind, text, re=opts["--re"])
     print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else ""))
     if r.get("closed"): print(f"closed the open ask {r['closed'][0]}")      # #4679

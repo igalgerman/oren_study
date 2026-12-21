@@ -30,6 +30,12 @@ class Fake:
         return M.IO(read=lambda: s.read, find_open=lambda: s.open, file=file, close=close, log=s.logs.append, comment=comment, reopen=reopen)
     def go(s, mins): return M.tick(T0 + mins * MIN, s.io(), s.state)
 
+# #4723: a long post-deploy job (pregen) is no CI gate: gates green + pregen running = green; a failed gate is still red
+PREGEN = {"name": "pregen", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/6"}
+assert M.classify({"sha": "x", "runs": GREEN["runs"] + [PREGEN]})[0] == "green"
+assert M.classify({"sha": "x", "runs": RED["runs"] + [PREGEN]})[0] == "red"
+assert M.classify({"sha": "x", "runs": [PREGEN]})[0] == "pending"
+assert M.classify({"sha": "x", "runs": GREEN["runs"] + [dict(PREGEN, status="completed", conclusion="failure")]})[0] == "green"
 # classify: failure/timed_out = red (names + first failing run link); all done = green; anything else = unknown
 assert M.classify(RED)[0] == "red" and M.classify(RED)[1] == ["tests", "tools"] and M.classify(RED)[2] == "https://x/run/1"
 assert M.classify(GREEN) == ("green", [], "https://x/run/9")

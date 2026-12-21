@@ -39,17 +39,28 @@ def merges_per_hour(events, now):
     n = sum(1 for t in merged_events(events).values() if now - WINDOW_H * H < t <= now)
     return n / WINDOW_H
 
-def cycle_time(events, issues, k, now=None):
-    """median start -> merge seconds of the last LAST_N merged issues of kind k (core / pack); None without data."""
-    rows = []
+def _cycle_rows(events, issues, now=None):
+    """{kind: [(merged_at, start -> merge seconds)]} of the merged issues. #4587: the start lanes are indexed in ONE walk of the events
+    (it was one walk per merged issue: 12-43 s per topics_tick on the PC, holding the GIL the other watchdog steps need)."""
+    lanes = {}
+    for e in events:
+        if e["event"] == "start": lanes.setdefault((e["issue"], e["ts"]), e.get("lane"))     # the first start event at that time, as before
+    rows = {}
     for p in stats.compute(events, now)["issues"]:
         if "merge" not in p: continue
-        lane = next((e.get("lane") for e in events if e["issue"] == p["issue"] and e["event"] == "start" and e["ts"] == p["start"]), None)
+        lane = lanes.get((p["issue"], p["start"]))
         kk = lane if lane in ("core", "pack") else (kind(issues[p["issue"]]) if p["issue"] in issues else "pack")
-        if kk == k: rows.append((p["merged_at"], p["merge"]))
+        rows.setdefault(kk, []).append((p["merged_at"], p["merge"]))
+    return rows
+
+def _median_cycle(rows):
     xs = sorted(m for _, m in sorted(rows)[-LAST_N:])
     if not xs: return None
     return (xs[len(xs) // 2] + xs[(len(xs) - 1) // 2]) / 2
+
+def cycle_time(events, issues, k, now=None):
+    """median start -> merge seconds of the last LAST_N merged issues of kind k (core / pack); None without data."""
+    return _median_cycle(_cycle_rows(events, issues, now).get(k, []))
 
 def blockers(i):
     return [int(n) for m in _BLOCK.findall(i.get("body") or "") for n in re.findall(r"#(\d+)", m)]
@@ -66,7 +77,8 @@ def chain(n, issues):
 def speed(issues, events, now=None):
     """#949: the measured speed once (merges per hour + cycle per kind), so a table of many ETAs does not recompute it per issue."""
     now = time.time() if now is None else now
-    return {"per_hour": merges_per_hour(events, now), "cycle": {k: cycle_time(events, issues, k, now) for k in ("core", "pack")}}
+    rows = _cycle_rows(events, issues, now)      # #4587: one pass for both kinds
+    return {"per_hour": merges_per_hour(events, now), "cycle": {k: _median_cycle(rows.get(k, [])) for k in ("core", "pack")}}
 
 def allowed_lanes(runs=None):
     """#4357: the lanes the governor allows now = `allowed` of the last tick line in .runs/governor.log; None when nothing is logged."""

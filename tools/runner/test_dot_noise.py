@@ -82,7 +82,7 @@ br, sent, flags, log, clk = bridge(); posted = []
 br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
 br.state["rt"] = {"tokens": 0.0, "t": clk[0], "queue": [["inspector", "late post", "h1", "", clk[0] - 90]], "last": {}}
 clk[0] += 0.0; br.flush()
-check("flush: old waiting post alarms the inspector", any("SLACK QUEUE ALARM" in t for r, t in sent))
+check("flush: old waiting post alarm is held for the inspector's dot digest (#5038)", not any("SLACK QUEUE ALARM" in t for r, t in sent) and any("SLACK QUEUE ALARM" in t for t in br.noise.st["alarm_hold"]["items"]))
 clk[0] += 5; br.flush(); check("the waiting post is sent once a token exists (never dropped)", "late post" in posted)
 
 # 9 status posts expect no ROY ACK

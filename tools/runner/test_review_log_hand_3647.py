@@ -55,7 +55,7 @@ def st(n, t, cwd, **k): calls.append(k); return {"ok": True, "url": "https://cla
 pv = lambda pr: {"number": pr, "headRefName": "lane/7", "body": "Fixes #7", "headRefOid": HEAD, "labels": [{"name": "model:opus"}]}
 try:
     out = R.cloud_job(7, "review", pr=70, start=st, pr_view=pv)
-    assert out.startswith("started") and calls == [{"model": "opus", "effort": "high"}], (out, calls)
+    assert out.startswith("started") and calls == [{"model": "opus", "effort": "medium"}], (out, calls)      # #4806: model:opus alone reviews on medium
     assert H.pending(d) and H.pending(d)[0]["head"] == HEAD and H.pending(d)[0]["how"] == "hand"
     assert H.settle(70, [cm("VERDICT: PASS", H.iso(None, plus=60))], head_now=HEAD, runs=d) == 1 and RL.opus_pass(70, HEAD, d)
 finally: R.RUNS = R_runs
@@ -78,5 +78,23 @@ try:
     pr["comments"] = [cm("VERDICT: PASS", H.iso(None, plus=120))]
     W.review_gap_tick(now=1e10, ts=[], launch=launch, seen_path=d / "seen.json")
     assert verdicts(d) == [(11, HEAD, "opus", "medium", "pass", "review")], verdicts(d)
+finally: W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read = sv; W.R.RUNS = w_runs
+# 6. #4720: the verdict is logged FIRST, from a small read of only the PRs with a pending start, even when the big PR-list read times out
+d = fresh(); w_runs = W.R.RUNS; W.R.RUNS = d
+H.note(12, HEAD, 9, "opus", "medium", "hand", since="2026-12-12T10:00:00Z", runs=d)
+H.note(13, HEAD, 9, "opus", "medium", "hand", since="2026-12-12T10:00:00Z", runs=d)
+reads = []
+def fake_gh(*a, **k):
+    reads.append(a)
+    if a[:2] == ("pr", "view") and a[2] == "12": return 0, json.dumps({"headRefOid": HEAD, "comments": [cm("VERDICT: PASS", "2026-12-12T10:30:00Z")]})
+    return 1, ""
+def boom(fields): raise RuntimeError("read timed out")
+sv = W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read
+W.R.gh = fake_gh; W.alarm = lambda *a, **k: None; W.windows = lambda: []; W.locked_issues = lambda: set(); W._pl_read = boom
+try:
+    try: W.review_gap_tick(now=1e10, ts=[], launch=launch, seen_path=d / "seen.json")
+    except RuntimeError: pass
+    assert verdicts(d) == [(12, HEAD, "opus", "medium", "pass", "review")], verdicts(d)
+    assert {a[2] for a in reads if a[:2] == ("pr", "view")} == {"12", "13"}, "reads only the PRs with a pending start"
 finally: W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read = sv; W.R.RUNS = w_runs
 print("ok #3647 hand / gap / late cloud review verdicts are logged")

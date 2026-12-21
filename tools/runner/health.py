@@ -21,6 +21,7 @@ RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
 RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the site (Cloudflare); any answer = this PC is online
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
@@ -481,8 +482,17 @@ def _owner_waiting(ca, p):
         import mergegap
         n = mergegap.conflicts.issue_of(p)
         il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
-        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p))
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p)) or _stacked_owner(ca, n)
     except Exception: return False
+
+def _stacked_owner(ca, n):
+    """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    if not n: return False
+    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    open_ = {i.get("number") for i in ca.get("open") or []}
+    return isinstance(st, dict) and any(int(b) in open_ for b in st)
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
@@ -650,15 +660,22 @@ def flaky_line_now(runs=None):
 
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
-    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""
+    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). A failure is counted only when
+    CONTROL_URL answers (#4766: this PC offline is not a site outage). -> the probes, or None when not due or not counted."""
     if now - st.get("probe_at", 0) < PROBE_EVERY_S: return None
     st["probe_at"] = now
     row = {"t": now}
-    try:
-        res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
-        ok = status == 200
-        if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
-    except Exception: ok = False
+    ok = False
+    for _try in (1, 2):   # #4766: one transient blip (timeout, reset) is retried at once, so it does not turn G1 red
+        try:
+            res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
+            ok = status == 200
+            if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
+        except Exception: ok = False
+        if ok: break
+    if not ok:   # #4766: no answer from the control host either = the probing PC is offline (sleep, wifi drop), not the site: not counted
+        try: http(CONTROL_URL)
+        except Exception: return None
     row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
     st["site_hist"] = ((st.get("site_hist") or []) + [{"t": now, "ok": ok, **{k: row[k] for k in ("ttfb", "ms") if k in row}}])[-12:]
@@ -718,7 +735,7 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
+_FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -769,11 +786,19 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        _dh = []
+        def day_held():      # #4870: governor.json read + day_limit_held once for F1 and C2
+            if not _dh:
+                import ready_hold
+                _dh.append(ready_hold.day_limit_held(_json(runs / "governor.json"), busy))
+            return _dh[0]
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
         if sp is not None: rdy = set(sp["startable"])
+        if rdy and free:
+            if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -794,8 +819,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            import ready_hold
-            if (sp is None or sp["startable"]) and ready_hold.day_limit_held(_json(runs / "governor.json"), busy): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            if (sp is None or sp["startable"]) and day_held(): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
             elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle

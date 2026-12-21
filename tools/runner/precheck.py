@@ -30,12 +30,12 @@ def tests_pending(pr):
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
 
-def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
-    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines))
+    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info))
     if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
-    fails = check(pr, issue, max_lines)
+    fails = check(pr, issue, max_lines, info)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
 def failed_names(pr):
@@ -66,7 +66,7 @@ HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive\b|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish
+STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section

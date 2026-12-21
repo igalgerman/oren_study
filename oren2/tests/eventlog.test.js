@@ -35,7 +35,7 @@ function fakeD1() {
     const w0 = D1.log.length;
     const r = await post({ fam, sid: 'abcd1234', tz: -120, ev }); const j = await r.json();
     ok('log: a batch is stored', r.status === 200 && j.ok && j.n === ev.length, JSON.stringify(j));
-    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s)).length === 1, String(R.length));
+    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s)).length === 1 /* #4886 the hourly prune slot claim is not the batch's write */, String(R.length));
     ok('log: only a short hash of the family id is kept', R[0].fam.length === 6 && !JSON.stringify(R).includes(fam));
     const st = JSON.parse(R[0].ev); ok('log: nested objects dropped, long strings cut', st[10].nest === undefined && st[10].long.length <= 160 && st[10].msg === 'boom', JSON.stringify(st[10]).slice(0, 120));
     const w1 = D1.log.length; await post({ fam, sid: 'abcd1234', tz: -120, ev: [{ i: 13, t: t0 + 16000, k: 'tap', s: 'sPlay', tg: '.key' }] });
@@ -134,6 +134,14 @@ function fakeD1() {
     ok('#641 raw: every event carries its session id', p1.ev[0].sid === 'sessa000' && p2.ev[0].sid === 'sessb000', JSON.stringify(p2.ev[0]));
     const one = await raw(Q + '&n=5000');
     ok('#641 raw: one page of up to 5000, only events inside from..to', one.ev.length === 6 && !one.next, JSON.stringify(one.ev.map(e => e.i)));
+    // #4886 since=<row id>: only rows that arrived after that row (the hourly game-health tick reads only what is new); top = the newest row id read
+    { const s0 = await raw(Q + '&n=5000&since=0'), maxId = D1.db.prepare('SELECT MAX(id) m FROM evlog').get().m;
+      ok('#4886 raw since=0: every event of the window and top = the newest row id read', s0.ev.length === 6 && s0.top === maxId && one.top === undefined, JSON.stringify({ top: s0.top, maxId, n: s0.ev.length }));
+      D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('f', 'sessd000', day + 8000, 0, 1, JSON.stringify([E(7, 'tap')]));
+      const s1 = await raw(Q + '&n=5000&since=' + s0.top), s2 = await raw(Q + '&n=5000&since=' + (s0.top + 1));
+      ok('#4886 raw since=top: only the row that arrived later; nothing new = no events, top stays', s1.ev.map(e => e.i).join() === '7' && s1.top === s0.top + 1 && s2.ev.length === 0 && s2.top === s0.top + 1, JSON.stringify({ s1, s2 }));
+      ok('#4886 raw: a bad since is refused', (await raw(Q + '&since=x')).status === 400);
+      D1.db.prepare("DELETE FROM evlog WHERE sid='sessd000'").run(); }
     ok('#641 raw filters: sid and kind', (await raw(Q + '&sid=sessb000')).ev.map(e => e.i).join() === '4,5,6' && (await raw(Q + '&k=ss')).ev.map(e => e.i).join() === '1,4', '');
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
@@ -884,9 +892,17 @@ function fakeD1() {
     const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
     await p.evaluate(() => { const sw = document.querySelector('#parAdult'); if (sw && !window.OREN.adultOn()) sw.click(); }); /* #3895 the switch is ON in p before pB opens */
     const onP = await p.evaluate(() => window.OREN.adultOn());
-    const pB = await ctx.newPage(); await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
+    const ev4935 = await p.evaluate(() => localStorage.getItem('oren4-ev'));   // #4935 pB plants a fake event in the buffer ctx shares with p: keep the old value, put it back after pB closes
+    const pB = await ctx.newPage();
+    /* #4923 the event buffer is shared by the tabs (localStorage oren4-ev): the new tab loads the first tab's marked events that were not uploaded yet (a loaded runner uploads later; it was the flaky cause).
+       Plant one such event, so this always runs the worst case; the new tab's own events must carry no mark */
+    await pB.addInitScript(() => { try { if (!sessionStorage.getItem('t4923')) { sessionStorage.setItem('t4923', '1'); localStorage.setItem('oren4-ev', JSON.stringify({ sid: 'tabA4923', ev: [{ i: 1, t: Date.now(), k: 'tap', s: 'x', ad: 1 }] })); } } catch (e) {} });
+    await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
     ok('#3895 the switch is on in the first tab', onP === true);
-    ok('#3388 the switch turns itself off in a new tab (tab closed)', await pB.evaluate(() => !window.OREN.adultOn() && !window.OREN.evBuf().some(e => e.ad))); await pA.close(); await cA.close(); await pB.close(); }
+    const offB = await pB.evaluate(() => ({ on: window.OREN.adultOn(), own: window.OREN.evBuf().filter(e => !e.osid && e.ad).length }));   // #4923 events loaded from another tab carry osid (core: the buffer restore) and keep their own mark
+    ok('#3388 the switch turns itself off in a new tab (tab closed)', !offB.on && offB.own === 0, JSON.stringify(offB)); await pA.close(); await cA.close(); await pB.close();
+    await p.evaluate(v => { if (v == null) localStorage.removeItem('oren4-ev'); else localStorage.setItem('oren4-ev', v); }, ev4935);
+    ok('#4935 the planted tabA4923 event does not stay in the shared buffer of ctx after pB closes', await p.evaluate(() => !(localStorage.getItem('oren4-ev') || '').includes('tabA4923'))); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

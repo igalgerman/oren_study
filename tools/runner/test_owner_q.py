@@ -23,29 +23,7 @@ def _win_localtime(t=None):
     return _lt() if t is None else _lt(t)
 time.localtime = _win_localtime
 
-class FakeGH:
-    """A fake `gh` with one repo: issues + comments in memory."""
-    def __init__(self): self.issues, self.calls, self.fail = {}, [], False
-    def __call__(self, *a, **kw):
-        self.calls.append(a)
-        if self.fail: return 1, "network"
-        if a[:2] == ("issue", "list"):
-            return 0, json.dumps([{"number": n, "title": i["title"]} for n, i in self.issues.items()])
-        if a[:2] == ("issue", "create"):
-            n = 900 + len(self.issues); self.issues[n] = {"title": a[a.index("--title") + 1], "comments": [], "args": a}
-            return 0, f"https://github.com/x/y/issues/{n}\n"
-        if a[:2] == ("issue", "pin"): self.issues[int(a[2])]["pinned"] = True; return 0, ""
-        if a[:2] == ("issue", "view"):
-            return 0, json.dumps({"comments": self.issues[int(a[2])]["comments"]})
-        if a[:2] == ("api", "graphql"):            # #800: owner_q.comments = GraphQL pages of self.page comments
-            n = int(next(x for x in a if x.startswith("n=")).split("=")[1]); cur = next((x[2:] for x in a if x.startswith("c=")), "")
-            cs = self.issues[n]["comments"]; i = int(cur or 0); j = i + getattr(self, "page", 100)
-            return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": j < len(cs), "endCursor": str(j)}, "nodes": cs[i:j]}}}}})
-        if a[:2] == ("issue", "comment"):
-            cs = self.issues[int(a[2])]["comments"]
-            cs.append({"body": a[a.index("--body") + 1], "url": f"https://github.com/x/y/issues/{a[2]}#c{len(cs)}", "reactionGroups": []})
-            return 0, cs[-1]["url"] + "\n"
-        return 0, ""
+from fake_gh import FakeGH   # shared fake gh
 
 def posts(g): return [c for i in g.issues.values() for c in i["comments"] if OQ.KEY_RE.search(c["body"])]
 
@@ -271,7 +249,10 @@ _MO = __import__("merge_ok"); _carry = _MO.carry_map; _MO.carry_map = lambda: {}
 assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "none", "#3520: older head of the same PR, unanswered: no gate"
 assert OQ.merge_state(64, [], [_mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an unanswered card of the CURRENT head still blocks"
 assert OQ.merge_state(64, [], [_mold], approver_ok=True) == "closed", "#3520: no pr/head given: nothing is ignored"
-assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of ANOTHER PR is never ignored"
+assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "none", "#4901: a merge-OK card of ANOTHER PR is no gate for this approved PR"
+assert OQ.merge_state(64, [], [_mother], approver_ok=False, pr=9, head=_H) == "closed", "#4901: no approver approval: the sibling card still closes the gate"
+assert OQ.merge_state(64, [], [_mother, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#4901: an open non-merge question still closes it"
+assert OQ.merge_state(64, [], [_mother, _mok], approver_ok=True, pr=9, head=_H) == "closed", "#4901: the same PR and head card still closes it"
 assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an owner no on the old card still refuses"
 assert OQ.merge_state(64, [], [_mold, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an open non-merge owner question still refuses"
 _MO.carry_map = lambda: {f"9:{_H}": _OLD}
@@ -1422,3 +1403,134 @@ for _n, _txt in (("settings", "change .claude/settings.json"), ("secrets", "rota
 _ran, _pend, _dg, _r = _auto_post(_q % "off", "judgment", enabled=False); assert _ran == [] and _pend, "off until the owner approves"
 _ran, _pend, _dg, _r = _auto_post(_q % "ci", "judgment", ev=dict(_GOOD, ci="red")); assert _ran == [] and _pend
 print("ok owner_q #4598 auto-apply through the card path")
+
+# ---- #4745: answers_tick with open merge-OK cards and nothing changed: GitHub reads do not grow with the number of cards ----
+import merge_ok as _M
+_calls = []
+_pr_json = lambda n: {"number": n, "state": "OPEN", "headRefOid": "a" * 40, "body": f"Fixes #{n}", "labels": [], "mergeable": "MERGEABLE"}
+def _g4745(*a, **k):
+    _calls.append(a)
+    if a[:2] == ("pr", "list"): return 0, json.dumps([_pr_json(n) for n in range(100, 106)])
+    if a[:2] == ("pr", "view"): return 0, json.dumps(_pr_json(int(a[2])))
+    return 0, "[]"
+_reads_graphql = []
+_orig4745 = (OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck)
+R.gh = _g4745; R.APPROVER_FIRST = lambda pr, labels: False; R.approver_first_stuck = lambda pr, head, issues: ""
+OQ.CACHE_TTL = 60; OQ.CACHE = tmp / 'c4745.json'    # production TTL; the cache file is fresh
+OQ._read_retry = lambda call, args, tries=None: (_reads_graphql.append(args), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}, "rateLimit": {"cost": 1}}})))[1]
+_mk = lambda pr: (lambda t: {"key": OQ.key_of(f"#{pr}", t), "text": t, "gates": [pr], "window": f"#{pr}"})(_M.question(pr, "a" * 40, "t", "PASS", R.cur_repo()))
+OQ.open_list = lambda gh_=None: [_mk(n) for n in range(100, 106)]; OQ.mark_answered = lambda *a, **k: True; OQ.all_repos = lambda: [R.REPO]; OQ.find_issue = lambda gh=None: 7
+OQ.retire_merge_ok(_g4745)
+_views = [c for c in _calls if c[:2] == ("pr", "view")]; _lists = [c for c in _calls if c[:2] == ("pr", "list")]
+assert not _views and len(_lists) == 1, ("one shared open-PR list, no `gh pr view` per open card", len(_views), len(_lists))
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]; assert len(_ns) == len(set(_ns)), ("each issue's comments are read once per pass, not once per card", _ns)
+# fix round: the watchdog loop is longer than the retire cache age, so pass 2 found every list too old and read each issue again. One shared
+# "issues updated since" list read tells which cached lists are still exact: nothing changed = no per-issue read; a changed issue alone is read again.
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600                      # pass 2 runs 10 min later (well past RETIRE_CACHE_S)
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ilists = [c for c in _calls if c[:2] == ("issue", "list")]
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]      # the questions issue (7) is read live once a pass: an owner thumbs-up does not change an issue's updatedAt
+assert _ns in ([], ["n=7"]) and len(_ilists) == 1, ("nothing changed: no per-issue comment read, one shared updated-issues read", _reads_graphql, _ilists)
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+_g_old = _g4745
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 101, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert sorted(set(_ns) - {"n=7"}) == ["n=101"] and len(_ns) == len(set(_ns)), ("only the issue that changed since its cached read is read again", _ns)
+# #4870: the skew edge: an update shortly BEFORE the cached read (search-index lag up to a loop length, ~300 s) still counts as changed
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_ts102 = _c[OQ._ck(102)]["ts"]
+_upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_ts102 - 200))
+def _g4745(*a, **k):
+    if a[:2] == ("issue", "list"): _calls.append(a); return 0, json.dumps([{"number": 102, "updatedAt": _upd}])
+    return _g_old(*a, **k)
+R.gh = _g4745
+_calls.clear(); _reads_graphql.clear()
+OQ.retire_merge_ok(_g4745)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+assert "n=102" in _ns, ("an update 200 s before the cached read is inside the skew: the list is read again", _ns)
+# #4870: while GraphQL is limited in a watchdog tick, the shared updated-issues search is not spent either
+_c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+for _e in _c.values(): _e["ts"] -= 600
+OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+_tc, _rw2 = OQ.ghcache.tick_cap, OQ.ghcache.reset_wait
+OQ.ghcache.tick_cap = lambda *a, **k: True; OQ.ghcache.reset_wait = lambda now=None: 100
+_calls.clear(); _reads_graphql.clear()
+OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = 120, _g4745, {}      # inside a retire pass (where the shared search runs)
+try: OQ.comments(103)
+finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS.s, OQ._PASS.gh, OQ._PASS.upd = None, None, {}
+assert not [c for c in _calls if c[:2] == ("issue", "list")], ("no GraphQL search while it is limited", _calls)
+OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
+print("ok owner_q #4745 answers_tick shared reads")
+
+# ---- #4745 fix round 3: a WHOLE answers_tick pass (retire, repost_lost, the archive issues, the new-answer read) shares ONE pass context:
+# nothing changed = the pinned questions issue is the only comment read (archives and gated issues come from the cache), one updated-issues search ----
+_calls, _reads_graphql = [], []
+def _g4745c(*a, **k):
+    _calls.append(a)
+    if a[:2] == ("pr", "list"): return 0, json.dumps([_pr_json(n) for n in range(100, 106)])
+    if a[:2] == ("pr", "view"): return 0, json.dumps(_pr_json(int(a[2])))
+    return 0, "[]"                                           # issue list --search updated: nothing changed
+_orig4745c = (OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, OQ._state())
+R.gh = _g4745c; R.APPROVER_FIRST = lambda pr, labels: False; R.approver_first_stuck = lambda pr, head, issues: ""
+OQ.CACHE_TTL = 60; OQ.CACHE = tmp / 'c4745c.json'
+OQ._read_retry = lambda call, args, tries=None: (_reads_graphql.append(args), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}, "rateLimit": {"cost": 1}}})))[1]
+OQ.open_list = lambda gh_=None: [_mk(n) for n in range(100, 106)]; OQ.mark_answered = lambda *a, **k: True; OQ.all_repos = lambda: [R.REPO]; OQ.find_issue = lambda gh=None: 7
+OQ._save({"issue": 7, "archives": [8, 9], "posted": [], "seen": 0})
+try:
+    for _ in OQ.comments(8, _g4745c), OQ.comments(9, _g4745c): pass
+    OQ.answers_tick(lambda m: None, _g4745c)                # pass 1 fills the cache
+    _c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+    for _e in _c.values(): _e["ts"] -= 600                  # pass 2 runs 10 min later (the watchdog loop is longer than every short cache age)
+    OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+    _calls.clear(); _reads_graphql.clear()
+    OQ.answers_tick(lambda m: None, _g4745c)
+    _ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+    _il = [c for c in _calls if c[:2] == ("issue", "list")]
+    assert _ns == ["n=7"], ("nothing changed: only the pinned questions issue is read live, once (archives 8, 9 come from the cache)", _ns)
+    assert len(_il) == 1, ("one shared updated-issues search per answers_tick pass", _il)
+    assert len(_calls) + len(_reads_graphql) <= 10, ("at most 10 GitHub calls when no owner answer arrived", _calls, _ns)
+    assert OQ._PASS.__dict__.get("upd") in (None, {}), "the pass memo is cleared after the tick (no stale updated-issues list outside a pass)"
+finally:
+    OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, _st = _orig4745c
+    OQ._save(_st)
+print("ok owner_q #4745 whole answers_tick pass shares one context")
+# #4973: flush_answers(keys=...) takes the records naming a key by its marker (owner-q:, owner-answer:, owner-answer-final:), never by a substring
+_st4973, _pa4973 = OQ._state(), OQ.post_app
+try:
+    KA, KB = "4973aa000001", "4973bb000002"
+    OQ._save({"issue": 205, "posted": [], "pending_answers": []})
+    OQ.queue_answer(61, f"OWNER ANSWER (inspector chat, owner-q:{KA}): yes\n<!-- owner-answer:{KA} via=inspector-chat -->", now=1.0)
+    OQ.queue_answer(61, f"<!-- owner-answer-final:{KA} -->", now=2.0)
+    OQ.queue_answer(62, f"OWNER ANSWER (inspector chat, owner-q:{KB}): no\nQuote: commit 9{KA}0 fixed it\n<!-- owner-answer:{KB} via=inspector-chat -->", now=3.0)
+    posted4973 = []; OQ.post_app = lambda n, text, gh=None: (posted4973.append((n, text)), True)[1]
+    assert OQ.flush_answers(None, [KA]) == 2, posted4973
+    assert [n for n, _ in posted4973] == [61, 61] and all(KB not in t for _, t in posted4973), posted4973
+    assert [p["n"] for p in OQ._state()["pending_answers"]] == [62], "KB's record (KA only inside a longer hex) stays queued"
+finally:
+    OQ.post_app = _pa4973; OQ._save(_st4973)
+print("ok owner_q #4973 flush_answers matches keys by marker")
+
+# ---- #4745 fix round 4: inside a watchdog tick (answers_tick, the retire pass) a failed gate read never sleeps (backoff 5+15 s, reset waits up to 300 s) and is tried once ----
+_rw4745, _gr4745 = ghcache.reset_wait, OQ._gate_read
+slept4745, reads4745 = [], []
+ghcache.reset_wait = lambda now=None: 100
+OQ._gate_read = lambda n, secs: (reads4745.append(n), (None, None))[1]
+try:
+    with R.tick_mode(30): ics, qcs = OQ.gate_read(5, sleep=slept4745.append)
+    assert ics is None and slept4745 == [] and reads4745 == [5], f"a tick waits for nothing and reads once (slept {slept4745}, reads {reads4745})"
+    OQ.gate_read(5, backoff=(1,), sleep=slept4745.append); assert slept4745, "outside a tick it still waits (#908, #911)"
+finally: ghcache.reset_wait, OQ._gate_read = _rw4745, _gr4745
+print("ok owner_q #4745 gate_read does not sleep inside a watchdog tick")

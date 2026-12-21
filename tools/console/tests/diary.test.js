@@ -33,7 +33,7 @@ function fakeD1() {
 
   // ---------- the push: append only, deduped by id ----------
   ok('push: no key, the read key, the journal key and a wrong key are refused (403), nothing stored', (await post({ events: [ev()] }, '')).status === 403 && (await post({ events: [ev()] }, 'rk')).status === 403 && (await post({ events: [ev()] }, 'jr')).status === 403 && (await post({ events: [ev()] }, 'ja')).status === 403 && count() === 0);
-  ok('push: GET is 405 for the push door, a body that is not a batch is 400', (await fetch(BASE + '/api/console/events', { method: 'PUT', headers: { 'x-console-key': 'pk' }, body: '{}' })).status === 405 && (await post({ events: 'x' })).status === 400 && (await post([])).status === 400 && (await post({})).status === 400);
+  ok('push: a PUT is 405 for the push door, a body that is not a batch is 400', (await fetch(BASE + '/api/console/events', { method: 'PUT', headers: { 'x-console-key': 'pk' }, body: '{}' })).status === 405 && (await post({ events: 'x' })).status === 400 && (await post([])).status === 400 && (await post({})).status === 400);
   { const batch = [ev({ e: 'work_started', k: 4242, ti: 'Fix the map', p: 'game' }), ev({ e: 'review_done', k: 4242, p: 'game' }), ev({ e: 'work_merged', k: 4242, ti: 'Fix the map', p: 'game', d: 'pr=4300' }), ev({ e: 'pc_down', s: 'watchdog', d: 'minutes=7', p: 'infra' })];
     const r1 = await (await post({ events: batch })).json();
     ok('push: a batch is stored, the answer counts added / duplicate / skipped', r1.ok === true && r1.added === 4 && r1.dup === 0 && r1.skipped === 0 && count() === 4, JSON.stringify(r1));
@@ -96,7 +96,7 @@ function fakeD1() {
     for (let i = 0; i < 260; i += 200) await post({ events: rows.slice(i, i + 200) }); }
   ok('read: 260 stored', count() === 260);
   ok('read auth: no key / the push key / a wrong key = 403; the journal read key and the console read key = 200', (await get('', '')).status === 403 && (await get('', 'pk')).status === 403 && (await get('', 'nope')).status === 403 && (await get('', 'ja')).status === 403 && (await get('', 'jr')).status === 200 && (await get('', 'rk')).status === 200);
-  ok('read auth: with the secret removed the old key is refused at once; POST is 405', (await m.default.fetch(new Request(BASE + '/api/console/events', { headers: { 'x-console-key': 'jr' } }), { ...env, JOURNAL_READ_KEY: undefined })).status === 403);
+  ok('read auth: with the secret removed the old key is refused at once; a DELETE is 405', (await m.default.fetch(new Request(BASE + '/api/console/events', { headers: { 'x-console-key': 'jr' } }), { ...env, JOURNAL_READ_KEY: undefined })).status === 403 && (await fetch(BASE + '/api/console/events', { method: 'DELETE', headers: { 'x-console-key': 'jr' } })).status === 405);
   { const all = []; let cur = null, pages = 0, sizes = [];
     do { const j = await rd('limit=100' + (cur ? '&cursor=' + encodeURIComponent(cur) : '')); pages++; sizes.push(j.events.length); all.push(...j.events); cur = j.next; } while (cur && pages < 10);
     ok('paging: 260 rows come in pages of at most 100 (' + sizes + '), newest first, no row twice, none missing', pages === 3 && sizes.join() === '100,100,60' && new Set(all.map(r => r.id)).size === 260 && all.every((r, i) => i === 0 || r.t <= all[i - 1].t) && cur === null); }
@@ -137,6 +137,9 @@ function fakeD1() {
     ok('indexes: events(kind,ts) and events(project,ts) are in the migration and in CON_SQL', has(mig, 'events_kind_ts', 'kind,ts') && has(mig, 'events_project_ts', 'project,ts') && has(part, 'events_kind_ts', 'kind,ts') && has(part, 'events_project_ts', 'project,ts'));
     const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
     const pk = plan("SELECT id FROM events WHERE kind='merge' ORDER BY ts DESC,id DESC LIMIT 101"), pp = plan("SELECT id FROM events WHERE project='game' AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 101");
+    ok('indexes: events(severity,ts) (the warn+ read of the factory API and the severity pages) is in the migration and in CON_SQL', has(mig, 'events_sev_ts', 'severity,ts') && has(part, 'events_sev_ts', 'severity,ts'));
+    const psv = plan("SELECT id FROM events WHERE severity IN ('warn','error') AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 120");
+    ok('indexes: a warn+ read uses the severity index, not a walk of all events', /events_sev_ts/.test(psv), psv);
     ok('indexes: a chip filter and a project filter are answered from their index, not a scan of the table', /events_kind_ts/.test(pk) && /events_project_ts/.test(pp), pk + ' / ' + pp); }
   // the D1 budget: constants in the worker are the ones d1_budget.json states
   { const part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), bud = JSON.parse(fs.readFileSync(path.join(L.CON, '..', 'runner', 'd1_budget.json'), 'utf8')).events || {};
@@ -153,7 +156,7 @@ function fakeD1() {
     rows.push(ev({ t: hrS(2) + 9, e: 'incident_open', s: 'sos', v: 'error', p: 'infra', d: 'reason=stuck' }), ev({ t: hrS(2) + 20, e: 'pc_down', s: 'watchdog', d: 'minutes=7', p: 'infra' }), ev({ t: hrS(30), e: 'work_merged', k: 3000, ti: 'Old merge', p: 'infra' }));
     for (let i = 0; i < rows.length; i += 200) await post({ events: rows.slice(i, i + 200) }); }
   const b = await chromium.launch();
-  for (const dev of [false]) {
+  {
     const ctx = await b.newContext({ ...L.VIEWPORT, locale: 'he-IL', timezoneId: 'Asia/Jerusalem' }); const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
     D1.db.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(SESSH, Date.now(), Date.now() + 30 * 864e5);
     await ctx.addCookies([{ name: 'con_sess', value: SESS, url: BASE, httpOnly: true, secure: false, sameSite: 'Strict' }]);
@@ -196,7 +199,6 @@ function fakeD1() {
     // nothing found
     await pg.fill('#dq', 'zzzz'); await pg.waitForSelector('#dempty');
     ok('diary: nothing found says "אין אירועים שמתאימים למסנן"', /אין אירועים שמתאימים למסנן/.test(await pg.locator('#dempty').innerText()) && await rowsN() === 0);
-    // the page escapes: a title with markup is shown as text
     await pg.fill('#dq', '');
     ok('diary: no page error', errs.length === 0, errs.join('|'));
     // the journal screen has ONE way in

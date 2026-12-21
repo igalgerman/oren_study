@@ -47,6 +47,7 @@ print("ok #4242 file-list read: ok, failed, cut")
 posted, alarms = [], []
 OQ.post = lambda w, text, gates=(), **kw: posted.append(text) or "url"
 M._alarm = lambda pr, head, text: alarms.append((pr, head, text)) or "told"
+M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 reads = []
 def reader(seq):
     def f(pr, log=None):
@@ -125,6 +126,32 @@ for _ in range(M.READ_FAIL_ALARM):
 assert cards == [], cards                                                                  # the kind could not be read: no owner card from a second read, next pass again
 print("ok #4242 fix round: alarm told only when sent, count cleared, unreadable kind waits")
 
+# ---- #4382: a head that already has a recorded card never counts a failed file-list read, and a pass with no gh budget left is no failed read ----
+HK = "7" * 40
+s0 = OQ._state(); s0.setdefault("merge_ok", {})[f"21:{HK}"] = "posted"; s0.pop("merge_ok_read_fail", None); OQ._save(s0)
+sent2 = []; M._alarm = lambda pr, head, text: sent2.append(head) or "told"
+R._approver_files_read = reader(["failed"]); reads.clear()
+for _ in range(M.READ_FAIL_ALARM + 2):
+    r = M.ensure_item(21, [5], HK, "t", "VERDICT: PASS", REPO, live=lambda: ("OPEN", HK), existing=[], rejected=lambda: False)
+    assert r == "posted", r                                                        # the recorded card comes back
+assert reads == [] and sent2 == [], (reads, sent2)                                 # no file-list read, no alarm
+row21 = {**row, "pr": 21, "sha": HK}
+st, al = {}, []
+for _ in range(M.READ_FAIL_ALARM + 1):
+    MG.tier_r_step([dict(row21)], st, lambda k: (0, ""), lambda *a: al.append(a), now, card=lambda r: None, gate=lambda r: "closed",
+                   rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: None, stuck=lambda r: "", approved=lambda r: False)
+assert sent2 == [] and not (OQ._state().get("merge_ok_read_fail") or {}).get(f"21:{HK}"), "a recorded card: the unreadable kind counts no failed try"
+# no card, no gh budget left: not counted; with budget left: counted (alarm after 3)
+HN = "8" * 40; _ql = R.ghcache.quick_left
+R.ghcache.quick_left = lambda: 0.0
+for _ in range(M.READ_FAIL_ALARM + 1): MG.merge_ok_read_failed({"pr": 22, "sha": HN})
+assert sent2 == [], sent2
+R.ghcache.quick_left = lambda: 30.0
+try:
+    for _ in range(M.READ_FAIL_ALARM): MG.merge_ok_read_failed({"pr": 22, "sha": HN})
+finally: R.ghcache.quick_left = _ql
+assert sent2 == [HN], sent2                                                        # a real failed read with budget left still alarms once after 3 tries
+print("ok #4382 recorded card: no read, no alarm; no budget: not a failed read")
 # ---- #4609: a spent gh quick budget is no failed try (no count, no alarm); an answered head reads nothing ----
 sent2 = []; M._alarm = lambda pr, head, text: sent2.append(head) or "told"
 H9 = "9" * 40
@@ -141,3 +168,20 @@ for g, d in (("open", False), ("closed", True)):                                
                    rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: reads9.append(1), stuck=lambda r: "", approved=lambda r: False)
 assert reads9 == [], reads9
 print("ok #4609 spent budget is no failed try; answered head reads no list")
+
+# ---- #4386: the card of a PR whose base is not main names only the PR's own areas, and says it merges into another branch ----
+_rd, _gh2, _run2 = R._approver_files_read, R.gh, R.run
+try:
+    R._approver_files_read = lambda pr, log=None: ([{"path": p} for p in ("FLOW.md", "oren2/talents.js", "tools/runner/x.py")], {}, "ok")   # vs the base: main's files came in with a merge of main
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "lane/3954", "headRefOid": "9" * 40}))
+    R.run = lambda cmd, log=None, **k: (0, "oren2/talents.js\n")                      # compare main...head: only the PR's own file differs from main
+    st, why, plain = M.card_info(31)
+    assert st == "ok" and plain.startswith(M.STACKED_NOTE) and "המשחק" in plain and "הכללים" not in plain and "כלי" not in plain, plain
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "main", "headRefOid": "9" * 40}))
+    st, why, plain = M.card_info(32)
+    assert M.STACKED_NOTE not in plain and "הכללים" in plain, plain                   # a PR on main: unchanged card
+    R.gh = lambda *a, **k: (0, json.dumps({"labels": [], "baseRefName": "lane/3954", "headRefOid": "9" * 40}))
+    R.run = lambda cmd, log=None, **k: (1, "")
+    assert M.card_info(33)[0] == "failed"                                              # compare unreadable: no card from a guess
+finally: R._approver_files_read, R.gh, R.run = _rd, _gh2, _run2
+print("ok #4386 stacked PR card: own areas only, says it merges into another branch")

@@ -64,6 +64,7 @@ def fake_suite(path):                                                           
     if path.startswith("commits/c/check-suites"): return None
     return fake(path)
 assert A.read(T, fake_t(["check-suites"]))[0] == [], "all suite reads timed out: nothing is 'no suite'"
+assert A.alarm_text(*A.read(T, fake_t(["check-suites"]))) == "", "#3902: end to end, timed-out suite reads raise no alarm"
 assert A.read(T, fake_suite)[0] == [2], A.read(T, fake_suite)                          # mix: only the truly empty one
 assert A.read(T, fake_t(["pulls/2", "pulls/3"]))[0] == [], "pull read failed: left out"
 assert A.read(T, (lambda p: None if (p.startswith("commits/") and "check-suites" not in p) else fake(p)))[0] == [], "commit read failed: left out"

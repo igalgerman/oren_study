@@ -27,6 +27,10 @@ def unknown_flags(cmd):
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
+assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
+assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open"
+assert "read it FIRST" in c[-1], c[-1]   # #4830
+assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
 ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, '{"error":"unexpected argument\n --x"}'), logpath=lg)
@@ -216,7 +220,7 @@ gh["open"].append(dict(_i(8007, ["owner-worker", "manual"], comments=["working"]
 ws = {w["issue"]: w for w in O.workers_of(gh)}
 assert ws[8007]["state"] == "running" and O.close_finished([ws[8007]], {"owner-task-8007": {}}, lambda c: 1/0, "hc", "t", None) == []      # keeps its tab
 assert [ws[k]["state"] for k in (8001, 8002, 8003, 8004, 8005, 8006)] == ["reported", "running", "parked", "running", "closed", "merged"], ws
-live = {O.term_name(k): {"status": "idle"} for k in ws}
+live = {O.term_name(k): {"status": "idle", "idle_s": 3600} for k in ws}      # #4821: quiet 60 min
 cl, lg4 = [], os.path.join(tempfile.mkdtemp(), "c.log")
 done = O.close_finished(list(ws.values()), live, lambda c: cl.append(c) or 0, "hc", "2026-12-07 23:50", lg4)
 assert done == [8001, 8005, 8006], done
@@ -290,13 +294,66 @@ assert "running" not in O.state_line(_mo) and "waiting for the owner" in O.state
 assert O.panel_rows(_mo)[0]["state"] == "waiting-owner"
 assert O.reconcile(_mo, {}, NOW) == [], "tab gone on purpose: no stale alarm"
 _closed = []
-assert O.close_finished(_mo, {"owner-task-9002": {}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
+assert O.close_finished(_mo, {"owner-task-9002": {"status": "idle", "idle_s": 4000}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
 assert _mo[0]["step"] == "run the script" and O.panel_rows(_mo)[0]["step"] == "run the script" and "run the script" in O.state_line(_mo)
 # #4176: merged, issue open, NO recorded owner step = finished (not waiting for the owner); its tab is still closed
 _nf = O.workers_of({"open": [{"number": 9003, "state": "OPEN", "labels": lbl("owner-worker", "in-progress"), "comments": []}], "closed": [],
                     "prs": [{"number": 9, "state": "MERGED", "headRefName": "lane/9003", "mergedAt": "2026-12-09T10:00:00Z"}]})
 assert [(w["issue"], w["state"]) for w in _nf] == [(9003, "finished")] and "step" not in _nf[0], _nf
 assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {}, NOW) == []
-_cl = []; assert O.close_finished(_nf, {"owner-task-9003": {}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
+_cl = []; assert O.close_finished(_nf, {"owner-task-9003": {"status": "done", "idle_s": 4000}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"
+# #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 30 min (#4964: was 60) keeps its tab; the close log line names the rule
+_rp = [w for w in O.workers_of(gh) if w["issue"] == 8001]
+_c4 = []; _lg5 = os.path.join(runs, "o5.log")
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 1700}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4      # owner wrote 10 min ago: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "working", "idle_s": 0}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4    # owner chatting now: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle"}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [] and not _c4                    # idle time unknown: kept
+assert O.close_finished(_rp, {"owner-task-8001": {"status": "idle", "idle_s": 1900}}, lambda c: _c4.append(c) or 0, "hc", "t", _lg5) == [8001] and _c4     # quiet over 30 min: closed
+assert [r.get("rule") for r in O.parse_log(open(_lg5).read())] == ["close_finished:idle>=30min"], open(_lg5).read()
+print("ok 4821")
+
+# ---- #4910: close_finished closes a DONE tab by default, but never when work remains (parent issue open, progress file lists open items) or the owner said keep it open
+_t = {"owner-task-9101": {"status": "idle", "idle_s": 4000}}
+def _gh91(labels=("owner-worker",), body="", parent_open=False):
+    return {"open": [{"number": 9101, "state": "OPEN", "labels": lbl(*labels), "body": body, "comments": []}] + ([{"number": 9100, "state": "OPEN", "labels": [], "comments": []}] if parent_open else []),
+            "closed": [] if parent_open else [{"number": 9100, "state": "CLOSED", "labels": [], "comments": []}],
+            "prs": [{"number": 91, "state": "MERGED", "headRefName": "lane/9101", "mergedAt": "2026-12-19T10:00:00Z"}]}
+_none = lambda n: None
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="RESUME the work on issue 9100")), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [9101] and _c5   # default: done = closed
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="RESUME the work on issue 9100", parent_open=True)), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5   # parent open: kept
+_c5 = []; assert O.close_finished(O.workers_of(_gh91(body="Parent: #9100", parent_open=True)), _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5
+assert O.workers_of(_gh91(body="Parent: #9100", parent_open=True))[0]["parents_open"] == [9100]
+_w = O.workers_of(_gh91())
+for txt, kept in (("## Done\n- a\n## Next\n- b still to do\n", True), ("- [ ] wire the alarm\n- [x] the test\n", True), ("## Done\n- a\n## Next\n- none\n", False), ("- [x] all\n", False)):
+    _c5 = []; r = O.close_finished(_w, _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=lambda n, s=txt: s)
+    assert (r == []) == kept and bool(_c5) != kept, (txt, r)
+assert O.open_items("## In progress\n- the panel row\n") == ["the panel row"] and O.open_items("") == []
+# keep-open label (owner): never closed until he says close
+_k = O.workers_of(_gh91(labels=("owner-worker", "keep-open")))
+assert _k[0]["keep"] is True
+_c5 = []; assert O.close_finished(_k, _t, lambda c: _c5.append(c) or 0, "hc", "t", os.path.join(runs, "o6.log"), progress=_none) == [] and not _c5
+assert O.keep_cmd("gh", 9101, True)[-2:] == ["--add-label", "keep-open"] and O.keep_cmd("gh", 9101, False)[-2:] == ["--remove-label", "keep-open"]
+print("ok 4910")
+
+# ---- #4964: a done + merged worker closes within 30 quiet minutes (the keep-open mark and open work still hold it); the restart at ~120k keeps tab name, space, model, effort
+assert O.KEEP_S == 1800
+_old = {"name": "owner-task-9201", "state": "live", "labels": ["role=owner-worker", "herdr.space=spc9"], "foreground": {"argv": ["claude", "--model", "opus", "--effort", "xhigh", "Owner task: x (issue #9201; ..."]}}
+_rc = O.resume_cmd("hc", 9201, _old, ".")
+assert _rc and unknown_flags(_rc[:_rc.index("claude")] + ["claude", "x"]) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
+_i = _rc.index("claude"); assert _rc[_i:_i + 5] == ["claude", "--model", "opus", "--effort", "xhigh"], _rc
+assert "(issue #9201; branch lane/9201;" in _rc[-1] and "resume of issue #9201" in _rc[-1] and "read it first" in _rc[-1] and O.progress_path(9201) in _rc[-1], _rc[-1]
+import usage_entities as _UE; assert _UE.OWNER_TASK_RE.match(_rc[-1]).group(1) == "9201", "the fresh worker keeps its own usage entity"
+_ro = {"name": "owner-task-9201", "state": "live", "foreground": {"argv": ["claude", "--model", "sonnet", "x"]}}
+assert O.resume_cmd("hc", 9201, _ro, ".")[O.resume_cmd("hc", 9201, _ro, ".").index("claude") + 1:][:2] == ["--model", "sonnet"] and "--effort" not in O.resume_cmd("hc", 9201, _ro, "."), "no effort known: none added"
+assert O.resume_cmd("hc", 9201, {"name": "owner-task-9201"}, ".") is None, "no argv: no restart"
+_plain = O.spawn_cmd("hc", 9201, "x", "local", ".", "spc9"); _pr = {"name": "owner-task-9201", "foreground": {"argv": _plain[_plain.index("claude"):]}}
+_rp = O.resume_cmd("hc", 9201, _pr, "."); assert _rp and "--model" not in _rp and "--effort" not in _rp and "resume of issue #9201" in _rp[-1], ("a plain start resumes plain (review of PR 4979)", _rp)
+_ran, _lg9 = [], os.path.join(tempfile.mkdtemp(), "r.log")
+assert O.restart_tab("hc", 9201, _ro, lambda c: _ran.append(c) or 0, ".", "2026-12-20 20:00", _lg9) == (True, "")
+assert [c[1] for c in _ran] == ["kill", "rm", "run"] and _ran[0][-1] == _ran[1][-1] == "owner-task-9201", _ran
+assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] == [("restarted", "restart:120k")]
+_ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
+assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")
+print("ok 4964")

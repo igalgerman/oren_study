@@ -343,7 +343,8 @@ assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than th
 assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
 b, out, clk = mki()      # #4022 a scrub-dropped instant post is told to the inspector (rule only, never the text), like a rate refusal
 assert b.outbox({"op": "post", "topic": "alarms", "text": f"hello {KID}", "by": "inspector"}) == "dropped" and out.posted == []
-assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "alarms" in out.sent[0][1] and KID not in out.sent[0][1], "the inspector hears of the scrub drop, without the text"
+hd = b.noise.st["alarm_hold"]["items"]      # #5038 a SLACK DROP waits for the inspector's 3 h dot digest
+assert out.sent == [] and len(hd) == 1 and "alarms" in hd[0] and KID not in hd[0], "the inspector hears of the scrub drop (in the digest), without the text"
 b, out, clk = mki()
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"
@@ -903,6 +904,10 @@ assert said_bridge([hm(client_msg_id=None)]).owner_said("start the batch now") i
 assert said_bridge([hm(edited={"user": OWNER, "ts": "1.0"})]).owner_said("start the batch now") is False, "#3714 an edited message is false"
 assert said_bridge([hm(age=601)]).owner_said("start the batch now") is False and said_bridge([hm(age=600)]).owner_said("start the batch now") is True, "#3714 older than 10 minutes is false (exactly 10 minutes still counts)"
 assert said_bridge([hm()]).owner_said("start the other batch") is False, "#3714 text not contained word for word is false"
+assert said_bridge([hm("start the batch now")]).owner_said("art the batch") is False, "#3909 a fragment inside a word is false (word boundaries)"
+assert said_bridge([hm("do not start the batch now")]).owner_said("start the batch now") is False, "#3909 a negated message is false"
+assert said_bridge([hm("don't start the batch now")]).owner_said("start the batch now") is False, "#3909 a negated message (contraction) is false"
+assert said_bridge([hm("start the batch now!")]).owner_said("start the batch now") is True, "#3909 punctuation next to the words still counts"
 assert said_bridge([hm()]).owner_said("") is False and said_bridge([]).owner_said("start the batch now") is False, "#3714 empty text or no history is false"
 b = said_bridge([hm()]); b.history = None
 assert b.owner_said("start the batch now") is False, "#3714 no history reader: false"

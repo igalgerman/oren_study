@@ -67,6 +67,23 @@ assert N.transcript_tail(tr) == "user: hi there\nassistant: ok"
 assert N.today_lines("2026-11-26 10:00 a\n2026-11-25 23:00 b\n2026-11-26 11:00 c", "2026-11-26") == "2026-11-26 10:00 a\n2026-11-26 11:00 c"
 t23, t22 = time.strptime("2026-11-26 23:05", "%Y-%m-%d %H:%M"), time.strptime("2026-11-26 22:59", "%Y-%m-%d %H:%M")
 assert N.retro_due(t23, 23, None) and not N.retro_due(t22, 23, None) and not N.retro_due(t23, 23, "2026-11-26") and not N.retro_due(t23, 0, None)
+# #4021: left-out handoff items are named on the retro issue (the url's, else the existing standing one), else in the tell() message; nothing left = nothing posted
+class BigGH(FakeGH):
+    def __call__(self, argv, **kw):
+        if argv[1:2] == ["api"] and "contents/ORCHESTRATOR.md?ref=main" in argv[-1]:
+            self.calls.append(argv[1:]); return 0, json.dumps({"sha": "f1", "content": base64.b64encode(_base.encode()).decode()})
+        return super().__call__(argv, **kw)
+def _left_run(gh, text, url=None):
+    N.GH = gh; tl = []; N.orchestrator_handoff_pr(text, "2026-11-26", lambda m: None, url, tell=tl.append)
+    return [c for c in gh.calls if c[:2] == ["issue", "comment"]], tl
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), _long)
+assert len(_c) == 1 and _c[0][2] == "1" and "did not fit" in " ".join(_c[0]) and not _t, (len(_c), _t)      # no new retro issue today: the existing standing issue
+_c, _t = _left_run(BigGH(), _long)
+assert not _c and len(_t) == 1 and "left out" in _t[0] and "Sentence number 1 " in _t[0], (_c, len(_t))      # no issue at all: the tell() message
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), _long, "https://github.com/x/y/issues/77")
+assert len(_c) == 1 and _c[0][2] == "77" and not _t, (len(_c), _t)      # a new retro issue: commented there as today
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), "Start with #166.")
+assert not _c and not _t, (_c, _t)      # nothing left out: nothing extra
 print("ok parse")
 
 # ---- one run: read-only command, issue 'Daily retro <date>' (retro, P2), handoffs, nothing applied ----
@@ -164,6 +181,7 @@ _st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
 _t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
 assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
 assert "SCOREBOARD:" in _t, _t      # #3334
+assert "MSG" in _t, _t      # #3347
 (_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")
@@ -181,11 +199,11 @@ assert "ALARM" not in N.game_line([pr(G)] * 5 + [pr(S)] * 5, NOWG)      # exactl
 assert N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG).startswith("GAME: 1 of 5") and "ALARM" in N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG)   # budget-only = system
 # #3766: STARTS line: game vs factory starts of the last 7 days, ALARM over 40% factory
 SEV = lambda side, **k: {"event": "start", "ts": NOWG - 3600, "cause": "first", "side": side, **k}
-l = N.starts_line([SEV("game")] * 6 + [SEV("infra")] * 4, NOWG)
+l = N.starts_line([SEV("game")] * 6 + [SEV("infra")] * 4, NOWG, 40)
 assert l == "STARTS 7d (#3766): game 6, factory 4 (40% factory, limit 40%)", l
-l = N.starts_line([SEV("game")] * 5 + [SEV("infra")] * 5, NOWG)
+l = N.starts_line([SEV("game")] * 5 + [SEV("infra")] * 5, NOWG, 40)
 assert l == "STARTS 7d (#3766): game 5, factory 5 (50% factory, limit 40%) ALARM", l
-assert N.starts_line([SEV("game"), SEV("infra", free=True), SEV("infra", cause="review_fix"), SEV("infra", ts=NOWG - 9 * 86400)], NOWG) == "STARTS 7d (#3766): game 1, factory 0 (0% factory, limit 40%)"
+assert N.starts_line([SEV("game"), SEV("infra", free=True), SEV("infra", cause="review_fix"), SEV("infra", ts=NOWG - 9 * 86400)], NOWG, 40) == "STARTS 7d (#3766): game 1, factory 0 (0% factory, limit 40%)"
 assert N.starts_line([], NOWG) == "STARTS 7d (#3766): no counted starts yet"
 assert not N.is_game_pr(["oren2/tests/budget.txt", "docs/x.md", "oren2/README.md", "oren2/docs/a.txt"]) and N.is_game_pr(["oren2/tests/budget.txt", "oren2/arcade.js"])
 assert N.is_game_pr(["anything.py"], in_game_repo=True)                 # after the split (#792) a PR in the GAME repo is game

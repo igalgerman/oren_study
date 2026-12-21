@@ -90,7 +90,7 @@ b = JE.buckets(RUNS, T + 700, 86400, 900)[95]
 w = JE.buckets(RUNS, T + 700, 7 * 86400, 3600)
 check(len(w) == 168 and w[167] == b, f"7 d in hourly buckets = 168, the same numbers: {len(w)} {w[167]}")
 
-# ---- 5. journal_view: two arrays on the one row, and they fit the size limit together with the events
+# ---- 5. journal_view: two arrays on the one row, and they fit the size limit
 reset()
 for i in range(0, 7 * 24 * 12):                                                       # a week of samples, every 5 min
     mk(T - 7 * 86400 + 600 + i * 300, workers=i % 5, merged=i % 2, problems=int(i % 50 == 0))
@@ -101,7 +101,7 @@ check(all(len(x) == 9 for x in st["day"] + st["week"] if x[0] is not None) and a
 p = JV.payload("r", st)["state"]
 check(JV._size(p) <= JV.MAX_BYTES, f"the payload fits: {JV._size(p)}")
 check(len(p["day"]) == 96 and len(p["week"]) == 168, "the cut keeps both arrays whole")
-check(len(p["events"]) >= 10, f"events still fit beside the arrays: {len(p['events'])}")
+check("events" not in p, "#4264 the row carries no events, only the arrays")
 check(JV._digest(JV.build(RUNS, T, None, None, {})) == JV._digest(JV.build(RUNS, T + 5, None, None, {})), "arrays do not change the digest by the clock alone")
 
 # ---- 6. no play data, no names: only counts and short words in the event

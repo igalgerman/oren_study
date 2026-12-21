@@ -122,7 +122,7 @@ def real_pass_cases():
     cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
     def stk():
         stuck._st.clear(); stuck.STATE.unlink(missing_ok=True)
-        owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
+        owner_q.open_list = lambda: []; W.issues_stuck_tick()
     cases["issues_stuck_tick (40 stuck issues)"] = (stk, 14)
     return cases, gate_reads
 try:
@@ -197,5 +197,18 @@ try:
     assert len([c for c in net if c[0] == "ls-remote"]) <= 1 and len([c for c in net if c[0] == "fetch"]) <= 1, f"sos_tick: git network calls in 3 passes: {net}"
     assert net and all(t <= 20 for _, t in net), f"sos_tick: a git network call may wait over 20 s: {net}"
     print(f"ok sos_tick: {len(net)} git network call(s) in 3 passes, each <= 20 s")
+    # #3912: a FAILED ls-remote is not cached: the next pass asks again (one slow GitHub moment must not blind the alarm for 5 min)
+    fail = {"on": True}; git_calls.clear()
+    def fake_git_fail(args, timeout=60):
+        if args[0] == "ls-remote" and fail["on"]: git_calls.append(("ls-remote", timeout)); return 1, "timeout"
+        return fake_git(args, timeout)
+    R.remote.git_run = fake_git_fail; W._sos_git.update(at=0.0, heads=None)
+    for on in (True, False):
+        fail["on"] = on; W._pr_snap_reset(); W._in_tick["on"] = True
+        try: W._bulk_refuse([iss(1)])
+        except Exception as e: print(f"  note: raised {e!r:.100}")
+        finally: W._in_tick["on"] = False
+    assert len([c for c in git_calls if c[0] == "ls-remote"]) == 2 and W._sos_git["heads"], f"failed ls-remote was cached: {git_calls}"
+    print("ok sos_tick: a failed ls-remote is retried on the next pass")
 finally: R.remote.git_run = _g0; R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")
