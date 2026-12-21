@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FILES = ("main.js", "board.js", "mod.json")
 EVERY_S, TODO_EVERY_S = 60, 120
+LOCK_S, OFF_WAIT_S = 120, 30      # a data round holds once.lock; `off` waits for it (at most OFF_WAIT_S) before it puts the old panel back; a lock older than LOCK_S is a dead round's
 
 def app_mod(): return Path(os.environ.get("HERDR_APP_HOME") or Path(os.environ.get("USERPROFILE") or Path.home()) / ".config" / "herdr-app") / "mods" / "factory-board"
 
@@ -57,9 +58,20 @@ def waits(runs, rows, B):
         W.update(rows, cards, CM.R.REPO, runs, time.time())
     except Exception as e: print(f"preview: waits not computed ({e!r})")
 
+def locked(out):
+    """True while a data round runs (once.lock younger than LOCK_S)."""
+    try: return time.time() - (out / "once.lock").stat().st_mtime < LOCK_S
+    except OSError: return False
+
 def once(runs):
-    """One data write (a new process each minute, so a code change applies by itself)."""
+    """One data write (a new process each minute, so a code change applies by itself). It holds once.lock, so `off` never puts the old panel back while a round still writes the preview view files (review note of PR 3984)."""
     out = runs / "panel-preview"; (out / "panel").mkdir(parents=True, exist_ok=True)
+    if locked(out): return      # another round is writing: this one is not needed
+    (out / "once.lock").write_text(str(os.getpid()), encoding="utf-8")
+    try: _once(runs, out)
+    finally: (out / "once.lock").unlink(missing_ok=True)
+
+def _once(runs, out):
     os.environ["RUNNER_RUNS"] = str(runs)
     sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parents[1] / "runner"))
     import localcfg
@@ -79,7 +91,7 @@ def once(runs):
     for p in (out / "board.json", out / "panel" / "board.json"):
         tmp = p.with_suffix(".tmp"); tmp.write_text(body, encoding="utf-8"); os.replace(tmp, p)
     mod = app_mod()   # a later change of this folder's view reaches the installed preview (only while the preview is installed)
-    if (mod / "main.js").is_file() and is_preview(installed_board(mod)):
+    if not (out / "stop").exists() and (mod / "main.js").is_file() and is_preview(installed_board(mod)):      # `off` wrote stop: the view files are never written again
         for n, text in view_files((out / "panel" / "board.json").as_posix()).items():
             if not (mod / n).is_file() or (mod / n).read_text(encoding="utf-8").replace("\r\n", "\n") != text: (mod / n).write_text(text, encoding="utf-8")
 
@@ -135,6 +147,9 @@ def off(runs):
     backup = out / "backup"
     if not (backup / "main.js").is_file(): print(f"no backup in {backup}; nothing changed (the old panel: sh tools/herdr/factory-board/install.sh from the main checkout)"); return 1
     (out / "stop").write_text("stop", encoding="utf-8")
+    for _ in range(OFF_WAIT_S * 10):      # a round that already started finishes first, so it cannot write the preview files over the old ones
+        if not locked(out): break
+        time.sleep(0.1)
     for n in FILES:
         if (backup / n).is_file(): (mod / n).write_bytes((backup / n).read_bytes())
     print(f"old panel restored in {mod}; the preview writer stops within a few seconds. The watchdog keeps the panel equal to the main branch again.")

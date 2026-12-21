@@ -6,11 +6,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "runner"))
+import no_lane as NL      # #5068: the one place that names the labels `manual` and `hand`
 
 SAMPLE_S = 300                 # one journal sample every 5 minutes (#3402)
 SPAN_JOIN_S = 450              # two short samples this close are one stretch
 GAP_MIN = 10                   # this much of an hour with no reading = "not measured" for the hour
-EXPRESS, OWNER = ("express", "P0", "fast-path"), ("manual", "owner-worker", "owner-now")
+EXPRESS, OWNER = ("express", "P0", "fast-path"), (*sorted(NL.NO_LANE), "owner-worker", "owner-now")      # the owner's own running work: hand / manual and the owner-worker labels
 ITEMS_MAX = 8
 WHY_HE = {"poller": "קריאת GitHub לא התעדכנה", "none ready": "לא הייתה משימה מוכנה", "paused": "הפעלות בענן מושהות", "ci gate": "שער הבדיקות הוריד נתיבים",
           "day limit": "מגבלת היום נוצלה"}   # #4104: "governor" is the fallback when no blocker matched, not a cause: no entry = no recorded reason
@@ -41,28 +42,26 @@ def _events(runs, since, now):
         return J.read(since=since, until=now, runs=Path(runs))
     except Exception: return None
 
-# ---------- the needs-you groups: to-do steps are "do now", or "later" while the step's own issue is blocked ----------
+# ---------- the needs-you list: to-do steps are "do now"; a step that waits for something else is not in owner_todo's list at all (it is `owner_later`, board.py) ----------
 def steps(todos, gh, repo_url, now):
-    """todos = the open to-do steps (owner_todo's snapshot; issue / repo / steps when it has them). -> {do: [...], later: [...]}; None = unknown.
-    later = the step's issue is blocked by an OPEN issue (it moves to `do` by itself when that closes). waits = the open issues blocked by the step's issue."""
+    """todos = the open to-do steps (owner_todo's snapshot; issue / repo / steps when it has them). -> {do: [...]}; None = unknown.
+    waits = the open issues blocked by the step's issue."""
     if not isinstance(todos, list): return None
     op = {i["number"]: i for i in (gh or {}).get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)}
     blockers = lambda body: [int(n) for line in str(body or "").splitlines() if line.lstrip(" \t-*>").lower().startswith("blocked by") for n in re.findall(r"#(\d+)", line)]
-    do, later = [], []
+    do = []
     for t in todos:
         if not isinstance(t, dict): continue
         n = _int(t.get("issue"))
         url = f"https://github.com/{t['repo']}/issues/{n}" if n and t.get("repo") else ""
         cmd = next((s.split(":", 1)[1].strip() for s in t.get("steps") or [] if str(s).startswith("להריץ:")), "")
         waiting = sorted(k for k, i in op.items() if n and n in blockers(i.get("body")))
-        held = [b for b in blockers((op.get(n) or {}).get("body")) if b in op and b != n]
         at = t.get("at") if isinstance(t.get("at"), (int, float)) else None
         o = {"tap": t.get("auto") is False, "title": _clean(t.get("title") or "צעד פתוח", 120), "at": at, "url": url, "cmd": cmd[:160], "n": n,
              "waits": f"{_clean(op[waiting[0]].get('title'), 60)} · #{waiting[0]}" + (f", ועוד {len(waiting) - 1}" if len(waiting) > 1 else "") if waiting else ""}
-        if held: later.append({**o, "dep": f"{_clean(op[held[0]].get('title'), 60)} · #{held[0]}"})
-        else: do.append(o)
+        do.append(o)
     key = lambda o: (not o["waits"], o["at"] or now)
-    return {"do": sorted(do, key=key), "later": sorted(later, key=key)}
+    return {"do": sorted(do, key=key)}
 
 # ---------- today, hour by hour ----------
 def _hour(t): return time.localtime(t).tm_hour
@@ -243,7 +242,7 @@ def build(runs, b, gh, now, rule, todos=None):
     def part(fn):
         try: return fn()
         except Exception as e: print(f"board_day: {e!r}", file=sys.stderr); return None
-    held = (_raw(runs, "owner_waiting.json") or {}).get("rows") or {}     # #3954: a waiting step is listed once, in the waiting box
+    held = (lambda r: r if isinstance(r, dict) else {})((_raw(runs, "owner_waiting.json") or {}).get("rows"))     # #3954: a waiting step is listed once, in the Later box (`owner_later`)
     if isinstance(todos, list): todos = [t for t in todos if not (isinstance(t, dict) and t.get("key") in held)]
     st = part(lambda: steps(todos, gh, b.get("repo_url"), now))
     texts = {k: str((v or {}).get("text") or "") for k, v in (_raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}
@@ -252,5 +251,5 @@ def build(runs, b, gh, now, rule, todos=None):
         import runner
         return str(runner.CFG.get("health_site_url") or "")
     return {"workers": part(lambda: workers(events, b, rule, now)), "steps": st, "site": part(site) or "",
-            "day": part(lambda: day(events, gh, texts, (st["do"] + st["later"]) if st else [], now, open_keys)),
+            "day": part(lambda: day(events, gh, texts, st["do"] if st else [], now, open_keys)),
             "health_who": part(lambda: health_who(b, runs, now)) or {}}

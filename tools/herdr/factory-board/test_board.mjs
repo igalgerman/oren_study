@@ -115,7 +115,7 @@ t('3954: workers now: the count, a row per running task with its state and link,
   const unk = L({ ...full, running: null, counts: null, why_no_more: null }).panel.workers; assert.deepEqual([unk.num, unk.of, unk.pill.text, unk.rows.length, unk.why], ['?', 'אין ספירה של העובדים', 'לא ידוע', 0, null])
 })
 const RD = (at, hours = []) => ({ workers: { running: 2, allowed: 3, under: 1, over: 0, why_over: '', why_suggested: 'למה 3 מומלצים? כלל.', reason: 'אין תקציב', missing_since: '20:05', short: 'סיבה למטה' },
-  steps: { do: Array.from({ length: 5 }, (_, i) => ({ title: `צעד מספר ${i + 1}`, waits: i ? '' : 'משימה #4', url: 'https://github.com/o/r/issues/9', cmd: i ? '' : 'python x.py', at: at - 3600 })), later: [{ title: 'צעד לאחר כך', dep: 'מחכה ל-#3', url: 'https://github.com/o/r/issues/8' }] },
+  steps: { do: Array.from({ length: 5 }, (_, i) => ({ title: `צעד מספר ${i + 1}`, waits: i ? '' : 'משימה #4', url: 'https://github.com/o/r/issues/9', cmd: i ? '' : 'python x.py', at: at - 3600 })) },   // #5060: a step that waits is not here at all: it is `owner_later` (owner_todo's list), the one Later
   day: { hours, below: { minutes: 70, hours: 2 }, summary: { done: 3, live: 2, prob: 2, prob_open: 1, ans: 1, wait: 1 } }, health_who: { main_tests: { who: 'תקלה #12', expected: '21:00' } } })
 // eight hours, newest first: a busy one, work done and live, two quiet, one not measured, one with a gap, one quiet from yesterday
 const HOURS = (at) => {
@@ -126,11 +126,13 @@ const HOURS = (at) => {
       { t: 'live', at: '19:20', title: 'עדכון ראשון (#41)', url: 'https://github.com/o/r/pull/41' }, { t: 'live', at: '19:20', title: 'עדכון שני', url: 'https://github.com/o/r/pull/42' }]),
     hour(2, 3), hour(3, 3), hour(4, null), hour(5, 2, [{ t: 'gap', title: 'לא נמדד, 30 דקות', why: 'המחשב ישן', from: '15:00', to: '15:30', open: false }], { gap: true, short_min: 0, run_min: 30, gap_min: 30 }), hour(6, 3, [], { yday: true })]
 }
-const rdBoard = () => ({ ...full, redesign: RD(now, HOURS(now)), owner_q: 8, owner_qs: [QD[0], QD[1]] })
+const STEPQ = Array.from({ length: 5 }, (_, i) => ({ text: `צעד מספר ${i + 1}`, en: '', window: '', url: '', title: '', merge: false, todo: true, old: false, since: now - 3600 }))   // the to-do rows of the one list (#5060: the number is the rows)
+const PROV = { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 34, state: 'working' }, { name: 'codex', title: 'Codex', mode: 'local', week: null, state: 'no new tasks' }], move: null, stuck: null }
+const rdBoard = () => ({ ...full, redesign: RD(now, HOURS(now)), owner_q: 7, owner_qs: [QD[0], QD[1], ...STEPQ] })
 t('4104: the hour sentence names only the short stretches, not first-to-last; a partly measured hour keeps its red and its hatched minutes', () => {
   const hrs = HOURS(now)
   hrs[0] = { ...hrs[0], run: 0, high: 2, sug: 1, short_min: 15, run_min: 30, gap_min: 0, events: [{ ...hrs[0].events[0], from: '20:00', to: '20:10', spans: [['20:00', '20:10'], ['20:30', '20:35']] }, ...hrs[0].events.slice(1)] }
-  const rows = L({ ...full, redesign: RD(now, hrs), owner_q: 8, owner_qs: [QD[0], QD[1]] }).panel.day.rows
+  const rows = L({ ...full, redesign: RD(now, hrs), owner_q: 7, owner_qs: [QD[0], QD[1], ...STEPQ] }).panel.day.rows
   assert.equal(rows[0].sentence.text, 'מ-20:00 עד 20:10, מ-20:30 עד 20:35 לא רץ אף עובד. בשאר השעה רצו עד 2.')
   assert.deepEqual(rows[0].squares, { run: 3, over: 0, miss: 2, gap: 0 }, 'squares follow the minutes: 30 ran, 15 short')
 })
@@ -211,19 +213,19 @@ t('3954: workers with a missing one: the slot, the reason, who handles it, today
 })
 t('3954 / 3726: needs you: the questions to decide, the steps to do now with their command, the ones for later, one by one, the rest counted', () => {
   const n = L().panel.needs
-  assert.deepEqual([n.title, n.count, n.sub], ['דורש אותך', 3, '3 להחליט ועוד 0 לעשות עכשיו'])
+  assert.deepEqual([n.title, n.count, n.sub], ['דורש אותך', 3, '3 להחליט ועוד 0 לעשות עכשיו'])   // #5060: count = the rows
   assert.deepEqual(n.decide.map(x => [x.kind, x.title, x.action]), [['שאלה:', 'להעלות את התקרה?', 'ענה'], ['אישור מיזוג:', 'Fix the voice (#32)', 'אשר'], ['שאלה:', 'שאלה מחכה', 'ענה']])
   assert.equal(n.decide[0].meta, 'מחכה 40 דקות'); assert.equal(n.decide[2].meta, 'לא ידוע כמה זמן מחכה')
   assert.equal(L({ ...full, owner_qs: QD }).panel.needs.decide[0].meta, 'מחכה 40 דקות · 2 משימות מחכות לתשובה הזאת · ההמלצה: כן')
-  assert.deepEqual(n.oneByOne, { t: 'אחד אחד', url: 'https://github.com/x/y/issues/1#c1' }); assert.equal(L({ ...full, owner_q: 9 }).panel.needs.more, 'ועוד 6 שלא מוצגות כאן')
+  assert.deepEqual(n.oneByOne, { t: 'אחד אחד', url: 'https://github.com/x/y/issues/1#c1' }); assert.equal(L({ ...full, owner_q: 9 }).panel.needs.more, '', '#5060: the number is the rows, so nothing is missing from the list'); assert.equal(L({ ...full, owner_q: 9 }).panel.needs.count, 3)
   assert.equal(L({ ...full, owner_qs: [{ ...full.owner_qs[0], url: 'http://x.test' }] }).panel.needs.oneByOne, null, 'a non-https address is no link')
   const r = L(rdBoard()).panel.needs
   assert.equal(r.todo.length, 5); assert.deepEqual([r.todo[0].title, r.todo[0].cmd, r.todo[0].url, r.todo[0].age], ['צעד מספר 1', 'python x.py', 'https://github.com/o/r/issues/9', 'מחכה 60 דקות'])
   assert.deepEqual(r.todo[0].facts, [['מחכה לזה', 'משימה #4'], ['כמה זמן', 'לא רשום']]); assert.equal(r.todo[1].facts[0][1], 'לא רשום מה מחכה לזה')
-  assert.deepEqual(r.later, [{ title: 'צעד לאחר כך', chip: 'מחכה למשימה', dep: 'מחכה ל-#3', ref: '', when: '· מתי: לא ידוע (עוד לא חושב)', url: 'https://github.com/o/r/issues/8' }])
-  const w = L({ ...full, owner_waiting: [{ title: 'כרטיס', on: 'תיקון (#5)', when: 'בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' }] }).panel.needs.later
+  assert.deepEqual(r.later, [], 'a board with no waiting item has no Later line')
+  const w = L({ ...full, owner_later: [{ text: 'כרטיס', on: 'תיקון (#5)', when: 'בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' }] }).panel.needs.later
   assert.deepEqual(w[0], { title: 'כרטיס', chip: 'מחכה למשימה', dep: 'תיקון', ref: '(#5)', when: '· מתי: בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' })
-  const kinds = L({ ...full, owner_waiting: [{ title: 'א', on: 'אישור קבלה', when: 'עד 29.12' }, { title: 'ב', on: 'דחית: לא עכשיו (12.12)', when: 'לא ידוע: x' }, { title: 'ג', on: 'אדם', when: 'לא ידוע: y' }] }).panel.needs.later
+  const kinds = L({ ...full, owner_later: [{ text: 'א', on: 'אישור קבלה', when: 'עד 29.12' }, { text: 'ב', on: 'דחית: לא עכשיו (12.12)', when: 'לא ידוע: x' }, { text: 'ג', on: 'אדם', when: 'לא ידוע: y' }] }).panel.needs.later
   assert.deepEqual(kinds.map(x => [x.chip, x.ref]), [['מחכה לתאריך', ''], ['מחכה לשינוי', ''], ['מחכה', '']])
   const none = L({ ...full, owner_q: 0, owner_qs: [] }).panel.needs; assert.deepEqual([none.count, none.oneByOne, none.decide.length, none.note.t], [0, null, 0, 'שום דבר לא מחכה לך'])
   const unk = L({ ...full, owner_q: null, owner_qs: null }).panel.needs; assert.deepEqual([unk.count, unk.note.t, unk.oneByOne], [null, 'אין נתוני שאלות', null])
@@ -353,7 +355,7 @@ t('3404: unknown data is said in words, never a bare question mark, undefined or
 t('3954: the header says when it was updated and how old the oldest source is', () => {
   const at = (o = {}) => ({ lanes: now - 10, github: now - 100, usage: now - 20, ci: now - 30, ...o })
   assert.equal(L({ ...full, input_at: at() }).panel.head.fresh, 'עודכן ב-14:05, עכשיו · הנתון הישן ביותר: בן 2 דקות')
-  assert.equal(L({ ...full, at: now - 180, input_at: at({ github: now - 7200 }) }).panel.head.fresh, 'עודכן ב-14:05, לפני 3 דקות · הנתון הישן ביותר: בן 2 שעות')
+  assert.equal(L({ ...full, at: now - 180, input_at: at({ github: now - 7200 }) }).panel.head.fresh, `עודכן ב-14:05, לפני 3 דקות · הנתון הישן ביותר: בן 2 שעות · GitHub ישן מאז ${new Date((now - 7200) * 1000).toTimeString().slice(0, 5)}`)   // #5060: and since when GitHub was not read
   assert.equal(L(unknownBoard).panel.head.fresh, 'עודכן ב-14:05, עכשיו · גיל הנתונים לא ידוע'); assert.equal(ageHe(30), 'לפני 30 שניות'); assert.equal(ageHe(7200), 'לפני 2 שעות')
 })
 t('3404: stale and missing boards: only the short view, no old numbers', () => {
@@ -512,7 +514,7 @@ const tap = (v, id, ...args) => { const e = find(v.render(), id); assert.ok(e &&
 const links = (e, out = []) => { if (e && typeof e === 'object') { if (e.tag === 'link') out.push([e.linkId, e.calls.find(c => c[0] === 'href')[1], e]); (e.kids || []).forEach(k => links(k, out)) } return out }
 const questions = () => shift({ ...fresh(), owner_qs: QD, owner_q: 3 })
 // the redesign's own data uses the real clock already, so its hours line up with the strip's
-const viewBoard = () => ({ ...fresh(), areas: AREAS, redesign: RD(real, HOURS(real)) })
+const viewBoard = () => ({ ...fresh(), areas: AREAS, redesign: RD(real, HOURS(real)), owner_later: [{ text: 'צעד לאחר כך', on: 'משימה (#3)', when: 'לא ידוע: אין תאריך', url: 'https://github.com/o/r/issues/8' }] })   // #5060: the one Later list
 await (async () => {
   const run = async (name, fn) => { await fn(); n++; console.log('ok', name) }
   await run('3954 main.js draws the sections in the mockup order, in Hebrew', async () => {
@@ -554,7 +556,7 @@ await (async () => {
   })
   await run('3954 / 3957 main.js: the "later" box opens; a table row opens its tasks and its sub-project, and closes', async () => {
     const { v } = await mount({ board: JSON.stringify(viewBoard()) })
-    assert.ok(!shown(v).includes('צעד לאחר כך')); tap(v, 'fold-later'); assert.ok(shown(v).includes('צעד לאחר כך') && shown(v).includes('מחכה ל-#3'))
+    assert.ok(!shown(v).includes('צעד לאחר כך')); tap(v, 'fold-later'); assert.ok(shown(v).includes('צעד לאחר כך') && shown(v).includes('מחכה למשימה') && shown(v).includes('לא ידוע: אין תאריך'))
     assert.ok(!shown(v).includes('Parked one') && !shown(v).includes('Sub item'))
     tap(v, 'area-dot'); assert.ok(shown(v).includes('כל 17 המשימות') && !shown(v).includes('צעדי היעד'), 'the row lists its tasks; no line the mockup does not have')
     tap(v, 'area-factory'); assert.ok(!shown(v).includes('כל 17 המשימות'), 'one row open at a time')
@@ -567,6 +569,18 @@ await (async () => {
     const said = shown({ render: () => el })
     assert.ok(said.includes('boom-in-layout'), said)
     assert.ok(said.includes('אי אפשר לצייר את הלוח'), said)   // the Hebrew headline (a wrong form such as 'להיצייר' fails here)
+    const w = await mount(); w.v.draw = () => { throw new Error('boom-in-draw') }
+    let el2; assert.doesNotThrow(() => { el2 = w.v.render() }); assert.ok(shown({ render: () => el2 }).includes('אי אפשר לצייר את הלוח'), 'a drawing that throws is caught too (#5060 / main)')
+    const x = await mount(); x.v.build = () => { throw new Error('boom-in-part') }
+    let el3; assert.doesNotThrow(() => { el3 = x.v.part('tiles', x.v.layoutNow()) }); assert.ok(shown({ render: () => el3 }).includes('boom-in-part'), 'one section that throws says so')
+  })
+  await run('5061 main.js draws the provider rows, the provider under a running row, the one move line and the health line that says whom it is for', async () => {
+    const b = { ...viewBoard(), providers: { ...PROV, move: { issue: 7, text: 'Codex astra high -> Claude opus high' } }, running: [{ ...fresh().running[0], by: { provider: 'codex', mode: 'local', model: 'astra', effort: 'high' } }, fresh().running[1]] }
+    const { v } = await mount({ board: JSON.stringify(b), shared: OPEN })
+    const s = shown(v)
+    for (const w of ['✦ Claude · ענן · שבוע 34%', 'שבוע לא ידוע', 'בלי משימות חדשות', '◈ Codex · astra · high', 'ספק נחסם, המשימה עברה', 'לא בשבילך: הסוכנים מטפלים בזה']) assert.ok(s.includes(w), w)
+    assert.ok(s.indexOf('Claude · ענן') < s.indexOf('Calm the board'), 'the provider rows come first in the workers list')
+    assert.ok(!shown((await mount({ board: JSON.stringify({ ...viewBoard(), providers: PROV }), shared: OPEN })).v).includes('ספק נחסם'), 'no move line when nothing moved')
   })
   await run('4055 main.js: a stale PREVIEW board says the writer stopped and how to start it again or go back', async () => {
     globalThis.__boardText = null
@@ -582,7 +596,7 @@ await (async () => {
     assert.ok(globalThis.__watch, 'watchFolder is called'); assert.equal(globalThis.__watch[0], dir.replaceAll('\\', '/'))
     assert.deepEqual(timers.map(x => x[0]), [20000])
     for (let round = 1; round <= 2; round++) {   // a loop: it waits again after every change
-      globalThis.__boardText = JSON.stringify({ ...fresh(), owner_q: 6 + round }); const n0 = cx.n, fire = globalThis.__fire
+      globalThis.__boardText = JSON.stringify({ ...fresh(), owner_q: 6 + round, owner_qs: Array(6 + round).fill(full.owner_qs[0]) }); const n0 = cx.n, fire = globalThis.__fire
       fire(); await tick(); await tick(); await tick()
       assert.ok(cx.n > n0, 'a change redraws (round ' + round + ')'); assert.equal(v.layoutNow().panel.needs.count, 6 + round)
       assert.notEqual(globalThis.__fire, fire, 'it called watchFolder again')
@@ -917,5 +931,57 @@ t('3954: a long Hebrew line is broken on the logical text by its real width, and
   assert.equal(visual('בעיה (אחת)'), `${M}(${M}תחא${M})${M} היעב`); assert.equal(visual('(#653) מה'), `המ ${M}(${M}#653${M})${M}`); assert.equal(visual('one (two)'), 'one (two)')
   assert.equal(visual('ראו New site: notifications fail'), 'New site: notifications fail ואר', 'a colon between two Latin words stays with them')
   assert.equal(visual(visual('מתי (2 לפניה, 3.0 בשעה)')), 'מתי ' + M + '(' + M + '2 לפניה, 3.0 בשעה' + M + ')' + M, 'twice gives the logical text back')
+})
+
+// ---- ported from main (PR 5084, #5061 / #5060 / #3954 / #4055), drawn in this design's own style: no new tile or screen
+t('5061: the workers list has one row per enabled provider: icon, mode, week % (unknown says so, never 0), one state word; none = the list as before; no new tile', () => {
+  const rows = L({ ...full, providers: PROV }).panel.workers.rows
+  assert.equal(rows.length, 2 + full.running.length, 'provider rows first, then the running rows')
+  assert.ok(rows[0].prov && rows[0].title.includes('Claude') && rows[0].title.includes('ענן') && rows[0].title.includes('שבוע 34%') && rows[0].title.includes('✦'), rows[0].title); assert.equal(rows[0].pill.text, 'עובד')
+  assert.ok(rows[1].title.includes('מקומי') && rows[1].title.includes('שבוע לא ידוע') && !rows[1].title.includes('0%'), rows[1].title); assert.equal(rows[1].pill.text, 'בלי משימות חדשות')
+  assert.ok(rows[0].hover.includes('34% מתקציב השבוע') && rows[1].hover.includes('אין קריאה עדכנית של השבוע'))
+  assert.equal(L({ ...full, providers: null }).panel.workers.rows.length, full.running.length); assert.equal(L({ ...full, providers: { rows: 'x' } }).panel.workers.rows.length, full.running.length)
+  assert.deepEqual(L({ ...full, providers: { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 1, state: 'blocked' }, { name: 'agy', title: 'Agy', mode: '', week: null, state: 'off' }], move: null, stuck: null } }).panel.workers.rows.map(r => r.pill.text).slice(0, 2), ['חסום', 'כבוי'])
+  assert.equal(L({ ...full, providers: PROV }).panel.tiles.length, 6, 'no new tile'); assert.equal(L({ ...full, providers: PROV }).panel.workers.num, '2', 'the count is the running rows, not the provider rows')
+})
+t('5061: a running row names its provider, model and effort when its record says so; no record = nothing invented; an owner row too', () => {
+  const l = L({ ...full, running: [{ ...full.running[0], by: { provider: 'codex', mode: 'local', model: 'astra', effort: 'high' } }, full.running[1], { n: 103, title: 'Owner one', state: 'running', own: true, by: { provider: 'claude', model: 'opus', effort: 'medium' } }] }).panel.workers.rows
+  assert.deepEqual(l.map(r => r.by), ['◈ Codex · astra · high', '', '✦ Claude · opus · medium'])
+})
+t('5061: ONE folded line only while a provider move or a stuck task lasts; gone when resolved', () => {
+  assert.equal(L({ ...full, providers: PROV }).panel.workers.alarm, null)
+  const mv = L({ ...full, providers: { ...PROV, move: { issue: 7, text: 'Codex astra high -> Claude opus high', from: 'codex', to: 'claude' } } }).panel.workers.alarm
+  assert.ok(mv.text.includes('Codex astra high -> Claude opus high') && mv.text.includes('#7') && mv.tone === 'need', mv.text)
+  const st = L({ ...full, providers: { ...PROV, stuck: { issue: 9, role: 'worker' } } }).panel.workers.alarm; assert.ok(st.text.includes('#9') && st.text.includes('מחכה'), st.text)
+  assert.equal(L({ ...full, providers: { ...PROV, move: null, stuck: null } }).panel.workers.alarm, null, 'resolved: gone')
+})
+t('5060: the Needs you number is the rows (tile, title count, groups); the ones that wait are Later and never counted', () => {
+  const qs = [...full.owner_qs, { text: 'להריץ סקריפט', en: '', window: '', url: '', title: '', merge: false, todo: true, old: false, since: now - 100 }]
+  const l = L({ ...full, owner_q: 9, owner_qs: qs }).panel
+  assert.equal(tile(L({ ...full, owner_q: 9, owner_qs: qs }), 'needs').value, String(qs.length)); assert.equal(l.needs.count, qs.length)
+  assert.equal(l.needs.decide.length + l.needs.todo.length + (l.needs.more ? +l.needs.more.replace(/\D/g, '') : 0), qs.length, 'decide + do now + more = the number')
+  assert.equal(l.needs.sub, `${qs.length - 1} להחליט ועוד 1 לעשות עכשיו`)
+  const z = L({ ...full, owner_q: 0, owner_qs: [] }); assert.equal(tile(z, 'needs').value, '0'); assert.equal(z.panel.needs.count, 0)
+  const lt = L({ ...full, owner_later: [{ text: 'a', on: 'b', when: 'c' }, { text: 'd', on: 'e', when: 'f' }] }); assert.equal(tile(lt, 'needs').value, '3', 'two waiting items: not in the number'); assert.equal(lt.panel.needs.count, 3)
+})
+t('3954: Later = ONE list (owner_later): each line says what it waits for and a when, or why no date is known; none = no Later', () => {
+  const l = L({ ...full, owner_later: [{ text: 'Decide the move', on: 'PR 5059 (הבדיקות נכשלו)', when: 'כשה-PR ימוזג' }, { text: 'Roy answer', on: 'Roy', when: '' }, { text: '', on: '', when: '' }, 5, null] }).panel.needs.later
+  assert.equal(l.length, 3, 'a row that is not an object is dropped, never a crash')
+  assert.deepEqual([l[0].title, l[0].dep, l[0].when], ['Decide the move', 'PR 5059 (הבדיקות נכשלו)', '· מתי: כשה-PR ימוזג'])
+  assert.ok(l[1].when.includes('לא ידוע') && l[2].dep === 'לא ידוע' && l[2].when.includes('לא ידוע'), 'no date = it says why (unknown), never blank')
+  assert.deepEqual(L().panel.needs.later, []); assert.deepEqual(L({ ...full, owner_later: null }).panel.needs.later, [])
+  assert.ok(!L({ ...full, owner_waiting: [{ title: 'x', on: 'y', when: 'z' }] }).panel.needs.later.length, 'the old second list is gone: one source')
+})
+t('5060: when GitHub cannot be read the numbers say "stale since HH:MM" instead of looking live', () => {
+  const old = { ...full, gh_at_local: '13:40', input_at: { ...full.input_at, github: now - 1500 } }
+  const l = L(old); assert.ok(l.panel.head.fresh.includes('GitHub ישן מאז 13:40'), l.panel.head.fresh)
+  for (const k of ['needs', 'start', 'done']) { assert.equal(tile(l, k).sub, 'ישן מאז 13:40'); assert.equal(tile(l, k).tone, 'mute') }
+  assert.equal(tile(l, 'workers').sub, 'רצים', 'what GitHub does not feed stays')
+  const ok = L({ ...full, gh_at_local: '13:40' }); assert.ok(!ok.panel.head.fresh.includes('GitHub ישן')); assert.equal(tile(ok, 'start').sub, 'משימות מוכנות')
+})
+t('5061: the health block says whom a problem is for (the owner, or the agents)', () => {
+  const l = fold(L({ ...full, health: withRow('main_tests', 'failing', 'לא בשבילך: הבדיקה נכשלה') }), 'health'); assert.deepEqual(l.who, { t: 'לא בשבילך: הסוכנים מטפלים בזה', tone: 'mute' })
+  const m = fold(L({ ...full, health: withRow('this_pc', 'failing', 'בשבילך: אין דופק') }), 'health'); assert.ok(m.who.t.startsWith('בשבילך: ') && m.who.t.includes('המחשב הזה') && m.who.tone === 'need', m.who.t)
+  assert.equal(fold(L({ ...full, health: HEALTH_OK }), 'health').who, null); assert.equal(fold(L({ ...full, health: null }), 'health').who, null)
 })
 console.log(`${n} board tests passed`)

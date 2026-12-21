@@ -3,6 +3,7 @@
 The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N > M = WARN over
 the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
+import no_lane as NL
 import json, os
 from pathlib import Path
 import idle_kind
@@ -144,14 +145,14 @@ def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None)
     RESULT line is out: no lane."""
     off, fin = off_lane or (lambda n: False), finished or (lambda n: False)
     extra = set(extra or ())
-    return sorted(i["number"] for i in issues or [] if "manual" not in i["labels"] and not (canary_slot and "canary" in i["labels"])
+    return sorted(i["number"] for i in issues or [] if not NL.no_lane(i["labels"]) and not (canary_slot and "canary" in i["labels"])
                   and (i["number"] in extra or ("in-progress" in i["labels"] and not off(i["number"]) and not fin(i["number"]))))
 
 def hand_started(issues, stale=()):
     """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them.
     #4860: `stale` = owner workers whose owner-task tab is gone (stale_owner): nothing runs, no lane held."""
     st = set(stale or ())
-    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
+    return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
                   and i["number"] not in st)
 
 STALE_MAX_AGE_S = 600
@@ -281,7 +282,7 @@ def express_extra(issues, nums, express_limit):
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
     if sp is not None: return sorted(sp.get("startable", []))
-    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]))
+    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not ({"in-progress", "blocked"} | NL.NO_LANE) & set(i["labels"]))
 
 def ready(issues, sp=None):
     """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
@@ -368,8 +369,8 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         except Exception: pb = None
         by_n = {i.get("number"): lab(i) for i in issues or []}
         ex = sum(1 for n in nums or [] if by_n.get(n, set()) & {"express", "P0", "fast-path"}) if known else None       # #4104: how many of the counted workers are express
-        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & {"owner-worker", "owner-now", "manual"} and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
-        JE.record_sample(runs, now, why=JE.why_kind(why), express=ex, owner=ow, workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
+        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & ({"owner-worker", "owner-now"} | NL.NO_LANE) and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
+        JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
                          blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
         S["sample_slot"], S["sample_at"] = slot, now

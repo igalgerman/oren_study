@@ -35,7 +35,7 @@ got, r, said, off, tried = go((0, "RESULT: DONE https://g/pull/7"))
 check(got == {"done": "https://g/pull/7"} and P.record(7, r)["implementer"]["provider"] == "codex" and not said and not off, f"Codex did it: {got}")
 for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported DONE but changed nothing"):
     got, r, said, off, tried = go((1, out))
-    check(got.get("claude", {}).get("model") == "opus" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, `manual` taken off, one Codex try, no alarm: {got}")
+    check(got.get("claude", {}).get("model") == "opus" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
     check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("nothing" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
 r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, off, tried = go((1, "RESULT: LIMIT x"), runs=r)
@@ -78,10 +78,16 @@ X.RUN["codex"] = lambda *a: (0, "RESULT: DONE https://g/pull/7")
 f = fake(ON); g = X.hook(f, issue, "opus", "medium", False, None)
 check(g.get("text", "").startswith("WAITING: Codex opened") and (9, (), ("in-progress",)) in f.labels, f"Codex opened the PR: the lane is free again: {g}")
 X.RUN["codex"] = lambda *a: (1, "RESULT: LIMIT x")
-f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "opus", "effort": "medium"} and (9, (), ("manual",)) in f.labels, "Codex at its limit: the same run goes on with Claude")
+f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "opus", "effort": "medium"} and (9, (), tuple(sorted(X.NL.NO_LANE))) in f.labels, "Codex at its limit: the hand mark goes and the same run goes on with Claude")
 f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None)["effort"] == "high", "a stepped-up retry keeps its step up")
 f = fake(C); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and f.refusals == [9], "a refused cloud start, off: recorded, the old way")
 X.RUN["codex"] = lambda *a: (0, "RESULT: DONE https://g/pull/7")
+f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
+for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({}, ["review", *OPUS]), ({}, OPUS)):      # Claude is stopped: a task only Claude goes on with is refused as a pick, so hook() cannot start Claude past its stop
+    f = fake(ON); seen = []
+    for a, b in k.items(): setattr(f, a, b)
+    f.pass_now = lambda iss, g, refuse: seen.append(refuse(9)) or []
+    X.after_pass(f, [{"number": 9, "labels": lab}], [], {"stop": True}, "", None); check(seen == [bool(k) or "review" in lab], f"stays with Claude = no pick: {lab} {seen}")
 f = fake(ON); check("opened" in X.refused(f, issue, "opus", "medium", None, "cloud down") and f.refusals == [9], "a refused cloud start, on: Codex takes the task")
 f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hook(f, issue, "opus", "medium", False, None) == {} or f.said, "a broken table never loses the task")
 

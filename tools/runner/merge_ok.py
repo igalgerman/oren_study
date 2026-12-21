@@ -520,6 +520,12 @@ def pr_field(pr, field):
     if seen is not None and d is not None: seen[key] = d
     return d
 
+def prime_field(pr, field, d):
+    """#5068: inside pass_reads() hand pr_field the already-read `d` ({field: ...}) of this PR (e.g. from the list snapshot), so it makes no `gh pr view`. Outside a pass: nothing."""
+    import runner as R
+    seen = getattr(_PASS, "on", None)
+    if seen is not None and d is not None: seen[("field", R.cur_repo(), str(pr), field)] = d
+
 def _open_pr(seen, pr):
     """#4745: the open PR `pr` of the runner's current repo from the pass's one list read (light fields only), or None (not in it, or the list was unreadable: the caller reads that PR itself)."""
     import json, runner as R

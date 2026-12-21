@@ -156,7 +156,16 @@ export default class FactoryBoard extends View {
     this.hours = { ...this.hours, [rows[i].key]: true }; this.changed(); this.jump("row" + Math.max(0, i - 2));   // two rows above it, so the hour sits mid-screen
   }
 
-  render() { return this.draw(null); }
+  // #4055: the panel is never black: a layout (layoutNow) or a drawing that throws shows ONE plain line that says so
+  render() {
+    try { return this.draw(null); } catch (e) { return this.failed(e); }
+  }
+  failed(e) {
+    try {
+      return col_([["size_full"], ["bg", C.panel], ["p", 14], ["gap", 6], ["text_color", C.text]], S(div(), ["text_size", 19], ["text_right"], ["font_bold"], ["child", visual("אי אפשר לצייר את הלוח")]),
+        S(div(), ["text_size", 13], ["text_color", C.mute], ["child", String((e && e.message) || e).slice(0, 200)]));
+    } catch { return S(div(), ["child", visual("אי אפשר לצייר את הלוח")]); }
+  }
 
   // the sections of this board, top to bottom (the children of the scroll area, so a jump can reach each)
   sections(L) {
@@ -187,7 +196,8 @@ export default class FactoryBoard extends View {
     // #3591: a render that never finished (the host stopped it) leaves `stuck` set: that section is then drawn without hovers until the next board read
     if (this.stuck[name]) this.light[name] = true;
     this.stuck[name] = true;
-    const el = this.build(name, L, !!this.light[name]);
+    let el;
+    try { el = this.build(name, L, !!this.light[name]); } catch (e) { el = this.failed(e); }   // #4055: a section that throws says so, the rest of the panel stays
     this.stuck[name] = false;
     return el;
   }
@@ -288,10 +298,12 @@ export default class FactoryBoard extends View {
         col_([["gap", 6], ["items_end"]], K.slots.run + K.slots.over + K.slots.miss ? row_([["gap", 6]], ...Array.from({ length: K.slots.run }, () => sq("run", 24)), ...Array.from({ length: K.slots.over }, () => sq("need", 24)), ...Array.from({ length: K.slots.miss }, () => sq("miss", 24))) : null, T(K.of, { s: 13.5, c: C.mute })),
         grow(div()), pill(K.pill, 26, 13));
       const card = (calls, ...list) => S(hrow(), ["w_full"], ["items_start"], ["gap", 10], ["rounded", 10], ["px", 11], ["py", 9], ...calls, ...kids(list));
-      const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("run")]), grow(S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)])), pill(r.pill)), r.url, "w" + i);
+      // #5061: a provider row (dim mark, no number), and the provider + model + effort of a running row under its name
+      const worker = (r, i) => tip(linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq(r.prov ? "gap" : "run")]), grow(col_([["w_full"]], S(div(), ["child", rich([{ t: r.title, bold: !r.prov }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)]), r.by ? T(r.by, { s: 11.5, c: C.mute, w: inner - 180 }) : null)), pill(r.pill)), r.url, "w" + i), r.hover);
       const M = K.missing;
       const missing = M ? card([["bg", mix(C.bad, C.card, 8)], ["border_1"], ["border_color", alpha(C.bad, 35)]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("miss")]),
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
+      const alarm = K.alarm ? tip(T(K.alarm.text, { s: 13, c: col(K.alarm.tone), w: inner }), K.alarm.hover) : null;   // #5061: only while a provider move / stuck lasts
       const why = K.why ? rich([{ t: K.why.q, bold: true }, { t: K.why.text, c: C.mute }], inner, 13) : null;
       const over = [K.over, K.outside].filter(Boolean).length ? T([K.over, K.outside].filter(Boolean).join(' '), { s: 13, c: C.mute, w: inner }) : null;
       // one column per hour, as in the mockup: missing on top, ran below; an hour not measured is hatched; the running hour has a white outline
@@ -308,7 +320,7 @@ export default class FactoryBoard extends View {
         col_([["w_full"], ["gap", 2]], row_([["w_full"], ["gap", 2], ["items_center"]], ...K.strip.map(column)),
           row_([["w_full"]], ...K.ticks.map((x) => S(div(), ["flex_grow", x.span], ["flex_basis", 0], ["min_w", 0], ["child", T(x.t, { s: 11, c: x.now ? C.text : C.dim, bold: !!x.now, left: !!x.now })])))),
         legend(K.legend, K.note));
-      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, why, over, today));
+      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, alarm, why, over, today));
     }
 
     // ---- needs you (+ its to-do steps, a few per view)
@@ -364,6 +376,7 @@ export default class FactoryBoard extends View {
       const subTitle = (s) => S(div(), ["w_full"], ["mt", 6], ["child", T(s, { s: 12, c: C.mute, bold: true })]);
       if (f.open && f.id === "health") body = [
         ...f.rows.map((r) => row_([["w_full"], ["items_start"], ["gap", 8]], pill(r.pill), grow(col_([["w_full"]], rich([{ t: r.name }, { t: r.detail ? `· ${r.detail}` : "", c: C.mute, s: 12.5 }], inner - 80, 13), chips(r.chips, inner - 100))))),
+        f.who ? T(f.who.t, { s: 12.5, c: col(f.who.tone), w: inner }) : null,
         tip(S(div(), ["w_full"], ["child", T(f.foot, { s: 12.5, c: C.dim, w: inner })]), f.footHover)];
       else if (f.open && f.id === "tasks") body = [
         f.bar.length ? row_([["w_full"], ["h", 12], ["rounded", 6], ["overflow_hidden"]], ...f.bar.map((p) => S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 12], ["bg", col(p.tone)]))) : null,

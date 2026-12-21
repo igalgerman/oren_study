@@ -23,7 +23,7 @@ import doublework as DW     # #843: double work count
 OUT = R.RUNS / "dashboard.html"
 STATES = [("running", "Running now"), ("needs_you", "Needs you"), ("blocked", "Blocked"),
           ("waiting", "Waiting for another issue"), ("ready", "Ready to start"),
-          ("batch", "In a batch"), ("manual", "Manual"), ("later", "Later"), ("aside", "Put aside with a reason"), ("other", "Not triaged / other")]
+          ("batch", "In a batch"), ("manual", "Manual (owner step)"), ("hand", "Hand work (an agent outside the lanes)"), ("standing", "Standing lists"), ("later", "Later"), ("aside", "Put aside with a reason"), ("other", "Not triaged / other")]
 STEP = {"start": "building", "worker_done": "in review", "review_fix": "fixing review notes", "fix_done": "in review",
         "review_pass": "merging (CI)", "resolve": "resolving a conflict", "merged": "deploying"}
 
@@ -170,8 +170,8 @@ def eta_plan(rows, running, t, fc, now, lanes=None):
         sec = max(600, b - (r["for_s"] or 0)) + rv + wait if r["step"] == "building" else left.get(r["step"], mg / 2)
         out[r["n"]] = (now + sec, now + sec * 1.5)
     for r in rows:
-        if r["state"] in ("needs_you", "blocked", "other", "batch", "manual", "later", "aside"):
-            out[r["n"]] = {"needs_you": "waits for you", "blocked": "blocked", "other": "not triaged", "manual": "manual", "aside": "put aside",
+        if r["state"] in ("needs_you", "blocked", "other", "batch", "manual", "hand", "standing", "later", "aside"):
+            out[r["n"]] = {"needs_you": "waits for you", "blocked": "blocked", "other": "not triaged", "manual": "manual", "hand": "hand work", "standing": "standing list", "aside": "put aside",
                            "later": "later", "batch": f"in batch #{r.get('batch')}"}[r["state"]]
     fast, slow = max(fc["c6"], fc["c24"]), min(fc["c6"], fc["c24"]) or max(fc["c6"], fc["c24"])
     lanes = lanes or int(R.CFG.get("max_parallel", 3))

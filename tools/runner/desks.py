@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
 
@@ -130,16 +131,20 @@ def pick_issue(issues, number=0):
     return 0
 
 def find_issue():
-    """The open pinned issue, found by MARK; created (label manual, pinned, assigned to the owner) when missing. 0 when gh fails."""
-    rc, out = R.gh("issue", "list", "--state", "open", "--label", "manual", "--limit", "100", "--json", "number,body")
-    if rc: return 0
-    try: n = pick_issue(json.loads(out or "[]"), int(R.CFG.get("desks_issue", 0) or 0))
+    """The open pinned issue, found by MARK; created (label standing, pinned, assigned to the owner) when missing. 0 when gh fails."""
+    found = []
+    for lab in (NL.MAILBOX, NL.OWNER_STEP):      # #5068: the pinned issue carries `standing` after the change-over, `manual` before it: both are looked at
+        rc, out = R.gh("issue", "list", "--state", "open", "--label", lab, "--limit", "100", "--json", "number,body")
+        if rc: return 0
+        try: found += json.loads(out or "[]")
+        except ValueError: return 0
+    try: n = pick_issue(found, int(R.CFG.get("desks_issue", 0) or 0))
     except ValueError: return 0
     if n:
         R.gh("issue", "edit", str(n), "--title", TITLE)   # idempotent rename of the old title
         return n
     R.gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", "manual," + creator.label("owner"), "--body", MARK)
+    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", NL.MAILBOX + "," + creator.label("owner"), "--body", MARK)
     m = re.search(r"/issues/(\d+)", out or "")
     if rc or not m: return 0
     R.gh("issue", "pin", m[1])
