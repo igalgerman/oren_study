@@ -269,9 +269,10 @@ def _read_live(n):
     return read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
 
 def read_state(rc, out):
-    """Pure: the answer of one REST state read. MISSING only when GitHub itself said 404; any other failure says nothing."""
+    """Pure: the answer of one REST state read. MISSING only when GitHub itself said HTTP 404 (not found) or HTTP 410 (deleted); any other failure says nothing
+    (review of 5089: a bare "404" can be part of a URL or an issue number in a network error)."""
     s = (out or "").strip().upper()
-    return s if rc == 0 and s in ("OPEN", "CLOSED") else "MISSING" if rc != 0 and ("404" in s or "NOT FOUND" in s) else None
+    return s if rc == 0 and s in ("OPEN", "CLOSED") else "MISSING" if rc != 0 and re.search(r"\bHTTP 4(?:04|10)\b", s) else None
 
 def main(argv=None):
     import argparse
