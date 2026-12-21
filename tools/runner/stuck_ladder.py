@@ -9,8 +9,8 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   pr_green   120   PR green and reviewed, not merged                         merge_gate (settle the review log first, then card_now: the merge-OK card or the approver; a PR the approver approved: the existing merge function, its guard decides) -> again; its alarm names the gate
   pr_red      60   PR red, or its review start refused / failed, no fix run   fix_round (red_stale's resume; a refused review: clear its review-gap mark so the existing start runs again) -> again
   ready_free  15   lane allowed, ready and free issue, nothing started       pass (a runner pass; every gate stays) -> pass again; NO alarm of its own (idle_kind.check is the ONE idle alarm)
-  held      1440   a held root blocker that holds others, no fix path        unpark (bare `blocked` label off, else the fix path to the orchestrator) -> line
-  chain       60   a Blocked-by chain with no startable root                 unpark -> line
+  held      1440   a held root blocker that holds others, no fix path        a bare `blocked` label: unpark (label off) -> line; a hold with a written reason: the line only (to the orchestrator)
+  chain       60   a Blocked-by chain with no startable root                 line (it names the deepest root)
   card      1440   owner card unanswered                                     remind (the existing reminder path, only when none was sent); never an alarm, never a block
   (the groomer: groom_health.py re-runs it once and raises GROOM-FAILED; not this table)
   labels      60   `manual` with no owner card, `later` over 7 days (area c)  line (one line to the orchestrator) -> alarm
@@ -18,7 +18,7 @@ Rules (key -> limit key -> ladder: first rung, second rung):
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
-A real permission dialog of the harness is never answered: only reported. Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
+A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
 import json, re, time
 from pathlib import Path
@@ -32,7 +32,7 @@ LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min
 SOURCES = {"idle": ("terms", "gh"), "stalled": ("terms", "gh"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
            "card": ("cards",), "labels": ("labels",), "question": ("roles",)}
 LADDER = {"idle": ("continue", "restart"), "stalled": ("status", "restart"), "pr_green": ("merge_gate", "merge_gate"), "pr_red": ("fix_round", "fix_round"), "ready_free": ("pass", "pass"),
-          "held": ("unpark", "line"), "chain": ("unpark", "line"), "card": ("remind",), "labels": ("line",), "question": ("reply",)}
+          "held": ("unpark", "line"), "chain": ("line",), "card": ("remind",), "labels": ("line",), "question": ("reply",)}
 NEXT = {"idle": "restart the tab from its progress file, or read the tab (hc read) and say what blocks it", "stalled": "read the tab and its progress file; restart it from the file or replace the worker",
         "pr_green": "run python3 tools/runner/card_now.py <pr>, then see why the merge gate does not close it (card, approver, conflict, behind main)", "pr_red": "start the fix round for the red review, or review it on another provider",
         "ready_free": "read .runs/working.json (what the picker holds and why) and runner.log; start a pass by hand only if it is allowed", "held": "start it, unhold it, close it with evidence, or make ONE owner card",
@@ -95,7 +95,9 @@ def candidates(facts, rules, now):
         for w in f.get("workers") or []:
             if w.get("state", "running") != "running" or w.get("where", "local") != "local" or w.get("asked") or w.get("pr") or not w.get("tab"): continue
             lab, n, name = w.get("labels") or (), w.get("issue"), f"owner-task-{w.get('issue')}"
-            if w.get("status") in ("idle", "done"):
+            if w.get("status") == "blocked":      # a permission dialog of the harness is open: typing into the tab could answer it. Reported at once, never an action; its own key, so it clears when the dialog is gone
+                if "stalled" in ok: out.append(_item("stalled", f"{name} dialog", "a permission dialog of the harness is open in the tab (only a person answers it)", None, lab, n, issue=n, tab=w["tab"], no_act=True, immediate=True, next="a person answers the dialog in the tab"))
+            elif w.get("status") in ("idle", "done"):
                 if "idle" in ok and w.get("open_items") and w.get("idle_s") is not None:
                     out.append(_item("idle", name, f"tab idle {_m(float(w['idle_s']))}, the progress file has open items, no PR", now - float(w["idle_s"]), lab, n, issue=n, tab=w["tab"]))
             elif "stalled" in ok and w.get("last_change"):
@@ -115,7 +117,7 @@ def candidates(facts, rules, now):
     for r in f.get("roots") or []:
         if "held" not in ok: break
         if "picker: owner" in str(r.get("why")): continue       # waits for the owner merge-OK, whose card exists: the owner's, not stuck
-        it = _item("held", f"#{r['n']}", f"held ({r.get('why')}) and holds {len(r.get('blocks') or [])} issue(s): " + ", ".join(f"#{b}" for b in (r.get("blocks") or [])[:6]), None, r.get("labels") or (), r["n"], issue=r["n"], bare=bool(r.get("bare")))
+        it = _item("held", f"#{r['n']}", f"held ({r.get('why')}) and holds {len(r.get('blocks') or [])} issue(s): " + ", ".join(f"#{b}" for b in (r.get("blocks") or [])[:6]), None, r.get("labels") or (), r["n"], issue=r["n"], bare=bool(r.get("bare")), ladder=None if r.get("bare") else ("line",))      # only a bare label can be taken off; any other hold gets its ONE line, not two
         out.append(it)
     held_n = {r["n"] for r in f.get("roots") or []}
     for c in f.get("chains") or []:
@@ -183,13 +185,13 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         if e.get("alarmed"): resolve(k); out["resolved"].append(k)
         items.pop(k)
         if not e.get("gone"): log(f"stuck: {k} resolved")
-    todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(1, int(rules.get("tries") or 2)), 0
+    todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(0, int(rules.get("tries", DEFAULTS["tries"]))), 0
     for f in todo:
         e = items[f["key"]]; rule = f["rule"]; lim = 0.0 if f.get("immediate") else limit_s(rule, rules)
         if f["guard"]:                                                  # SAFETY: only ONE line, never an action, never an alarm
             if not e.get("told"): e["told"] = True; tell(f, f"{f['item']} ({rule}) stuck {_m(now - f['since'])}: {f['why']}. No automatic action ({f['guard']}). Next: {f['next']}"); out["told"].append(f["key"])
             continue
-        ladder = () if f.get("no_act") else LADDER[rule][:tries_max]
+        ladder = () if f.get("no_act") else (f.get("ladder") or LADDER[rule])[:tries_max]
         if e["tries"] < len(ladder):
             gap = min(lim, float(rules.get("retry_min") or 60) * 60)
             if e["tries"] and now - e["last"] < gap: continue
@@ -197,7 +199,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             if not rules.get("act", True):
                 if rung not in e.setdefault("dry", []): e["dry"].append(rung); out["planned"].append((f["key"], rung)); log(f"stuck: would do {rung} for {f['key']} (act = false)")
                 continue
-            if spent >= int(rules.get("max_actions") or 2): continue         # at most max_actions per pass; the rest next pass
+            if spent >= int(rules.get("max_actions", DEFAULTS["max_actions"])): continue         # at most max_actions per pass; the rest next pass
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
@@ -210,8 +212,6 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             e["alarmed"] = True; txt = alarm_text(f, now, e); alarm(f["key"], txt); out["alarms"].append((f["key"], txt))
     _save(p, st)
     return out
-
-def one_line(text, n=160): return " ".join(str(text or "").split())[:n]
 
 def reply_text(f):
     """The ONE message to a role that asked its question in its own tab. It approves nothing: every action the role asks for stays with the role or person that decides it."""

@@ -1,7 +1,7 @@
 """#5068 area (f): the glue of stuck_ladder.py to the live factory: the sources (shared gh cache, state files, `hc ls`; no new GitHub read) and the real actions. Every action calls an EXISTING function
 with its own gates (card_now, red_stale's resume, owner_task.restart_tab, a runner pass, msg.py, owner_push); nothing here reviews, bypasses a cap or kills a process, and the only merge is merge.merge_pr for a head the
 merge approver approved (its own guard decides again).
-W = the watchdog module (its R, log, alarm, windows helpers). Not pure: it is checked by test_stuck_ladder.py's contract tests and by the watchdog step guard in CI."""
+W = the watchdog module (its R, log, alarm, windows helpers). Not pure: its actions are checked by test_stuck_wire.py (fake runner, fake tabs) and the step by the watchdog step guard in CI."""
 import json, os, re, time
 from pathlib import Path
 
@@ -12,6 +12,15 @@ def _tail(R, name, n=14):
     if rc: return None
     lines = [l.rstrip() for l in out.splitlines() if l.strip()]
     return "\n".join(lines[-n:])
+
+def safe_tab(R, tab):
+    """'' when text may be sent to this tab now, else why not: a permission dialog is open (the text could answer it), or the tab / its status cannot be read. Read live, right before the send."""
+    row = R.hc_json("get", tab, "--json") or {}; row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
+    if not row.get("status"): return "the tab's status could not be read"
+    if row["status"] == "blocked": return "a permission dialog is open in the tab"
+    tail = _tail(R, tab, 40)
+    if tail is None: return "the tab could not be read"
+    return "a permission dialog is open in the tab" if SL.ask_of(tail)[0] == "dialog" else ""
 
 def terminals(R):
     """hc ls -> [terminal rows] or None (herdr unreadable)."""
@@ -90,7 +99,9 @@ def label_state(W, gh, now):
         except OSError: pass
         since = {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in st.items()}
         out = label_rules.findings(gh.get("open") or [], cards, now, since)
-        return {"manual_no_card": [{"n": x["n"], "since": None} for x in out if x["rule"] == label_rules.RULE_MANUAL], "later_old": [{"n": x["n"], "since": None} for x in out if x["rule"] == label_rules.RULE_LATER]}
+        labs = {i["number"]: [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []] for i in gh.get("open") or []}      # for the SAFETY labels (guard_of)
+        rows = lambda rule: [{"n": x["n"], "since": None, "labels": labs.get(x["n"], [])} for x in out if x["rule"] == rule]
+        return {"manual_no_card": rows(label_rules.RULE_MANUAL), "later_old": rows(label_rules.RULE_LATER)}
     except Exception: return None
 
 def sources(W, now, mem):
@@ -112,11 +123,12 @@ def sources(W, now, mem):
         try: return OT._progress_text(n), os.path.getmtime(p)
         except OSError: return None, None
     roles = None
+    wait = SL.limit_s("question", SL.rules_of(R.CFG))      # None = the rule is off: no tab is read
     if terms is not None:
         roles = []
-        for t in terms:
+        for t in terms if wait is not None else ():
             role = recover.control_role(t) if t.get("state") == "live" else None
-            if role and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= 600)):
+            if role and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= wait)):
                 tail = _tail(R, t.get("address") or role)
                 if tail is not None: roles.append({"name": role, "status": t.get("status"), "idle_s": t.get("idle_s", 0), "tail": tail, "addr": t.get("address") or role})
     prs = pr_rows(W, gh, now, mem, terms) if gh else []
@@ -131,6 +143,7 @@ def acts(W, now):
     R = W.R; hc = R.HC
     def say(f, text):
         import owner_task as OT
+        if (why := safe_tab(R, f["tab"])): return None, f"nothing sent: {why}"
         rc = R.hc(*OT.follow_up_cmd("hc", f["issue"], text)[1:], timeout=30)[0]; return rc == 0, f"hc send to the tab rc={rc}"      # the terminal seam, like every other send
     def cont(f):
         import owner_task as OT
@@ -139,6 +152,7 @@ def acts(W, now):
         return say(f, "Status check from the watchdog: no commit, PR or progress-file change for a while. Update your progress file now (done, in progress, next) and go on; if you wait for the owner, ask through owner_q.")
     def restart(f):
         import owner_task as OT, recover
+        if (why := safe_tab(R, f["tab"])): return None, f"not restarted: {why}"
         row = R.hc_json("get", f["tab"], "--json") or {}; row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
         busy = recover.busy_reason(f["item"], str(row.get("status") or ""), "", _tail(R, f["tab"], 40) or "", R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
         if busy: return None, f"not restarted: {busy}"      # never a tab with background work or one that is working
@@ -156,7 +170,7 @@ def acts(W, now):
         except Exception as e: first = f"settle failed: {type(e).__name__}"
         if f.get("approved"):      # the merge approver approved this head: the existing merge function; its own guard decides again (head pinned), nothing is loosened
             import merge
-            code, line_ = merge.merge_pr(str(f["pr"]))
+            code, line_ = merge.merge_pr(str(f["pr"]), sha=f["head"])      # exactly the head the approver approved: a newer push is refused
             return code == 0, f"{first}; merge.merge_pr: " + " ".join(str(line_).split())[:160]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf): rc = card_now.main([str(f["pr"])])
@@ -183,7 +197,7 @@ def acts(W, now):
         if f.get("bare") and f.get("issue"):
             rc = R.gh("issue", "edit", str(f["issue"]), "--remove-label", "blocked")[0]
             return rc == 0, "removed the bare `blocked` label (no written reason: it holds nothing by the daily rule)"
-        return line(f)
+        return None, "nothing to take off: the hold has a written reason"
     def line(f):
         import msg
         t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. (watchdog ladder #5068; it will not ask again)"
@@ -195,6 +209,7 @@ def acts(W, now):
         return bool(ok), "reminder through owner_push (console notice)"
     def reply(f):
         import msg
+        if (why := safe_tab(R, f["tab"])): return None, f"nothing sent: {why}"
         r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f))
         return r.get("rc") == 0, f"one message to {f['item']} (nothing approved)"
     return {"continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
