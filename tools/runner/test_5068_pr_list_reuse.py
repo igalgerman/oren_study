@@ -39,6 +39,14 @@ for n in (3, 20):
     if len(views) != 2 * n: bad.append((n, "outside reusing is live", len(views)))
 assert not bad, bad
 
+# 1b. a reader that asks for neither updatedAt nor the head (red_stale, name_redo), or for other heavy fields, reuses too, and gets only what it asked for
+reset(); views = []; gh = fake(20, views)
+with PL.reusing(90):
+    PL.read(gh, "number,updatedAt,headRefOid,comments"); views.clear()
+    a = PL.read(gh, "number,labels,commits,comments"); b = PL.read(gh, "number,files,statusCheckRollup")
+assert not views, f"{len(views)} per-PR reads by readers that did not ask for updatedAt"
+assert set(a[0]) == {"number", "labels", "commits", "comments"} and set(b[0]) == {"number", "files", "statusCheckRollup"}, (a[0], b[0])
+
 # 2. single flight: two readers started together make ONE refill (n views, not 2n)
 reset(); views = []; gh = fake(10, views, delay=0.03)
 def reader():

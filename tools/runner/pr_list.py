@@ -20,6 +20,7 @@ def _list(gh, fields, limit, repo=""):
     rc, out = gh("pr", "list", *(["--repo", repo] if repo else []), "--state", "open", "--limit", str(limit), "--json", ",".join(fields))
     return (None, bool(TOO_LARGE.search(out or ""))) if rc else (_load(out), False)
 
+SIGN = ("updatedAt", "headRefOid", "mergeStateStatus")      # what says that a PR did not change (_fill_heavy)
 _flight = threading.Lock()   # #5068: one heavy refill at a time
 FLIGHT_WAIT_S = 60
 _heavy = {}    # #3949: (repo, number) -> (updatedAt, head, mergeStateStatus (#5068), read at, heavy fields dict)
@@ -49,7 +50,8 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
         prs, big = _list(gh, fields, limit, repo)
         if prs is not None: return prs
         if big: _small["until"] = now + SMALL_FOR_S                  # refused as too large: the small form from now on
-    ask = (light or ["number"]) + (["mergeStateStatus"] if reuse_s > 0 and "mergeStateStatus" not in light else [])   # #5068: the reuse also needs it (below)
+    extra = [f for f in SIGN if f not in light] if reuse_s > 0 else []      # #5068: the reuse needs these to see a change; a reader that did not ask for updatedAt (red_stale, name_redo) could never reuse
+    ask = (light or ["number"]) + extra
     prs = _list(gh, ask, limit, repo)[0]                                   # the retry, once
     if prs is None: return None
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
@@ -59,8 +61,8 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     try: prs = _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock)
     finally:
         if held: _flight.release()
-    if prs is not None and "mergeStateStatus" in ask and "mergeStateStatus" not in light:
-        for p in prs: p.pop("mergeStateStatus", None)                       # added for the reuse only: the caller did not ask for it
+    for p in prs or []:
+        for f in extra: p.pop(f, None)                                      # added for the reuse only: the caller did not ask for it
     return prs
 
 def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
@@ -72,11 +74,11 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
         old = _heavy.get(k)
         if reuse_s > 0 and sig[0] and sig[1] and old and old[:3] == sig and 0 <= now - old[3] < reuse_s and all(f in old[4] for f in heavy):
             p.update({f: old[4][f] for f in heavy}); continue
-        rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(heavy))
+        rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(HEAVY if reuse_s > 0 else heavy))      # #5068: with the reuse ALL heavy fields are read once, so the next reader finds the ones it needs
         try: more = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): more = None
         if not isinstance(more, dict): return None                   # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
-        p.update(more)
-        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = (*sig, time.time() if own_clock else now, {f: more[f] for f in heavy if f in more})
+        p.update({f: v for f, v in more.items() if f in heavy})
+        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = (*sig, time.time() if own_clock else now, {f: more[f] for f in HEAVY if f in more})
     if len(_heavy) > 300: _heavy.clear()
     return prs
