@@ -219,6 +219,14 @@ health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
 
+# #4339 (owner order 15 Dec, factory 10x change 7): the ONE place of the review effort rule (review_effort.py). Reviews are Opus medium; Opus high only for
+# Tier R files (and the no-automerge / owner-merge labels) and these labels; never below medium. tiered = false = the previous rule (the issue's effort,
+# effort:high -> high). The quality guard (.runs/review_effort_guard.json) switches the previous rule back by itself when the fix-verdict rate falls by more
+# than 5 points over 50 reviews or the escape rate rises. Measure: `python3 tools/runner/review_effort.py measure` (3 days before / after).
+[review_effort]
+tiered = true
+high_labels = ["core", "money", "security"]
+
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
 autoreload_off_confirmed = false   # owner's word that auto-reload is off; the lane never starts without it
