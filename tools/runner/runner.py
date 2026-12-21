@@ -251,10 +251,16 @@ NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish note
 def review_plan(labels, title, diff, effort=None):
     """#1478: how this PR is reviewed -> {model, effort, light, polish}. always Opus (floors, medium or higher; #4397: no Sonnet exception for the canary or a docs-only PR);
     an unreadable diff, a Tier R issue label and any rule/Tier R path keep the full review."""
-    model, effort = floors("reviewer", None, effort, labels)
+    model = floors("reviewer", None, effort, labels)[0]
+    effort, why = review_effort_pick(labels, diff_files(diff), effort)                 # #4339: Opus medium by default; high for Tier R, core, money, security
     tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
     light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
-    return {"model": model, "effort": effort, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
+    return {"model": model, "effort": effort, "why": why, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
+
+def review_effort_pick(labels, files, effort=None):
+    """#4339: (effort, why) of an Opus review by the [review_effort] rule in config.toml (review_effort.py); a broken module = the previous rule (floors)."""
+    try: import review_effort; return review_effort.pick(labels, files, CFG, RUNS, effort)
+    except Exception as e: return floors("reviewer", None, effort, labels)[1], f"previous rule (review_effort.py failed: {e!r})"
 
 def blockers(body):
     """Issue numbers in 'Blocked by: #1, #2' lines."""
@@ -1384,7 +1390,7 @@ def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False, revi
     """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises.
     #3902: review = the reviewer's text; its TEST level is logged so a resume at merge from the log keeps it."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review))      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n, level=review_level(review), why=(plan or {}).get("why", ""))      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -5304,8 +5310,10 @@ def hand_review_plan(pr, view=None, pr_view=None):
         head = (v or {}).get("headRefOid") or ""
         if not head: return {}
         labels = [l.get("name") if isinstance(l, dict) else l for l in (v.get("labels") or [])]
-        model, effort = floors("reviewer", None, None, labels)
-        return {"model": model, "effort": effort, "head": head}
+        try: diff = pr_diff(pr)
+        except Exception: diff = ""                                  # no diff: labels alone decide
+        pl = review_plan(labels, "", diff)                            # #4339: the same effort rule as the lane review (Tier R file, core, money, security -> high)
+        return {"model": pl["model"], "effort": pl["effort"], "why": pl["why"], "head": head}
     except Exception: return {}
 
 def hand_review_note(pr, head, n, plan, how, since=None):
@@ -6968,6 +6976,7 @@ def process_locked(issue, where="local"):
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            if not (rnd == 1 and step == "fix"): log_to(log, f"[runner] #4339 #{pr}: review effort {plan['effort']} ({plan.get('why') or '?'})"); __import__("review_effort").mark_since(RUNS)      # #4339: the log names the effort and why
             if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
             if not (rnd == 1 and step == "fix"): plan = {**plan, "effort": __import__("rereview").cap_effort(pr, plan["effort"], RUNS, sev_stronger[0])}      # #4848: the 3rd+ model review of a PR runs at medium (the #3675 escalation keeps its rung)
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
@@ -7045,6 +7054,7 @@ def process_locked(issue, where="local"):
             no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
             elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
+            if ran and not (rnd == 1 and step == "fix"): __import__("review_effort").check_guard(RUNS)      # #4339: the quality guard: fix verdicts down > 5 points over 50 reviews or escapes up = the previous rule returns
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
