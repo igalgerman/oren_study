@@ -269,6 +269,15 @@ def merged_by(events, now=None, hours=24):
     for b in seen.values(): c[b] = c.get(b, 0) + 1
     return c
 
+def merged_count(events, lo, hi):
+    """Pure (#3557): merged PRs with lo < ts <= hi. An event with a `pr` counts once per PR, so an issue with many PRs counts them all. An event without a PR
+    number (an old runner line) counts once per issue, and not at all next to a numbered event of its issue within RUNNER_SLACK (the same merge, recorded twice)."""
+    near = [e for e in events if e.get("event") == "merged" and lo - RUNNER_SLACK < e.get("ts", 0) <= hi + RUNNER_SLACK]
+    numbered = [e for e in near if e.get("pr")]
+    twin = lambda e: any(x.get("issue") == e.get("issue") and abs(x["ts"] - e["ts"]) <= RUNNER_SLACK for x in numbered)
+    mine = [e for e in near if lo < e["ts"] <= hi]
+    return len({e["pr"] for e in mine if e.get("pr")}) + len({e.get("issue") for e in mine if not e.get("pr") and not twin(e)})
+
 def backfill(days=7, apply=False, run=None):
     """One time: `python3 stats.py --backfill [--apply]`. Without --apply it only prints how many events it would write (dry run)."""
     import subprocess
