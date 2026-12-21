@@ -27,7 +27,7 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 
 ## Alarms (to the inspector or orchestrator, never the owner; no model)
 - `SLACK BRIDGE DOWN` (heartbeat stale > 5 min, restarts did not help), `restart loop` (3 restarts in 30 min), `SLACK BRIDGE IDLE` (posted in the last 6 h and no event for 3 h), `SLACK BRIDGE OLD CODE`.
-- `DOT NO ACK`, `DOT NO ANSWER`, `DOT LINK NOT DELIVERED`, `DOT TASK IDLE` (30 min), `ROY NO ANSWER`, `DOT MESSAGE UNANSWERED`, `SLACK QUEUE ALARM`, `TIERS ALARM` (3 refusals, a burst, an unknown id). Drops are in `.runs/slack_flags.log` with a reason word, never the text.
+- `DOT NO ACK`, `DOT NO ANSWER`, `DOT LINK NOT DELIVERED`, `DOT TASK IDLE` (30 min), `ROY NO ANSWER` (only when `DOT SLOW ANSWER` did not already wake the inspector for that request and no real answer is recorded, #4380), `DOT MESSAGE UNANSWERED`, `SLACK QUEUE ALARM`, `TIERS ALARM` (3 refusals, a burst, an unknown id). Drops are in `.runs/slack_flags.log` with a reason word, never the text.
 - Removed in #3370: `DOT SYNC STALE` and the console "Dot sync" line.
 
 ## Owner-only rules
