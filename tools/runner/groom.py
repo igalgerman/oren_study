@@ -48,6 +48,7 @@ RUN_TOKENS = 600_000                         # rule 24: one run's limit; a run o
 PACKET_CHARS = 240_000                       # the packet's size limit (full bodies stop being added past it)
 TIMEOUT_S = 600                              # 10 minutes, then the run is cut and changes nothing
 MODEL, EFFORT = "opus", "medium"
+RETRY_MODEL = "sonnet"                       # #5068 (b): the ONE automatic re-run of a failed run uses this model (the executor default of config.toml); there is no provider router in the code yet (#5061): swap it here
 NIGHT_AT, WEEKLY_DOW = (2, 0), 5             # 02:00 Israel; Saturday (Monday = 0)
 GAP_S, DAY_RUNS = 1800, 12                   # day stages (intake, prestart): 30 min apart, 12 a day
 IDLE_ALARM_S = 26 * 3600                     # D7
@@ -615,6 +616,10 @@ def refuses(tool, tool_input=None):
     import owner_order
     return tool not in READ_TOOLS.split(",") or bool(owner_order.hook_refuses(tool, tool_input or {}))
 
+def _error_text(out):
+    try: d = json.loads(out or ""); return str(d.get("result") or d.get("error") or "") if isinstance(d, dict) else ""
+    except ValueError: return str(out or "")[:200]
+
 def ask(text, entity="groom", model=MODEL, effort=EFFORT, timeout=TIMEOUT_S):
     """-> (ok, reply text or error, tokens). One headless call, logged per caller; over the run's token limit the reply is dropped (rule 24)."""
     import usage_entities as UE, runner as R
@@ -623,7 +628,7 @@ def ask(text, entity="groom", model=MODEL, effort=EFFORT, timeout=TIMEOUT_S):
                  cwd=str(_io("root", lambda: R.MAIN_CHECKOUT)()), creationflags=R.no_window())
     except subprocess.TimeoutExpired: return False, f"cut after {timeout // 60} min", 0
     except OSError as e: return False, f"could not start claude: {e!r}", 0
-    if p.returncode: return False, f"claude exit {p.returncode}", 0
+    if p.returncode: return False, f"claude exit {p.returncode}: " + _one(_scrub((p.stderr or "").strip() or _error_text(p.stdout)), 160), 0      # #5068 (b): the reason stays in the run record (12:22 on 21 Dec it was thrown away)
     tok = 0
     try: tok = UE.usage_tokens((json.loads(p.stdout) or {}).get("usage"))
     except (ValueError, TypeError, AttributeError): pass
@@ -668,11 +673,13 @@ def model_parts_off(now):
     return t is not None and t >= CEILING
 
 # ---------- the run ----------
-def run(stage, now=None, runs=None, cache=None, check=False):
-    """One groom run: facts, proof rules, proposer, evidence check, groups and memory, reviewer (D2), apply or shadow. -> the run record (dict). Never raises."""
+def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
+    """One groom run: facts, proof rules, proposer, evidence check, groups and memory, reviewer (D2), apply or shadow. -> the run record (dict). Never raises.
+    retry (#5068 b): the ONE automatic re-run after a failed run (groom_health.step): the proposer runs on RETRY_MODEL; every budget gate above still applies."""
     now = time.time() if now is None else now; runs = _runs(runs)
     rec = {"ts": now, "run": f"{int(now)}-{stage}", "stage": stage, "scope": 0, "proposed": 0, "dropped": [], "questions": 0, "applied": 0, "rejected": 0, "shadow": 0,
            "tokens": 0, "line": ""}
+    if retry: rec["retry"] = RETRY_MODEL
     st = _read(runs / STATE, {}); base = json.loads(json.dumps(st))      # `base`: the file as this run read it; _end writes only what the run changed
     end = (lambda rec, *a, **k: rec) if check else _end                  # #4520 --check is a real dry run: no model session, nothing recorded (no state, no run log, no questions, no rejections, nothing judged)
     try:
@@ -723,10 +730,12 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
             ptext = prompt(pk)
             if len(ptext) // 3 > RUN_TOKENS: ok, text, tok = None, "", 0; rec["line"] = f"cut: the packet alone (about {len(ptext) // 3} tokens) is over the run's token limit; the proposer was not called"      # #4520: checked before the proposer spends
-            else: ok, text, tok = (_io("propose") or (lambda t: ask(t)))(ptext)
+            else:
+                prop = (_io("propose_retry") or _io("propose")) if retry else _io("propose")
+                ok, text, tok = (prop or (lambda t: ask(t, model=RETRY_MODEL if retry else MODEL)))(ptext)
             rec["tokens"] += tok or 0
             if ok is None: pass
-            elif not ok: rec["line"] = f"proposer failed: {text[:80]}"; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
+            elif not ok: rec["line"] = f"proposer failed: {text[:160]}"; rec["failed"] = rec["line"]; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
             elif (tok or 0) > RUN_TOKENS: rec["line"] = "cut: over the run's token limit; its decisions are dropped"
             else:
                 _write_decisions(runs, rec["run"], text)
@@ -793,10 +802,11 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             res = GA.apply(p, ctx, rec["run"], now, runs)
             if res.get("ok"): rec["applied"] += 1
             else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
-        waiting = {p["issue"] for p in pend}
+        waiting = {p["issue"] for p in pend} | (set(rest) if rec.get("failed") else set())      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
         for n in scope:
             if n not in waiting: st.setdefault("judged", {})[str(n)] = ctx["fp_of"](n)
-        for n in scope: (st.get("queue") or {}).pop(str(n), None)
+        for n in scope:
+            if n not in waiting: (st.get("queue") or {}).pop(str(n), None)
         if stage == "weekly":
             nn = len({p["issue"] for p in confirmed if p["action"] in ("CLOSE", "SHELF", "MERGE-INTO", "FOLD-LEFTOVER")})
             rec["not_needed"] = nn
@@ -807,7 +817,7 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
         return end(rec, runs, st, True, base, ctx=ctx)
     except Exception as e:
-        rec["line"] = f"failed: {e!r}"[:200]
+        rec["line"] = f"failed: {e!r}"[:200]; rec["failed"] = rec["line"]
         return end(rec, runs, st, False, base)
 
 def _board(ctx, st, runs, now, m, check, rec):
@@ -888,7 +898,7 @@ def _end(rec, runs, st, finished, base=None, ctx=None):
     """Rule 14: after each cleanup one short line (closed, reopened, merged); more than 1 in 10 reopened = closing stops until the rule is fixed."""
     try:
         st.pop("lock", None)
-        if finished:
+        if finished and not rec.get("failed"):       # #5068 (b): a run whose proposer failed is not finished work (the 26 h idle alarm D7 counts only real runs)
             st["last_finished"] = rec["ts"]
             import groom_review as GR
             r = GR.reopen_rate(HL.read(0, runs / HL.NAME), ctx, rec["ts"]) if ctx else None
@@ -935,8 +945,23 @@ def due(now, st, has_new=False, has_next=False, day_runs=DAY_RUNS):
     if has_next: return "prestart"
     return None
 
-def tick(now=None, runs=None, alarm=None, log=None, cache=None):
-    """The watchdog step. Mode off: nothing (no GitHub read or write). Never raises. -> the run record or None."""
+def _waiting(gv, now):
+    """#5068 (b): why model runs wait ON PURPOSE ('' = they do not): a budget 0, a stopped governor, the daily token ceiling. A failed call then is waiting, never a failure."""
+    import budget_zero as BZ
+    return "budget zero" if BZ.held(gv, now) else "governor stopped" if (gv or {}).get("stop") else "the daily token ceiling" if model_parts_off(now) else ""
+
+def health(now, runs, cache, alarm, log=None):
+    """#5068 (b): the groom stages' ladder (groom_health.step): a failed or missed run gets ONE re-run on RETRY_MODEL, then ONE alarm GROOM-FAILED. Never raises. -> {name: action}."""
+    try:
+        import groom_health as GH
+        runs = Path(runs); wait = _waiting(_read(runs / "governor.json", {}), now)
+        def stat(t): return GH.status(t, {}, _jsonl(runs / RUNLOG, t - 2 * DAY), _read(runs / STATE, {}).get("last_run") or {}, il, 0, True, wait)
+        def rerun(name): run(name.split(":")[1], now + 1, runs, cache=cache, retry=True); return stat(now + 1)[name]      # +1 s: the re-run's record is the newest of its stage
+        return GH.step(now, [n for n in GH.NAMES if n != "ticket_groom"], lambda n: stat(now)[n], rerun, alarm or (lambda n, t: None), runs, log or (lambda s: None), how=f"{RETRY_MODEL} proposer")
+    except Exception as e: (log or (lambda s: None))(f"groom health failed: {e!r}"); return {}
+
+def tick(now=None, runs=None, alarm=None, log=None, cache=None, failed_alarm=None):
+    """The watchdog step. Mode off: nothing (no GitHub read or write). Never raises. -> the run record or None. failed_alarm(name, text): the GROOM-FAILED alarm (#5068 b), default = alarm("groom-failed", text)."""
     try:
         now = time.time() if now is None else now; runs = _runs(runs)
         if mode() == "off": return None
@@ -966,9 +991,11 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None):
         try: OC.protected_hit(HL.read(now - DAY, runs / HL.NAME), {}, now, runs, _io("alarm"))
         except Exception: pass
         stage = due(now, st, new, nxt, GL.events_per_day(GL.load(runs)))
-        if not stage: return None
-        rec = run(stage, now, runs, cache=c)
-        if log: log(f"groom {stage}: scope {rec['scope']}, proposed {rec['proposed']}, applied {rec['applied']}, questions {rec['questions']}, rejected {rec['rejected']}, shadow {rec['shadow']}; {rec['line']}")
+        rec = None
+        if stage:
+            rec = run(stage, now, runs, cache=c)
+            if log: log(f"groom {stage}: scope {rec['scope']}, proposed {rec['proposed']}, applied {rec['applied']}, questions {rec['questions']}, rejected {rec['rejected']}, shadow {rec['shadow']}; {rec['line']}")
+        health(now, runs, c, failed_alarm or (lambda n, t: _alarm("groom-failed", t)), log)      # #5068 (b): every pass, also when no run was due (a missed night run)
         return rec
     except Exception as e:
         try: (log or (lambda s: None))(f"groom tick failed: {e!r}")
