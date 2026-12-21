@@ -598,6 +598,34 @@ def _own_rows(ow, seen, gh, base, proj=None):
                     "pr": {"n": int(pr[1]), "url": _url(None, base, "pull", int(pr[1]))} if pr else None, "lane": None, "own": True})
     return out
 
+PROV_READ_MAX_S = 1800     # #5061: a provider's week reading older than this is unknown, never a number that looks current
+
+def _providers(runs, now):
+    """#5061 (minimal, no new tile): one row per ENABLED provider (mode, week %, one state word) and the one move / stuck line, from tools/runner/providers.view (a screen never starts a Codex read).
+    A reading older than PROV_READ_MAX_S is None = unknown. None = the provider table cannot be read (the panel shows no provider rows)."""
+    try:
+        _il(); import providers as P
+        c = P.cfg(); u = P.usage_now(runs, now, read=None)
+        u = {k: ({**v, "pct": None} if isinstance(v.get("at") or v.get("read"), (int, float)) and now - (v.get("at") or v.get("read")) > PROV_READ_MAX_S else v) for k, v in u.items()}
+        v = P.view(c, runs, now, u)
+        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"]}
+    except Exception: return None
+
+def _by(runs, n):
+    """#5061: who runs task n (provider, mode, model, effort) from its record; None = no record: nothing is invented."""
+    try:
+        _il(); import providers as P
+        w = P.record(n, runs).get("implementer") or {}
+        return {k: w[k] for k in ("provider", "mode", "model", "effort") if w.get(k)} or None
+    except Exception: return None
+
+def _later(runs, now):
+    """#3954: the items the owner cannot act on now (owner_todo's last tick: what each waits for, and when); not counted in Needs you. None = unknown (no fresh list)."""
+    st = _raw(runs, "owner_todo.json") or {}
+    at, rows = st.get("later_at"), st.get("later")
+    if not isinstance(rows, list) or not isinstance(at, (int, float)) or now - at > LOOP_STALE_S: return None
+    return [{"text": str(r.get("title") or "")[:120], "on": str(r.get("on") or ""), "when": str(r.get("when") or "")} for r in rows if isinstance(r, dict)]
+
 def _epoch(iso):
     try: return calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
     except Exception: return None
@@ -1298,6 +1326,9 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
+    for r in running or []:
+        by_rec = _by(runs, r["n"])
+        if by_rec: r["by"] = by_rec      # #5061: the row says who runs it, when its record says so
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
@@ -1311,6 +1342,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
             "owner_q_by_project": _owner_q_by_project(ny, gh, reg, oq),   # #3734 the same items per project (they add up to owner_q)
+            "owner_later": _later(runs, now), "providers": _providers(runs, now),   # #3954 folded, not counted; #5061
             "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,
