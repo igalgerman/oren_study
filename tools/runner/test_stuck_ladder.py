@@ -71,6 +71,26 @@ for rule in ("held", "chain"):
     S.tick(t1, runs, FAKE[rule](t1), RULES, A, alarm, res); check(f"{rule}: back again = a fresh clock, no action at once", len(calls) == n0, calls[n0:])
     S.tick(t1 + lim, runs, FAKE[rule](t1 + lim), RULES, A, alarm, res); check(f"{rule}: back again = acts again at its limit", len(calls) == n0 + 1, calls[n0:])
 
+# 2b. a worker that goes on for a moment after each nudge and stops again: its tries are kept (nudge, restart, then ONE alarm), never an endless row of nudges; after 2 quiet hours it starts fresh
+def onoff(now):
+    m = int(now - T0) // 60 % 15                       # 12 min idle, 3 min at work, again and again
+    return base(workers=[worker(now, idle_s=m * 60)] if m < 12 else [worker(now, status="working", idle_s=0, last_change=now)])
+evs, st_ = run(onoff, until=T0 + 100 * 60)
+check("idle, on and off: two actions, then ONE alarm", [k for _, k, _ in sorted(evs)][:3] == ["act", "act", "alarm"], sorted(evs)[:5])
+runs = {}; got = []; A = {r: (lambda f, r=r: (got.append(r) or (True, "ok"))) for r in ("continue", "restart")}
+S.tick(T0 + 700, runs, base(workers=[worker(T0 + 700)]), RULES, A, lambda k, x: got.append("alarm"))
+S.tick(T0 + 760, runs, base(), RULES, A, lambda k, x: None); check("idle: the try is kept", S._load(runs)["items"]["idle:owner-task-5068"]["tries"] == 1)
+S.tick(T0 + 760 + S.IDLE_KEEP_S, runs, base(), RULES, A, lambda k, x: None); check("idle: forgotten after 2 h of work", not S._load(runs)["items"] and got == ["continue"], got)
+
+# 2c. a rule that is off (a negative number) is off for a permission dialog too, and the pass does not fail
+off = {**RULES, "question_min": -1}; got = []
+S.tick(T0, {}, base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": 9000, "tail": "Do you want to proceed?\n 1. Yes\n 2. No"}]), off, {}, lambda k, x: got.append(k)); check("question rule off", not got, got)
+
+# 2d. the root of a chain is its deepest leaf (10 waits for 11 and 12, 12 waits for 13: 13), not the lowest number
+one = lambda n, *b: (n, {"number": n, "title": "t", "labels": [], "body": "".join(f"Blocked by: #{x}\n" for x in b)})
+C = S._chains(dict([one(9, 10), one(10, 11, 12), one(11), one(12, 13), one(13)]), set())
+check("chain: the deepest root", [c["root"] for c in C] == [13], C)
+
 # 3. SAFETY: labelled / future-plan items get ONE line, never an action or an alarm
 def hit(facts, rules=RULES, until=None):
     calls, ev, told, t, runs = [], [], [], T0, {}
@@ -138,7 +158,6 @@ check("the alarm text: item, reason, time stuck, next action", all(x in txt for 
 check("a held root needs its 24 h before the first action", S.limit_s("held", RULES) == 86400.0)
 
 # 7. role tab questions
-ALLOW = S.rules_of({"allow": ["starts.py reset <n>"]})["allow"]
 q_on = "Reset done? I can continue after that.\napprove running starts.py reset 4870?"
 q_off = "The next step needs a rewrite of the board.\nshall I run python3 tools/runner/board.py rebuild now?"
 q_hard = "May I force push the branch and delete the old one?"
@@ -147,24 +166,20 @@ done = "All 12 checks green. The work is merged.\nRESULT: DONE"
 check("ask_of: a plain question", S.ask_of(q_on)[0] == "question", S.ask_of(q_on))
 check("ask_of: a harness dialog", S.ask_of(dialog)[0] == "dialog", S.ask_of(dialog))
 check("ask_of: a finished tab asks nothing", S.ask_of(done)[0] == "", S.ask_of(done))
-check("allow list: starts.py reset 4870 is allowed", S.allowed_action(q_on, ALLOW) == "starts.py reset 4870", S.allowed_action(q_on, ALLOW))
-check("allow list: an action off the list is not", S.allowed_action(q_off, ALLOW) == "")
-check("hard stops are never allowed, even when the list is wrong", S.allowed_action("approve merge and starts.py reset 4870?", ALLOW) == "" and S.allowed_action("run rm -rf and merge main?", ["merge main"]) == "")
-check("the allow list holds no hard stop", not [a for a in ALLOW if S.HARD_STOP.search(a)], ALLOW)
+check("no action can be approved by configuration", "allow" not in S.rules_of({"allow": ["starts.py reset <n>"]}) and not hasattr(S, "allowed_action"))
 real = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")).get("stuck") or {}
 check("config.toml has the [stuck] table with every key", set(real) == set(S.DEFAULTS), sorted(set(S.DEFAULTS) ^ set(real)))
-check("config.toml allow list holds no hard stop", not [a for a in real.get("allow") or [] if S.HARD_STOP.search(a)], real.get("allow"))
 check("config.toml numbers equal the defaults the table documents", all(real.get(k) == v for k, v in S.DEFAULTS.items()), [k for k, v in S.DEFAULTS.items() if real.get(k) != v])
 def roles(tail, status="idle", idle=700): return lambda now: base(roles=[{"name": "orchestrator", "status": status, "idle_s": idle + (now - T0), "tail": tail, "addr": "t1"}])
 def seen(tail, **kw):
     sent, ev, runs, t = [], [], {}, T0
     while t < T0 + 3 * 3600:
-        S.tick(t, runs, roles(tail, **kw)(t), RULES, {"reply": lambda f: (sent.append(S.reply_text(f, RULES["allow"])) or (True, "sent"))}, lambda k, x: ev.append(x)); t += 60
+        S.tick(t, runs, roles(tail, **kw)(t), RULES, {"reply": lambda f: (sent.append(S.reply_text(f)) or (True, "sent"))}, lambda k, x: ev.append(x)); t += 60
     return sent, ev
 sent, ev = seen(q_on)
-check("question on the list: ONE message that quotes the standing rule, then ONE alarm", len(sent) == 1 and "starts.py reset 4870" in sent[0] and "flow-runner.md" in sent[0] and "msg.py" in sent[0] and len(ev) == 1, (sent, ev))
+check("a question that asks for a cap reset: ONE message that approves nothing and names no way to do it, then ONE alarm", len(sent) == 1 and "Nothing in your question was approved" in sent[0] and "msg.py" in sent[0] and "reset" not in sent[0] and "Do it" not in sent[0] and len(ev) == 1, (sent, ev))
 sent, ev = seen(q_off)
-check("question off the list: ONE message that approves nothing, then ONE alarm", len(sent) == 1 and "never approved" in sent[0] and "flow-runner.md" not in sent[0] and len(ev) == 1, (sent, ev))
+check("any other question: the same message, then ONE alarm", len(sent) == 1 and "never approves an action" in sent[0] and len(ev) == 1, (sent, ev))
 sent, ev = seen(q_hard)
 check("hard stop: no message, ONE alarm", not sent and len(ev) == 1, (sent, ev))
 sent, ev = seen(dialog, status="blocked", idle=0)

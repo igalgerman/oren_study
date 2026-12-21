@@ -1,5 +1,6 @@
 """#5068 area (f): the glue of stuck_ladder.py to the live factory: the sources (shared gh cache, state files, `hc ls`; no new GitHub read) and the real actions. Every action calls an EXISTING function
-with its own gates (card_now, red_stale's resume, owner_task.restart_tab, a runner pass, msg.py, owner_push); nothing here merges, reviews, bypasses a cap or kills a process.
+with its own gates (card_now, red_stale's resume, owner_task.restart_tab, a runner pass, msg.py, owner_push); nothing here reviews, bypasses a cap or kills a process, and the only merge is merge.merge_pr for a head the
+merge approver approved (its own guard decides again).
 W = the watchdog module (its R, log, alarm, windows helpers). Not pure: it is checked by test_stuck_ladder.py's contract tests and by the watchdog step guard in CI."""
 import json, os, re, time
 from pathlib import Path
@@ -194,8 +195,8 @@ def acts(W, now):
         return bool(ok), "reminder through owner_push (console notice)"
     def reply(f):
         import msg
-        r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f, R.CFG.get("stuck", {}).get("allow") or SL.DEFAULTS["allow"]))
-        return r.get("rc") == 0, f"one message to {f['item']} ({'allow list: ' + f['action'] if f.get('action') else 'nothing approved'})"
+        r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f))
+        return r.get("rc") == 0, f"one message to {f['item']} (nothing approved)"
     return {"continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 
 def note_on_item(W):
