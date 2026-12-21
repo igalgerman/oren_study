@@ -22,7 +22,7 @@ GROUPS = ("ordinary", "careful")          # the groomer's own groups; owner, gam
 SKIP_LABELS = {"in-progress", "no-automerge", "owner-merge", "owner-worker", "owner-order", "owner-decision", "owner-reported", "owner-now", "keep-owner", "blocked", "held",
                "parked", "needs-orchestrator", *NL.NO_LANE, "later", "someday", "ready-for-human", "epic"}
 STAGES = ("nightly", "weekly")
-FILES_LINE = re.compile(r"^\W*files?\s*:", re.I)
+FILES_LINE = re.compile(r"^\W*files?\s*(?:\(groomer-guessed\)\s*)?:", re.I)      # a Files line, or the groomer's guessed one (guess_files.py)
 POINT = re.compile(r"\s*(?:-|\*|\d+[.)])\s+\S")
 
 def mode(): return HF.state("split-blocked")
@@ -36,14 +36,14 @@ def _is_block(line): return line.lstrip(" \t-*>").lower().startswith("blocked by
 def _text(i): return f"{i.get('title') or ''}\n{i.get('body') or ''}"
 
 # ---------- the finder ----------
-def ineligible(n, ctx):
-    """-> why this task is not ours to touch, or ''."""
+def ineligible(n, ctx, pr_ok=False):
+    """-> why this task is not ours to touch, or ''. pr_ok (the file guess, #5068 g4): an open PR does not stop a line being added to a text."""
     i = ctx["issues"].get(n) or {}
     labs = set(i.get("labels") or []); body = str(i.get("body") or "")
     if i.get("state") != "OPEN": return "not open"
     if labs & SKIP_LABELS: return "label " + sorted(labs & SKIP_LABELS)[0]
     if n in ctx["running"]: return "running"
-    if i.get("open_pr") or n in ctx["prs_open"]: return "an open PR"
+    if not pr_ok and (i.get("open_pr") or n in ctx["prs_open"]): return "an open PR"
     g = G.group_in(ctx, n)
     if g not in GROUPS: return f"group {g}"
     if str(i.get("title") or "").startswith(("Batch:", G.POLISH)): return "a batch or polish list"
@@ -99,13 +99,17 @@ def parse_body(body):
         else: segs.append(("text", l))
     return segs, ""
 
+def _fl(l, fl):
+    """A Files line with the files `fl`; a guessed line (guess_files.py) stays marked as guessed."""
+    return ("Files (groomer-guessed): " if _churn().GUESS.match(l) else "Files: ") + ", ".join(sorted(fl))
+
 def _render(segs, keep, fl, blockers):
     out = ["Blocked by: " + ", ".join(f"#{b}" for b in blockers), ""] if blockers else []
     head, wrote = len(out), False
     for k, (kind, l) in enumerate(segs):
         if kind == "block": continue
         if kind == "files":
-            if not wrote: out.append("Files: " + ", ".join(sorted(fl))); wrote = True
+            if not wrote: out.append(_fl(l, fl)); wrote = True
             continue
         if kind == "point" and k not in keep: continue
         out.append(l)
@@ -120,7 +124,7 @@ def fold_in(body, lines, n, fl):
     if last is None: return None
     out = []
     for k, (kind, l) in enumerate(segs):
-        out.append("Files: " + ", ".join(sorted(files(l) | set(fl))) if kind == "files" else l)
+        out.append(_fl(l, files(l) | set(fl)) if kind == "files" else l)
         if k == last: out += lines
     return "\n".join(out).rstrip("\n") + f"\n\nMoved from #{n}: its lines that touch the files of this task are in the list above (blocked-task split, #5068).\n"
 
@@ -201,10 +205,16 @@ def _where(d, ctx):
     t = ctx["issues"].get(d["n"]) or {}
     return ("joins the open batch" if d["kind"] == "batch" else "is added to the " + ("blocker" if d["kind"] == "blocker" else "free ready task naming exactly these files")) + f" #{d['n']} '{G._scrub(t.get('title'), 80)}', which says: {G._scrub(t.get('body'), 500)}"
 
+def _guess_note(ctx, ids):
+    """The reviewer must know when a file list is a guess (guess_files.py): the shared and free files are then a guess too."""
+    g = [x for x in ids if _churn().GUESS.search(str((ctx["issues"].get(x) or {}).get("body") or ""))]
+    return (f" GUESSED FILE LISTS: the Files line of {', '.join('#%d' % x for x in g)} was NOT written by a person, the groomer guessed it (groomer-guessed) from the text, the code or a PR; so the files named above are a guess: reject if the cut looks wrong." if g else "")
+
 def _facts(c, ctx, r):
     return (f"BLOCKER FILES (script): the task names {len(c['mine'])} file(s); shared with the blocker: {', '.join(c['shared']) or 'none'}; not shared (free): {', '.join(c['free']) or 'none'}. "
             + " ".join(f"Blocker #{b} ({G._scrub((ctx['issues'].get(b) or {}).get('title'), 100)}) names: {', '.join(sorted(files(_text(ctx['issues'].get(b) or {})))[:12])}." for b in c["blockers"])
-            + (f" WHERE THE PARTS GO: the free part {_where(r['dest'][0], ctx)}; the remainder {_where(r['dest'][1], ctx)}. PRs before the split: {r['before']}, after: {r['after']} (saved {r['saved']})." if r else ""))
+            + (f" WHERE THE PARTS GO: the free part {_where(r['dest'][0], ctx)}; the remainder {_where(r['dest'][1], ctx)}. PRs before the split: {r['before']}, after: {r['after']} (saved {r['saved']})." if r else "")
+            + _guess_note(ctx, [c["issue"], *c["blockers"]]))
 
 def _cut(bbody, shared):
     """The blocker's text cut by the files: its Acceptance lines that name a file of `shared` (moved) and the rest (stay). -> (segs, moved idx, stay idx, moved files, stay files, '') or (None,)*5 + (why,)."""
@@ -269,7 +279,7 @@ def _first_prop(b, ctx, f):
     p = G.proposal(b, "REWRITE", None, [], f"its first part frees {len(f['swap'])} task(s) and nothing can take it", source="script", new_text=f["new_text"]); p["kind"] = "blocked-move"
     p.update(first=f["first"], swap=f["swap"], shared=f["shared"], count={"before": 1, "after": 2, "saved": -1}, freed=len(f["swap"]), moved=1, blockers=[])
     p["facts"] = (f"THIS ONE ADDS A PR (before 1, after 2): the blocker's lines that name {', '.join(f['shared'])} become a NEW first task '{f['first']['title']}' ({G._scrub(f['first']['body'], 600)}), "
-                  f"which frees {', '.join('#%d' % x for x in f['swap'])} ({', '.join(G._prio_of(ctx['issues'][x]) for x in f['swap'])}); they swap this blocker's number for the new task's. No waiting task, free batch or open task can take that piece.")
+                  f"which frees {', '.join('#%d' % x for x in f['swap'])} ({', '.join(G._prio_of(ctx['issues'][x]) for x in f['swap'])}); they swap this blocker's number for the new task's. No waiting task, free batch or open task can take that piece." + _guess_note(ctx, [b, *f["swap"]]))
     return p, {b, *f["swap"]}
 
 def _split_prop(n, c, ctx, ch, r):
@@ -381,3 +391,58 @@ def verify(p, iss, ctx):
         if files(f"{free.get('title')}\n{free.get('body')}") & files(f"{rem.get('title')}\n{rem.get('body')}"): return False, "both parts name the same file"
         return True, ""
     except Exception as e: return False, f"check failed: {e!r}"[:120]
+
+# ---------- by hand, read only: what it would do now (the owner sees this before the switch goes on) ----------
+def would(ctx):
+    """-> {splits, moves, firsts, prs_saved, prs_added, freed, candidates, stopped: [(issue, why)], left: {why: n}}: the proposals of the finder now, with NO per-run cap (a real run makes {MAX_SPLITS} at most). Pure."""
+    global MAX_SPLITS
+    cap, MAX_SPLITS = MAX_SPLITS, 10 ** 6
+    try: props, info = proposals(ctx)
+    finally: MAX_SPLITS = cap
+    left = {}
+    for n in ctx["open"]:
+        c = classify(n, ctx)
+        if c["kind"] == "leave" and c["why"] != "no open blocker": k = re.sub(r"#\d+", "#n", c["why"]).strip(); left[k] = left.get(k, 0) + 1
+    first = [p for p in props if p.get("first")]
+    return {"splits": sum(1 for p in props if p.get("kind") == "blocked-split" and not p["moved"]), "moves": sum(1 for p in props if p["moved"] and not p.get("first")), "firsts": len(first),
+            "prs_saved": sum(max(0, p["count"]["saved"]) for p in props), "prs_added": sum(max(0, -p["count"]["saved"]) for p in props), "freed": sum(p["freed"] for p in props),
+            "candidates": info["candidates"], "stopped": sorted(info["refused"]), "left": left}
+
+def _lines(w, title):
+    out = [title, f"  would make now: {w['splits']} split(s), {w['moves']} move(s), {w['firsts']} new first task(s); PRs saved {w['prs_saved']}, PRs added {w['prs_added']}; tasks freed {w['freed']}   (a run makes {MAX_SPLITS} at most)",
+           f"  blocked tasks that share a part of their files with a blocker: {w['candidates']}; stopped: {len(w['stopped'])}"]
+    out += [f"    #{n}: {why}" for n, why in w["stopped"]]
+    out.append("  left alone by class: " + ("; ".join(f"{v} x {k}" for k, v in sorted(w["left"].items(), key=lambda x: (-x[1], x[0]))) or "none"))
+    return out
+
+def main(argv=None):
+    """python3 tools/runner/split_blocked.py --would [--with-guesses] [--cache FILE] [--runs DIR]   read only; exit 0, 2 = not readable or an unknown flag."""
+    import argparse, os, time
+    ap = argparse.ArgumentParser(prog="split_blocked.py", add_help=True)
+    ap.add_argument("--would", action="store_true", help="print what the split would do now (read only)"); ap.add_argument("--with-guesses", action="store_true", help="also count with the script's file guesses added in memory")
+    ap.add_argument("--cache", help="a gh cache file (default: gh_cache.json in --runs)"); ap.add_argument("--runs", help="the .runs folder (default RUNNER_RUNS or ./.runs next to this file)")
+    try: a = ap.parse_args(argv)
+    except SystemExit as e: return 2 if e.code else 0
+    if not a.would: print("usage: split_blocked.py --would [--with-guesses] [--cache FILE] [--runs DIR]", file=sys.stderr); return 2
+    runs = Path(a.runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs"); src = Path(a.cache) if a.cache else runs / "gh_cache.json"
+    try:
+        g = json.loads(src.read_text(encoding="utf-8"))
+        for name in HF.FLAGS: os.environ.setdefault("HYGIENE_" + name.upper().replace("-", "_"), HF.state(name, runs / "hygiene_flags.json"))      # the flags as the runs folder says; read only, no runner
+        G.IO["world"] = lambda: G._read(runs / "world_map.json", {}); G.IO["events"] = lambda: []
+        if not g.get("open_complete"): print(f"Split dry count: the open list in {src.name} is not complete; nothing is claimed."); return 2
+        ctx = G.world(time.time(), g)
+    except (OSError, ValueError, TypeError, KeyError) as e:
+        print(f"Split dry count: UNKNOWN (could not read {src}: {str(e)[:120]}); nothing is claimed."); return 2
+    n_bl = sum(1 for n in ctx["open"] if ctx["blockers"].get(n))
+    print(f"Split dry count (read only; {src.name}; {len(ctx['open'])} open tasks, {n_bl} with an open blocker; the split switch is {HF.state('split-blocked')}, nothing is written):")
+    print("\n".join(_lines(would(ctx), "Now:")))
+    if a.with_guesses:
+        import guess_files as GF
+        found, unfound, lack = GF.script_guesses(ctx)
+        issues = dict(ctx["issues"])
+        for n, hits, _ in found: issues[n] = {**issues[n], "body": GF.add_line(issues[n].get("body"), [h["file"] for h in hits])}
+        print(f"Names no file: {len(lack)} task(s) (blocked tasks and blockers); eligible {len(found) + len(unfound)}; the script alone fills {len(found)} (in memory only), {len(unfound)} would go to the groomer's proposer (not counted here).")
+        print("\n".join(_lines(would(dict(ctx, issues=issues)), "With the script's guesses:")))
+    return 0
+
+if __name__ == "__main__": sys.exit(main())
