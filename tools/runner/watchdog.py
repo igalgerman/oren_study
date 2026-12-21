@@ -32,7 +32,7 @@ Every minute it checks, deterministically:
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #2783 ticket_groom.py, once a day at ticket_groom_hour (no model): open tickets checked for duplicates, outdated text, blocked-label gaps, missing Acceptance/lane/model/effort,
-      overdue live proofs and failed runs with no ticket; reversible fixes = label + one comment; ONE report line to the orchestrator; missed run -> alarm TICKET-GROOM-MISSED
+      overdue live proofs and failed runs with no ticket; reversible fixes = label + one comment; ONE report line to the orchestrator; missed or failed run -> one re-run, then alarm GROOM-FAILED (#5068 b)
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 15+ min, fast-forward failed or tree dirty (at once) -> alarm (orchestrator + inspector, names the dirty files);
@@ -1268,7 +1268,7 @@ def groom_tick():
     if hygiene_flags.state("groom") == "off": return
     def work():
         try:
-            import groom; groom.tick(time.time(), R.RUNS, alarm=lambda subj, t: alarm("HYGIENE", subj, t), log=log)
+            import groom; groom.tick(time.time(), R.RUNS, alarm=lambda subj, t: alarm("HYGIENE", subj, t), log=log, failed_alarm=lambda n, t: alarm("GROOM-FAILED", n, t))
         except Exception as e: log(f"groom tick failed: {e!r}")
     bg_run("groom", work)
 
@@ -2707,7 +2707,7 @@ def use_it_tick():
 _tgwatch = {"last": 0.0}
 def ticket_groom_tick():
     """#2783: once a day at ticket_groom_hour (config, 5; 0 = off) check every open ticket and fix the reversible gaps (ticket_groom.py, no model). The report line goes to the
-    orchestrator; if the day's run did not happen by hour + 2 the deterministic alarm TICKET-GROOM-MISSED fires. Own step (#445)."""
+    orchestrator; if the day's run did not happen by hour + 2 the run is forced once, then the alarm GROOM-FAILED (groom_health.py, #5068 b) fires. Own step (#445)."""
     if time.time() - _tgwatch["last"] < 120: return
     _tgwatch["last"] = time.time()
     import ticket_groom as TGR; importlib.reload(TGR)
@@ -2716,8 +2716,9 @@ def ticket_groom_tick():
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
                       "--label", "P2", "--label", "needs-triage", "--creator", "groom"], timeout=120)
     TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
-    text = TGR.missed(time.time(), R.RUNS, hour=hour)
-    if text: alarm("TICKET-GROOM-MISSED", "daily", text)
+    import groom_health as GH      # #5068 (b): failed (state error) or missed (hour + 2) -> ONE forced re-run, then ONE alarm GROOM-FAILED to the inspector (it replaces TICKET-GROOM-MISSED)
+    def rerun(name): TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log, force=True); return GH.ticket_state(time.time(), TGR._load(R.RUNS), hour)
+    GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
 
 def blockers_tick():
     """#5067: every pass: closed blockers leave their lines, and a blocked share over the line = one alarm (blocker_hygiene.py; the list comes from the shared gh cache, live reads only for an edit)."""
