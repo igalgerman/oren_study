@@ -24,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 import creator   # #4315
 
@@ -193,7 +194,7 @@ def batchable(issues):
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", "manual", "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
         t = i.get("title") or ""
         if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
         if blocked_by[i["number"]] or i["number"] in blocking: continue
@@ -656,7 +657,7 @@ def game_line_now(now=None, prs=merged_prs):
     except Exception: return ""
 
 HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
-PARKED_LABELS = {"manual", "later"}   # #282/#1028: an issue put aside on purpose
+PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on purpose
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None

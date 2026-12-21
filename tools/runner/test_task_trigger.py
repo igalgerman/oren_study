@@ -85,6 +85,35 @@ T.tick(gh=boom_gh, send=send, alarm=alarm, now=q0, cfg=CFG, st=st)
 T.tick(gh=boom_gh, send=send, alarm=alarm, now=q0 + 2 * 3600 + 1, cfg=CFG, st=st)
 assert [a[0] for a in alarms] == ["TASK-TRIGGER-PASS-FAILED"] and "kaboom" in alarm_text[-1], (alarms, alarm_text)
 
+# --- #5068: `hand` issues. With a Due line = waiting before it, the executor at it (the existing due key, no second message); without = ONE at a time ---
+sent.clear(); alarms.clear(); st = {}; extra[:] = [
+    {"number": 20, "state": "OPEN", "title": "hand with a due time", "body": "x\nDue: 2026-12-24 10:00\n", "labels": ["hand", "ready-for-agent"]},
+    {"number": 21, "state": "OPEN", "title": "hand p2", "body": "plain", "labels": ["hand", "ready-for-agent", "P2"]},
+    {"number": 22, "state": "OPEN", "title": "hand p1", "body": "plain", "labels": ["hand", "ready-for-agent", "P1"]},
+    {"number": 23, "state": "OPEN", "title": "owner step", "body": "plain", "labels": ["manual", "ready-for-agent"]},
+    {"number": 24, "state": "OPEN", "title": "hand blocked", "body": "Blocked by: #22", "labels": ["hand", "ready-for-agent"]},
+    {"number": 25, "state": "OPEN", "title": "hand not ready", "body": "plain", "labels": ["hand"]}]
+h0 = local("2026-12-23 10:00")
+assert run(h0, st) == ["hand:22"] and len(sent) == 1 and "#22" in sent[0][1] and sent[0][0] == "executor", (sent, st)      # P1 first; manual, blocked, not ready, Due: never
+assert run(h0 + 60, st) == [] and len(sent) == 1, "one at a time: 22 is still open"
+extra[2]["state"] = "CLOSED"
+assert run(h0 + 120, st) == [] and len(sent) == 1, "the gap between two is 30 min"
+assert run(h0 + 1900, st) == ["hand:21"] and "#21" in sent[1][1], sent       # 22 closed, gap over: the next one (24 is blocked by 22 closed: waits for its own pass)
+assert run(h0 + 4000, st) == [] , "21 is still open"
+extra[1]["state"] = "CLOSED"
+assert run(h0 + 8000, st) == ["hand:24"], sent                                 # its blocker is closed now
+assert run(local("2026-12-24 09:00"), st) == [] and not any("#20" in t for _, t in sent), "before its Due time it waits, it is not idle and not sent"
+extra[3:5] = [dict(extra[3], state="CLOSED"), dict(extra[4], state="CLOSED")]
+assert run(local("2026-12-24 10:05"), st) == ["due:20:2026-12-24 10:00"] and len(sent) == 4 and "#20" in sent[-1][1], sent   # the one due message, not a hand message
+assert run(local("2026-12-24 11:30"), st) == [] and len(sent) == 4
+# an owner worker with a live tab gets nothing
+import json as _j, os as _o
+_o.makedirs(RUNS, exist_ok=True); open(_o.path.join(RUNS, "owner_task.json"), "w", encoding="utf-8").write(_j.dumps({"workers": [{"issue": 30, "state": "live"}]}))
+extra[:] = [{"number": 30, "state": "OPEN", "title": "owner worker", "body": "plain", "labels": ["hand", "ready-for-agent"]}]
+sent.clear(); st = {}
+assert run(local("2026-12-25 10:00"), st) == [] and sent == [], "a live owner worker has it"
+extra[:] = []
+
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN
 assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC

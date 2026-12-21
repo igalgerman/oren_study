@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner"))
 import scrub
+import no_lane as NL   # #5068: the one label rule
 import creator   # #4315: the creator:<name> tag on every issue
 import mission   # #3957: the project and sub-project tag lists
 import utf8run   # #1111: one UTF-8 helper
@@ -32,7 +33,7 @@ def resolve(project, paths, reg=None):
 CORE_FILES = {"core.html", "talents.js", "talents.css", "arcade.js", "arcade.css"}   # #3845: the core of the game (CLAUDE.md, Project layout)
 LANES = ("core", "pack", "review")
 ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
-ACCEPT_EXEMPT = {"needs-triage", "manual", "later", "P0"}
+ACCEPT_EXEMPT = NL.NO_LANE | {"needs-triage", "later", "P0"}
 
 def with_defaults(lab, paths, given=None):
     """#3845: the runner's defaults on a new issue, only for a kind of label the caller did not give: model:sonnet, effort:medium, a lane (core when a path is a core file, else pack)."""
@@ -241,8 +242,8 @@ def main(argv=None):
             cap = intake_cap.for_filing(pl["repo"], o.creator, o.title, o.body, pl["labels"], gh)
         except Exception: cap = None
         if cap and cap["action"] == "list": print(cap["ref"]); print(f"over the intake cap ({cap['reason']}): the finding is a line on its rolling list, no issue filed", file=sys.stderr); return 0
-        if cap and cap["action"] == "later":
-            o.label = [*o.label, *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"label later: {cap['reason']}", file=sys.stderr)
+        if cap and cap["action"] == "low":      # #5068: over the intake cap = the normal low priority, never a shelf label
+            o.label = [*(l for l in o.label if not re.fullmatch(r"P[0-3]", str(l))), *cap["labels"]]; pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"priority P3: {cap['reason']}", file=sys.stderr)
         try:                                              # #4343 1B row 8: an alarm text is one open issue per cause (a repeat = a comment); made ready only after the still-true check passed twice
             import alarm_text
             if o.creator == "alarm" and alarm_text.HF.on("alarm-text"):   # by WHO files (watchdog, inspector, observer pass --creator alarm), not by the title
@@ -272,7 +273,7 @@ def main(argv=None):
     except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
 
-LANE_LABELS = {"A": ["review"], "B": ["manual"], "C": ["pack"]}    # #3359: the labels of each owner-order lane (owner_order.lane reads them back)
+LANE_LABELS = {"A": ["review"], "B": [NL.HAND], "C": ["pack"]}    # #3359: the labels of each owner-order lane (owner_order.lane reads them back)
 
 def eta_line(n):
     """eta.py's one line for issue n (it logs the ETA too)."""
