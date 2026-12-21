@@ -29,6 +29,8 @@ MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
+MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
+PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
 STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג", "waiting": "מחכה לך"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
@@ -87,15 +89,26 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False):
     hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
           for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
     al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
+    prs = [{"n": x["n"], "t": t(x, 60), "w": CS.cut(scrub(STEP_HE.get(str(x.get("why")), str(x.get("why") or ""))), 20), "project": CS.cut(str(x.get("project") or ""), 60)}
+           for x in b.get("prs") or [] if isinstance(x, dict) and isinstance(x.get("n"), int)][:MAX_PRS] if isinstance(b.get("prs"), list) else None      # #3735 the open PRs of the snapshot, the panel's one-word why
+    op = b.get("open_prs")
+    ub = b.get("usage") if isinstance(b.get("usage"), dict) else None
+    usage = {"five_h": ub.get("five_h"), "week": ub.get("week"), "five_h_reset": CS.cut(str(ub.get("five_h_reset") or ""), 20) or None, "week_reset": CS.cut(str(ub.get("week_reset") or ""), 20) or None,
+             "age_min": ub.get("read_age_min")} if ub else None      # #3735 the panel's usage numbers, reset times and how old the reading is
+    pc = ((b.get("credit") or {}).get("pace")) if isinstance(b.get("credit"), dict) else None
+    credit = {k: (CS.cut(scrub(str(pc.get(k))), 20) if k in ("status", "ends") else pc.get(k)) for k in PACE_KEYS} if isinstance(pc, dict) and pc.get("status") else None      # #3735 the panel's credit pace (the owner's private page only)
+    topics = [{"title": CS.cut(scrub(str(x.get("title") or "")), 40), "status": CS.cut(scrub(str(x.get("status") or "")), 100), "tone": CS.cut(str(x.get("tone") or "plain"), 10), "stale": bool(x.get("stale")), "needs_owner": bool(x.get("needs_owner"))}
+              for x in b["topics"] if isinstance(x, dict)][:MAX_TOPICS] if isinstance(b.get("topics"), list) else None      # #3735 the owner's topic rows
     s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
          "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ לנתיבים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
-         "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
+         "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None,
+         "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "usage": usage, "credit": credit, "topics": topics}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
-        for k in ("tasks", "blocked", "running"):
+        for k in ("tasks", "blocked", "running", "prs", "topics"):
             if s[k]: s[k] = s[k][:-1]; break
         else:
             if work and any(v["reasons"] for v in work["parts"].values()):
