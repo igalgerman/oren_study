@@ -2456,7 +2456,7 @@ def owner_task_tick():
         except Exception as e: log(f"owner_task orphans: {e!r}")
     try:      # #5067: a worker that stopped in the middle is told to go on once, then the inspector hears it
         for n, what in OT.nudges(ws, terms, _otask.setdefault("nudged", {})):
-            if what == "continue": R.run(OT.follow_up_cmd(os.environ.get("HC", "hc"), n, OT.CONTINUE), timeout=30); log(f"owner worker #{n}: idle with open items, told to go on")
+            if what == "continue": R.hc(*OT.follow_up_cmd("hc", n, OT.CONTINUE)[1:], timeout=30); log(f"owner worker #{n}: idle with open items, told to go on")
             else: alarm("OWNER-WORKER-STOPPED", f"#{n}", f"owner worker #{n} is idle again with open items in its progress file and no PR, after it was told once to go on")
     except Exception as e: log(f"owner_task nudge: {e!r}")
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
