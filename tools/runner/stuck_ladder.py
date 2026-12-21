@@ -250,7 +250,7 @@ def build_facts(src, now):
     """src (None = that source could not be read): gh (the shared cache: open, prs, lanes), working (.runs/working.json), terms (hc ls terminals), workers (owner_task.workers_of), progress(issue) -> (text, mtime),
     asked (issues with an open owner question), allowed (governor lanes), waiting ('' or why starts are waiting: budget zero, week used up, ceiling), prs_green / prs_red (the PR rows the caller classified),
     cards (open owner cards [{ref, key, age_s, reminded}]), labels ({manual_no_card, later_old} or None), roles ([{name, status, idle_s, tail, addr}]), frozen. -> facts."""
-    import blocker_hygiene as BH
+    import blocker_hygiene as BH, no_lane as NL
     gh, w = src.get("gh"), src.get("working")
     w = w if isinstance(w, dict) and not w.get("unknown") and now - float(w.get("at") or 0) <= 300 else None
     terms = {t.get("name"): t for t in src["terms"] if t.get("state") == "live"} if src.get("terms") is not None else None
@@ -274,7 +274,7 @@ def build_facts(src, now):
         r = BH.review(list(by.values()), w.get("held"), named - set(by) if gh.get("open_complete") else ())
         def root(x):
             L, i = BH.names(by[x["n"]]), by[x["n"]]
-            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & {"later", "manual", "ready-for-human", "needs-info"}}
+            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & ({"later", "ready-for-human", "needs-info"} | NL.NO_LANE)}
         f["roots"] = [root(x) for x in r["roots"]]
         f["chains"] = _chains(by, set(w.get("ready_nums") or ()))
         f["stale"] = sum(len(v) for v in r["stale"].values())
