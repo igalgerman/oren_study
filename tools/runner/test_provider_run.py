@@ -82,6 +82,12 @@ f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model":
 f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None)["effort"] == "high", "a stepped-up retry keeps its step up")
 f = fake(C); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and f.refusals == [9], "a refused cloud start, off: recorded, the old way")
 X.RUN["codex"] = lambda *a: (0, "RESULT: DONE https://g/pull/7")
+f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
+for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({}, ["review", *OPUS]), ({}, OPUS)):      # Claude is stopped: a task only Claude goes on with is refused as a pick, so hook() cannot start Claude past its stop
+    f = fake(ON); seen = []
+    for a, b in k.items(): setattr(f, a, b)
+    f.pass_now = lambda iss, g, refuse: seen.append(refuse(9)) or []
+    X.after_pass(f, [{"number": 9, "labels": lab}], [], {"stop": True}, "", None); check(seen == [bool(k) or "review" in lab], f"stays with Claude = no pick: {lab} {seen}")
 f = fake(ON); check("opened" in X.refused(f, issue, "opus", "medium", None, "cloud down") and f.refusals == [9], "a refused cloud start, on: Codex takes the task")
 f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hook(f, issue, "opus", "medium", False, None) == {} or f.said, "a broken table never loses the task")
 
