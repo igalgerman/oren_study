@@ -9,11 +9,13 @@ import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
         path = next(x for x in cmd if x.startswith("repos/")); repo = "/".join(path.split("/")[1:3])
+        if path.endswith("/actions/variables/DEPLOY_ENABLED"): return (var or {}).get(repo) or (0, json.dumps({"value": "1" if repo == "o/i" else "0"}))
+        if path == f"repos/{repo}": return 0, json.dumps({"full_name": repo, "permissions": {"push": (perms or {}).get(repo, True)}})
         if path.endswith("/commits/main"): return 0, json.dumps({"sha": "h1"})
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
         if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
@@ -42,6 +44,30 @@ go, bad, _ = chk(watch=lambda s, n, f: {"canary": ("unknown", "?")}); assert go 
 def boom(*a): raise RuntimeError("x")
 go, bad, _ = chk(watch=boom); assert not go and "cutover watch" in " ".join(bad), bad      # unreadable = NO-GO, never a guess
 go, bad, _ = chk(run=lambda cmd, input=None: (1, "HTTP 502")); assert not go and len(bad) >= 4
+# #5128: the access the flip itself needs: DEPLOY_ENABLED readable and writable in BOTH repos, else NO-GO naming the repo
+F403 = (1, "gh: Resource not accessible by integration (HTTP 403)")
+for r in ("o/i", "o/g"):
+    go, bad, lines = chk(var={r: F403}); assert not go and len(bad) == 1 and "DEPLOY_ENABLED" in bad[0] and r in bad[0] and "403" in bad[0] and lines[-1].startswith("NO-GO"), bad
+    assert not F.is_wait(bad[0]), "a forbidden switch does not clear by itself"
+    go, bad, _ = chk(perms={r: False}); assert not go and len(bad) == 1 and "write" in bad[0] and r in bad[0] and not F.is_wait(bad[0]), bad     # readable, but the login may not write
+go, bad, _ = chk(var={"o/i": F403, "o/g": F403}); assert "o/i" in " ".join(bad) and "o/g" in " ".join(bad), bad
+go, bad, _ = chk(var={"o/g": (1, "HTTP 502")}); assert not go and F.is_wait(bad[0]), bad               # one unreadable read passes by itself
+go, bad, _ = chk(var={"o/g": (1, "API rate limit exceeded (HTTP 403)")}); assert not go and F.is_wait(bad[0]), bad     # a rate limit is not a missing right
+go, bad, _ = chk(var={"o/g": (1, "HTTP 404: Not Found")}); assert go, bad                              # not set yet = off, the flip creates it
+assert not writes, writes
+# #5128: the real runner sends the switch's reads and writes as the owner's login, everything else as the App
+import runner as R, ghauth
+sent, _run = [], R.run
+R.run = lambda cmd, env=None, **k: (sent.append((" ".join(cmd), (env or {}).get(ghauth.OWNER) == "1")), (1, "HTTP 404"))[1]
+try:
+    F.read_switch("o/i", F.default_run); F.set_switch("o/i", "1", F.default_run); owner_calls = list(sent); sent.clear()
+    F.switch_access("o/i", F.default_run); access_calls = list(sent); sent.clear()
+    F.tests_green("o/i", F.default_run); F.preview_green("o/g", F.default_run); F.deploy_running("o/g", F.default_run); GL.open_p0("o/i", F.default_run)
+    F.default_run(["gh", "api", "repos/o/i/actions/variables/OTHER"]); F.default_run(["gh", "api", "-X", "POST", "repos/o/i/actions/variables", "-f", "name=OTHER", "-f", "value=1"])
+finally: R.run = _run
+assert len(owner_calls) == 3 and all(o for _, o in owner_calls), owner_calls      # read, PATCH, POST (created when missing)
+assert access_calls and all(o for _, o in access_calls), access_calls             # --check asks as the same login
+assert len(sent) >= 6 and not any(o for _, o in sent), sent
 # several failures at once are all named, in the one NO-GO line
 go, bad, lines = chk(tests=("completed", "failure"), preview="failure", lag0=lambda: False)
 assert not go and lines[-1].startswith("NO-GO: ") and lines[-1].count(";") >= 2, lines[-1]
