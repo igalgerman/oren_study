@@ -5090,8 +5090,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    rv_ = hand_review_plan(pr, hv, pr_view) if kind == "review" else {}      # #3647: a hand review starts with the model + effort it will be logged with
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), **{k: rv_[k] for k in ("model", "effort") if rv_.get(k)})
+    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"])
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -5380,7 +5380,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
 @staged("fix")
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
-    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
+    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> one more try (the start itself names the model, #5108).
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way.
     fresh (#3349) = a function that builds the short brief: the round then always starts a NEW session with it (the saved session is not used).
@@ -5781,7 +5781,7 @@ def cap_adapters():
     """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
     def planner(diag, task, prompt):
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
-        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
+        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}", model=floors("planner", "opus")[0], effort=floors("planner", "opus")[1]).get("ok"))   # counted on the diagnosis issue; #5108: a plan = Opus medium (docs/agents/models.md)
     def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
         rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
@@ -6643,10 +6643,10 @@ def process_locked(issue, where="local"):
     if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     if "text" in (prov := __import__("provider_run").hook(sys.modules[__name__], issue, wm, eff, bool(upgrade or kept), log)): return prov["text"]      # #5061: the provider router (off = {})
     wm, eff = prov.get("model", wm), prov.get("effort", eff); write_rung(n, wm, eff)
-    rstart = with_effort(remote.start, eff, wm if upgrade or kept or lint or prov else None)           # #713; #4788: a linted start names its model
+    rstart = with_effort(remote.start, eff, wm)                                 # #713; #5108: every start names its model (the inbox's label, or what replaced it above): the one the stats line and the 'started' comment say
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
-    rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
-    resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
+    rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1], floors("tester", "sonnet")[0])      # #714: tester medium; remote_tester names the level's model
+    resolver = resolver_pick
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
@@ -6972,7 +6972,7 @@ def process_locked(issue, where="local"):
                 fix_info = {"fix_session": "script"}; res = "RESULT: DONE fix round by script, no model (#4338)"
             elif where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
-                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
+                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe, fm), lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
                                  fresh=(lambda: narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr))) if _narrow else (lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr)) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
@@ -7015,10 +7015,10 @@ def process_locked(issue, where="local"):
         rounds = [0]
         def resolve(files):
             try: return ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files)      # #3894: a CI-red round waits for a lane like a review fix round
-            finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
+            finally: stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
         def resolve_round(files):
             rounds[0] += 1
-            stat(n, lane, "resolve", **me, where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
+            stat(n, lane, "resolve", model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1], where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
@@ -7183,8 +7183,8 @@ def resolve_pr(n, k):
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
-    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote")
-    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}")
+    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])
+    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])      # #5108
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
 # ---------- main ----------

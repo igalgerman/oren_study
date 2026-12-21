@@ -73,7 +73,7 @@ def _pv(comments, head="2026-12-01T10:00:00Z"):
     return _j.dumps({"number": 5, "mergeable": "MERGEABLE", "headRefOid": "abc1234", "commits": [{"committedDate": head}], "comments": comments})
 _gh = r.gh
 _started = []
-_st = lambda n, t, c: _started.append(t) or {"ok": True, "url": "u"}
+_st = lambda n, t, c, **k: _started.append(t) or {"ok": True, "url": "u"}
 _cj = lambda: r.cloud_job(7, "fix", "", pr_for=lambda k: (5, "lane/7"), start=_st)
 r.gh = lambda *a, **k: (0, _pv([]))
 out = _cj(); assert out.startswith("refused") and "review" in out and not _started, out        # no review at all
