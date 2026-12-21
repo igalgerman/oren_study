@@ -95,14 +95,28 @@ assert R.hc_json("get", "w1", "--json") == {"state": "live"} and calls[-1] == ([
 assert R.hc("send", "inspector", "FYI: ROY ACK dt-abc, no action needed")[0] == 0 and calls[-1][0][1] == "get", "gated in runner.hc"
 assert isinstance(R.TERMS, TA.Terminals) and R.TERMS.status("w1") == {"state": "live"}
 
+# 6b (#4995 group a) the dot's send paths: dot_ops task_* and spam_gate.send_via hand a seam argv (term_adapter.CMD) to the dot's
+# command runner; dot_ops._run passes it to runner.hc_raw (marker, journal, hc_down skip), never to a subprocess hc
+import dot_ops as DO, spam_gate as SG
+assert DO.commands("task_orchestrator", {"text": "look"}, "o/r") == [TA.CMD, "send", "orchestrator", "[from the dot] look"]
+assert DO.commands("task_executor", {"text": "look"}, "o/r") == [TA.CMD, "send", "executor", "[from the dot] look"]
+seen = []
+real_hc_raw = R.hc_raw
+R.hc_raw = lambda *a, timeout=300: (seen.append((a, timeout)), (0, "sent"))[1]
+try:
+    assert DO._run([TA.CMD, "send", "orchestrator", "[from the dot] look"]) == (0, "sent")
+    assert seen[-1] == (("send", "orchestrator", "[from the dot] look"), 300), seen
+    assert SG.send_via(DO._run, "inspector", "please check lane 3", RUNS) == (0, "sent")
+    assert seen[-1][0] == ("send", "inspector", "[dot>inspector] please check lane 3"), seen
+finally:
+    R.hc_raw = real_hc_raw
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
     "tools/runner/runner.py": 7,          # (e) HERDR_APP default path, space ls, 4 hc run cmds; tab.settle UI mod
-    "tools/runner/dot_ops.py": 2,         # (a) send paths
-    "tools/runner/spam_gate.py": 1,       # (a) send paths (send_via)
     "tools/runner/owner_task.py": 5,      # (b) spawn, follow-up, move, close, restart_tab
     "tools/runner/gov_agent.py": 1,       # (b)
     "tools/runner/recover.py": 2,         # (c) herdr-app ls of spaces, app start (UI)
