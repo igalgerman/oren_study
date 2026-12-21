@@ -395,10 +395,12 @@ def _sustained(c, key, bad):
 @metric("C1", "CAPACITY", "lanes busy / allowed (colour = the #1067 IDLE decision)", dir="high", unit="")
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
-    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is only the shown value."""
+    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
+    out of date (written by an earlier tick) and the colour is green."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
+    if v is not None and v >= 1: return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 

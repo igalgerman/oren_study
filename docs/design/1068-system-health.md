@@ -74,7 +74,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### CAPACITY
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
-| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation; its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
+| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
 | C2 | idle minutes | usage_hist + ghcache | minutes per 24 h with busy < allowed and ready > 0 | <= 60 | <= 180 | > 180 | E (cause list) |
 | C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
