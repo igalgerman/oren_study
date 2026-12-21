@@ -151,6 +151,9 @@ import churn
 opens = [I(5, [R], "edit tools/zzz.py", "a"), I(6, [R], "edit tools/zzz.py", "Polish backlog (tools): x"), I(7, ["later"], "edit tools/zzz.py"), I(8, ["manual"], "edit tools/zzz.py"), I(9, ["ready-for-human"], "edit tools/zzz.py")]
 assert churn.overlap_blockers("New", "see tools/zzz.py", opens) == [5], churn.overlap_blockers("New", "see tools/zzz.py", opens)
 assert churn.overlap_blockers("New", "see tools/zzz.py", [{"number": 1, "title": "x", "body": "tools/zzz.py"}]) == [1]      # a REST list without labels still works
+prio = [I(11, [R, "P1"], "edit tools/zzz.py", "a"), I(12, [R, "P2"], "edit tools/zzz.py", "b"), I(13, [R, "P3"], "edit tools/zzz.py", "c"), I(14, [R], "edit tools/zzz.py", "d")]
+got = {p: churn.overlap_blockers("New", "see tools/zzz.py", prio, [p, "pack"] if p else []) for p in ("P1", "P2", "P3", "")}
+assert got == {"P1": [11, 14], "P2": [11, 12, 14], "P3": [11, 12, 13, 14], "": [11, 12, 13, 14]}, f"a less important task holds a more important one: {got}"
 
 # 7. the owner worker nudge (owner_task.nudges): once told to go on, then ONE alarm, never a third
 W = lambda **k: {"issue": 7, "where": "local", "state": "running", **k}
