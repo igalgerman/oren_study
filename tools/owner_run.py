@@ -119,14 +119,23 @@ def mark_done(folder, sid):
 
 def read_refused(folder):
     """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync).
-    #4119: a mark is bound to the file hash it was made for: it stays until the script content changes; an approval or a retry never clears it."""
+    #4119: a mark is bound to the file hash it was made for: it stays until the script content changes; an approval or a retry never clears it.
+    This holds for every gate-refused script, not only kind pc-setting (#4196): a changed script is a new script and gets a fresh approver review.
+    #4196: an old mark with no hash entry (made before #4119) on one of the pinned pc-setting scripts is dropped: that content was re-reviewed and re-marked
+    under #4119; a new refusal records it again with its hash. Any other old hashless mark stays (fail-safe)."""
     try: d = json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+    legacy = True                                   # a bad (unreadable) hash file keeps every mark (fail-safe); a missing one is the pre-#4119 home
     try: hs = json.loads((Path(folder) / "gate_refused_hash.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): hs = {}
+    except OSError: hs = {}
+    except ValueError: hs, legacy = {}, False
+    if not isinstance(hs, dict): hs, legacy = {}, False
     for n, h in hs.items():
         f = HERE / "owner_scripts" / n
         if n in d and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != h: d.pop(n)      # the content changed: a new script, a new review
+    if legacy and any(n not in hs for n in d):
+        sys.path.insert(0, str(HERE / "runner")); import pc_setting as PC
+        for n in [n for n in d if n not in hs and n in PC.PINNED]: d.pop(n)
     return d
 
 def mark_gate_refused(file, why, folder=None, head=None):
