@@ -261,9 +261,17 @@ def a_start_pass(env):
     """I2: no runner pass for too long while work is ready -> start ONE pass through the normal entry (it takes the pass lock; never kills)."""
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())
 
-def _start_pass():
-    __import__("testguard").popen("health_act._start_pass")   # #2802
-    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
+def _start_pass(runs=None, now=None, popen=None):
+    """#3534: the start is recorded in pass_start.json (by 'health', no ready key), like the watchdog's own start: the pass it started counts for I2
+    (before, only check_lanes wrote the record, so a fix that worked left I2 red). key [] = the watchdog's same-issues backoff never holds its next start."""
+    if popen is None:
+        __import__("testguard").popen("health_act._start_pass")   # #2802
+        popen = subprocess.Popen
+    popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
+    try:
+        d = Path(runs) if runs else _runner().RUNS; d.mkdir(parents=True, exist_ok=True)
+        (d / "pass_start.json").write_text(json.dumps({"ts": time.time() if now is None else now, "key": [], "by": "health"}), encoding="utf-8")
+    except OSError: pass
     return "started"
 
 def _observe(name):
