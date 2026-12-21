@@ -46,7 +46,10 @@ def order_key(issues):
     No owner cards are passed: a task that waits for an owner step carries `manual` (label_rules: manual = an open card), which is never raised and never picked."""
     try:
         import unblock_priority as UP; eff = UP.effective(issues)
-    except Exception as e: eff = {}; __import__("sys").stderr.write(f"#5068 pick order: the priority raise failed ({e!r:.120}), plain order used\n")
+    except Exception as e:      # review of 5086: one line in the runner's log too, so a rule that is off is seen
+        eff = {}; msg = f"#5068 pick order: the priority raise failed ({e!r:.120}), plain order used"
+        try: _R().log_line(msg)      # runner.log + the screen
+        except Exception: __import__("sys").stderr.write(msg + "\n")
     return lambda i: queue_key(i, eff)
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
