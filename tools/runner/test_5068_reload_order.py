@@ -1,7 +1,8 @@
 """#5068: after an update the watchdog reloads its modules one by one while other steps run. A module must be reloaded AFTER every module it imports at its top level: a new runner.py that met the old
 ghcache.py failed seven steps for 45 s (21 Dec 2026, "module 'ghcache' has no attribute 'waiting'"). Pure: the two order functions are read out of watchdog.py, the watchdog is not started.
 Run: python3 tools/runner/test_5068_reload_order.py"""
-import ast, tempfile
+import ast, os, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"      # the repo rule for every test (test_watchdog_guard), though this one imports no runner module
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 src = (HERE / "watchdog.py").read_text(encoding="utf-8"); ns = {"Path": Path, "HERE": HERE, "_IMPORTS": {}}

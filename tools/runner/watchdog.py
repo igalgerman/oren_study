@@ -2294,8 +2294,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     import review_log
     todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS)) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
+    mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
-        seen[str(pr)] = sha
+        seen[str(pr)] = mine[str(pr)] = sha
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
@@ -2312,7 +2313,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         else: res = "no issue number for the PR"
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
-    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
     except OSError: pass
 
@@ -2339,7 +2340,7 @@ def merge_gap_note(rule, subject, text, *a, **k):
         p = R.RUNS / "mergegap_why.json"
         try: d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError): d = {}
-        d = d if isinstance(d, dict) else {}; d[str(subject)] = " ".join(str(text).split())[:300]
+        d = d if isinstance(d, dict) else {}; d[str(subject)] = {"text": " ".join(str(text).split())[:300], "at": time.time()}      # review of 5082: with its time, so a later head never shows an older head's gate
         p.write_text(json.dumps(dict(list(d.items())[-100:])), encoding="utf-8")
     except OSError: pass
     return "log"
