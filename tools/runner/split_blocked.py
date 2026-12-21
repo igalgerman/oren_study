@@ -88,6 +88,7 @@ def parse_body(body):
     for l in str(body or "").splitlines():
         s = l.strip().lower()
         if acc and (l.startswith("#") or s.startswith(("out of scope", "moved from #"))): acc = False
+        if acc and s and not POINT.match(l) and l[:1] not in " \t" and segs[-1] == ("text", "") and any(k == "point" for k, _ in segs): acc = False      # the list ends at the first plain line after a blank one (`If never done:`, `Files:` of every filed task)
         if s.startswith("## acceptance"): acc = True; segs.append(("text", l)); continue
         if acc:
             if POINT.match(l): segs.append(("point", l))
