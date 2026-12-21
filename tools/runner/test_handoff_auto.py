@@ -424,6 +424,26 @@ with tempfile.TemporaryDirectory() as t:
     assert ot_run2(40_000, B + 240) == [] and ot_run2(130_000, B + 300) == ["owner-task-77"] and len(ot_sent) == n0 + 2, "a later crossing: a new notice"
     assert ot_run2(130_000, B + 300 + 1300, saved=None) == ["owner-task-77"] and len(ot_sent) == n0 + 3 and len(restarts) == 1, "no save in 20 min: the notice goes out again, no restart"
     print("ok #4964 owner-task restart fresh from the progress file")
+    # ---- #5015: a failed restart is final for that tab (exactly one notice + ONE orchestrator alarm, no repeats in 24 h); a worker that said RESULT: DONE gets no notice
+    fails, al5015, sf3 = [], [], runs / "h5015.json"; st77["s"] = "idle"
+    def ot_run3(tokens, now, saved=None, said="working on it", tabs3=None):
+        write(otp, [user("go", now - 3600), asst(tokens), json.dumps({"type": "assistant", "isSidechain": False, "timestamp": iso(now - 600),
+              "message": {"content": [{"type": "text", "text": said}]}})]); os.utime(otp, (now - 600,) * 2)
+        return H.owner_task_tick(dict(tabs=tabs if tabs3 is None else tabs3, cfg={}, now=now, find=lambda name: otp if name == "owner-task-77" else None,
+                                      send=lambda a, x: ot_sent.append((a, x)), log=ot_logs.append, state_file=sf3, alarm=al5015.append,
+                                      restart=lambda n, a, i: fails.append(n) or (False, "model of the old terminal unknown"), saved=lambda i: saved, status=lambda n: st77["s"]))
+    C = NOW + 50_000; n0 = len(ot_sent)
+    assert ot_run3(130_000, C) == ["owner-task-77"] and len(ot_sent) == n0 + 1
+    assert ot_run3(130_000, C + 120, saved=C + 30) == [] and fails == ["owner-task-77"], fails
+    assert len(al5015) == 1 and "owner-task-77" in al5015[0] and "model of the old terminal unknown" in al5015[0], al5015
+    for k in range(1, 24 * 6):      # every 10 min for 24 h, with fresh saves too: nothing more
+        ot_run3(130_000 + k, C + 120 + k * 600, saved=C + 120 + k * 600 - 60)
+    assert len(ot_sent) == n0 + 1 and len(fails) == 1 and len(al5015) == 1, (len(ot_sent) - n0, fails, al5015)
+    assert ot_run3(130_000, C + 90_000, tabs3={}) == [] and "owner-task-77" not in json.loads(sf3.read_text()).get("_ot_failed", {}), "the tab is gone: the record goes too"
+    sf3.unlink(); n0 = len(ot_sent)
+    assert ot_run3(130_000, C + 100_000, said="All merged.\nRESULT: DONE https://x/pr/1") == [] and len(ot_sent) == n0, "RESULT: DONE: no notice"
+    assert ot_run3(130_000, C + 100_060) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "working again (no DONE): the notice goes out"
+    print("ok #5015 failed restart recorded once; RESULT: DONE gets no notice")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
