@@ -22,7 +22,9 @@ ID_RE = re.compile(r"\b((?:dt|dq|sy|r)-[A-Za-z0-9_-]{3,36})\b")
 STATUS_RE = re.compile(r"^\s*(?:REQ [A-Za-z0-9_-]+:?\s*)?(?:UPDATE|STATUS)\b")
 
 # #2885: the Dot "nothing came back" alarms are read from ONE digest every BATCH_S, not one wake each (the first look at them is the digest, a real answer still goes at once)
-DIGEST_ALARM = re.compile(r"DOT NO ACK|DOT NO ROY ACK|ROY REQUEST UNANSWERED|DOT MESSAGE UNANSWERED|DOT LINK NOT DELIVERED")
+# #5038 bridge alarms with no inspector step now (logged in slack_flags.log, retried by the sender, or the owner is asked again) go there too
+DIGEST_ALARM = re.compile(r"DOT NO ACK|DOT NO ROY ACK|ROY REQUEST UNANSWERED|DOT MESSAGE UNANSWERED|DOT LINK NOT DELIVERED"
+                          r"|SLACK DROP:|SLACK TOPIC POST FAILED|SLACK QUEUE ALARM|SLACK instant post to the dot REFUSED|DOT APPROVAL DOES NOT COUNT")
 
 IDLE_RE = re.compile(r"\bIDLE\b|\bSTALE\b|NO ANSWER|UNANSWERED")      # #2743 repeating alarms; an SOS or a question is never merged
 def idle_key(text): return re.sub(r"\s+", " ", str(text or "")).strip()[:300]
@@ -53,7 +55,7 @@ class Noise:
         d = self.st["daily"].setdefault(day_of(self.clock()), {"suppressed": 0, "delivered": 0}); d[key] += 1
         for old in sorted(self.st["daily"])[:-KEEP_DAYS]: del self.st["daily"][old]
     def hold_alarm(self, text):
-        """#2885: True = a Dot no-ack / no-answer / not-delivered alarm was kept for the digest (nothing is sent now)."""
+        """#2885 (#5038): True = a Dot no-ack / no-answer / not-delivered (or a no-action bridge) alarm was kept for the digest (nothing is sent now)."""
         if not DIGEST_ALARM.search(str(text or "")): return False
         h = self.st.setdefault("alarm_hold", {"first": 0, "items": []})
         if not h["items"]: h["first"] = self.clock()
