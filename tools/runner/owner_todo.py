@@ -719,7 +719,9 @@ def waits_pass(c, items, now, st, ctx=None):
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
         if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
-            if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+            code = CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0]
+            if code == 200: st["waits_sent"] = {"rows": body, "at": now}
+            else: log(f"waits not taken: HTTP {code}, {len(body)} rows")   # #5017 tried again next tick; a lasting refusal (a list over the console's 400 cap) shows in the log
     except Exception as e: log(f"waits not sent: {type(e).__name__}")
     return rows
 

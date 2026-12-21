@@ -154,8 +154,8 @@ async function consoleApi(req,env,u){
   /* #4886 with since the planner picked the asked_at index (no sort) and walked EVERY question on each mirror poll: the answered_at index reads only the newer answers */
   const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+(st==='answered'&&sc!=null?' INDEXED BY idx_questions_answered':'')+W+' ORDER BY asked_at DESC LIMIT 200');
   const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
-  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env);
-  return J({questions:rows.map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
+  const mc=lite?{}:await conMergeCards(env),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env),wt=lite?{}:await conWaitMap(env);/* #5017 a card that waits on other work is marked for the page (the mirror's lite read is unchanged) */
+  return J({questions:rows.map(r=>({...r,...(wt[r.repo+'|'+r.key]?{waiting:wt[r.repo+'|'+r.key]}:{}),...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
  if(p==='/api/console/question-close'){
@@ -187,8 +187,9 @@ async function consoleApi(req,env,u){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   const ws=o.waits;if(!Array.isArray(ws)||ws.length>400||!ws.every(x=>x&&conRepo(x.repo)&&conKey(x.key)&&(x.on==null||typeof x.on==='string')&&(x.when==null||typeof x.when==='string')))return J({error:'bad request'},400);
-  await env.DB.prepare('DELETE FROM con_waits').run();
-  for(const x of ws)await env.DB.prepare('INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?)').bind(x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null).run();/* long texts are cut, never a refused list */
+  /* #5017 one D1 batch (one transaction): a failure partway leaves the old list, never half of it; long texts are cut, never a refused list */
+  const sts=[env.DB.prepare('DELETE FROM con_waits')].concat(ws.map(x=>env.DB.prepare('INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?)').bind(x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null)));
+  if(typeof env.DB.batch==='function')await env.DB.batch(sts);else for(const s of sts)await s.run();
   return J({ok:true,count:ws.length});}
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
@@ -451,7 +452,8 @@ async function consoleApi(req,env,u){
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
    return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
     ...(m?{merge:{pr:m.pr,head:m.head,state:m.state}}:{}),card:u.origin+'/console#'+encodeURIComponent(r.key)};});/* the card link opens only with the owner's own sign-in; the text and the answer stay on the card */
-  const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
+  const ts0=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];const fwt=await conWaitMap(env);/* #5017 a step that waits on other work carries the same waiting mark as the to-do read */
+  const ts=ts0.map(t=>fwt[t.repo+'|'+t.key]?{...t,waiting:fwt[t.repo+'|'+t.key]}:t);
   const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
    events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:rfT,problems_from:pfT,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
@@ -604,7 +606,7 @@ async function conQuestions(env){await conaInit(env);
  const now=Date.now(),since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions WHERE answered_at IS NULL OR answered_at>? ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
  const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 400').bind(since).all()).results)||[];
- const mcs=await conMergeCards(env),wm=await conWhyMap(env,rows.concat(trs)),lm=await conLaterMap(env),wt=await conWaitMap(env);const raw=conRows(rows).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).filter(t=>!wt[t.repo+'|'+t.key]).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})}))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
+ const mcs=await conMergeCards(env),wm=await conWhyMap(env,rows.concat(trs)),lm=await conLaterMap(env),wt=await conWaitMap(env);const raw=conRows(rows.filter(r=>!wt[r.repo+'|'+r.key])).map(r=>({...r,...(lm[r.repo+'|'+r.key]?{later:lm[r.repo+'|'+r.key]}:{}),...(mcs[r.repo+'|'+r.key]?{merge:mcs[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})})).concat(conTodoRows(trs).filter(t=>!wt[t.repo+'|'+t.key]).map(t=>({...conTodoQ(wm[t.repo+'|'+t.key]?{...t,why:wm[t.repo+'|'+t.key]}:t),...(lm[t.repo+'|'+t.key]?{later:lm[t.repo+'|'+t.key]}:{})}))).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
  v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}

@@ -181,7 +181,7 @@ async function load(){
  if(!r){if(fresh()){loadErr='אין חיבור';draw();}return;}
  if(r.s===403){if(fresh())signin();return;}
  if(r.s!==200){if(fresh()){authed=true;$('#out').hidden=false;loadErr='שגיאה';draw();}return;}
- let nr=r.j.questions||[];
+ let nr=(r.j.questions||[]).filter(q=>!q.waiting);      /* #5017 a card that waits on other work is left out, like a waiting step */
  const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so; #4992 a step that waits on other work is left out */
  if(!tErr)nr=nr.concat((td.j.todos||[]).filter(t=>!t.waiting).map(t=>({...todoQ(t),...(t.later_until?{later_until:t.later_until}:{})})));
  nr=nr.map(q=>q.later_until?{...q,later:q.later_until}:q);      /* #4443 the server's 'אחר כך' */

@@ -184,6 +184,17 @@ CM.http = boom; T._save({**T._st(), "waits_sent": {}})
 assert T.tick(now=NOW + 360, send=sent.append, ctx=ctx, c=conf) is False and T._st()["open_at"] == NOW + 360, "the pass went on and saved"
 CM.http = _http
 
+# ---- #5017 a send the console refuses (e.g. 400 for a list over its cap) leaves a log line with the status, so a lasting refusal is visible ----
+def refuse(method, url, key, body=None):
+    if url.endswith("/api/console/waits"): return 400, {"error": "bad request"}
+    return _http(method, url, key, body)
+_log, logged = T.log, []
+CM.http, T.log = refuse, logged.append; T._save({**T._st(), "waits_sent": {}})
+T.tick(now=NOW + 420, send=sent.append, ctx=ctx, c=conf)
+CM.http, T.log = _http, _log
+assert any("waits not taken" in m and "400" in m for m in logged), logged
+assert "rows" not in (T._st().get("waits_sent") or {}), "a refused list is tried again next tick"
+
 # ---- the CLI: set and clear by the short key; an unknown key changes nothing ----
 _conf = CM.conf; CM.conf = lambda: conf
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

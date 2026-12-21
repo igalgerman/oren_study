@@ -267,6 +267,17 @@ const path = require('path');
         const page = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
         ok('#4992 waits: the console page drops the waiting steps from its to-do list', /todos\|\|\[\]\)\.filter\(t=>!t\.waiting\)/.test(page));
         ok('#4992 waits: a new list replaces the old one (the step counts again)', (await wt({ waits: [] })).status === 200 && (await card()).count === k0.count);
+        // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
+        { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
+          const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
+          const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
+          ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
+          const ql = async lite => (await (await td('questions?state=open' + (lite ? '&lite=1' : ''), null, 'rk', 'GET')).json()).questions;
+          ok('#5017 waits: the page read marks the waiting card, the mirror read (lite) is unchanged', (await ql()).find(q => q.key === 'wq1').waiting && !(await ql(true)).find(q => q.key === 'wq1').waiting);
+          ok('#5017 waits: the console page drops the waiting cards from its list', /questions\|\|\[\]\)\.filter\(q=>!q\.waiting\)/.test(page));
+          sq.prepare("DELETE FROM questions WHERE key='wq1'").run(); }
         sq.prepare("DELETE FROM todos WHERE key LIKE 'wt%'").run(); sq.prepare('DELETE FROM con_waits').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
       { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), fx = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conCardFacts[\s\S]*?\n(?=\/\* ---- ONE pure)/.exec(src)[0]))).default;
@@ -706,6 +717,8 @@ const path = require('path');
         const qm = k => f1.questions.find(q => q.key === k);
         ok('factory api #3445: owner questions as metadata: key, issue, gates, pending or answered, the exact PR and head of a merge card, an owner-only card link', f1.questions.length === 3 && qm('merge-ok-70').state === 'pending' && qm('merge-ok-70').merge.pr === 70 && qm('merge-ok-70').merge.head === 'a'.repeat(40) && qm('merge-ok-70').merge.state === 'asked'
           && qm('q-old').state === 'answered' && qm('q-old').via === 'console' && qm('q-closed').state === 'closed' && qm('merge-ok-70').card === 'https://oren.test/console#merge-ok-70' && qm('merge-ok-70').issue === 7 && qm('merge-ok-70').gates[0] === '7');
+        { sq.exec("INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES('o/r','t1','#7','x')"); const fw = (await (await F('fk')).json()).todos; sq.exec('DELETE FROM con_waits');
+          ok('factory api #5017: a to-do step that waits on other work carries the waiting mark (the other one none)', fw.find(t => t.key === 't1').waiting && fw.find(t => t.key === 't1').waiting.on === '#7' && !fw.find(t => t.key === 't2').waiting, JSON.stringify(fw)); }
         ok('factory api #3445: to-do status: open and done, with kind, issue and times', f1.todos.length === 2 && f1.todos.find(t => t.key === 't1').status === 'open' && f1.todos.find(t => t.key === 't1').issue === 3445 && f1.todos.find(t => t.key === 't2').status === 'done' && f1.todos.find(t => t.key === 't1').title_he === 'todo title');
         ok('factory api #3445: no personal or game data: no question text, answer, options, merge detail, to-do steps, no saves or play log, no key', !/SECRETQ|SECRETA|SECRETDETAIL|SECRETSTEP|KIDGAME|KIDPLAY|the kid answered/.test(t1) && !/"(text_he_q|answer|options|recommended|steps_he|detail|data|ev|fam)"\s*:/.test(t1) && !/"(fk|pk|ak|rk)"/.test(t1));
         // read only: no write method, no write on any other door, nothing changes
