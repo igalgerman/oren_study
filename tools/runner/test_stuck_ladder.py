@@ -1,0 +1,279 @@
+"""#5068 area (f): the stuck table with its remediation ladder (stuck_ladder.py). Pure: only stuck_ladder is imported, state in a temp folder, every action and alarm is a fake.
+A fake backlog holds ONE stuck item per rule. For each rule: before its limit nothing happens; at the limit action 1; only after the gap (min(limit, retry_min)) action 2; then exactly ONE
+alarm (the card reminder never alarms); a resolved item is cleared (its alarm too) and can start again. Every SAFETY case gives no action, an unreadable source gives no claim.
+The test FAILS WITH THE LIST of rules / cases that break.  Run: python3 tools/runner/test_stuck_ladder.py"""
+import os, sys, tempfile, tomllib
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")      # before any runner module could be imported
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stuck_ladder as S
+
+T0 = 1_800_000_000
+RULES = S.rules_of({})
+BAD = []
+def check(name, cond, extra=""):
+    if not cond: BAD.append(f"{name}{': ' + str(extra) if extra else ''}")
+
+OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels", "asked")}
+def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "labels": {}, "roles": [], **kw}
+def worker(now, **kw): return {"issue": 5068, "tab": "owner-task-5068", "status": "idle", "idle_s": now - T0, "state": "running", "where": "local", "open_items": True, "labels": ["owner-worker"], **kw}
+
+# one stuck item per rule, as a function of the pass time (an item with a known `since` keeps it; the others start at their first pass)
+FAKE = {
+    "idle": lambda now: base(workers=[worker(now)]),
+    "stalled": lambda now: base(workers=[worker(now, status="working", idle_s=0, last_change=T0)]),
+    "pr_green": lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "other", "since": T0, "labels": [], "issue": 5068, "head": "abc"}]),
+    "pr_red": lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "issue": 5069, "head": "def"}]),
+    "ready_free": lambda now: base(lanes={"allowed": 1, "working": 0, "ready": 2, "held": {"owner": [3600, 3913], "refused": [3382]}}),
+    "held": lambda now: base(roots=[{"n": 4870, "blocks": [4871, 4872], "why": "blocked", "labels": ["blocked"], "bare": True}]),
+    "chain": lambda now: base(chains=[{"root": 4666, "members": [4667, 4668], "startable": False, "labels": []}]),
+    "card": lambda now: base(cards=[{"ref": "card-77", "key": "q77", "age_s": now - T0}]),
+    "labels": lambda now: base(labels={"manual_no_card": [{"n": 4974, "since": T0}], "later_old": []}),
+    "question": lambda now: base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": now - T0, "tail": "Done with the plan.\napprove running tools/runner/foo.py now?"}]),
+}
+assert set(FAKE) == set(S.LIMIT) == set(S.LADDER) == set(S.SOURCES), "every rule needs a fake item"
+
+def run(facts_of, rules=RULES, until=None, acts=None, step=60, state=None):
+    """Passes every `step` s from T0; -> (log of (time, kind, key), resolved list, state file)."""
+    runs = state or {}; ev, calls = [], []
+    A = acts or {r: (lambda f, r=r: (True, f"did {r}")) for r in set(sum(S.LADDER.values(), ()))}
+    t = T0
+    while t <= (until or T0 + 4 * 86400 + 7200):
+        r = S.tick(t, runs, facts_of(t), rules, {k: (lambda f, fn=fn, k=k: (calls.append((t, k, f["key"])) or fn(f))) for k, fn in A.items()}, lambda key, txt: ev.append((t, "alarm", key)), lambda key: ev.append((t, "resolved", key)),
+                   lambda f, line: None, lambda f, text: ev.append((t, "told", f["key"])))
+        t += step
+    return [(a, "act", k) for a, k, _ in calls] + ev, runs
+
+# 1. the schedule of every rung, per rule
+for rule, make in FAKE.items():
+    lim = S.limit_s(rule, RULES); gap = min(lim, RULES["retry_min"] * 60); n = len(S.LADDER[rule][:RULES["tries"]])
+    end = T0 + lim + (n + 1) * gap + 7200
+    evs, _ = run(make, until=end)
+    acts = sorted(t for t, k, _ in evs if k == "act"); alarms = [t for t, k, _ in evs if k == "alarm"]
+    check(f"{rule}: nothing before its limit ({lim / 60:g} min)", not [t for t in acts + alarms if t < T0 + lim], acts[:1])
+    check(f"{rule}: action 1 at the limit", bool(acts) and T0 + lim <= acts[0] < T0 + lim + 120, acts[:1])
+    if n > 1: check(f"{rule}: action 2 only after the gap", len(acts) == 2 and acts[1] - acts[0] >= gap and acts[1] - acts[0] < gap + 120, acts)
+    check(f"{rule}: {n} action(s) at most", len(acts) == n, acts)
+    if rule in S.NO_ALARM: check(f"{rule}: never an alarm of its own", not alarms, alarms)
+    else: check(f"{rule}: exactly ONE alarm, after the last action", len(alarms) == 1 and alarms[0] >= acts[-1] + min(lim, gap), (alarms, acts[-1:]))
+
+# 2. resolved = cleared (and the alarm too), and the same kind of item can start again with a fresh clock
+for rule in ("held", "chain"):
+    runs = {}; lim = S.limit_s(rule, RULES); gap = min(lim, RULES["retry_min"] * 60); ev, calls = [], []
+    A = {r: (lambda f, r=r: (calls.append(f["key"]) or (True, "ok"))) for r in set(sum(S.LADDER.values(), ()))}
+    alarm = lambda key, txt: ev.append("alarm"); res = lambda key: ev.append("resolved")
+    t = T0
+    while t < T0 + lim + 3 * gap + 600: S.tick(t, runs, FAKE[rule](t), RULES, A, alarm, res); t += 60
+    check(f"{rule}: alarmed once before it is solved", ev == ["alarm"], ev)
+    S.tick(t, runs, base(), RULES, A, alarm, res)
+    check(f"{rule}: solved -> alarm cleared", ev == ["alarm", "resolved"], ev); check(f"{rule}: solved -> forgotten", not S._load(runs)["items"])
+    n0, t1 = len(calls), t + 60
+    S.tick(t1, runs, FAKE[rule](t1), RULES, A, alarm, res); check(f"{rule}: back again = a fresh clock, no action at once", len(calls) == n0, calls[n0:])
+    S.tick(t1 + lim, runs, FAKE[rule](t1 + lim), RULES, A, alarm, res); check(f"{rule}: back again = acts again at its limit", len(calls) == n0 + 1, calls[n0:])
+
+# 2b. a worker that goes on for a moment after each nudge and stops again: its tries are kept (nudge, restart, then ONE alarm), never an endless row of nudges; after 2 quiet hours it starts fresh
+def onoff(now):
+    m = int(now - T0) // 60 % 15                       # 12 min idle, 3 min at work, again and again
+    return base(workers=[worker(now, idle_s=m * 60)] if m < 12 else [worker(now, status="working", idle_s=0, last_change=now)])
+evs, st_ = run(onoff, until=T0 + 100 * 60)
+check("idle, on and off: two actions, then ONE alarm", [k for _, k, _ in sorted(evs)][:3] == ["act", "act", "alarm"], sorted(evs)[:5])
+runs = {}; got = []; A = {r: (lambda f, r=r: (got.append(r) or (True, "ok"))) for r in ("continue", "restart")}
+S.tick(T0 + 700, runs, base(workers=[worker(T0 + 700)]), RULES, A, lambda k, x: got.append("alarm"))
+S.tick(T0 + 760, runs, base(), RULES, A, lambda k, x: None); check("idle: the try is kept", S._load(runs)["items"]["idle:owner-task-5068"]["tries"] == 1)
+S.tick(T0 + 760 + S.IDLE_KEEP_S, runs, base(), RULES, A, lambda k, x: None); check("idle: forgotten after 2 h of work", not S._load(runs)["items"] and got == ["continue"], got)
+
+# 2c. a rule that is off (a negative number) is off for a permission dialog too, and the pass does not fail
+off = {**RULES, "question_min": -1}; got = []
+S.tick(T0, {}, base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": 9000, "tail": "Do you want to proceed?\n 1. Yes\n 2. No"}]), off, {}, lambda k, x: got.append(k)); check("question rule off", not got, got)
+
+# 2e. a worker tab at a permission dialog (status blocked), 45 min and more without a change: reported at once, NOTHING is sent to it, and the alarm clears when the dialog is gone
+got, ev, runs = [], [], {}; A = {r: (lambda f, r=r: (got.append(r) or (True, "ok"))) for r in set(sum(S.LADDER.values(), ()))}
+dlg = lambda now: base(workers=[worker(now, status="blocked", idle_s=0, last_change=T0 - 9000)])
+for t in range(T0, T0 + 3 * 3600, 60): S.tick(t, runs, dlg(t), RULES, A, lambda k, x: ev.append(x), lambda k: ev.append("resolved"))
+check("worker at a permission dialog: no action, ONE alarm", not got and len(ev) == 1 and "dialog" in ev[0], (got, ev))
+S.tick(T0 + 3 * 3600, runs, base(workers=[worker(T0 + 3 * 3600, status="working", idle_s=0, last_change=T0 + 3 * 3600)]), RULES, A, lambda k, x: ev.append(x), lambda k: ev.append("resolved"))
+check("the dialog is answered: its alarm clears", ev[1:] == ["resolved"] and not got, (got, ev))
+
+# 2f. a hold with a written reason and a chain get ONE line, not two; tries = 0 means no automatic action, only the alarm
+for rule, make in (("held", lambda now: base(roots=[{"n": 4870, "blocks": [4871], "why": "Hold: a reason", "labels": ["blocked"]}])), ("chain", FAKE["chain"])):
+    calls = [k for _, k, _ in run(make, until=T0 + S.limit_s(rule, RULES) + 4 * 3600)[0]]
+    check(f"{rule} with no safe repair: one line, then ONE alarm", calls == ["act", "alarm"], calls)
+kinds = [k for _, k, _ in run(FAKE["stalled"], rules={**RULES, "tries": 0}, until=T0 + 6 * 3600)[0]]; check("tries = 0: no action, one alarm", kinds == ["alarm"], kinds)
+
+# 2d. the root of a chain is its deepest leaf (10 waits for 11 and 12, 12 waits for 13: 13), not the lowest number
+one = lambda n, *b: (n, {"number": n, "title": "t", "labels": [], "body": "".join(f"Blocked by: #{x}\n" for x in b)})
+C = S._chains(dict([one(9, 10), one(10, 11, 12), one(11), one(12, 13), one(13)]), set())
+check("chain: the deepest root", [c["root"] for c in C] == [13], C)
+busy = dict([one(9, 10), one(10, 13), one(13)]); busy[13]["labels"] = [{"name": "in-progress"}]
+check("chain: a root that is being worked on is not stuck", S._chains(busy, set())[0]["startable"] is True, S._chains(busy, set()))
+check("chain: a root nobody works on and no lane may pick is stuck", S._chains({**busy, 13: one(13)[1]}, set())[0]["startable"] is False)
+
+# 3. SAFETY: labelled / future-plan items get ONE line, never an action or an alarm
+def hit(facts, rules=RULES, until=None):
+    calls, ev, told, t, runs = [], [], [], T0, {}
+    A = {r: (lambda f, r=r: (calls.append(r) or (True, "x"))) for r in set(sum(S.LADDER.values(), ()))}
+    while t < (until or T0 + 2 * 86400 + 7200):
+        S.tick(t, runs, facts(t) if callable(facts) else facts, rules, A, lambda k, x: ev.append(k), lambda k: None, lambda f, l: None, lambda f, x: told.append(f["key"])); t += 1200
+    return calls, ev, told
+for lab in ("no-automerge", "owner-merge", "keep-owner", "hold-owner-design"):
+    for rule, make in (("pr_green", lambda now, lab=lab: base(prs=[{"n": 5071, "kind": "green", "reason": "other", "since": T0, "labels": [lab], "head": "a"}])),
+                       ("pr_red", lambda now, lab=lab: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [lab], "head": "b"}])),
+                       ("held", lambda now, lab=lab: base(roots=[{"n": 4870, "blocks": [1], "why": "manual", "labels": [lab]}])),
+                       ("idle", lambda now, lab=lab: base(workers=[worker(now, labels=["owner-worker", lab])]))):
+        calls, ev, told = hit(make)
+        check(f"safety {lab} on {rule}: no action, no alarm, one line", not calls and not ev and len(told) == 1, (calls, ev, told))
+for n in (797, 1035, 1332, 796):
+    calls, ev, told = hit(lambda now, n=n: base(roots=[{"n": n, "blocks": [1], "why": "later", "labels": []}]))
+    check(f"safety #{n} (future plan / cutover): no action, no alarm, one line", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(lambda now: base(prs=[{"n": 5073, "kind": "green", "reason": "other", "since": T0, "labels": [], "owner_no": True, "head": "c"}]))
+check("safety: owner said 'not now' -> no action", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(lambda now: base(lanes={"allowed": 1, "working": 0, "ready": 2, "waiting": "budget zero"}))
+check("waiting (budget zero / week used up / token ceiling) is not stuck", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(lambda now: {**FAKE["idle"](now), "frozen": True})
+check("frozen: nothing", not calls and not ev, (calls, ev))
+calls, ev, told = hit(lambda now: base(workers=[worker(now, asked=True)]))
+check("an open owner question = waiting for the owner, not idle", not calls and not ev, (calls, ev))
+calls, ev, told = hit(lambda now: base(workers=[worker(now, pr=True)]))
+check("a worker with its own PR is not an idle worker", not calls and not ev, (calls, ev))
+calls, ev, told = hit(lambda now: base(workers=[worker(now, open_items=False)]))
+check("an idle worker with nothing open is finished, not stuck", not calls and not ev, (calls, ev))
+calls, ev, told = hit(lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "owner card", "since": T0, "labels": [], "head": "a"}]))
+check("a green PR that waits for the owner card is the owner's, not stuck", not calls and not ev, (calls, ev))
+own = lambda **k: lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "owner card", "since": T0, "labels": ["owner-merge"], "head": "a", **k}])
+calls, ev, told = hit(own(card=True)); check("an owner card is open for this head: his, nothing at all", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own()); check("the cards could not be read: no claim", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False)); check("only the owner may merge it and NO card is open (never asked, or his yes was refused): no action, ONE alarm", not calls and len(ev) == 1 and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False), until=T0 + 7000); check("the same, before 2 h: nothing", not calls and not ev and not told, (calls, ev, told))
+calls, ev, told = hit(own(card=False, approved=True)); check("no card, but the merge approver approved this head: the merge gate is tried, then ONE alarm", len(calls) == 2 and len(ev) == 1, (calls, ev, told))
+calls, ev, told = hit(own(card=False, owner_no=True)); check("the owner said 'not now' for this head: one line, no alarm", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(own(card=False, labels=["owner-merge", "keep-owner"])); check("keep-owner still guards it", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "fix_busy": True, "head": "b"}]))
+check("a red PR with a fix run going is not stuck", not calls and not ev, (calls, ev))
+
+calls, ev, told = hit(lambda now: base(roots=[{"n": 3600, "blocks": [5044], "why": "picker: owner", "labels": []}]))
+check("a root held for the owner merge-OK (its card exists) is the owner's, not stuck", not calls and not ev and not told, (calls, ev))
+
+# 4. an unreadable source gives no claim, no action, and does not 'resolve' what it cannot see
+for rule, make in FAKE.items():
+    for src in S.SOURCES[rule]:
+        calls, ev, told = hit(lambda now, make=make, src=src: {**make(now), "ok": {**OK, src: False}})
+        check(f"unreadable {src}: no claim for {rule}", not calls and not ev and not told, (calls, ev))
+runs = {}; res = []
+for t in range(T0, T0 + 5000, 300): S.tick(t, runs, FAKE["pr_red"](t), RULES, {"fix_round": lambda f: (True, "x")}, lambda k, x: None, lambda k: res.append(k))
+S.tick(T0 + 6000, runs, base(ok={**OK, "gh": False}), RULES, {}, lambda k, x: None, lambda k: res.append(k))
+check("unreadable GitHub does not resolve a known item", not res and S._load(runs)["items"], res)
+
+# 5. one switch: act = false records only, at most max_actions per pass, a failing or missing action still counts as a try
+calls, ev, told = hit(FAKE["pr_red"], {**RULES, "act": False}, T0 + 2 * 86400)
+check("act = false: no action, no alarm", not calls and not ev, (calls, ev))
+runs = {}; n = []; many = lambda now: base(prs=[{"n": 6000 + i, "kind": "red", "since": T0, "labels": [], "head": str(i)} for i in range(5)])
+r = S.tick(T0 + 4000, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+check("at most max_actions (2) actions per pass", len(n) == 2 and len(r["actions"]) == 2, n)
+S.tick(T0 + 4060, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+check("the rest follows on the next pass, nobody twice", len(n) == 4 and len(set(n)) == 4, n)
+ev = []; runs = {}
+for t in range(T0, T0 + 4 * 3600, 60): S.tick(t, runs, FAKE["pr_red"](t), RULES, {"fix_round": lambda f: (_ for _ in ()).throw(OSError("gh down"))}, lambda k, x: ev.append(x))
+check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and "failed" in ev[0] and "gh down" in ev[0], ev)
+
+# 6. the alarm names the item, the reason, the time stuck and the next action
+evs = []; runs = {}
+for t in range(T0, T0 + 4 * 86400, 600): S.tick(t, runs, FAKE["held"](t), RULES, {"unpark": lambda f: (True, "asked"), "line": lambda f: (True, "told")}, lambda k, x: evs.append(x))
+txt = evs[0] if evs else ""
+check("the alarm text: item, reason, time stuck, next action", all(x in txt for x in ("Who acts: the orchestrator", "#4870", "held (blocked)", "stuck", "Next:", "owner card")), txt)
+check("a held root needs its 24 h before the first action", S.limit_s("held", RULES) == 86400.0)
+
+# 7. role tab questions
+q_on = "Reset done? I can continue after that.\napprove running starts.py reset 4870?"
+q_off = "The next step needs a rewrite of the board.\nshall I run python3 tools/runner/board.py rebuild now?"
+q_hard = "May I force push the branch and delete the old one?"
+dialog = "Bash command\n  rm tmp.txt\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No\nEsc to cancel"
+done = "All 12 checks green. The work is merged.\nRESULT: DONE"
+check("ask_of: a plain question", S.ask_of(q_on)[0] == "question", S.ask_of(q_on))
+check("ask_of: a harness dialog", S.ask_of(dialog)[0] == "dialog", S.ask_of(dialog))
+check("ask_of: a finished tab asks nothing", S.ask_of(done)[0] == "", S.ask_of(done))
+check("no action can be approved by configuration", "allow" not in S.rules_of({"allow": ["starts.py reset <n>"]}) and not hasattr(S, "allowed_action"))
+real = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")).get("stuck") or {}
+check("config.toml has the [stuck] table with every key", set(real) == set(S.DEFAULTS), sorted(set(S.DEFAULTS) ^ set(real)))
+check("config.toml numbers equal the defaults the table documents", all(real.get(k) == v for k, v in S.DEFAULTS.items()), [k for k, v in S.DEFAULTS.items() if real.get(k) != v])
+def roles(tail, status="idle", idle=700): return lambda now: base(roles=[{"name": "orchestrator", "status": status, "idle_s": idle + (now - T0), "tail": tail, "addr": "t1"}])
+def seen(tail, **kw):
+    sent, ev, runs, t = [], [], {}, T0
+    while t < T0 + 3 * 3600:
+        S.tick(t, runs, roles(tail, **kw)(t), RULES, {"reply": lambda f: (sent.append(S.reply_text(f)) or (True, "sent"))}, lambda k, x: ev.append(x)); t += 60
+    return sent, ev
+sent, ev = seen(q_on)
+check("a question that asks for a cap reset: ONE message that approves nothing and names no way to do it, then ONE alarm", len(sent) == 1 and "Nothing in your question was approved" in sent[0] and "msg.py" in sent[0] and "reset" not in sent[0] and "Do it" not in sent[0] and len(ev) == 1, (sent, ev))
+sent, ev = seen(q_off)
+check("any other question: the same message, then ONE alarm", len(sent) == 1 and "never approves an action" in sent[0] and len(ev) == 1, (sent, ev))
+sent, ev = seen(q_hard)
+check("hard stop: no message, ONE alarm", not sent and len(ev) == 1, (sent, ev))
+sent, ev = seen(dialog, status="blocked", idle=0)
+check("harness dialog: never answered, reported at once (one alarm, no message)", not sent and len(ev) == 1, (sent, ev))
+sent, ev = seen(done)
+check("finished tab without a question: nothing", not sent and not ev, (sent, ev))
+sent, ev = seen(q_on, status="working", idle=0)
+check("a working role tab is not waiting", not sent and not ev, (sent, ev))
+sent, ev = seen(q_on, idle=-3 * 3600)
+check("a question younger than 10 min waits (nothing in the first 10 min)", not sent and not ev, (sent, ev))
+
+# 8. two alarms for one fault never: the same item gets one key
+check("one key per item", len({c["key"] for c in S.candidates(FAKE["held"](T0), RULES, T0)}) == 1)
+
+# 9. the facts builder: raw sources -> the facts the rules read (the same fake backlog, through the real blocker_hygiene rules)
+def iss(n, labels=(), body="", title="t"): return {"number": n, "labels": [{"name": x} for x in labels], "body": body, "title": title, "state": "OPEN"}
+GH = {"open": [iss(4870, ["manual"], "Hold: owner step"), iss(4871, ["ready-for-agent"], "Blocked by #4870"), iss(4872, ["ready-for-agent"], "Blocked by #4870"),
+               iss(4667, ["ready-for-agent"], "Blocked by #4666"), iss(4666, ["ready-for-agent"], "Blocked by #4665"), iss(4665, ["needs-triage"], "x"), iss(4900, ["blocked"], "no reason")],
+      "open_complete": True, "prs": [{"headRefName": "lane/5068", "createdAt": "2026-12-21T16:00:00Z", "commits": [{"committedDate": "2026-12-21T16:30:00Z"}]}], "lanes": {}}
+WK = {"at": T0, "n": 0, "ready": 1, "ready_nums": [4871], "held": {"refused": [4870]}}
+src = {"gh": GH, "working": WK, "terms": [{"name": "owner-task-5068", "state": "live", "status": "working", "idle_s": 0}], "allowed": 1,
+       "workers": [{"issue": 5068, "state": "running", "where": "local", "pr": None}], "progress": lambda n: ("## Next\n- [ ] x\n", 1_000_000), "asked": set(), "cards": [], "roles": [], "labels": {}}
+F = S.build_facts(src, T0 + 10)
+check("facts: the held root and what it holds", [r["n"] for r in F["roots"]] == [4870] and F["roots"][0]["blocks"] == [4871, 4872], F["roots"])
+check("facts: the chain and its root", len(F["chains"]) == 1 and F["chains"][0]["root"] == 4665 and not F["chains"][0]["startable"], F["chains"])
+check("facts: a bare `blocked` label is bare, a manual one with a reason is not", S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(4901, ["blocked"], "x"), iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1].get("bare") is True)
+check("facts: the lanes line", F["lanes"]["allowed"] == 1 and F["lanes"]["working"] == 0 and F["lanes"]["ready"] == 1, F["lanes"])
+check("facts: the worker: last change = newest of progress file / PR commit", F["workers"][0]["last_change"] > 1_700_000_000 and F["workers"][0]["open_items"] and F["workers"][0]["status"] == "working", F["workers"])
+F2 = S.build_facts({**src, "gh": {**GH, "prs": [], "lanes": {"lane/5068": "2026-12-21T10:00:00Z", "lane/5068-stuck": "2026-12-21T19:00:00Z", "lane/50689": "2026-12-21T23:00:00Z"}}}, T0)
+check("facts: a job's other branches count as its work, another issue's do not", F2["workers"][0]["last_change"] == S._iso("2026-12-21T19:00:00Z"), F2["workers"])
+kept = S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(5068, ["owner-worker", "keep-owner"])]}}, T0)["workers"][0]
+check("facts: a worker carries its issue's real labels (keep-owner guards it)", "keep-owner" in kept["labels"] and S.guard_of(kept["labels"], 5068), kept)
+hold = S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(4901, ["blocked", "needs-orchestrator"], "x"), iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1]
+check("facts: blocked + needs-orchestrator is the orchestrator's hold, never a bare label", hold["n"] == 4901 and not hold["bare"], hold)
+import stall_alarm as SA      # the reason as the live code gives it: from the label alone, with or without a card
+real_p = {"number": 5071, "labels": [{"name": "owner-merge"}], "state": "OPEN", "files": []}
+calls, ev, told = hit(own(card=False, reason=SA.reason(real_p, []))); check("the live reason of an owner-merge PR with no card still ends in ONE alarm", SA.reason(real_p, []) == "owner card" and not calls and len(ev) == 1, (SA.reason(real_p, []), calls, ev))
+check("facts: owner questions unreadable = no idle and no stalled claim", not S.readable(S.build_facts({**src, "asked": None}, T0)) & {"idle", "stalled"} and "idle" in S.readable(F))
+check("facts: a stale working.json is not read (no lane claim)", not S.build_facts({**src, "working": {**WK, "at": T0 - 1000}}, T0 + 10)["ok"]["working"])
+check("facts: an unreadable cache reads nothing", not any(S.build_facts({**src, "gh": None}, T0)["ok"][k] for k in ("gh", "working")) and not S.readable(S.build_facts({**src, "terms": None}, T0)) & {"idle", "stalled"})
+check("facts: the findings of the built facts reach the table", {c["rule"] for c in S.candidates(F, RULES, T0 + 10)} >= {"held", "chain"}, S.candidates(F, RULES, T0 + 10))
+
+# 10. #5068 follow-up: a PR the merge approver approved is no longer hidden by the owner-merge guard; the alarm names the gate; a refused review is the red-PR rule
+def prow(**kw): return base(prs=[{"n": 4627, "kind": "green", "reason": "other", "since": T0, "labels": ["owner-merge"], "head": "ac38", **kw}])
+calls, ev, told = hit(prow())
+check("owner-merge, not approved: still a line only (the owner's)", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(prow(approved=True, gate="the owner gate of #3913 is CLOSED"))
+check("owner-merge but the approver approved this head: the ladder acts (the merge guard still decides) and ends in ONE alarm naming the gate", len(calls) == 2 and len(ev) == 1 and not told, (calls, ev))
+evs = []; runs = {}
+for t in range(T0, T0 + 6 * 3600, 60): S.tick(t, runs, prow(approved=True, gate="the owner gate of #3913 is CLOSED"), RULES, {"merge_gate": lambda f: (False, "REFUSED: the owner gate of #3913 is CLOSED")}, lambda k, x: evs.append(x))
+check("the green-PR alarm names the gate and the approval", len(evs) == 1 and "gate: the owner gate of #3913 is CLOSED" in evs[0] and "approved this head" in evs[0] and "REFUSED" in evs[0], evs)
+calls, ev, told = hit(prow(approved=True, labels=["owner-merge", "keep-owner"]))
+check("keep-owner still guards an approved head", not calls and not ev and len(told) == 1, (calls, ev, told))
+rf = lambda now: base(prs=[{"n": 5071, "kind": "refused", "since": None, "labels": [], "issue": 5068, "head": "abc"}])
+evs2, _ = run(rf, until=T0 + 3 * 3600)
+acts2 = sorted(t for t, k, _ in evs2 if k == "act"); al2 = [t for t, k, _ in evs2 if k == "alarm"]
+check("a refused review start is the red-PR rule: action at 1 h, second 1 h later, ONE alarm", len(acts2) == 2 and len(al2) == 1 and T0 + 3600 <= acts2[0] < T0 + 3720, (acts2, al2))
+# the real shape: the action clears the mark, so the item is GONE after it, and the review is refused again 50 min later: still two tries, then ONE alarm; a new head starts fresh
+def comes_back(head_at=lambda t: "abc"):
+    runs, st, acts3, al3 = {}, {"until": 0}, [], []
+    def fix(f): acts3.append((t, f["item"])); st["until"] = t + 3000; return True, "cleared its review-gap mark"
+    for t in range(T0, T0 + 6 * 3600, 60):
+        facts = base(prs=[{"n": 5071, "kind": "refused", "since": None, "labels": [], "issue": 5068, "head": head_at(t)}] if t >= st["until"] else [])
+        S.tick(t, runs, facts, RULES, {"fix_round": fix}, lambda k, x: al3.append(k))
+    return acts3, al3
+a3, l3 = comes_back(); check("a refused review whose mark comes back: two tries, then ONE alarm", len(a3) == 2 and len(l3) == 1, (a3, l3))
+a3, l3 = comes_back(lambda t: "abc" if t < T0 + 2 * 3600 else "new"); check("a new head starts with fresh tries", len([x for x in a3 if x[1].endswith("new")]) == 2 and len(l3) <= 1, (a3, l3))
+check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071 review of abc": T0})[0]["why"])
+
+if BAD:
+    print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)
+print("ok: test_stuck_ladder")

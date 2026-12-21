@@ -7427,18 +7427,18 @@ def may_give_back(n, out, terms):
 
 def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
     """Local picks: one run-<n> window each. #289: cloud picks go to the ONE poller (queue + the `lanes` window), no run-<n> process."""
-    import lanes
+    import lanes, provider_run as PVR
     spawn_, terms_, lanes_ = spawn_ or spawn_out, terms_ or live_terminals, lanes_ or spawn_lanes
     results, cloud, causes = [], [c for c in chosen if wmap[c["number"]] == "remote"], {}
     for c in cloud:
-        set_labels(c["number"], add=["in-progress"]); set_where(c["number"], "remote")
+        set_labels(c["number"], add=[PVR.claim_label(c["number"], RUNS)]); set_where(c["number"], "remote")      # #5098: an extra run (another provider) is no Claude lane
         lanes.queue(RUNS, {k: c[k] for k in ("number", "labels", "title", "createdAt") if k in c})
     if cloud:
         rc, out = lanes_()
         ok = not rc or "name_taken" in (out or "")    # name_taken: the poller is live and picks the queue up
         for c in cloud:
             if not ok:
-                lanes.take(RUNS, c["number"]); set_labels(c["number"], remove=["in-progress"])
+                lanes.take(RUNS, c["number"]); set_labels(c["number"], remove=[PVR.claim_label(c["number"], RUNS)]); PVR.end_extra(c["number"], RUNS)
             if not ok: causes[c["number"]] = (out or "").strip()[:160]      # #3144: the SOS names the cause (e.g. all poller names taken)
             results.append((c["number"], "started" if ok else "not started (hc run failed)"))
     for c in [c for c in chosen if wmap[c["number"]] != "remote"]:

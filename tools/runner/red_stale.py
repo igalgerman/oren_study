@@ -71,7 +71,7 @@ def real_io(gh, log, tell):
         R.set_resume(n, step, red, sha)
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent", "--remove-label", "blocked", "--remove-label", "needs-orchestrator")
         lanes.queue(R.RUNS, {**i, "labels": [l["name"] for l in i.get("labels", [])]})
-        gh("issue", "comment", str(n), "--body", f"Runner (#1827): the PR has a RED review and no new commit for {STALE_H}+ h: handed to a worker again at `fix`.")
+        gh("issue", "comment", str(n), "--body", f"Runner (#1827): the PR has a RED review and no fix run or new commit since: handed to a worker again at `fix`.")
         log(f"red_stale: #{n} RED + stale -> fix resume queued"); return True
     def close(pr, n, text):
         gh("pr", "comment", str(pr), "--body", text)

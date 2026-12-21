@@ -30,6 +30,14 @@ for sid in ("", "spc1"):
 assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
 assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open"
 assert "read it FIRST" in c[-1], c[-1]   # #4830
+# #5069: the start message and every follow-up tell the worker to go on until the goal is met; the idle nudge says it in short
+for w in ("Do not stop until the goal is met", "every Acceptance line done", "handed to the merge gate", "is not a stopping point", "real owner question"): assert w in O.KEEP_GOING, w
+assert O.KEEP_GOING in c[-1], c[-1]
+import contextlib, io
+_o = io.StringIO()
+with contextlib.redirect_stdout(_o): _rc = O.main(["follow-up", "9001", "--same-task", "and add a bye file", "--dry"])
+assert _rc == 0 and "and add a bye file " + O.KEEP_GOING in _o.getvalue(), _o.getvalue()
+assert "Go on with them now" in O.CONTINUE and "real owner question" in O.CONTINUE
 assert O.progress_path(7) == "C:/work/Oren_study/reports/owner-task-7-progress.md"
 assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
 # #2791: a failed spawn says why (hc's own words)
@@ -297,6 +305,13 @@ _closed = []
 assert O.close_finished(_mo, {"owner-task-9002": {"status": "idle", "idle_s": 4000}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
 assert _mo[0]["step"] == "run the script" and O.panel_rows(_mo)[0]["step"] == "run the script" and "run the script" in O.state_line(_mo)
 # #4176: merged, issue open, NO recorded owner step = finished (not waiting for the owner); its tab is still closed
+# #5068: one job, several PRs: a merged "Part of" PR never finishes the worker (it was hidden while it worked); the PR that says Fixes does
+def _multi(*prs): return O.workers_of({"open": [{"number": 9004, "state": "OPEN", "labels": lbl("owner-worker", "in-progress"), "comments": []}], "closed": [],
+    "prs": [{"number": k, "state": st, "headRefName": br, "body": b, "mergedAt": "x" if st == "MERGED" else None} for k, st, br, b in prs]}, runs=tempfile.mkdtemp())[0]
+_part, _last = (71, "MERGED", "lane/9004", "Part of #9000\nPart of #9004"), (75, "MERGED", "lane/9004-z", "Fixes #9004")
+assert _multi(_part)["state"] == "running", _multi(_part)
+assert _multi(_part, (74, "OPEN", "lane/9004", "Part of #9004"))["pr"] == "#74"
+assert _multi(_part, _last)["state"] == "finished" and _multi((72, "MERGED", "lane/9004", "no word"))["state"] == "finished"
 _nf = O.workers_of({"open": [{"number": 9003, "state": "OPEN", "labels": lbl("owner-worker", "in-progress"), "comments": []}], "closed": [],
                     "prs": [{"number": 9, "state": "MERGED", "headRefName": "lane/9003", "mergedAt": "2026-12-09T10:00:00Z"}]})
 assert [(w["issue"], w["state"]) for w in _nf] == [(9003, "finished")] and "step" not in _nf[0], _nf
