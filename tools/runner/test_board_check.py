@@ -83,6 +83,12 @@ for w, why in ((0, "governor"), (0, "no start"), (2, "governor")): JE.record_sam
 JE.record_sample(RUNS, NOW - 20, why="poller")
 got = [m for m in BC.mismatches(RUNS, b, NOW) if m.startswith("journal")]
 assert got == ["journal: 1 missing-worker lines of the last hour have no reason (word: governor)"], got
+JE.record_sample(RUNS, NOW - 10, why="paused")      # no count, but a word says why: not a mismatch
+assert [m for m in BC.mismatches(RUNS, b, NOW) if m.startswith("journal")] == got, "a sample with a word is not flagged"
+import factory_journal as FJ; read = FJ.read
+def refuse(**k): raise OSError("locked")
+FJ.read = refuse; m = [x for x in BC.mismatches(RUNS, b, NOW) if x.startswith("journal")]; FJ.read = read
+assert m == ["journal: the store could not be read (OSError: locked), so it was not checked"], m
 
 # ---- 5. health says whom a bad row is for; the alarm names are found by the journal's own key shape
 (RUNS / "main_ci.json").write_text(json.dumps({"at": NOW, "state": "FAILURE", "run": "tests"}), encoding="utf-8")
@@ -97,7 +103,7 @@ BC.mismatches = lambda runs, now=None: found.pop(0)
 for i in range(6): BC.tick(RUNS, st, lambda *a: sent.append(a), NOW + 600 * i)
 assert BC.tick(RUNS, st, lambda *a: sent.append(a), NOW + 3001) is None, "not due"
 BC.mismatches = real
-assert len(sent) == 1 and sent[0][0] == "BOARD-MISMATCH" and "workers: 3 rows" in sent[0][2], sent
+assert len(sent) == 1 and sent[0][0] == "BOARD-MISMATCH" and "workers: 3 rows" in sent[0][2] and sent[0][1] == "board workers", sent
 wd = (HERE / "watchdog.py").read_text(encoding="utf-8")      # read as text: a watchdog is never imported here
 assert '("board_check_tick", board_check_tick)' in wd[wd.index("FAST_STEPS = ("):], "the check is on the watchdog's schedule"
 print("ok: board_check")
