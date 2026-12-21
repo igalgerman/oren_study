@@ -77,7 +77,6 @@ def _pr_snap_reset():
 def _pr_snap(key, gh, repo=""):
     """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop. Outside a tick: a live read. Unreadable = None, never cached.
     The read runs outside the lock; a second reader of the same key waits for it at most SNAP_WAIT_S, then reads on its own."""
-    import pr_list
     if not _in_tick["on"]: return _snap_keep(key, pr_list.read(gh, PR_SNAP_FIELDS, repo=repo, reuse_s=PR_HEAVY_REUSE_S))
     with _pr_snap_lock:
         box = _pr_snap_box
@@ -110,7 +109,6 @@ def _pr_snap_done(key):
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
     #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields. Outside it (a tail step) the read reuses the heavy fields of unchanged PRs (step() sets pr_list.reusing, #5068)."""
-    import pr_list
     if not _in_tick["on"]:
         prs = pr_list.read(_gh_read, fields)
     else:
@@ -1528,12 +1526,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
     counts = {}                     # #3949: this step's real gh calls ('gh') and answers from the tick memo ('memo')
+    waits = {"s": 0.0, "what": "", "live": {}}   # #5068: the slowest timed call of this step (ghcache.waiting); named in its 'took' / 'abandoned' line
     nomemo = name in NOMEMO_STEPS
     cancel = threading.Event()      # #3669: set when the step is abandoned: the thread then starts no further command (it used to go on for minutes, up to the 15 min hung exit)
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
     def work():
         R.ghcache._TICK.cancel = cancel
-        R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo
+        R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo; R.ghcache._TICK.waits = waits
         R.ghcache._TICK.soft = bool(soft)     # #3632: only these steps get the quiet quick-budget skip in runner.run
         with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap), (contextlib.nullcontext() if name in LIVE_PR_STEPS else pr_list.reusing(PR_HEAVY_REUSE_S)):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
@@ -1548,7 +1547,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on)")
+        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits)}")
         _abandon_n[name] = _abandon_n.get(name, 0) + 1
         if _abandon_n[name] == ABANDON_ALARM_N:
             alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
@@ -1558,7 +1557,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _record_time(name, round(took, 1)); _gh_counts[name] = dict(counts)
-    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)})")   # #3949: the measured cause
+    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits)}")   # #3949: the measured cause; #5068: and the slowest call
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
@@ -2092,6 +2091,8 @@ def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=fro
     skip = set(owned) | set(held) | set(carded) | set(review_running)
     return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
 
+COMMENTS_PAGE = 100      # `gh pr list` gives at most this many comments of a PR: a list this long may be cut short
+
 def approver_rejected_prs(prs, waiting, reader=None):
     """Pure-ish (#3662): -> {PR numbers} among `waiting` with a review PASS on the CURRENT head AND an approver REJECT for exactly that head.
     They wait for the owner / a rebase (e.g. stacked on another PR), not for a second review. The verdict is read only for such a PR that has an
@@ -2099,10 +2100,10 @@ def approver_rejected_prs(prs, waiting, reader=None):
     by = {p["number"]: p for p in prs}
     def _snap_reader(pr, sha, issues):
         """#5068: the PR's comments are already in the list snapshot (reviewed_pass reads the same ones): `_approver_stuck` gets them primed instead of a `gh pr view` per PR.
-        A list with 100+ comments may be cut short: that PR is read live as before."""
+        A list of COMMENTS_PAGE or more may be cut short: that PR is read live as before."""
         cs = (by.get(pr) or {}).get("comments")
         with MO.pass_reads():
-            if isinstance(cs, list) and len(cs) < 100: MO.prime_field(pr, "comments", {"comments": cs})
+            if isinstance(cs, list) and len(cs) < COMMENTS_PAGE: MO.prime_field(pr, "comments", {"comments": cs})
             return R._approver_stuck(pr, sha, issues)
     reader = reader or _snap_reader
     out = set()
@@ -2127,20 +2128,27 @@ def orch_decision(state, waiting, st, now):
     if now - st["nudged"] >= ORCH_NUDGE_EVERY_MIN * 60: return "nudge"
     return None
 
-ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner, one quiet tick)
+ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner) until a later run reads it
+ISSUE_LABEL_KEEP_S = 3600  # #5068: a live read is kept this long over the runs, so the next runs reach the issues past the cap (else the same ones stay unknown for ever)
+_issue_labels_kept = {}    # issue -> (read at, labels)
 
-def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIVE_MAX):
+def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIVE_MAX, kept=_issue_labels_kept):
     """#5068: -> labels_of(n) for pass_waits_for_owner: the label names of issue n from ONE open-issue list read (made on the first ask), so the number of gh calls
     does not grow with the PRs (it was one `gh issue view` per issue of every PASSed PR: 68 calls, 107 s, step abandoned). An issue not in that list (closed, or the list
-    unreadable) is read live, at most `live_max` per run; further ones answer None = unknown (never 'no labels')."""
+    unreadable) is read live once and kept ISSUE_LABEL_KEEP_S, at most `live_max` new ones per run; further ones answer None = unknown (never 'no labels')."""
     read_list = read_list or open_issue_labels
     read_one = read_one or (lambda n: R.ISSUE_LABELS(n, log))
     box = {}; live = [0]
     def labels_of(n):
         if "m" not in box: box["m"] = read_list()
         if box["m"] is not None and n in box["m"]: return box["m"][n]
+        old = kept.get(n)
+        if old and 0 <= time.time() - old[0] < ISSUE_LABEL_KEEP_S: return old[1]
         live[0] += 1
-        return read_one(n) if live[0] <= live_max else None
+        if live[0] > live_max: return None
+        got = read_one(n)
+        if got is not None: kept[n] = (time.time(), got)      # a failed read is never kept
+        return got
     return labels_of
 
 def orch_idle_tick(now=None, ts=None):
@@ -3156,7 +3164,6 @@ def red_stale_tick(now=None):
     if freeze.is_frozen(R.RUNS) or now - _red_stale["last"] < 600: return
     _red_stale["last"] = now
     import red_stale; importlib.reload(red_stale)
-    import pr_list
     prs = pr_list.read(R.gh, red_stale.FIELDS)      # #3274: a refused (too large) read retries on the small form; None = unreadable
     if prs is None: return
     got = red_stale.tick(prs, now, red_stale.real_io(R.gh, log, tell), R.RUNS / "red_stale.json")
