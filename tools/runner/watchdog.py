@@ -2759,9 +2759,7 @@ def tree_pass(c, log):
     board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
     import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
     def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
-        rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state")
-        s = (out or "").strip().upper()
-        return s if rc == 0 and s in ("OPEN", "CLOSED") else "MISSING" if rc != 0 and ("404" in (out or "") or "Not Found" in (out or "")) else None
+        return TC.read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
     now = time.time()
     try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")

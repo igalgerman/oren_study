@@ -194,4 +194,5 @@ check("tree edges are blocker_hygiene's live edges", BH.live_edges(by)[62] == [6
 
 if BAD:
     print("FAILED:\n- " + "\n- ".join(BAD)); sys.exit(1)
+assert [TC.read_state(*x) for x in ((0, "open\n"), (0, "closed"), (1, "gh: Not Found (HTTP 404)"), (1, "HTTP 502"), (1, ""), (0, ""), (1, None))] == ["OPEN", "CLOSED", "MISSING", None, None, None, None], "only GitHub's own 404 means missing"
 print("ok: test_tree_check")
