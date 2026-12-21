@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="gh-runs-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import groom_health as GH, ticket_groom as TG
+import groom_health as GH, ticket_groom as TGR
 
 def at(s): return time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 IL = timezone(timedelta(hours=2))
@@ -117,29 +117,29 @@ class GH_(object):
     def __init__(self, rc): self.rc = rc
     def __call__(self, *a): return (self.rc, "[]")
 runs = tempfile.mkdtemp(prefix="tg-"); T = at("2026-12-21 09:00")
-case("ticket_groom.tick: unreadable GitHub returns None", TG.tick(T, runs, GH_(1), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None) is None)
-st = TG._load(runs)
+case("ticket_groom.tick: unreadable GitHub returns None", TGR.tick(T, runs, GH_(1), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None) is None)
+st = TGR._load(runs)
 case("ticket_groom.tick: the failure is in the state with a reason", st.get("error", {}).get("at") == T and "GitHub unreadable" in st["error"]["why"] and GH.ticket_state(T, st, 5)[0] == "failed", st)
-case("ticket_groom.tick: the retry wait holds without force", TG.tick(T + 60, runs, GH_(0), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None) is None)
-res = TG.tick(T + 60, runs, GH_(0), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None, force=True)
-case("ticket_groom.tick: force re-runs now and a good run clears the error", res and res["ok"] and "error" not in TG._load(runs) and GH.ticket_state(T + 120, TG._load(runs), 5)[0] == "ok", TG._load(runs))
+case("ticket_groom.tick: the retry wait holds without force", TGR.tick(T + 60, runs, GH_(0), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None) is None)
+res = TGR.tick(T + 60, runs, GH_(0), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None, force=True)
+case("ticket_groom.tick: force re-runs now and a good run clears the error", res and res["ok"] and "error" not in TGR._load(runs) and GH.ticket_state(T + 120, TGR._load(runs), 5)[0] == "ok", TGR._load(runs))
 class Boom:
     def __call__(self, *a): raise ValueError("gh exploded")
 runs = tempfile.mkdtemp(prefix="tg-")
-TG.tick(T, runs, Boom(), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None)
-case("ticket_groom.tick: an exception is in the state too", "gh exploded" in str(TG._load(runs).get("error")), TG._load(runs))
+TGR.tick(T, runs, Boom(), lambda *a: (0, ""), lambda *a: None, hour=5, events=[], log=lambda *a: None)
+case("ticket_groom.tick: an exception is in the state too", "gh exploded" in str(TGR._load(runs).get("error")), TGR._load(runs))
 
 # ---- ticket_groom daily list: the blocker facts come from blocker_hygiene.review, never copied ----
 def iss(n, labels=(), body="", state="OPEN"): return {"number": n, "title": f"t{n}", "state": state, "labels": list(labels), "body": body}
 fake = lambda rows, closed=(): {"roots": [{"n": 7, "blocks": [8, 9], "why": "manual"}], "stale": {8: [5], 9: [5]}, "no_reason": [7], "chains": [9]}
 issues = [iss(5, state="CLOSED"), iss(7, ["manual"]), iss(8, body="Blocked by: #5, #7"), iss(9, body="Blocked by: #5")]
-facts = TG.hygiene_facts(issues, review=fake)
+facts = TGR.hygiene_facts(issues, review=fake)
 txt = " | ".join(f"{n}:{t}" for n, t in facts)
 case("daily list: a held root blocker with what it holds", "7:held root blocker (manual) holds 2: #8, #9" in txt, txt)
 case("daily list: a PARTLY stale line is listed (#8), a fully stale one is not (#9: ticket_groom already comments on it)", "8:partly stale" in txt and "9:partly stale" not in txt, txt)
 case("daily list: no written reason and a chain", "7:held with no written reason" in txt and "9:a blocker that is itself blocked" in txt, txt)
-case("daily list: a module that cannot run gives no facts, never an error", TG.hygiene_facts(issues, review=lambda *a, **k: 1 / 0) == [])
-line = TG.report_line({"ok": True, "fixed": {}, "filed": 0, "left": facts, "hygiene": facts})
+case("daily list: a module that cannot run gives no facts, never an error", TGR.hygiene_facts(issues, review=lambda *a, **k: 1 / 0) == [])
+line = TGR.report_line({"ok": True, "fixed": {}, "filed": 0, "left": facts, "hygiene": facts})
 case("daily list: the report line counts them", "1 held roots, 1 partly stale lines, 1 holds with no reason, 1 chained" in line, line)
 
 # ---- wiring (text checks: the real steps need the runner and run in CI) ----
