@@ -150,7 +150,7 @@ function tilesOf(b, now) {
     const v = s.value
     let r
     if (key === 'needs') r = { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain' }
-    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v).replace(/^(\d+) מתוך (\d+)$/, '$1/$2'), tone: 'run' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}${cn.extra > 0 ? `+${cn.extra}` : ''}` : String(v).replace(/^(\d+) מתוך (\d+)(?: ועוד (\d+) .*)?$/, (_, a, m, x) => `${a}/${m}${x ? `+${x}` : ''}`), tone: 'run' }   // #5068: + the rows outside the lanes
     else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain' }
     else if (key === 'done') r = { ...o, value: String(v), tone: 'done' }
     else if (key === 'health') r = typeof v === 'number' ? { ...o, value: String(v), tone: 'stuck' } : { ...o, value: 'תקין', tone: 'done' }
@@ -173,7 +173,7 @@ function rowTitle(x) {   // the one line of a question (the row and the dialog t
 const refOf = (q, i) => typeof q.key === 'string' && q.key ? q.key : i   // the dialog follows the card (its key); a card with no key is followed by its place
 // a running task's state in words
 const RUN_WORD = { running: ['בונה', 'run'], review: ['בבדיקה', 'run'], ci: ['מחכה לבדיקות', 'quiet'], merging: ['ממזג', 'done'], owner: ['מחכה לאישור שלך', 'need'], draft: ['טיוטה', 'quiet'],
-  blocked: ['חסומה', 'stuck'], conflict: ['התנגשות', 'stuck'], 'ci-red': ['הבדיקות נכשלו', 'stuck'] }
+  waiting: ['מחכה לך', 'need'], blocked: ['חסומה', 'stuck'], conflict: ['התנגשות', 'stuck'], 'ci-red': ['הבדיקות נכשלו', 'stuck'] }
 // the weekly reset day in Hebrew
 const DAY_HE = { Sun: 'ראשון', Mon: 'שני', Tue: 'שלישי', Wed: 'רביעי', Thu: 'חמישי', Fri: 'שישי', Sat: 'שבת' }
 const resetHe = t => typeof t === 'string' && t ? t.replace(/^[A-Za-z]{3}/, d => DAY_HE[d] || d) : ''
@@ -306,13 +306,14 @@ function workersSec(b, now) {
   const pillX = !known ? { text: 'לא ידוע', tone: 'quiet' } : under ? { text: plh(under, 'חסר עובד אחד', 'עובדים חסרים'), tone: 'bad' } : over ? { text: plh(over, 'עובד אחד מעל המומלץ', 'עובדים מעל המומלץ'), tone: 'need' } : { text: 'כמו המומלץ', tone: 'run' }
   const done = new Set(Array.isArray(b.done) ? b.done : [])
   const rows = (Array.isArray(b.running) ? b.running : []).filter(r => !done.has(r.n)).map(r => {
-    const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
+    const [w0, tone] = RUN_WORD[r.state] || RUN_WORD.running, w = r.own ? `שלך · ${w0}` : w0   // #5068: the owner's own worker is a row of running
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
-    return { title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
+    return { own: !!r.own, title: String(r.title || 'שם לא שמור'), ref: `(#${r.n})`, pill: { text: `${w}${mins != null ? `, ${plh(mins, 'דקה', 'דקות')}` : ''}`, tone: tone === 'done' ? 'ok' : tone === 'stuck' ? 'bad' : tone }, url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n) }
   })
   // #4105: the owner's own workers are outside the lanes and the N-of-M count, but they are working now: a marked row each (closed and merged ones are not rows)
   const OWN = { running: ['רץ', 'run'], waiting: ['מחכה לך', 'need'], 'waiting-owner': ['מחכה לך', 'need'], parked: ['מחכה לך', 'need'] }
-  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקוע', tone: 'bad' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
+  const inRun = new Set((Array.isArray(b.running) ? b.running : []).map(r => r.n))   // #5068: a worker already a row of running is not drawn twice
+  const own = ((b.owner_workers && b.owner_workers.rows) || []).filter(r => r && isN(r.issue) && OWN[r.state] && !inRun.has(r.issue) && (r.state === 'waiting-owner' || !done.has(r.issue))).map(r => ({ title: String(r.title || 'שם לא שמור'), ref: `(#${r.issue})`, pill: r.state === 'parked' && r.blocked ? { text: 'שלך · תקוע', tone: 'bad' } : { text: `שלך · ${OWN[r.state][0]}`, tone: OWN[r.state][1] }, url: issueUrl(b, r.issue) }))
   rows.push(...own)
   let missing = null
   if (under) {
@@ -327,7 +328,7 @@ function workersSec(b, now) {
   const s = stripBars(b, now)
   return {
     title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running - over, 8) : 0, over: known ? Math.min(over, Math.max(0, 8 - (running - over))) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
-    outside: own.length ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
+    outside: own.length || rows.some(r => r.own) ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
     of: known ? `${running === 1 ? 'רץ' : 'רצים'}, מתוך ${allowed} מומלצים` : 'אין ספירה של העובדים', pill: pillX, rows,
     missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },

@@ -162,7 +162,8 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
     try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return set()
     if not isinstance(d, dict) or now - float(d.get("at") or 0) > max_age_s: return set()
-    return {a.get("issue") for a in d.get("alarms") or [] if isinstance(a, dict) and a.get("kind") == "stale" and isinstance(a.get("issue"), int)}
+    out = {a.get("issue") for a in d.get("alarms") or [] if isinstance(a, dict) and a.get("kind") == "stale" and isinstance(a.get("issue"), int)}
+    return out | {w["issue"] for w in d.get("workers") or [] if isinstance(w, dict) and w.get("state") in ("gone", "resumed") and isinstance(w.get("issue"), int)}      # #5068: the state itself says it: a resumed worker raises no stale alarm
 
 def hand_text(nums):
     """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""

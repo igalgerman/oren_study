@@ -417,9 +417,17 @@ def incidents_view(runs, now=None):
 SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "express", "owner")   # #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
 
+WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
+
 def why_kind(why):
-    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown."""
+    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown.
+    #5068: a free lane says WHICH cause its blocker names: a GitHub read that was refused is a GitHub read gap ("poller"), not "nothing started"."""
     w = str(why or "")
+    if w.startswith("governor: budget zero"): return "budget zero"
+    if w.startswith("lanes free"):
+        if "GitHub read refused" in w: return "poller"
+        if "hand-started worker" in w: return "hand workers"
+        if " refused: " in w: return "start refused"
     for k, v in SAMPLE_WHY.items():
         if w.startswith(k): return v
     return "unknown"

@@ -1160,7 +1160,7 @@ class Panel2786(unittest.TestCase):
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
                 "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'console_views_kick']", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'board_check_tick', 'console_views_kick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1259,7 +1259,7 @@ class Snapshot3397(unittest.TestCase):
         line = self.lane_line(d)
         self.assertIn("working 0", line); self.assertIn("allowed 1", line); self.assertIn("ready 3", line)
         b = B.build(d, NOW)
-        self.assertEqual(b["counts"], {"working": 0, "allowed": 1, "can_start": 3})
+        self.assertEqual(b["counts"], {"working": 0, "allowed": 1, "can_start": 3, "extra": 0})
         self.assertEqual(b["lanes"]["issues"], [], "the 10 Dec case: the board no longer says 2 working when the lane line says 0")
         self.assertEqual(b["plan"]["busy"], 0)
         self.assertEqual(b["work"]["parts"]["working"]["n"], 0)
@@ -1532,7 +1532,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
         self.assertIn("אין נתון עדכני מ", by["workers"]["why"]); self.assertNotIn("ישן מדי", by["workers"]["why"])   # #3397 review: no gender agreement with the label
         self.assertEqual(by["week"]["why"], "לא ידוע: עוד אין נתון מקובץ השימוש")
-        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": 2, "allowed": None, "can_start": None})   # #3591: working 2 = the running work the lanes / locks show (an estimate); allowed is unknown, so the tile stays unknown
+        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": 2, "allowed": None, "can_start": None, "extra": 0})   # #3591: working 2 = the running work the lanes / locks show (an estimate); allowed is unknown, so the tile stays unknown
 
     def test_stale_lane_line_with_running_work_is_an_estimate_not_no_data(self):
         """#3591 (owner 11 Dec: no 'no data' while work runs): a stale lane line but running work in the lanes / locks / labels -> the workers tile shows that count and says it is an estimate."""
