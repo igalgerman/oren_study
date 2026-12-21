@@ -1,6 +1,6 @@
 """#5061: the runner's side of the provider router, with fakes: a provider blocked on purpose and the task moves; nothing fits = one alarm and a wait; off = the old way."""
-import os; os.environ["OREN_TEST"] = "1"
-import copy, sys, tempfile, tomllib, types
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import copy, sys, tomllib, types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
