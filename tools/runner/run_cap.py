@@ -11,8 +11,13 @@
   planner frees the task the watchdog calls release() and the counter starts at 0. A second failure after that: parked for good (blocked + parked-final), no alarm,
   no new issue; it only shows in the daily summary line (summary_line: rounds per task + downgrade rate).
 - watchdog_tick: parks a task over the cap or with no state change in stall_park_hours (6 h); repairs a park flag whose blocked label was never added (#3388).
-State per task: .runs/<n>/model_starts.json (starts.py) with the keys stage ('' | replanned | parked-final), stage_at, rounds (runs of earlier rounds), tok_since, diag.
+- #4411: on_cap saves cap_pending {why, at} before its label write and clears it only when the flow is done (diagnosis, planner, comment, stage); a run killed
+  in between leaves a hold that cap_hold reads as the cap's own (never a hand `manual`), and the next watchdog_tick finishes it. Each step saves its result
+  (diag, planner, cap_noted), so finishing twice files no second diagnosis issue, planner run or comment.
+State per task: .runs/<n>/model_starts.json (starts.py) with the keys stage ('' | replanned | parked-final), stage_at, rounds (runs of earlier rounds), tok_since, diag,
+cap_pending (#4411; a state file without it loads as before).
 Run: python3 tools/runner/test_run_cap.py"""
+import no_lane as NL
 import json, os, time
 from pathlib import Path
 import starts, localcfg
@@ -21,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = starts.RUNS
 DAY = 86400
 NOW = time.time            # tests swap it
-SKIP = {"manual", "later", "ready-for-human", "needs-triage", "owner-merge", "no-automerge"}   # a task waiting for a person is not stalled
+SKIP = NL.NO_LANE | {"later", "ready-for-human", "needs-triage", "owner-merge", "no-automerge"}   # a task waiting for a person is not stalled
 _cache = {}
 
 def cfg():
@@ -138,10 +143,6 @@ def mult_scale(runs=None):
     t = float(starts.governor(runs).get("token_mult") or 0)
     return m, (min(1.0, t / m) if t > 0 and m > 0 else 1.0)
 
-def mult_now(runs=None):
-    m, s = mult_scale(runs)
-    return m * s
-
 def token_block(n, d=None, runs=None):
     """'' or the reason: task n used its token ceiling (since its last re-spec). Names the group, its sample count and the limit (#3754)."""
     d = starts._read(n, runs) if d is None else d
@@ -158,7 +159,7 @@ def token_block(n, d=None, runs=None):
 def cap_hold(n, runs=None, d=None):
     """#3699: n is in the run cap's own hold (on_cap: blocked + manual, stage replanned, the planner has not freed it yet), not in a hand `manual` hold."""
     d = starts._read(n, runs) if d is None else d
-    return d.get("stage") == "replanned" and not d.get("released")
+    return bool(d.get("cap_pending")) or (d.get("stage") == "replanned" and not d.get("released"))   # #4411: an interrupted on_cap is still the cap's hold
 
 def out_for_rereview(n, head, runs=None):
     """#3699: auto_resume took the cap hold's labels off for its one free re-review of `head`: the watchdog must not read that as the planner's release."""
@@ -169,11 +170,29 @@ def refused(n, labels, runs=None, lim=None):
     if "blocked" in (labels or ()): return "blocked"
     d = starts._read(n, runs)
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
-    if d.get("rereview_grant") and "manual" not in (labels or ()) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
+    if d.get("rereview_grant") and not NL.no_lane(labels) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
     lim = starts.limit() if lim is None else lim
     if lim > 0 and int(d.get("count", 0) or 0) >= lim: return f"at the cap ({d.get('count')} runs, cap {lim})"
     if d.get("parked"): return "parked at the cap"
     return token_block(n, d, runs)
+
+# ---------- #4032: a fix round that pushed no commit does not repeat
+def pr_state(head, body, labels):
+    """#4180: pure. What a fix round can change on its PR: `<head sha>|<body hash>|<sorted labels>`. A body-only or label-only fix (the pre-check
+    asked for Refs instead of Fixes, or for a label) needs no commit and still is progress."""
+    import hashlib
+    return f"{head or ''}|{hashlib.sha1((body or '').encode('utf-8')).hexdigest()[:12]}|{','.join(sorted(labels or []))}"
+
+def fix_pushed(n, before, after, runs=None):
+    """A fix round ended: True when the PR moved: a new head, or (#4180, `before`/`after` from pr_state) a changed PR description or label. The same state =
+    it did nothing: the head is marked, no second fix round starts on it (the next fix round needs a change by hand, a new head clears the mark by itself)."""
+    if not before or after != before: return True
+    d = starts._read(n, runs); d["nopush_head"] = before.split("|")[0]; starts._write(n, d, runs)
+    return False
+
+def fix_repeats(n, head, runs=None):
+    """True when a fix round already ended on exactly this head without a push (the runner and auto-resume start no fix round on it)."""
+    return bool(head) and starts._read(n, runs).get("nopush_head") == head
 
 # ---------- the governor
 def tighten(gv, base_cap, base_mult, minimum):
@@ -191,13 +210,14 @@ def governor_step(gv):
 
 # ---------- the at-cap flow
 def _prompt(n, diag, why):
-    return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. Diagnosis issue: #{diag}. "
+    where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
+    return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
             f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) rewrite its Acceptance list smaller and clearer, or "
             f"(b) split it into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` where they overlap) and close #{n} with a comment. "
             f"If you re-spec, remove the labels blocked and manual from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
-def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None):
+def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None, task_state=None, pr_status=None):
     """The task hit the cap / the token ceiling / stalled. -> 'replanned' (first time), 'parked-final' (second failure) or 'rehold' (#3699: back into
     the hold after the free re-review). Idempotent per stage.
     The park flag (starts.hit) is set at once and stays until the planner frees the task (release(): the watchdog sees the labels gone):
@@ -205,6 +225,10 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     stage, count = d.get("stage", ""), int(d.get("count", 0) or 0)
+    pending = d.get("cap_pending")
+    if pending:                                                                            # #4411: an earlier on_cap was killed mid-flow: finish it, never start over
+        why = (pending.get("why") if isinstance(pending, dict) else "") or why
+        return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, pending.get("state", "open") if isinstance(pending, dict) else "open", None)
     if stage == "parked-final": return "parked-final"
     if stage == "replanned" and not d.get("released"):                                      # the cap hold (#3699: this stage without `released` tells it from a hand manual)
         if not d.get("rereview_out"): return "replanned"                                    # the same event seen again: the planner has not freed the task yet
@@ -218,21 +242,71 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         starts._write(n, d, runs)
         comment(n, f"Runner (#3674): second failure after the re-spec ({why}); parked for good (blocked + parked-final). It shows only in the daily summary.")
         return "parked-final"
-    set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"])
-    diag = None
-    try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
-                           f"Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and propose a smaller spec or a split. "
-                           f"One planner run was started on this issue; a second failure of #{n} parks it for good. (#3674)")
-    except Exception: diag = None
-    started = False
-    if diag:
+    if d.get("diag_done"):                                                                  # #4311: the one diagnosis was given before (the state was reset by hand): parked for good, no comment, no planner run
+        set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"])
+        d.update(stage="parked-final", stage_at=int(now), parked=d.get("parked") or int(now), rounds=int(d.get("rounds", 0) or 0) + count, why=why[:200])
+        starts._write(n, d, runs)
+        return "parked-final"
+    state, pr = "open", None                                                                # #4311: still-true check, read live (an unreadable answer = open, no PR: the diagnosis goes on)
+    try: state = (task_state(n) if task_state else "open") or "open"
+    except Exception: state = "open"
+    try: pr = pr_status(n) if pr_status else None
+    except Exception: pr = None
+    if _still_true_skip(n, d, state, pr, comment, runs, now): return "skip"                 # #4311: closed / ready to merge: nothing is blocked, no diagnosis, no planner
+    d["cap_pending"] = {"why": why[:200], "at": int(now), "state": state}                  # #4411: saved BEFORE the label write; cleared only when the flow is done
+    starts._write(n, d, runs)
+    return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr)
+
+def _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr):
+    """The first-time at-cap steps (#3674), resumable (#4411): every step saves its result, so a rerun after a kill skips the done ones."""
+    landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
+    diag = d.get("diag")                                                                    # #4411: filed before a kill: never a second one
+    if not diag:
+      try:
+        import diagnosis_rule as DR   # #4343 row 2: the diagnosis is a comment on the parent task, never a new issue, one per task, ever (flag `diagnosis` off = today's new issue)
+        dec = DR.decide({"number": n, "state": state}, ["worker"] * max(count, 1), max(count, 1), pr=pr, done=[n] if d.get("diag_done") else ())
+        if dec["action"] == "comment-diagnosis":
+            if DR.apply(dec, n, lambda k, t: (lambda r: r is not False and not (isinstance(r, tuple) and r and r[0]))(comment(k, t))): d["diag_done"] = True
+            diag = n                                                                          # the planner works on the parent itself
+        elif dec["action"] == "skip-done": diag = n
+      except Exception: dec = None
+      if diag is None:
+        try: diag = file_issue(f"Diagnosis: #{n} hit the agent-run cap", f"Task #{n} hit its cap ({why}); {count} agent runs so far. "
+                             f"Find why the runs did not finish (missing Acceptance, too big, flaky test, conflict loop) and propose a smaller spec or a split. "
+                             f"One planner run was started on this issue; a second failure of #{n} parks it for good. (#3674)")
+        except Exception: diag = None
+      if diag: d["diag"] = diag; starts._write(n, d, runs)                                  # #4411: saved at once
+    started = bool(d.get("planner"))
+    if diag and "planner" in d: pass                                                       # #4411: the planner step already ran before a kill
+    elif diag:
+        if diag == n:                                       # #4343: the planner runs on the capped task itself: starts.take lets exactly this one plan-<n> start through (stage replanned + planner_pending)
+            d.update(stage="replanned", stage_at=int(now), parked=d.get("parked") or int(now), planner_pending=True); starts._write(n, d, runs)
         try: started = bool(start_planner(diag, n, _prompt(n, diag, why)))
         except Exception: started = False
+        if diag == n: d = starts._read(n, runs); d.pop("planner_pending", None)
+        d["planner"] = started; starts._write(n, d, runs)                                  # #4411: saved at once
     d.update(stage="replanned", stage_at=int(now), parked=d.get("parked") or int(now), diag=diag, planner=started, why=why[:200])
+    if landed: d["seen_blocked"] = int(now)           # #3723: the label is known to have landed, so a planner that frees the task before the first watchdog tick is a release, not a failed add
+    if not d.get("cap_noted"):
+        comment(n, f"Runner (#3674): {why}. Blocked; {'the diagnosis is the comment above' if diag == n else ('diagnosis issue #%s' % diag) if diag else 'diagnosis issue could not be filed'}; "
+                   f"{'one planner run re-specs or splits it' if started else 'the planner did not start'}. A second failure parks it for good.")
+        d["cap_noted"] = int(now)
+    d.pop("cap_pending", None)
     starts._write(n, d, runs)
-    comment(n, f"Runner (#3674): {why}. Blocked; diagnosis issue {('#%s' % diag) if diag else 'could not be filed'}; "
-               f"{'one planner run re-specs or splits it' if started else 'the planner did not start'}. A second failure parks it for good.")
     return "replanned"
+
+def _still_true_skip(n, d, state, pr, comment, runs, now):
+    """#4311: the still-true check before a diagnosis. A closed task gets nothing; an open task whose PR is green and reviewed gets ONE comment (ready to merge). True = skip the at-cap flow.
+    The park flag is cleared (nothing to diagnose); ready_noted keeps the watchdog from asking again and again. Flag `diagnosis` off = no check (today's flow)."""
+    import diagnosis_rule as DR
+    dec = DR.decide({"number": n, "state": state}, ["worker"] * max(int(d.get("count", 0) or 0), 1), 1, pr=pr)
+    if dec["action"] not in ("skip-closed", "comment-ready"): return False
+    if dec["action"] == "comment-ready" and not d.get("ready_noted"):
+        try: DR.apply(dec, n, lambda k, t: (lambda r: r is not False and not (isinstance(r, tuple) and r and r[0]))(comment(k, t)))
+        except Exception: pass
+    d.pop("parked", None); d["ready_noted"] = int(now)
+    starts._write(n, d, runs)
+    return True
 
 def release(n, runs=None, now=None):
     """The planner freed the re-specced task (blocked/manual labels gone): its counter and token base start again; the next cap hit is the second failure."""
@@ -252,10 +326,10 @@ def release_token(n, d, runs=None, lim=None):
     starts._write(n, d, runs)
     return True
 
-def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None):
+def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment, runs=None, stall_h=None, lim=None, task_state=None, pr_status=None):
     """issues: open issues [{number, labels, updatedAt}]. Parks (on_cap) a task over the cap and an in-progress task with no state change for stall_h hours;
     repairs a park whose blocked label never landed (#3388: a failed label add must not look like 'the planner freed it'); releases a re-specced
-    task once its blocked label was seen and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
+    task once its blocked label was seen (by a tick, or confirmed by on_cap, #3723) and is gone. The cap used is the CONFIGURED one: a governor-tightened cap holds new runs only, it never
     parks the running tasks in one tick. -> the issue numbers parked or repaired."""
     stall_h = _num("stall_park_hours", 6) if stall_h is None else stall_h
     lim = starts.base_limit() if lim is None else lim
@@ -264,9 +338,12 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         n, labels = i["number"], set(i.get("labels") or [])
         d = starts._read(n, runs)
         stage = d.get("stage", "")
-        held = bool(labels & {"blocked", "manual"})
+        if d.get("cap_pending"):                                                           # #4411: an on_cap killed mid-flow: finish it now (never left as a silent hold)
+            on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status)
+            done.append(n); continue
+        held = bool(labels & ({"blocked"} | NL.NO_LANE))
         if stage in ("replanned", "parked-final") and str(d.get("why", "")).startswith("token ceiling") and held and release_token(n, d, runs, lim):   # #3753
-            set_labels(n, add=["ready-for-agent"], remove=["blocked", "manual", "parked-final", "in-progress"])
+            set_labels(n, add=["ready-for-agent"], remove=["blocked", *sorted(NL.NO_LANE), "parked-final", "in-progress"])
             comment(n, "Runner (#3753): it was held only by the token ceiling and is now under the new one; released.")
             done.append(n); continue
         if stage == "replanned" and not d.get("released"):
@@ -280,6 +357,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             if "blocked" not in labels: set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
         if "blocked" in labels or labels & SKIP: continue
+        if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"
         elif lim > 0 and int(d.get("count", 0) or 0) >= lim: why = f"{d.get('count')} model starts (cap {lim})"
@@ -287,7 +365,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             last = max(_iso(i.get("updatedAt")), int(d.get("stage_at") or 0), max([int(x.get("ts", 0)) for x in d.get("log", [])] or [0]))
             if last and now - last >= stall_h * 3600: why = f"no state change for {int((now - last) // 3600)} h"
         if not why: continue
-        on_cap(n, why, set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now)
+        on_cap(n, why, set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status)
         done.append(n)
     return done
 

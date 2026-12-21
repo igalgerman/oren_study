@@ -1,0 +1,28 @@
+"""#5068 (owner, 21 Dec 2026): the ONE place that names the labels `manual` and `hand`. Before this the label `manual` meant four things (a step only the owner can do, an owner worker's live task,
+hand work of the executor / codex / the orchestrator, "no lane takes it"), so an issue that carried it looked handled and nobody owned it.
+  OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual.
+  HAND       = 'hand'  : an agent outside the lanes works on it (owner worker tab, executor, codex, the orchestrator's parked run). Never the owner.
+  no_lane(labels): no lane may start it = either of the two. Every lane-skip test in tools/ calls this (test_5068_labels.py fails with the list of files that test the bare literal).
+Live issues still carry `manual` until the change-over (reports/5068-label-golive.md), so every reader accepts both: lane(), no_lane(), is_hand_work()."""
+OWNER_STEP = "manual"
+HAND = "hand"
+LIST = "rolling-list"      # a rolling list (polish backlog, follow-ups, health readings, intake lists): collects notes, is never worked as one task, never blocks
+MAILBOX = "standing"       # a pinned system mailbox (owner questions, desk links, observer feed): never a task. Both are SYSTEM markers: outside every task count, never startable, never a blocker, never flagged
+SYSTEM = frozenset((LIST, MAILBOX))
+NO_LANE = frozenset((OWNER_STEP, HAND))      # labels that keep a lane away from an issue (a set: `labels & NO_LANE`, or `{...} | NO_LANE` for a bigger skip set)
+
+def _set(labels): return {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
+
+def no_lane(labels):
+    """True when no lane may take the issue: `manual` (owner step, or an older hand mark) or `hand`."""
+    return bool(NO_LANE & _set(labels))
+
+def system_item(labels):
+    """True for a rolling list or a pinned mailbox (the marker, not `manual`/`later`)."""
+    return bool(SYSTEM & _set(labels))
+
+def is_owner_step(labels): return OWNER_STEP in _set(labels)
+
+def is_hand_work(labels):
+    """Agent work outside the lanes: `hand`, or the older `manual` on an issue that is not an owner step. During the change-over a `manual` issue is told apart by label_rules (an open owner card = owner step)."""
+    return HAND in _set(labels)

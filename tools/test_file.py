@@ -3,9 +3,11 @@ import json, os, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"
+os.environ["HYGIENE_MEASURED"] = "off"   # #4916 has its own test (test_task_hygiene.py); this one is about UTF-8
 import file as F
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'runner'))
 
+ACC = "\n\n## Acceptance\n- x"
 HEB = "שלום עולם – בדיקה"
 OUT = '[{"number": 7, "title": "%s", "state": "OPEN"}]' % HEB
 
@@ -46,16 +48,16 @@ F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args,
 import io, contextlib
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    rc = F.main(["issue", "--title", HEB, "--body", HEB])
+    rc = F.main(["issue", "--title", HEB, "--body", HEB + ACC])
 assert rc not in (0, 2) and "duplicate check" in err.getvalue() and "not logged in" in err.getvalue(), (rc, err.getvalue())
 assert not any(c[:2] == ["api", "-X"] and c[2] == "POST" for c in calls), calls
 
 # 5. Hebrew --body reaches gh unchanged
 calls.clear()
 F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
-F.main(["issue", "--title", HEB, "--body", HEB])
+F.main(["issue", "--title", HEB, "--body", HEB + ACC])
 create = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
-assert f"body={HEB}" in create, create
+assert f"body={HEB}{ACC}" in create, create
 
 # 6 (#1448): a cloud session has only `gh api` (REST): duplicate check and create never call `gh issue` / `gh pr` porcelain
 def run_all(kind, extra=()):
@@ -68,7 +70,7 @@ def run_all(kind, extra=()):
         else: out = "[]"
         return subprocess.CompletedProcess(args, 0, out, "")
     F.gh = g
-    rc = F.main([kind, "--title", "T-1484 " + kind, "--body", "b", "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), *extra])
+    rc = F.main([kind, "--title", "T-1484 " + kind, "--body", ACC, "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), *extra])
     assert rc == 0, (kind, rc, calls)
     assert calls and all(c[0] == "api" for c in calls), calls                                     # only `gh api`
     return calls
@@ -88,7 +90,7 @@ assert lab[:3] == ["api", "-X", "POST"] and lab[3].endswith("/issues/55/labels")
 # a duplicate title is refused, nothing created
 F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 0, json.dumps([{"number": 3, "title": "dup", "state": "open"}]), "")
 with contextlib.redirect_stderr(io.StringIO()):
-    assert F.main(["issue", "--title", "dup", "--body", "b"]) == 2
+    assert F.main(["issue", "--title", "dup", "--body", ACC]) == 2
 
 # 7 (#2196): --dry-run prints ONE JSON object (synthetic id, payload, repo, project, labels, duplicates) and calls no write command
 REAL_CACHED = F.cached_duplicates
@@ -99,7 +101,7 @@ def dry(kind, title, existing):
     F.gh = g; F._DRY_N = 0; F.cached_duplicates = lambda repo, title: None
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rc = F.main([kind, "--title", title, "--body", "b", "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), "--dry-run"])
+        rc = F.main([kind, "--title", title, "--body", ACC, "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), "--dry-run"])
     return rc, out.getvalue(), calls
 rc, out, calls = dry("issue", "dup", [{"number": 3, "title": "dup", "state": "closed"}])
 d = json.loads(out)                                                                              # exactly one JSON object
@@ -110,12 +112,12 @@ rc, out, calls = dry("question", "fresh", [])
 assert json.loads(out)["duplicates"] == [] and "question" in json.loads(out)["labels"]
 F._DRY_N = 0; seen = []
 for _ in range(2):
-    with contextlib.redirect_stdout(io.StringIO()) as o: F.main(["issue", "--title", "t", "--body", "b", "--dry-run"])
+    with contextlib.redirect_stdout(io.StringIO()) as o: F.main(["issue", "--title", "t", "--body", ACC, "--dry-run"])
     seen.append(json.loads(o.getvalue())["id"])
 assert seen == ["dry-0001", "dry-0002"], seen
 # a failing duplicate check in a dry run is reported in the object, never a write
 F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "boom")
-with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", "t", "--body", "b", "--dry-run"]) == 0
+with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", "t", "--body", ACC, "--dry-run"]) == 0
 assert "error" in json.loads(o.getvalue())["duplicates_check"]
 # 8 (#2196): a dry run reads the duplicate check from the gh cache when it is fresh (no gh call); live GET only as fallback
 import time as _t
@@ -127,7 +129,7 @@ def cache(ts): GC.CACHE.write_text(json.dumps({"ts": ts, "open_complete": True, 
 def dry2(title):
     calls = []
     F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
-    with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", title, "--body", "b", "--dry-run"]) == 0
+    with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", title, "--body", ACC, "--dry-run"]) == 0
     return json.loads(o.getvalue()), calls
 cache(_t.time()); d, calls = dry2("Cached ONE")
 assert d["duplicates_source"] == "cache" and sorted(x["number"] for x in d["duplicates"]) == [2, 4] and not calls, (d, calls)
@@ -136,3 +138,88 @@ assert d["duplicates_source"] == "live" and calls and all("-X" not in c for c in
 GC.CACHE.unlink(); d, calls = dry2("Cached ONE")                                                # missing -> live
 assert d["duplicates_source"] == "live"
 print("ok")
+
+# 9 (#3957): every issue / question gets exactly one `area:` tag; a PR gets none
+def tags(labels): return [l for l in labels if l.startswith("area:")]
+assert tags(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console"]
+assert tags(F.plan("question", "infra", "x", "b")["labels"]) == ["area:factory"]
+assert tags(F.plan("issue", "game", "x", "b")["labels"]) == ["area:game"]
+assert tags(F.plan("issue", "infra", "x", "b", paths=["tools/herdr/factory-board/board.py"])["labels"]) == ["area:panel"]
+assert tags(F.plan("issue", "infra", "Console: x", "b", labels=["area:dot"])["labels"]) == ["area:dot"]
+assert tags(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--area", "nope"], ["--area", "dot", "--label", "area:game"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", ACC, *bad])
+    assert rc == 2 and "tag" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", ACC, "--area", "credit"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert [a for a in post if a.startswith("labels[]=area:")] == ["labels[]=area:credit"], post
+print("ok: tags")
+
+# 10 (#3957 level 2): --sub; every issue of a project with sub-projects gets one (a FAKE list), one of a project without gets none
+import mission as M
+real_subs = M.sub_list
+fake = {"console": {"s1": {"name": "S1", "words": "ask", "default": False}, "s2": {"name": "S2", "words": "", "default": True}}, "credit": {"s3": {"name": "S3", "words": "", "default": True}}}
+M.sub_list = lambda cfg=None: fake
+def subs_of(labels): return [l for l in labels if l.startswith(("area:", "sub:"))]
+assert subs_of(F.plan("issue", "infra", "Console: ask", "b")["labels"]) == ["area:console", "sub:s1"]
+assert subs_of(F.plan("issue", "infra", "Console: x", "b")["labels"]) == ["area:console", "sub:s2"]
+assert subs_of(F.plan("issue", "infra", "herdr panel", "b")["labels"]) == ["area:panel"]
+assert subs_of(F.plan("pr", "infra", "Console: x", "b", head="h")["labels"]) == []
+for bad in (["--sub", "nope"], ["--area", "console", "--sub", "s3"], ["--sub", "s1", "--label", "sub:s2"]):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err): rc = F.main(["issue", "--title", "x", "--body", ACC, *bad])
+    assert rc == 2 and "sub" in err.getvalue(), (bad, rc, err.getvalue())
+calls.clear()
+with contextlib.redirect_stdout(io.StringIO()): F.main(["issue", "--title", "x", "--body", ACC, "--sub", "s3"])
+post = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert sorted(a for a in post if a.startswith(("labels[]=area:", "labels[]=sub:"))) == ["labels[]=area:credit", "labels[]=sub:s3"], post
+M.sub_list = real_subs
+print("ok: sub-projects")
+
+# #4354: no-PR alarm issues get no ready label; a near-same title within 10 minutes is refused
+import datetime as _dt
+assert F.drop_ready("Repeated runner failure: x", ["P1", "ready-for-agent"]) == ["P1"]
+assert F.drop_ready("Failure with no ticket: the run of #5", ["ready-for-agent"]) == []
+assert F.drop_ready("Add a thing", ["P1", "ready-for-agent"]) == ["P1", "ready-for-agent"]
+_now = _dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc).timestamp()
+def _at(mins): return (_dt.datetime(2026, 12, 16, 9, 0, tzinfo=_dt.timezone.utc) - _dt.timedelta(minutes=mins)).isoformat().replace("+00:00", "Z")
+_it = [{"number": 1, "title": "Repeated runner failure: blocked on #12", "created_at": _at(5)}]
+assert not F.near_same("repeated runner failure: blocked on #13!", _it, _now), "titles that differ only in a number are not near-same"
+assert F.near_same("Repeated runner failure: blocked on #12!", _it, _now), "case and punctuation only: near-same within 10 min is refused"
+for _a, _b in (("run #12", "run #13"), ("Token cut 1", "Token cut 2")):
+    assert not F.near_same(_b, [{"number": 2, "title": _a, "created_at": _at(1)}], _now), f"{_a} vs {_b} is not refused"
+assert not F.near_same("repeated runner failure: blocked on #13", [{**_it[0], "created_at": _at(11)}], _now), "older than 10 min is allowed"
+assert not F.near_same("a different title", _it, _now)
+print("ok: #4354 filer")
+
+# #3845: runner defaults, lane label, and the Acceptance gate
+_pl = lambda labels=(), paths=(), kind="issue": F.plan(kind, "game" if False else F.resolve(None, [])[0], "T", "b", labels, paths=paths)["labels"]
+_l = _pl()
+assert "model:sonnet" in _l and "effort:medium" in _l and "pack" in _l and "core" not in _l, _l
+_l = _pl(["model:opus", "effort:high", "core"])
+assert "model:opus" in _l and "model:sonnet" not in _l and "effort:high" in _l and "effort:medium" not in _l and "core" in _l and "pack" not in _l, _l
+assert "core" in _pl(paths=["oren2/core.html"]) and "pack" not in _pl(paths=["oren2/core.html"])
+assert "pack" in _pl(paths=["oren2/missions_new.js"]) and "core" not in _pl(paths=["oren2/missions_new.js"])
+_g = lambda labels=(), paths=(): F.plan("issue", "game", "T", "b", labels, paths=paths)["labels"]   # the game project carries a standard pack label
+_l = _g(paths=["oren2/core.html"]); assert "core" in _l and "pack" not in _l, _l
+_l = _g(paths=["oren2/missions_new.js"]); assert "pack" in _l and "core" not in _l, _l
+_l = _g(["review"], paths=["oren2/core.html"]); assert "review" in _l and "core" not in _l, _l
+_r = _pl(["review"]); assert "review" in _r and "pack" not in _r and "core" not in _r, _r
+_q = _pl(kind="question"); assert not any(x.startswith(("model:", "effort:")) for x in _q) and "pack" not in _q, _q
+_pr = _pl(kind="pr"); assert "model:sonnet" not in _pr
+# the gate: no '## Acceptance' = exit 2, nothing filed; exempt labels pass the gate
+import io, contextlib
+def _run(*a):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        rc = F.main(["issue", "--dry-run", "--title", "Gate test x1", *a])
+    return rc, err.getvalue()
+rc, msg = _run("--body", "no list here")
+assert rc == 2 and "Acceptance" in msg, (rc, msg)
+for ex in ("needs-triage", "manual", "hand", "later", "P0"):
+    rc, msg = _run("--body", "no list", "--label", ex); assert rc != 2 or "Acceptance" not in msg, (ex, rc, msg)
+rc, msg = _run("--body", "x\n\n## Acceptance\n- a thing"); assert not (rc == 2 and "Acceptance" in msg), (rc, msg)
+print("ok: #3845 filer defaults")

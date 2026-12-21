@@ -317,15 +317,18 @@ function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
   if(typeof v==='number'&&isFinite(v))o[k]=v;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string')o[k]=v.slice(0,160);else continue;n++;}return o;}
 let evCols=false;/* #462: screenshot columns sh, si, ns (added once per worker start to an older table) */
-async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);");
+async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
  if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}}
-async function evPrune(env,now){evPruneAt=now;try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
+/* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
+   each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
+async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
+ try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
  const day=k=>D[k]||(D[k]={day:k,sessions:0,min:0,events:0,taps:0,screens:0,questions:0,right:0,wrong:0,missions:{},help:{},popups:{},errors:0,warnings:0,syncFail:0,retries:0,audioFail:0,longFrames:0,dropped:0,voice:{google:0,browser:0,claude:0,share:null},_s:{}});
  const inc=(o,k)=>{o[k]=(o[k]|0)+1;};
- /* #1455 sessions whose session-start event carries auto:1 (tour, preview, desktop checks) are left out unless all=1 */
- const AUTO={};if(!all)for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L)if(e.k==='ss'&&e.auto)AUTO[e.osid||r.sid]=1;}
+ /* #1455 sessions whose session-start event carries auto:1 (tour, preview, desktop checks) are left out unless all=1; #3895 so are sessions with any ad:1 (adult try-out, #3388) or bot:1 event */
+ const AUTO={};if(!all)for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L)if((e.k==='ss'&&e.auto)||e.ad||e.bot)AUTO[e.osid||r.sid]=1;}
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
   for(const e of L){const t=+e.t||r.at,k=evDay(t,+r.tz||0);if(k<from)continue;if(AUTO[e.osid||r.sid])continue;const d=day(k),sid=e.osid||r.sid;d.events++;d._s[sid]=1;(S[sid]=S[sid]||[]).push(t);
    const mi=()=>{const id=String(e.m||'?');return d.missions[id]||(d.missions[id]={open:0,q:0,right:0,wrong:0,ms:0,_ms:0,_n:0});};
@@ -344,24 +347,27 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const q=u.searchParams,num=k=>{const v=q.get(k);return v!=null&&v!==''&&isFinite(+v)?+v:null;};
  const from=num('from'),to=num('to'),sid=q.get('sid')||'',kk=q.get('k')||'',n=Math.max(1,Math.min(5000,Math.round(num('n')||5000))),asc=from!=null;
+ /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
+ const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
  const m=/^(\\d+)\\.(\\d+)$/.exec(String(q.get(asc?'after':'before')||'')),cr=m?+m[1]:null,cj=m?+m[2]:null;
  /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events, at most ~2 days late when offline) */
  const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+2*864e5);}
  /* #2623 rows_read: ORDER BY id made SQLite walk the id key over the whole table (13-15 rows read per row returned). ids grow with arrival time, so one index lookup (1 row) gives the first id of the window and the paging starts there. */
- if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J({ev:[],next:null});W.push('id>=?');B.push(f0.id);
+ if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});W.push('id>=?');B.push(f0.id);
   /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
   if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0){W.push('id<?');B.push(t0.id);}}}
+ if(since!=null){W.push('id>?');B.push(since);}
  const R=[];let next=null,last=cr,incl=cr!=null,scanned=0,full=false;
  while(!full&&scanned<3000){const W2=W.slice(),B2=B.slice();if(last!=null){W2.push('id'+(asc?'>':'<')+(incl?'=':'')+'?');B2.push(last);}incl=false;
   const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog'+(from!=null?' NOT INDEXED':'')+(W2.length?' WHERE '+W2.join(' AND '):'')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
   if(!rows.length)break;
-  for(const r of rows){scanned++;last=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
+  for(const r of rows){scanned++;last=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
     if((from!=null&&t<from)||(to!=null&&t>=to)||(sid&&s!==sid)||(kk&&e.k!==kk))continue;
     if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e,{at:r.at,bsid:r.sid}));/* #1683 arrival time of the batch and the session that sent it */next=r.id+'.'+j;}
    if(full)break;}}
  if(!full&&scanned<3000)next=null;else if(!full)next=last+'.'+(asc?999999:0);/* scan cap: go on after the last row read */
- return J({ev:R,next});}
+ return J(since!=null?{ev:R,next,top}:{ev:R,next});}
 async function evlog(req,env,u){const now=Date.now();
  if(req.method==='GET'&&!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);/* #675 no read of the play log without a key */
  if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);if(!(await famOk(req,env)))return J({error:'device'},401);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
@@ -394,8 +400,11 @@ async function evlog(req,env,u){const now=Date.now();
  if(u.pathname==='/api/log/health')return ghHealth(req,env,u);
  return J({error:'not found'},404);}
 /* Google voice (game voice: Chirp3-HD Kore at 0.9), every sentence created once and kept forever in KV,
-   plus a monthly character cap far below Google's free tier. */
-const TTS_CAP=250000;const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
+   plus a monthly character cap below Google's free tier.
+   #3870 the HARD BLOCK: the one place that calls Google is synth(); it first RESERVES the characters it will send (the length of the text
+   actually sent) in ONE atomic statement on the D1 counter, and calls Google only if that succeeded. No counter = no call (fail closed).
+   TTS_CAP is the cap the owner sets; TTS_STOP is what is enforced: never above the free tier (TTS_FREE) minus a safety margin. */
+const TTS_CAP=950000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
@@ -494,10 +503,8 @@ step();</script></html>`;
  const hit=await kvGet(env,key,'arrayBuffer');if(hit)return new Response(hit,{headers:AH});
  if(req.headers.get('x-cache-only'))return new Response('{"ok":false,"why":"not made yet"}',{status:404,headers:JH});/* "download all voices" never creates new sentences */
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
- const month=monthKey();const used=+(await kvGet(env,month))||0;
- if(used+text.length>TTS_CAP)return new Response('{"ok":false,"why":"monthly cap"}',{status:429,headers:JH});
- const bin=await synth(env,voice,rate,text);if(!bin.length)return new Response(JSON.stringify({ok:false,why:'google '+bin.status}),{status:502,headers:JH});
- await kvPut(env,key,bin);await kvPut(env,month,String(used+text.length),{expirationTtl:60*60*24*62});
+ const bin=await synth(env,voice,rate,text);if(!bin.length)return synthFail(bin);
+ await kvPut(env,key,bin);
  await dayPut(env,du+1);
  return new Response(bin,{headers:AH});}
 /* English voice for the game's English words: blind "A or B" like /api/tts/final (winner stays, a new voice challenges it) */
@@ -517,7 +524,22 @@ step();</script></html>`;
  return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
 const AH={'content-type':'audio/mpeg','cache-control':'public, max-age=31536000, immutable'};/* fixed audio reaches devices through &k=ver (see /api/tts/status) */
 let verV=null,verAt=0;async function ttsVer(env,fresh){if(fresh||verV==null||Date.now()-verAt>FX_TTL){verV=+(await kvGet(env,'ttsver'))||1;verAt=Date.now();}return verV;}
-const monthKey=()=>'ttsuse:'+new Date().toISOString().slice(0,7);
+/* #3870 Google bills by calendar month in Pacific time (not UTC): 1 Jan 00:00 in Los Angeles is 08:00 UTC */
+const monthKey=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'}).formatToParts(new Date());return 'ttsuse:'+p.find(x=>x.type==='year').value+'-'+p.find(x=>x.type==='month').value;};
+/* #3870 add n (negative = give back) to the month counter in ONE statement, only if the total stays within TTS_STOP and the stored value is a number:
+   D1 runs a statement alone, so two calls at once can never both pass the cap. -> 'ok' | 'cap' (over, or a counter that is not a number) | 'counter' (cannot read or write: fail closed).
+   Without a D1 binding the counter is refused ('counter') unless env.TTS_COUNTER==='kv' (tests only: Workers KV cannot add atomically; one isolate at a time here). */
+let rsvQ=Promise.resolve();
+async function ttsAdd(env,k,n){try{
+  if(env.DB){await dbInit(env);
+   const r=await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(?2 AS INTEGER) AS TEXT) WHERE v GLOB '[0-9]*' AND CAST(v AS INTEGER)+CAST(?2 AS INTEGER)<=?3").bind(k,String(n),TTS_STOP).run();
+   return r&&r.meta&&r.meta.changes>0?'ok':'cap';}
+  if(env.TTS_COUNTER!=='kv')return 'counter';
+  const p=rsvQ.then(async()=>{const raw=await kvGet(env,k);if(raw!=null&&!/^[0-9]+$/.test(String(raw)))return 'cap';const u=+raw||0;if(u+n>TTS_STOP)return 'cap';await kvPut(env,k,String(u+n),{expirationTtl:60*60*24*62});return 'ok';});
+  rsvQ=p.catch(()=>{});return await p;
+ }catch(e){return 'counter';}}
+const ttsUsed=async env=>{const v=await kvGet(env,monthKey());return /^[0-9]+$/.test(String(v))?+v:0;};
+const synthFail=b=>J({ok:false,why:b.why||'google '+b.status},b.why?b.status:502);
 /* Daily KV write budget (Workers KV free tier: ~1000 writes a day, shared with the family save). Voice (TTS) writes stop at
    TTS_DAY_BUDGET (env, default 600 new sentences a day; 5000 with D1, #610); the family save (api) never looks at it. State: one KV key 'ttsday:YYYY-MM-DD',
    written once per batch (pregen, queue) and at most every 5th single sentence. When it is used up /api/tts answers 429
@@ -554,14 +576,13 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
  const W={...await fixWords(env,true)};let changed=false;
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
- const used=+(await kvGet(env,monthKey()))||0;if(used+t.length>TTS_CAP)return J({ok:false,why:'monthly cap'},429);
  const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
- const bin=await synth(env,v,rate,t,only);if(!bin.length)return J({ok:false,why:'google '+bin.status},502);
+ const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
  await kvPut(env,await ttsKey(v,rate,t),bin);await dayPut(env,du+1);
  return J({ok:true,sent,changed,words:Object.keys(W).length});}
 /* a sentence made fresh (with the dictionary) and NOT stored: variants to choose from, checks of a respelling */
-async function tryTts(env,t,v,rt){const used=+(await kvGet(env,monthKey()))||0;if(used+t.length>TTS_CAP)return J({ok:false,why:'monthly cap'},429);
- const bin=await synth(env,v,rt,t);if(!bin.length)return J({ok:false,why:'google '+bin.status},502);
+async function tryTts(env,t,v,rt){
+ const bin=await synth(env,v,rt,t);if(!bin.length)return synthFail(bin);
  return new Response(bin,{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});}
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
@@ -582,25 +603,27 @@ async function listen(req,env,u){const p=u.pathname;
  return J({error:'not found'},404);}
 /* what the voice must not read aloud: emoji and pictographs (with their variation selectors, joiners, keycaps, flags) and ✓ ✗ */
 const noEmoji=t=>{const c=t.replace(/\\s*[\\u2190-\\u21FF]\\s*/g,', ').replace(/[\\p{Extended_Pictographic}\\p{Regional_Indicator}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\\u200D\\uFE0E\\uFE0F\\u20E3\\u2713\\u2717\\u2714\\u2718]/gu,'').replace(/[ ]{2,}/g,' ').trim();return c||t;};
-async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.startsWith('he-'))text=await fixText(env,heNum(text),only);const r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
-   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});
- if(!r.ok)return {length:0,status:r.status};
+async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.startsWith('he-'))text=await fixText(env,heNum(text),only);
+ if(!text.length)return {length:0,status:400};
+ const mk=monthKey(),rs=text.length>TTS_STOP?'cap':await ttsAdd(env,mk,text.length);/* #3870 reserve what is sent, then call (the only Google call in this worker) */
+ if(rs==='cap')return {length:0,status:429,why:'monthly cap'};if(rs!=='ok')return {length:0,status:503,why:'counter'};
+ let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
+   body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
+ if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
  const s=atob((await r.json()).audioContent);const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
    one KV write per new sentence and the month counter written once per call. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
  let L;try{L=(await req.json()).texts;if(!Array.isArray(L)||L.length>15||L.some(t=>typeof t!=='string'&&!(t&&typeof t==='object'&&typeof t.t==='string')))throw 0;}catch(e){return new Response('{"error":"bad request"}',{status:400,headers:JH});}
- const month=monthKey();let used=+(await kvGet(env,month))||0;const u0=used;const out=[];const du=await dayUsed(env);let made=0;
+ const out=[];const du=await dayUsed(env);let made=0;
  for(const x of L){const c=qClean(x);if(c==null){out.push(typeof x==='string'||!x.t.trim()?'empty':'bad voice');continue;}const i=qItem(c),text=i[0],voice=i[1],rate=+i[2];
   const key=await ttsKey(voice,rate,text);
   if(await kvGet(env,key,'arrayBuffer')){out.push('hit');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
-  if(used+text.length>TTS_CAP){out.push('cap');continue;}
-  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push('google '+bin.status);continue;}
-  await kvPut(env,key,bin);used+=text.length;made++;out.push('new');}
- if(used!==u0)await kvPut(env,month,String(used),{expirationTtl:60*60*24*62});
+  const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
+  await kvPut(env,key,bin);made++;out.push('new');}
  if(made)await dayPut(env,du+made);
- return new Response(JSON.stringify({ok:true,res:out,used,cap:TTS_CAP}),{headers:JH});}
+ return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
@@ -651,14 +674,13 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const month=monthKey();let used=+(await kvGet(env,month))||0;const u0=used,done=new Set();let made=0,looked=0;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
-  if(du+made>=bgBudget(env)||used+t.length>TTS_CAP)break;
-  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.status===400)done.add(qId(x));else break;continue;}/* 400: Google will never make it */
-  await kvPut(env,key,bin);used+=t.length;made++;s.n++;done.add(qId(x));}
- if(used!==u0)await kvPut(env,month,String(used),{expirationTtl:60*60*24*62});
+  if(du+made>=bgBudget(env))break;
+  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.why)break;if(bin.status===400)done.add(qId(x));else break;continue;}/* cap or counter: stop; 400: Google will never make it */
+  await kvPut(env,key,bin);made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
  if(!done.size)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
@@ -673,6 +695,20 @@ async function list(req,env){
 /*FAM_PART*/
 /*MCP_PART*/
 /*PARENTPUSH_PART*/
+/* #3733 the console left this site (#3730: its own Pages project). The old addresses stay for a while so a bookmark, the home-screen icon or a connector finds the new one:
+   the PAGE answers 302 to the console address, every other console door (api, mcp + OAuth, the GitHub hook) answers 410 with a short JSON hint. Nothing of the console is served here.
+   Each hit is counted (table old_console_hits, migration 0020): one row per route kind and hour, the kind only (never a path, a query or a key). After 7 days with no row
+   a follow-up removes the console paste from this builder and deploy.sh (tools/runner/old_console_hits.py reads the count). The target is the CONSOLE_URL variable (a https pages.dev address), else the default. */
+const OC_HOME='https://sw-factory.pages.dev';
+function ocKind(p){if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return 'page';if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return 'mcp';if(p==='/api/gh-webhook'||p==='/api/gh-events')return 'hook';if(p.startsWith('/api/console/'))return 'api';return '';}
+function ocBase(env,u){try{const x=new URL(String(env&&env.CONSOLE_URL||'').trim());if(x.protocol==='https:'&&x.pathname==='/'&&x.hostname.endsWith('.pages.dev')&&x.hostname!==u.hostname)return x.origin;}catch(e){}return OC_HOME;}
+async function ocCount(env,k){if(!env||!env.DB)return;const now=Date.now();
+ if(await env.DB.prepare("SELECT 1 AS x FROM old_console_hits WHERE kind=? AND at>? LIMIT 1").bind(k,now-36e5).first())return;
+ await env.DB.prepare("INSERT INTO old_console_hits(at,kind) VALUES(?,?)").bind(now,k).run();}
+async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(env,u);
+ const rec=Promise.resolve().then(()=>ocCount(env,k)).catch(()=>{});if(ctx&&ctx.waitUntil)ctx.waitUntil(rec);else await rec;
+ if(k==='page')return new Response(null,{status:302,headers:{location:base+(u.pathname==='/console.webmanifest'?'/console.webmanifest':'/console'),'cache-control':'no-store'}});
+ return J({error:'moved',use:base+u.pathname,hint:'the console has its own address now: use the address in use'},410);}
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
@@ -683,15 +719,14 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
+ /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
- if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
- if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
- if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
- if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
+ if(ocKind(p))return oldConsole(req,env,u,ctx);/* #3733 the old console address: the page redirects, every console door answers 410 (the console has its own site since #3730) */
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});
@@ -706,13 +741,13 @@ MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
-# answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
 if (CON/'console_part.js').is_file():
   js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
   js=js.replace('/*GHHOOK_PART*/',(CON/'ghhook_part.js').read_text(encoding='utf-8'))
 else:
-  print('worker: no console folder ('+str(CON)+'): console routes answer 404',file=sys.stderr)
+  print('worker: no console folder ('+str(CON)+'): the old console routes still redirect / answer 410 (#3733)',file=sys.stderr)
   js=js.replace('/*CONSOLE_PART*/',"const consoleMcp=async()=>J({error:'no console in this build'},404),consoleApi=consoleMcp,conPage=()=>new Response('Not found',{status:404});")
   js=js.replace('/*GHHOOK_PART*/',"const ghHookApi=async()=>J({error:'no console in this build'},404);")
 js=kidname.fill(js,FORMS)

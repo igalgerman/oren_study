@@ -61,10 +61,10 @@ RULE_FILES = {"orchestrator": "ORCHESTRATOR.md", "executor": "docs/roles/EXECUTO
               "docs": "docs/agents/free-to-talk.md"}
 
 def rule_prompts():
-    """-> {role: prompt text} of the start-up prompts the code really sends (inbox, orchestrator, inspector, governor talk + decide + hourly)."""
-    import recover, gov_agent, ai_governor
+    """-> {role: prompt text} of the start-up prompts the code really sends (inbox, orchestrator, inspector, governor talk + decide)."""
+    import recover, gov_agent
     return {"inbox prompt": recover.INBOX_PROMPT, "orchestrator prompt": recover.ORCH_PROMPT, "inspector prompt": recover.INSPECTOR_PROMPT,
-            "governor TALK": gov_agent.TALK, "governor PROMPT": gov_agent.PROMPT, "governor hourly": ai_governor.prompt({}, {}, [])}
+            "governor TALK": gov_agent.TALK, "governor PROMPT": gov_agent.PROMPT}
 
 def free_missing(root=None, prompts=None):
     """-> list of 'role: where lacks the rule' for every role file and every real start-up prompt without the words FREE TO TALK."""
@@ -158,11 +158,15 @@ def live_state(cache=None, gh=_gh, runs=None):
             L[-1] = (f"governor: auto lanes {a.get('lanes')}: burn {a.get('cost', 0):.2f}%/h per agent, week reserve {a.get('reserve', 0):g}% (aim {a.get('target', 0) - a.get('reserve', 0):g}%), "
                      f"today {a.get('used', 0):.1f} of {a.get('limit', 0):.1f}% -> " + ("lanes at the floor, day limit used" if a.get("room", 1) <= 0 else "room left today") + f" (stop={g.get('stop')})")   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
     except Exception: L.append("governor: unknown")
+    try:      # #4607: a timed 0-lane window and its end
+        import gov_rules, governor; pl = gov_rules.pause_line(gov_rules.load(runs), time.time(), governor._il)
+        if pl: L.append(pl)
+    except Exception: pass
     try:      # #2597: one true working count (local and cloud) against the governor's allowed number
         import lane_count
         li = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in (c.get("open") or [])] if c else None
         if li is None:
-            rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
+            rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
         sp = __import__("health").ready_split(c) if c else None      # #3643: the startable count, the same split as the lane line and the lanes alarm
         L.append(lane_count.state_line(lane_numbers(li, runs, time.time(), (c or {}).get("prs")), lane_count.plan(g, ())['allowed'], ready=len(sp["startable"]) if sp else None) if li is not None and g else "lanes: unknown")
@@ -173,7 +177,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,isDraft")
         try: prs = json.loads(out) if rc == 0 else None
         except ValueError: prs = None
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
         try: iss = json.loads(out) if rc == 0 else None
         except ValueError: iss = None
     if prs is None: L.append("open PRs: unknown")

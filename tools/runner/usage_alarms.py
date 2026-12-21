@@ -43,6 +43,14 @@ def pace_alarm(hist, now, target_h, hours=3, hi=1.5, lo=0.5):
     except Exception: return ""
     return ""
 
+def overuse_fine(gv, hist, W, now, cfg=CFG):
+    """#4154 pure: True when the governor's own week forecast is below the overuse line AND the use of the last 24 h is within the soft daily limit (gv auto.limit, %/day).
+    Then a short burst (the slope window) is a note, not a wake-up. An unknown forecast or limit = False (the alarm stays)."""
+    wp, lim = gv.get("week_projected"), (gv.get("auto") or {}).get("limit")
+    if not isinstance(wp, (int, float)) or not isinstance(lim, (int, float)) or lim <= 0 or wp >= cfg["overuse"]: return False
+    rows = [h["week"] for h in hist or [] if isinstance(h.get("week"), (int, float)) and now - 86400 <= h.get("at", 0) <= now]
+    return bool(rows) and W - min(rows) <= lim
+
 def _cloud_estimated():
     """#2579: True when the last usage table counts cloud runs by the run-minute proxy (the split's coverage says cloud). Never raises."""
     try:
@@ -76,7 +84,14 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "
                                 f"Cause: {_idle_cause(gv, live)}. {_owner_line()} Fix: remove that holder (the cause above).", False))
     else: st.pop("idle_since", None)
-    held = live[3] if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    held = dict(live[3]) if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    fac = held.pop("factory", 0)      # #4260: the factory cap has its own alarm below (30 min), not IDLE-HELD
+    if live and live[0] == 0 and fac > 0 and live[1] < live[2]:
+        st.setdefault("factory_since", now)
+        if now - st["factory_since"] > 30 * 60:
+            out.append(("FACTORY-CAP", f"The factory start cap alone holds all ready work for {(now - st['factory_since']) / 60:.0f} min: {fac} ready issue(s) wait while {live[1]} of {live[2]} lanes are busy. "
+                                       "Fix: label a game issue ready (a game start frees them), check that game issues carry the game label, or raise factory_max_pct", False))
+    else: st.pop("factory_since", None)
     if live and live[0] == 0 and sum(held.values()) > 0 and live[1] < live[2]:
         st.setdefault("held_since", now)
         if now - st["held_since"] > cfg["idle_min"] * 60:
@@ -86,7 +101,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     else: st.pop("held_since", None)
     if gv.get("stale_since") is not None:
         out.append(("STALE", f"The usage reading is stale since {time.strftime('%H:%M', time.localtime(gv['stale_since']))}; lanes hold, then drop to the floor. "
-                             "Fix: check that the panel is open and writing .runs/usage.json", False))
+                             + (f"Cause: {gv['stale_why']}." if gv.get("stale_why") else "Fix: check that the panel is open and writing .runs/usage.json"), False))      # #4171: names the source that stopped and what restarts it
     W, reset = gv.get("week_pct"), gv.get("week_reset")
     if W is None or reset is None or gv.get("need") is None or reset <= now: return out, st
     H, b, b0 = (reset - now) / 3600, gv.get("b") or 0.2, gv.get("b0") or 0.0
@@ -106,9 +121,11 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("UNDERUSE", f"The ready queue is empty: with nothing to run the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                     f"Fix: add ready issues{sp}", False))
     if proj is not None and proj >= cfg["overuse"]:
-        out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
+        fine = overuse_fine(gv, hist, W, now, cfg)      # #4154: a burst with a fine week forecast and today under its allowance is a note (info only), not a wake-up
+        out.append(("OVERUSE", (f"Note only (a short burst): the short slope reaches {proj:.0f}% but the week forecast is {gv['week_projected']:.0f}% and today is under its allowance (now {W:.0f}%, {busy} busy lanes). No action." + sp) if fine else
+                               f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (long control sessions, owner chats); never a weaker model or effort"
-                                if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
+                                if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, fine))   # #1220
     if proj is not None and (reset - now) <= 2 * 86400 and not (97 <= proj <= 101):      # #2412/#2875: the projection should land near 100 % in the last two days
         out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 97%: budget left over' if proj < 97 else 'over 101%: the week stop will bite early'}; now {W:.0f}%, {used}). "
                                   "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 97-101", False))

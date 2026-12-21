@@ -103,6 +103,11 @@ assert T.lower_level("T2", "") == "T2", "an unreadable diff keeps the reviewer's
 assert T.gate("TEST: T2\nVERDICT: PASS", tester2, pack) == ("merge", "T0", "") and ran == []
 assert T.gate("TEST: T1\nVERDICT: PASS", tester2, pack + d("oren2/talents.js", "x"))[:2] == ("merge", "T1") and ran == []
 assert T.gate("VERDICT: PASS", tester2, "")[:2] == ("merge", "T2") and ran == ["T2"], "no diff -> as before"
+# #3642: a console UI PR (tools/console/) whose review says T3: the tester runs BEFORE the merge step / owner card, not skipped as T0
+con = d("tools/console/console_part.js", "x")
+assert T.touches_game(con) and T.lower_level("T3", con) == "T3"
+ran = []
+assert T.gate("TEST: T3\nVERDICT: PASS", tester2, con)[:2] == ("merge", "T3") and ran == ["T3"], "tester started first for a T3 console PR"
 print("ok pack-only is T0")
 
 # after deploy: a tour fail opens a P0 bug with the repro; it undoes the last merge only when the tour passed on the previous deploy

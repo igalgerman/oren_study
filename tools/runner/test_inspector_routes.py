@@ -30,12 +30,12 @@ SEND = re.compile(r"""(send|tell\w*|_send_to|note|say)\(\s*["']inspector["']|"se
 ALLOWED = {
     "alerts.py": None,                 # checked by line text below
     "recover.py": 1,                   # REFRESH FAILED (not in #3356)
-    "slack_bridge.py": None, "slack_io.py": None, "slack_accept.py": None, "slack_e2e.py": None, "tiers.py": None,   # the owner's Slack text and approvals
-    "dot_approve.py": None, "dot_digest.py": None, "dot_exec.py": None, "dot_factory.py": None, "dot_inbox.py": None,
+    "slack_bridge.py": None, "slack_io.py": None, "slack_accept.py": None, "slack_fakes.py": None, "tiers.py": None,   # the owner's Slack text and approvals
+    "dot_approve.py": None, "dot_digest.py": None, "dot_do.py": None, "dot_exec.py": None, "dot_factory.py": None, "dot_inbox.py": None,
     "dot_latency.py": None, "dot_ops.py": None, "dot_protocol.py": None,                                           # Dot routes, #3321
 }
-ALERTS_OK = ('(inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text)', '(inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)',
-             'inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])')      # the fallback and INSPECTOR_ONLY routes: exactly these lines
+ALERTS_OK = ('(inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text)', '(inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text + suffix)',
+             'inspector = inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0])')      # the fallback and INSPECTOR_ONLY routes: exactly these lines
 bad = []; seen = {}
 for p in sorted(HERE.glob("*.py")):
     if p.name.startswith("test_") or p.name == Path(__file__).name: continue

@@ -6,6 +6,7 @@ reviewer's second round ends in `blocked`, so a RED PR could sit for days with n
 Skipped: drafts, a PR with no lane issue (a claude/* branch), a lane whose issue lock is held (a run is working on it), a head with no RED review.
 State .runs/red_stale.json {prs: {pr: {head, at, picked}}}. tick() takes the PR rows (`gh pr list --json` with comments, commits) and an IO of
 resume / close / busy / tell (the watchdog wires the real ones; tests use fakes). A failed action is retried on the next tick (no mark)."""
+import no_lane as NL
 import json, time
 from pathlib import Path
 
@@ -66,11 +67,11 @@ def real_io(gh, log, tell):
         rc, out = gh("issue", "view", str(n), "--json", "number,title,labels,createdAt")
         try: i = json.loads(out) if rc == 0 else None
         except ValueError: i = None
-        if not i or any(l["name"] in ("ready-for-human", "manual") for l in i.get("labels", [])): return False
+        if not i or any(l["name"] == "ready-for-human" or NL.no_lane([l["name"]]) for l in i.get("labels", [])): return False
         R.set_resume(n, step, red, sha)
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent", "--remove-label", "blocked", "--remove-label", "needs-orchestrator")
         lanes.queue(R.RUNS, {**i, "labels": [l["name"] for l in i.get("labels", [])]})
-        gh("issue", "comment", str(n), "--body", f"Runner (#1827): the PR has a RED review and no new commit for {STALE_H}+ h: handed to a worker again at `fix`.")
+        gh("issue", "comment", str(n), "--body", f"Runner (#1827): the PR has a RED review and no fix run or new commit since: handed to a worker again at `fix`.")
         log(f"red_stale: #{n} RED + stale -> fix resume queued"); return True
     def close(pr, n, text):
         gh("pr", "comment", str(pr), "--body", text)

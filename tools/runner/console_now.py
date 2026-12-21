@@ -12,7 +12,7 @@ again next tick; a command older than MAX_AGE_S (the PC was off) does nothing.
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
 There is no release command: an unknown command does nothing. Only titles and counts, scrubbed (#783/#876); never play data (#786)."""
-import hashlib, json, subprocess, sys, time
+import hashlib, json, subprocess, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -29,10 +29,13 @@ MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
-STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
+MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
+PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
+BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
+STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג", "waiting": "מחכה לך"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
-CMDS = ("mode", "freeze", "unfreeze", "undo")
+CMDS = ("mode", "freeze", "unfreeze", "undo", "approve")
 KEEP_DONE = 200
 MAX_AGE_S = 600               # a command older than this (the PC was off) does nothing: an old 'undo' could revert another merge
 
@@ -40,14 +43,64 @@ def log(m): CM.log("now: " + m)
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+_LOCK = globals().get("_LOCK") or threading.RLock()      # #5068: one lock for the state file; survives the per-pass module reload (as ghcache._TICK)
+MODEL_KEYS = ("model", "built")      # written by the model build (a thread, #5068): _save never overwrites a newer one with the copy it loaded earlier
 def _save(st):
     st["done"] = st.get("done", [])[-KEEP_DONE:]
     st["res"] = {k: v for k, v in (st.get("res") or {}).items() if k in st["done"]}
-    try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
-    except OSError: pass
+    with _LOCK:
+        cur = _load()
+        if cur.get("built", 0) > st.get("built", 0): st = {**st, **{k: cur[k] for k in MODEL_KEYS if k in cur}}
+        try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+
+BUILD_RETRY_S = 300      # #5068: no model yet / the last build failed: try again after this, not on every 20 s tick
+_BUILDING = threading.Lock()      # #5068: one build at a time: a build that hangs past BUILD_RETRY_S is not joined by a second one
+def build_model(now, model_fn=None):
+    """#5068: the old dashboard model (only for the journal's forecast), built by dashboard.gather = ~25-35 gh calls, 58 s median, up to 120+ s: it ran INSIDE the 20 s console views step
+    (915 runs with gh calls: median 58 s, 173 of 174 abandoned steps; 3513 runs without: median 8 s). Now it runs in its own thread; the step only starts it. Never raises."""
+    if not _BUILDING.acquire(blocking=False): return
+    try:
+        import dashboard
+        m = (model_fn or dashboard.gather)()
+        with _LOCK:
+            st = _load(); st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}; st["built"] = now      # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast
+            try: STATE.write_text(json.dumps(st), encoding="utf-8")
+            except OSError: pass
+    except BaseException as e:                                # gather() exits on a gh error: keep the last model, try again after BUILD_RETRY_S (#3397: only the journal's forecast needs it)
+        log(f"model not built: {type(e).__name__}: {e}")
+    finally: _BUILDING.release()
+
+def build_due(st, now):
+    """Pure (#5068): True when the model is to be built now: BUILD_EVERY_S after the last good build, BUILD_RETRY_S after the last try when there is none or it failed."""
+    last_try = st.get("tried", 0)
+    return now - last_try >= BUILD_RETRY_S and (now - st.get("built", 0) >= BUILD_EVERY_S or "model" not in st)
 
 # ---------- pure: the factory snapshot (board.build) -> the pushed json ----------
-def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
+def by_project_of(names, parts, b, cn):
+    """#3734 the numbers of each project, counted BEFORE any list is cut, so they add up to the numbers of 'all': working / can start / waits for you / blocked / parked
+    (work parts, `by_project`), open PRs, merged today and the inspector's open cards (`needs_you`, the tile's own source: the work part `waits_for_you` counts issues, the tile counts cards). An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
+    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm) for nm in names}
+    done, nq = b.get("done_by_project") or {}, b.get("owner_q_by_project") or {}
+    prs = b.get("prs")
+    out = {}
+    for nm in names:
+        pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
+        out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
+                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
+                   "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
+    return out
+
+def who_of(w):
+    """#5061 {provider, mode, model, effort} as providers.who gives it (the panel shows the same) -> the push's short keys {p, m, d, e}; None = nothing is known, nothing is shown."""
+    return {k: w[f] for k, f in (("p", "provider"), ("m", "mode"), ("d", "model"), ("e", "effort"))} if w else None
+
+def provider_rows(view):
+    """#5061 -> one row per enabled provider as providers.view() says it (the panel reads the same): name, mode (local / online), week % (None = unknown, never 0), state word."""
+    return [{"name": CS.cut(str(r["name"]), 20), "mode": CS.cut(str(r.get("mode") or ""), 20), "week": r.get("week") if isinstance(r.get("week"), (int, float)) and not isinstance(r.get("week"), bool) else None,
+             "state": CS.cut(str(r.get("state") or ""), 20)} for r in (view or {}).get("rows") or [] if isinstance(r, dict) and r.get("name")]
+
+def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, prov=None, rec=None):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
     b = b or {}
@@ -55,26 +108,44 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     cn = b.get("counts") or {}
     t = lambda x, n=100: CS.cut(scrub((x.get("title") if isinstance(x, dict) else x) or ""), n)
     n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
-    running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
+    running = [{"n": r["n"], "t": t(r), "step": CS.cut(("שלך · " if r.get("own") else "") + scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
-                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
-    blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
+                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
+                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-"} for x in (parts.get(part) or {}).get("items", [])]
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
+    names = [x["name"] for x in b.get("projects") or [] if isinstance(x, dict) and x.get("name")]      # #3734 the switcher's buttons: the registry's names (a private project's name comes from the data at run time, never from this repo)
+    by_project = by_project_of(names, parts, b, cn) if names else None
     num = lambda v: "?" if v is None else v
     tiles = [{"key": x["key"], "value": x["value"] if x["value"] is None or isinstance(x["value"], int) else CS.cut(scrub(str(x["value"])), 20), "why": CS.cut(scrub(x["why"]), 200),
               "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
     work = {"total": (b.get("work") or {}).get("total"), "parts": {k: {"n": v["n"], "reasons": [{"w": CS.cut(scrub(r["why"]), 90), "n": r["n"]} for r in v["reasons"][:MAX_REASONS]]} for k, v in parts.items()}} if parts else None
     ld = b.get("deploy")
-    s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
-         "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
+    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
+          for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
+    al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
+    prs = [{"n": x["n"], "t": t(x, 60), "w": CS.cut(scrub(STEP_HE.get(str(x.get("why")), str(x.get("why") or ""))), 20), "project": CS.cut(str(x.get("project") or ""), 60)}
+           for x in b.get("prs") or [] if isinstance(x, dict) and isinstance(x.get("n"), int)][:MAX_PRS] if isinstance(b.get("prs"), list) else None      # #3735 the open PRs of the snapshot, the panel's one-word why
+    op = b.get("open_prs")
+    ub = b.get("usage") if isinstance(b.get("usage"), dict) else None
+    usage = {"five_h": ub.get("five_h"), "week": ub.get("week"), "five_h_reset": CS.cut(str(ub.get("five_h_reset") or ""), 20) or None, "week_reset": CS.cut(str(ub.get("week_reset") or ""), 20) or None,
+             "age_min": ub.get("read_age_min")} if ub else None      # #3735 the panel's usage numbers, reset times and how old the reading is
+    pc = ((b.get("credit") or {}).get("pace")) if isinstance(b.get("credit"), dict) else None
+    credit = {k: (CS.cut(scrub(str(pc.get(k))), 20) if k in ("status", "ends") else pc.get(k)) for k in PACE_KEYS} if isinstance(pc, dict) and pc.get("status") else None      # #3735 the panel's credit pace (the owner's private page only)
+    topics = [{"title": CS.cut(scrub(str(x.get("title") or "")), 40), "status": CS.cut(scrub(str(x.get("status") or "")), 100), "tone": CS.cut(str(x.get("tone") or "plain"), 10), "stale": bool(x.get("stale")), "needs_owner": bool(x.get("needs_owner"))}
+              for x in b["topics"] if isinstance(x, dict)][:MAX_TOPICS] if isinstance(b.get("topics"), list) else None      # #3735 the owner's topic rows
+    s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
+         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ לנתיבים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
-         "tiles": tiles, "work": work,
-         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
-         "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
+         "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
+         "providers": provider_rows(prov) or None,      # #5061 one row per enabled provider (the panel's rows)
+         "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
+         "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None,
+         "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "usage": usage, "credit": credit, "topics": topics}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
-        for k in ("tasks", "blocked", "running"):
+        for k in ("tasks", "blocked", "running", "prs", "topics"):
             if s[k]: s[k] = s[k][:-1]; break
         else:
             if work and any(v["reasons"] for v in work["parts"].values()):
@@ -91,9 +162,7 @@ def stable(body):
 
 def board_build(now):
     """The ONE builder: board.build() (tools/herdr/factory-board), local files only, no gh, no model. The panel's writer (board_tick) uses the same function."""
-    d = str(R.ROOT / "tools" / "herdr" / "factory-board")
-    if d not in sys.path: sys.path.insert(0, d)
-    import board
+    board = CM.board()
     return board.build(R.RUNS, now, R.pid_alive)
 
 # ---------- local, cheap parts ----------
@@ -103,14 +172,6 @@ def mode_text(now):
     except (OSError, ValueError): return ""
     if not isinstance(ov, dict) or not ov.get("mode") or (ov.get("until") and ov["until"] < now): return ""
     try: return R.override_text(ov)
-    except Exception: return ""
-
-def dot_sync_text(now):
-    """#1982 the ONE console line of the factory-dot sync, from the bridge's saved state ('' when there is none or it cannot be read)."""
-    try:
-        st = json.loads((R.RUNS / "slack_state.json").read_text(encoding="utf-8"))
-        import dot_factory as DF
-        return DF.sync_line_of(st, now) if isinstance(st, dict) and st.get("dot_sync") else ""
     except Exception: return ""
 
 def mission_text():
@@ -172,6 +233,12 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: rows from the answer-key door (console) proved the owner; rows from the MCP answer_card (app): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
+        try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
+        except Exception: return False, "bad approve, nothing done"
+        import qwin
+        rc, msg = qwin.owner_answer(ch, str(a.get("ref") or ""), str(a.get("text") or "approve"), str(a.get("quote") or ""), verified=True)
+        return (rc == 0), msg[:300]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
         rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
@@ -197,6 +264,13 @@ def pull(c, st, now, http, ctl):
         if http("POST", base + "cmd-done", c["push_key"], {"id": cmd.get("id"), "ok": bool(ok), "result": res[:120]})[0] != 200: failed = True
     return failed
 
+def providers_now():
+    """#5061 -> (providers.view(), providers.who) for the payload; (None, None) when the router cannot be read (the rows are then left out, never invented). Never raises."""
+    try:
+        import providers; return providers.view(), providers.who
+    except Exception as e:
+        log(f"providers not read: {type(e).__name__}"); return None, None
+
 def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None, board_fn=None):
     """One watchdog pass. -> True when something failed. Never raises, never calls a model."""
     now = time.time() if now is None else now
@@ -206,17 +280,15 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
     try:
         SC.require()                                              # #876: no names list, nothing is sent
         st = _load(); ctl = ctl or Ctl(); failed = False
-        if now - st.get("built", 0) >= BUILD_EVERY_S or "model" not in st:
-            try:
-                import dashboard
-                m = (model_fn or dashboard.gather)()
-                st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}; st["built"] = now   # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast
-            except BaseException as e:                            # gather() exits on a gh error: keep the last model, try next tick (only the journal's forecast needs it, #3397)
-                log(f"model not built: {type(e).__name__}: {e}")
+        if build_due(st, now):
+            st["tried"] = now
+            if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
+            else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
         b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
         if repo is None:
             import ghcache; repo = ghcache.REPO
-        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
+        pv, rec = providers_now()
+        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True, prov=pv, rec=rec)
         digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
         since = now - st.get("pushed", 0)
         if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:

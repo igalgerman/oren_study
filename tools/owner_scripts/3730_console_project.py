@@ -118,8 +118,8 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     out("מה נשאר לעשות אצלך (כרטיס ברשימת המשימות נסגר לבד כשההתראות פועלות באתר החדש):")
     out("  1. בטלפון: לפתוח את %s, להוסיף למסך הבית וללחוץ על כפתור ההתראות (ההתראות הישנות לא עוברות לאתר החדש)." % url)
     out("  2. בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת %s/mcp." % url)
-    out("  עד אז תשובות שניתנו באתר הישן עדיין מגיעות (המערכת קוראת גם אותו), אבל שאלות חדשות והתראות מופיעות רק באתר החדש.")
-    out("Check later: %s  (the new address answers /api/console/now with fresh data, the old one still answers)." % _py.cmd("tools/runner/console_copy.py --live"))
+    out("  הכתובת הישנה מפנה לחדשה (עמוד) או עונה 410 (כל השאר); שאלות חדשות והתראות מופיעות רק באתר החדש.")
+    out("Check later: %s  (the new address answers /api/console/now with fresh data, the old one answers 410)." % _py.cmd("tools/runner/console_copy.py --live"))
     out("Done. Undo: " + _py.cmd(ME + " --undo") + " (puts the old console.json back).")
     return 0 if not rc else 2
 
@@ -142,4 +142,6 @@ def parse(argv):
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
     a = parse(sys.argv[1:]); sys.exit(main(check=a.check, undo=a.undo))

@@ -100,3 +100,9 @@ assert S.finish_numbers(_ev, NOW2, _prs, {})["started"] == 3                    
 _m = _D.model([], _prs, _ev, NOW2, owner_state=_st)["truth"]
 assert (_m["finished"], _m["started"], _m["waiting_owner"]) == (_fn["finished"], _fn["started"], _fn["waiting_owner"]), _m   # dashboard = alarm
 print("test_stats #2829 ok")
+# #3451: a PR whose head got 'not now' is not "waiting for the owner" (owner_wait_prs, waiting_owner), and not a miss either (out of started)
+_stD = {"5": {"declined": "abc"}}
+assert _W.owner_wait_prs(_prs, _stD) == set() and S.declined_prs(_prs, _stD) == {5} and S.declined_prs(_prs, {"5": {"declined": "old"}}) == set()
+_fD = S.finish_numbers(_ev, NOW2, _prs, _stD)
+assert (_fD["finished"], _fD["started"], _fD["waiting_owner"]) == (2, 2, 0), _fD      # 300 is held by his 'not now': out of started, not in waiting_owner
+print("test_stats #3451 ok")

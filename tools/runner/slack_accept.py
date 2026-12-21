@@ -12,7 +12,7 @@ REAL_RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # #1963 t
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-accept-"))      # the fake run never touches the real .runs
 sys.path.insert(0, str(HERE))
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper (no console window)
-import slack_bridge as B, slack_e2e as E
+import slack_bridge as B, slack_fakes as E
 
 ROY, DOT_CH, OWNER, CMAIN = E.ROY, E.DOT_CH, E.OWNER, "CMAIN"
 DOT = ROY      # the live setup (#1873, #1899): the dot is ONE account, dot_id = roy_id (the e2e fixture uses two ids)
@@ -97,7 +97,7 @@ def s4():
     import dot_request as DR      # the console route (#1961): one owner-question card + the same text to Slack
     cards = []; q = "The dot asks: is the weekly report on track? Recommended: ok."
     assert DR.request("acc-4", "A", q, post=lambda k, t, **kw: cards.append((k, t)), seen={}, queue=lambda i: br.outbox({**i, "by": "inspector"})) == "ok"
-    assert cards == [("dot-acc-4", q)] and (DOT_CH, q, None) in slack.posts, f"one console card and the same text in Slack (cards {cards}, posts {slack.posts})"
+    assert cards == [("dot-acc-4", q)] and (DOT_CH, q, None) not in slack.posts, f"#4467 one console card and NO copy in Slack (cards {cards}, posts {slack.posts})"
     E.drive(br, clk, [], [(1, E.ROYEV("acc-4", "owner answered ok to: is the weekly report on track?", "41.1"))], seconds=10)      # the dot relays it
     relay = to(hc, "inspector", "id acc-4"); assert len(relay) == 1 and "owner answered ok" in relay[0], f"the dot's relay reaches the inspector once (got {relay})"
     assert br.outbox({"op": "answer", "id": "acc-4", "verdict": "ok", "by": "inspector"}) == "answered" and (DOT_CH, "FACTORY OK acc-4", "41.1") in slack.posts, "the inspector acks the relay in its thread"

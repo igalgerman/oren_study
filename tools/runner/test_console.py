@@ -82,7 +82,7 @@ tick(NOW + 700); assert len([1 for p, _, _ in d.calls if p == "projects"]) == 2
 d, h, g, al, tick = world(); d.add(1, text="לתקן את Zzkidname\n\x1b[2Jשורה שנייה")
 assert tick() is False
 (who, line), = h.sent
-assert who == "inbox" and line.startswith("משימה מהקונסולה [console:1]: לתקן את the kid"), line
+assert who == "inbox" and line.removeprefix("[owner>" + who + "] ").startswith("משימה מהקונסולה [console:1]: לתקן את the kid"), line
 assert "/task" in line and "<!-- console-msg:1 -->" in line and "o/infra" in line and "Zzkidname" not in line and "\n" not in line and "\x1b" not in line, line
 assert d.rows[1]["status"] == "sent" and d.rows[1]["sent_at"]
 tick(NOW + 60); assert len(h.sent) == 1, "sent twice"
@@ -132,7 +132,7 @@ d, h, g, al, tick = world(); d.add(11, project="noinbox", repo="o/three", text="
 assert tick() is True and d.rows[11]["status"] == "queued"           # the label is made, the next tick files
 assert tick(NOW + 60) is False and not h.sent
 cr = g.of("create")[-1]; body = cr[cr.index("--body") + 1]
-assert cr[cr.index("--repo") + 1] == "o/three" and cr[cr.index("--label") + 1] == "needs-triage" and "<!-- console-msg:11 -->" in body, cr
+assert cr[cr.index("--repo") + 1] == "o/three" and cr[cr.index("--label") + 1] == "needs-triage,creator:owner" and "<!-- console-msg:11 -->" in body, cr
 assert "Zzkidname" not in " ".join(cr) and all(c[c.index("--repo") + 1] == "o/three" for c in g.calls), g.calls
 assert d.rows[11]["status"] == "sent" and d.rows[11]["issue"] == 101
 # a create that timed out but did create is never repeated
@@ -148,7 +148,7 @@ def spy(*a, **k): touched.append(a)
 QW.answer, QW.chat_answer, QW._app_post = spy, spy, spy
 d, h, g, al, tick = world(); d.add(13, kind="inspector", text=HOSTILE, project="two", repo="o/two"); tick()
 (who, line), = h.sent
-assert who == "inspector" and line.startswith("הודעה מהקונסולה, לא תשובה לשאלה") and "two" in line.split("[console:13]")[0], line
+assert who == "inspector" and line.removeprefix("[owner>" + who + "] ").startswith("הודעה מהקונסולה, לא תשובה לשאלה") and "two" in line.split("[console:13]")[0], line
 assert "C:/m/tools/runner/console.py reply 13" in line and "<!--" not in line and "\n" not in line, line
 assert not touched and not g.calls and OQ.record_answer(line) is None and OQ.chat_record(line) is None
 tick(NOW + 3600); assert len(h.sent) == 1 and not al and not touched and not g.calls

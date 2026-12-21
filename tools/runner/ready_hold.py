@@ -2,12 +2,14 @@
 A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual / later / open 'Blocked by') is
   owner   - held by the owner: its own Tier R label (no-automerge / owner-merge) or an open PR of it with one, or the runner's merge_ok_hold file for it (#2730, no label needed) (waits for the owner's merge-OK),
   core    - a core issue while the core limit is full (max_core, core_held),
+  pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
+import no_lane as NL
 import re
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
-NAMES = {"owner": "owner merge-OK on an open PR", "core": "core limit full", "startable": "startable work (governor / pass)"}
+NAMES = {"factory": "factory start cap (config factory_max_pct)", "owner": "owner merge-OK on an open PR", "core": "core limit full", "day": "day limit (the daily budget stops starts)", "startable": "startable work (governor / pass)"}
 
 def _names(x): return [l.get("name") if isinstance(l, dict) else l for l in x.get("labels") or []]
 
@@ -21,21 +23,112 @@ def owner_held(prs):
         out |= {int(n) for n in FIXES.findall(p.get("body") or "")}
     return out
 
+def open_pr_issues(prs):
+    """#4408: issue numbers with an open PR (head lane/<n> or a Fixes line)."""
+    out = set()
+    for p in prs or []:
+        if p.get("state", "OPEN") != "OPEN": continue
+        m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
+        out |= {int(m[1])} if m else set()
+        out |= {int(n) for n in FIXES.findall(p.get("body") or "")}
+    return out
+
+def _hold_file(R, n):
+    """#4408: the runner's merge_ok_hold record of issue n as a dict ({} = the file exists but is unreadable), None = no hold file."""
+    if not hasattr(R, "_resume_file"): return None
+    f = R._resume_file(n, "merge_ok_hold")
+    if not f.exists(): return None
+    try:
+        import json; d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def cached_lookup(prs, R):
+    """#4707: runner.resume_lookup's answer built from the gh cache's PR list (no gh read): n -> pr_resume_info of n's open PR, None when n has no open PR,
+    the PR is a draft (resume_info: a draft resumes at the worker) or its cached comments are cut (unknown: the issue keeps its old reading)."""
+    by_n = {}
+    for p in prs or []:
+        if p.get("state", "OPEN") != "OPEN": continue
+        for n in open_pr_issues([p]): by_n.setdefault(n, p)
+    def f(n):
+        p = by_n.get(n)
+        if not p or p.get("isDraft") or p.get("comments_cut") or p.get("_nocomments"): return None
+        return R.pr_resume_info(p)
+    return f
+
+def _pr_wait_fn(prs, R):
+    """#4707: n -> True when runner.pr_waits would refuse n (an open PR with no resume step), from the cache. Same rule, same function as the pass."""
+    if prs is None or not (hasattr(R, "pr_waits") and hasattr(R, "pr_resume_info")): return lambda n: False
+    look = cached_lookup(prs, R)
+    def f(n):
+        try: return bool(R.pr_waits(n, lookup=look))
+        except Exception: return False
+    return f
+
 def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
-    """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}."""
+    """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}.
+    #4408: only the owner really holds an issue in "owner". Extra keys, present only when used: "approver" (the hold is the Opus approver's, model: true: no owner card by design),
+    "refused" (the owner answered 'not now' on the head's card: nothing to ask). An owner LABEL on an issue with no open PR holds nothing (prs None = unknown: the label counts as before)."""
     R = runner or __import__("runner")
     held = owner_held(prs)
-    waits = waits or (lambda n: hasattr(R, "_resume_file") and R._resume_file(n, "merge_ok_hold").exists())      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
+    with_pr = None if prs is None else open_pr_issues(prs)
+    custom = waits is not None
+    waits = waits or (lambda n: _hold_file(R, n) is not None)      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
+    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R)
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
-        elif i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
+        elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
+        elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
+        elif waits(i["number"]) or i["number"] in held or (OWNER_LABELS & set(i["labels"]) and (with_pr is None or i["number"] in with_pr)):
+            h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
+            out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
+        elif pr_wait(i["number"]): out.setdefault("pr_wait", []).append(i["number"])      # #4707: its open PR has no resume step: pr_waits refuses it, so not startable
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
         else: out["startable"].append(i["number"])
+    out.setdefault("owner", [])
+    return _factory(out, issues, R)
+
+def _parked_fn(R):
+    """#3626: n -> True when issue n reached the model-start cap (or was parked by it): the runner refuses its next start, so it is not startable work."""
+    S = getattr(R, "starts", None)
+    def f(n):
+        try: lim = S.limit(); return bool(S.hit(n) or (lim > 0 and S.count(n) >= lim))
+        except Exception: return False
+    return f if S is not None else (lambda n: False)
+
+def _same_file_fn(issues):
+    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs)."""
+    import doublework
+    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    return (lambda i: bool(others and doublework.overlap_why(i["number"], i.get("body") or "", others)))
+
+def _factory(out, issues, R):
+    """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
+    if not (hasattr(R, "factory_over") and hasattr(R, "side_counts") and R.FACTORY_MAX < 100): return out
+    try: n = dict(R.side_counts(R.stats.read_events(R.RUNS / "stats.jsonl")))
+    except Exception: return out
+    lab = {i["number"]: i["labels"] for i in issues}
+    keep, held = [], []
+    for k in out["startable"]:
+        L = lab.get(k, [])
+        if R.exempt_labels(L): keep.append(k); continue
+        side = R.side_of(L)
+        if side == "infra" and R.factory_over(n): held.append(k); continue
+        n[side] += 1; keep.append(k)
+    if held and not any(R.side_of(lab.get(k, [])) != "infra" for k in keep):      # #4458: no game issue startable: the cap holds nothing (select() starts them)
+        keep, held = keep + held, []
+    out["startable"] = keep
+    if held: out["factory"] = held      # only present when used
     return out
+
+def day_limit_held(gv, busy):
+    """#4429: True when the daily budget stops a start: the governor's day room is used up (auto.room <= 0) AND the floor of one worker is already running (busy >= 1).
+    A free floor lane (busy 0) can still start work: the floor wins over the budget, so that minute stays idle time."""
+    a = (gv or {}).get("auto") or {}
+    return bool(isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0 and (busy or 0) >= 1)
 
 def main_cause(counts):
     """The biggest bucket of {owner, core, startable} counts -> its plain name ('none' when all are 0)."""
@@ -44,7 +137,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "core") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -55,7 +148,7 @@ def blocked(issues, runner=None):
     out = {}
     for i in sorted(issues, key=lambda i: i["number"]):
         L = set(i["labels"])
-        if "ready-for-agent" not in L or {"in-progress", "blocked", "manual", "later"} & L: continue
+        if "ready-for-agent" not in L or ({"in-progress", "blocked", "later"} | NL.NO_LANE) & L: continue
         bl = [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]
         if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
     return out
@@ -73,12 +166,16 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
         if "ready-for-agent" not in L: continue
         if "in-progress" in L: out[n] = "running now (in-progress)"
         elif "blocked" in L: out[n] = "blocked label (a worker or reviewer parked it)"
-        elif "manual" in L: out[n] = "manual label (a human step, no worker)"
+        elif NL.is_owner_step(L): out[n] = "manual label (a step only the owner can do: it has an owner card)"
+        elif NL.is_hand_work(L): out[n] = "hand label (an agent outside the lanes works on it)"
         elif "later" in L: out[n] = "later label (waits for a live check)"
         elif [b for b in R.blockers(i.get("body")) if b in pend and b != n]:
             out[n] = "waits for " + ", ".join(f"#{b}" for b in R.blockers(i.get("body")) if b in pend and b != n) + " (Blocked by, still open)"
         elif n in sp.get("guard", []): out[n] = "the start guard refused it a moment ago"
         elif n in sp["owner"]: out[n] = "held by the owner (Tier R label or PR waiting for the merge-OK)" + (" [open PR]" if n in held else "")
+        elif n in sp.get("approver", []): out[n] = "held by the Opus approver (no owner card needed)"
+        elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
+        elif n in sp.get("pr_wait", []): out[n] = "its open PR waits (no resume step: an owner question on the PR)"
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out

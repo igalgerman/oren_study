@@ -26,7 +26,7 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    if(!t){await click('#sTal .lnpaper .btnrow .bigbtn');await sleep(200);await click('.lnchk .btnrow .bigbtn');}await sleep(300);};
  const SCI=async()=>{await p.evaluate(()=>window.EXPLORE2.step());await sleep(1300);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2simbtn');if(b)b.click();});await sleep(3200);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2next');if(b)b.click();});await sleep(300);for(let k=0;k<12&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.offsetParent&&!x.disabled);if(b)b.click();});await sleep(200);}};
 /* activities that are not questions (stories, free play, canvas, pet, breathing...) or that have their own suite */
- const EVSKIP=new Set(['art-draw','art-gal','mind-breath','mind-feel','mind-jar','mind-sounds','mind-scan','story-new','mus-piano','type-lessons','type-rain','code-maze']);
+ const EVSKIP=new Set(['art-draw','art-gal','mind-breath','mind-feel','mind-jar','mind-sounds','mind-scan','story-new','mus-piano','type-lessons','type-rain','type-workshop','code-maze']);
 const S={
   'read-rc':THK,'think-pat':THK,'think-ana':THK,'think-ser':THK,'think-rel':THK,'think-mat':THK,'think-sen':THK,
   'ln-math':LNM,'ln-paper':LNP,
@@ -74,6 +74,7 @@ const S={
   'read-build':async()=>{for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .chs .chb')].filter(x=>!x.disabled);if(b.length)b[Math.floor(Math.random()*b.length)].click();});await sleep(60);}},
   'type-lessons':async()=>{await click('#sTal .lvgo');await sleep(200);const inv=await p.evaluate(()=>{const C=window.TAL.TYPE.CODE;const o={Enter:'Enter',Backspace:'Backspace'};for(const k in C)o[C[k]]=k;return o;});
     for(let k=0;k<400&&!(await ovOpen());k++){const ch=await p.evaluate(()=>window.__type?window.__type.cur:null);if(ch==null){await sleep(100);continue;}const code=ch===' '?'Space':inv[ch];if(!code){console.log('no code for',JSON.stringify(ch));break;}await p.keyboard.press(code);await sleep(20);}},
+  'type-workshop':async()=>{await sleep(300);for(let k=0;k<30&&!(await ovOpen());k++){const ch=await p.evaluate(()=>window.__shop?window.__shop.cur:null);if(ch==null){await sleep(100);continue;}await p.evaluate(c=>document.dispatchEvent(new KeyboardEvent('keydown',{key:c,code:c.length>1||c===' '?({' ':'Space',Enter:'Enter',Backspace:'Backspace'})[c]:'',bubbles:true,cancelable:true})),ch);await sleep(60);}},
   'type-rain':async()=>{await sleep(500);await p.evaluate(()=>{window.__rain.blocks.slice().forEach(o=>window.__rain.hit(o.ch));window.__rain.finish();});await sleep(500);},
   'mus-rhythm':async()=>{for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}},
   'mus-piano':async()=>{await click('#sTal .pmode:nth-child(2)');await sleep(200);for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const P=window.__piano;if(P.song&&P.pos<P.song[1].length)P.press(P.song[1][P.pos]);});await sleep(40);}},
@@ -86,7 +87,7 @@ const S={
   'art-cbn':async()=>{await p.evaluate(()=>window.__cbn.solve());await sleep(500);},
   'art-mix':async()=>{await p.evaluate(()=>{const b=document.querySelectorAll('#sTal .mixb');b[0].click();b[1].click();});await click('#sTal .btnrow .bigbtn');await quizLoop();},
   'art-sym':async()=>{for(let k=0;k<5;k++){await p.evaluate(()=>window.__sym.solve());await sleep(300);}},
-  'mind-breath':async()=>{await p.evaluate(()=>window.__breath.finish());await click('#sTal .face');},
+  'mind-breath':async()=>{await p.evaluate(()=>window.__breath.finish());const say=await p.evaluate(()=>window.OREN.sayNow);if(!say.includes('אֵיךְ אַתָּה מַרְגִּישׁ'))return 'BAD done say '+say;/* #3938 */await click('#sTal .face');},
   'mind-feel':async()=>{await click('#sTal .face');await sleep(100);},
   'mind-jar':async()=>{await p.evaluate(()=>{const b=document.querySelectorAll('#sTal .thb');[0,3,5].forEach(i=>b[i].click());});await click('#sTal .btnrow .bigbtn');},
   'mind-sounds':async()=>{   // #1582: 60 s timer, 4 choices (no night in the field), done flow after the minute
@@ -94,7 +95,7 @@ const S={
     if(pre.n.length!==4||pre.n.some(x=>x.includes('בַּשָּׂדֶה'))||pre.sec!==60||!pre.txt.endsWith('1:00'))return 'BAD '+JSON.stringify(pre);
     await click('#sTal .ambb');await sleep(300);await click('#sTal .ambb:nth-child(2)');await sleep(300);
     await p.evaluate(()=>window.__sounds.finish());await sleep(200);
-    return await p.evaluate(()=>document.querySelectorAll('#sTal .face').length===4&&!document.querySelector('#sTal .ambb')?'skip':'NO DONE FLOW');},
+    return await p.evaluate(()=>document.querySelectorAll('#sTal .face').length===4&&!document.querySelector('#sTal .ambb')&&window.OREN.sayNow.includes('אֵיךְ אַתָּה מַרְגִּישׁ')?'skip':'NO DONE FLOW');},   // #3938 the spoken line is the done line, not 'pick a sound'
   'mind-scan':async()=>{for(let k=0;k<9&&!(await ovOpen());k++){await click('#sTal .btnrow .bigbtn');await sleep(50);}},
   'code-maze':async()=>{let ok=0;for(let i=0;i<15;i++){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['code-maze'].run(()=>{});});await sleep(100);await p.locator('#sTal .lvgo').click();await sleep(100);
       const L=await p.evaluate(()=>({n:window.__code.L.n,opt:window.__code.L.opt,len:window.__code.L.len,rep:window.__code.L.rep}));await p.evaluate(()=>window.__code.solve());for(let k=0;k<150&&!(await ovOpen());k++)await sleep(50);if(await ovOpen())ok++;console.log('  code lvl',i+1,JSON.stringify(L));}

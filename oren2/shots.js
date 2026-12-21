@@ -9,7 +9,7 @@
    (oldest dropped). The server keeps at most 30 per session and 100 per day (oldest dropped) for 14 days. */
 (()=>{const W=window,O=W.OREN;if(!O||!O.track)return;
 const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
-const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,skip:{},pend:0};
+const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,idleQ:null,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
 /* the privacy rule: a kid screen, no parent anything, no typed text on screen */
@@ -54,11 +54,16 @@ function shoot(e,wait,again){if(S.n+S.pend>=S.cap)return no('cap');if(document.v
     if(dl&&dl.didTimeout)return late();if(busy())return late();
     calm().then(c=>{if(!c){S.lastLong=performance.now();return late();}if(document.visibilityState==='hidden')return end(no('hidden'));if(!allowed())return end(no('priv'));
     grab().then(d=>{end();S.n++;S.q.push({i:e.i,d});if(S.q.length>S.max)S.q.splice(0,S.q.length-S.max);S.lastT=Date.now();},why=>{end();no(String(why));});});}),wait||0);return true;}
+/* #4063 "idle" = a quiet stretch with no tap, key or touch on the open question: every input restarts the wait, leaving the screen cancels it */
+const IDLE_MS=()=>W.__idleMs||30000;
+function armIdle(q){clearTimeout(S.idleT);S.idleQ=q;S.idleT=setTimeout(()=>{if(S.idleQ!==q)return;S.idleQ=null;if(document.visibilityState==='visible'&&O.evSnap().q===q)O.track('idle',{ms:30000,q});},IDLE_MS());}
+for(const ev of ['pointerdown','keydown','touchstart'])document.addEventListener(ev,()=>{if(S.idleQ!=null)armIdle(S.idleQ);},true);
 /* the six moments, from the event stream */
 function onEvent(e){const k=e.k;
   if(k==='mis'){S.wrong=0;shoot(e,1500);}
-  else if(k==='q'){clearTimeout(S.idleT);const q=e.q;S.idleT=setTimeout(()=>{if(document.visibilityState==='visible'&&O.evSnap().q===q)O.track('idle',{ms:30000,q});},W.__idleMs||30000);}
-  else if(k==='ans'){clearTimeout(S.idleT);if(e.ok)S.wrong=0;else if(++S.wrong>=2){S.wrong=0;shoot(e,300);}}
+  else if(k==='q'){armIdle(e.q);}
+  else if(k==='scr'||k==='mis'){clearTimeout(S.idleT);S.idleQ=null;}/* #4063 leaving the question screen cancels the idle timer */
+  else if(k==='ans'){clearTimeout(S.idleT);S.idleQ=null;if(e.ok)S.wrong=0;else if(++S.wrong>=2){S.wrong=0;shoot(e,300);}}
   else if(k==='help'||k==='pop'||k==='err'||k==='idle')shoot(e,k==='err'?0:400);}
 W.SHOTS={on:e=>{try{onEvent(e);}catch(x){}},
   /* the batch takes the waiting shots (up to `room` characters); a failed send gives them back */

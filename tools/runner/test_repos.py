@@ -22,15 +22,21 @@ class Fake:
             if needle in self.calls[-1]: return 0, json.dumps(out)
         return 0, "[]"
 
-CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
-                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json"}   # by PATH, not by bare name (a same-named file elsewhere is still checked)
+CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
+                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json",
+                      "tools/runner/owner_todo.py"}   # #4562: the default Pages project of the `pages-secret` check is the console's own   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
     names = {I, G, repos.DATA, I.split("/")[1], G.split("/")[1], repos.DATA.split("/")[1], "sw-factory", "learn-quest", "family-vault"}
     bad = []
     roots = [ROOT / "tools", ROOT / ".github"]
+    def scanned(root):     # #3666 only the files git tracks: a file another test writes into the tree meanwhile (tests run 4 at a time) or a local, ignored file (config.local.toml) made this check fail once
+        try:
+            out = subprocess.run(["git", "ls-files", "-z", "--", str(root)], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+            return [ROOT / x for x in out if x] or sorted(root.rglob("*"))
+        except Exception: return sorted(root.rglob("*"))
     for root in roots:
-        for f in root.rglob("*"):
+        for f in scanned(root):
             if not f.is_file() or ".runs" in f.parts or "node_modules" in f.parts or f.suffix in (".png", ".pyc", ".ico", ".jpg"): continue
             if "split" in f.relative_to(ROOT).parts or f.name in ("move_to_data.py", "owner_todo_seed.json"): continue     # the repo-split and data-move tools (and the owner to-do steps that run them) name the repos on purpose
             if f.relative_to(ROOT).as_posix() in CONSOLE_SITE_FILES: continue     # #3730: "sw-factory" is also the NAME of the console's own Cloudflare Pages project and D1 database (not a repo): these files name it on purpose
@@ -121,11 +127,11 @@ gh_calls = []
 def fake_gh(cmd):
     gh_calls.append(cmd)
     if cmd[:3] == ["gh", "api", "rate_limit"]: return 0, json.dumps({"resources": {"graphql": {"remaining": 4000, "limit": 5000}, "core": {"remaining": 4000, "limit": 5000}}})
-    return 0, json.dumps({"data": {"repository": INFRA_DATA, "game": GAME_DATA}})
+    return 0, json.dumps({"data": {"repository": INFRA_DATA, "game": GAME_DATA}})   # #3834: the same answer serves both calls (infra reads repository, game reads game)
 NOW = time.time()
 c = GC.refresh(fake_gh, now=NOW)
-assert sum(1 for x in gh_calls if "graphql" in x) == 1, "the second repo adds no second read per minute"
-q = " ".join(next(x for x in gh_calls if "graphql" in x)); assert f"go={G.split('/')[0]}" in q and f"gr={G.split('/')[1]}" in q and "hg=true" in q
+assert sum(1 for x in gh_calls if "graphql" in x) == 2, "#3834: the game repo has its own second query (one read of each part per minute)"
+q = " ".join(x for c_ in gh_calls if "graphql" in c_ for x in c_); assert f"go={G.split('/')[0]}" in q and f"gr={G.split('/')[1]}" in q
 assert [p["number"] for p in c["game"]["prs"]] == [5, 2] and [p["number"] for p in c["prs"]] == [31] and "6" in c["game"]["lanes"]
 raw_calls = []
 def raw(): raw_calls.append(1); return 1, "raw"
@@ -155,7 +161,7 @@ assert GC.endpoint_of(["gh", "pr", "list", "--repo", G]).endswith("@game") and n
 GC.GAME = ""
 gh_calls.clear()
 c1 = GC.refresh(lambda cmd: (gh_calls.append(cmd), (0, json.dumps({"data": {"repository": INFRA_DATA}})) if "graphql" in cmd else (0, "{}"))[1], now=NOW + 100)
-assert "game" not in c1 and "hg=false" in " ".join(next(x for x in gh_calls if "graphql" in x))
+assert "game" not in c1 and sum("graphql" in x for x in gh_calls) == 1 and not any("game:repository" in " ".join(x) for x in gh_calls)   # #3834: no game query in one-repo mode
 GC.GAME = G
 print("ok #792 ghcache: one query, keys per repo, calls per repo")
 
@@ -210,6 +216,13 @@ assert RU.merged_proof(7) == f" PR: https://github.com/{G}/pull/5"
 RU.remote.pr_where = lambda n, run=None, state="open", repo=None: (5, "lane/7", I)
 assert RU.merged_proof(7) == ""                                              # INFRA PR: text as today
 RU.remote.pr_where = saved_pw
+# #4416: the fresh closed-state read goes to the INFRA issue repo, never the lane's GAME PR repo
+api, run0 = [], RU.run
+RU.run = lambda cmd, **k: (api.append(cmd), (0, "closed"))[1]
+repos.set_pr_repo(G)
+try: assert RU.issue_closed_live(7, False) is True
+finally: repos.set_pr_repo(None); RU.run = run0
+assert api and api[0][:3] == ["gh", "api", f"repos/{I}/issues/7"] and G not in " ".join(api[0]), api
 closed = []
 RU.gh = lambda *a, **k: (closed.append(a), (0, json.dumps({"labels": [{"name": "pack"}], "comments": [{"body": "LIVE: ok", "author": {"login": "igalgerman"}}]})) if a[:2] == ("issue", "view") else (0, ""))[1]
 assert RU.finish_issue(7, f"Merged to main. PR: https://github.com/{G}/pull/5") and any(a[:2] == ("issue", "close") and "pull/5" in a[-1] for a in closed), closed
@@ -289,37 +302,6 @@ T = 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" '; P = "--permission-mode bypassPermiss
 for model, eff, want in [(None, None, T + P + '--cloud "$1"'), ("sonnet", None, T + "--model sonnet " + P + '--cloud "$1"'),
                          ("opus", "high", T + "--model opus --effort high " + P + '--cloud "$1"'), (None, "medium", T + "--effort medium " + P + '--cloud "$1"')]:
     assert r.start_command(model, eff) == want, (model, eff, r.start_command(model, eff))
-import backfill_route as BF
-# ---- #1375: the backfill decides a route for every open issue (core -> game; pack/other by the files the text names) and lists the rest
-iss = lambda n, labels, body="", title="": {"number": n, "labels": labels, "title": title, "body": body}
-assert BF.plan([iss(1, ["core"]), iss(2, ["pack"], "edit `oren2/talents.js`"), iss(3, ["game"]), iss(4, ["infra", "core"]),
-                iss(5, ["pack"], "fix tools/runner/stats.py and docs/FLOW.md"), iss(6, ["pack"], "change oren2/arcade.js", "also tools/runner/x.py")]) == [(1, "game"), (2, "game"), (5, "infra")]
-assert BF.undecided([iss(2, ["pack"], "edit oren2/talents.js"), iss(7, ["pack"], "no files named"), iss(6, ["pack"], "oren2/a.js and tools/b.py"), iss(3, ["game"])]) == [7, 6], "mixed or no paths = cannot decide"
-# A pack issue about game files routes to GAME after the switch (the label the backfill gives is the one route() reads)
-_lab = dict(BF.plan([iss(2, ["pack"], "edit oren2/talents.js")]))[2]
-repos.ROUTE_GAME = True
-assert repos.route(["pack", _lab]) == G and repos.route(["pack", dict(BF.plan([iss(5, ["pack"], "tools/runner/stats.py")]))[5]]) == I
-# applying creates the two labels first, then labels the decided issues; the dry run changes nothing
-_sh = []
-_fake = lambda cmd, **k: (_sh.append(" ".join(map(str, cmd))), (0, json.dumps([{"number": 2, "title": "", "body": "oren2/x.js", "labels": [{"name": "pack"}]}, {"number": 9, "title": "", "body": "", "labels": [{"name": "pack"}]}])))[1]
-_s0 = BF.r.sh; BF.r.sh = _fake
-import io, contextlib
-_o = io.StringIO()
-with contextlib.redirect_stdout(_o): BF.main([])
-assert not any("label create" in c or "--add-label" in c for c in _sh), _sh
-assert "#2 -> game" in _o.getvalue() and "#9" in _o.getvalue() and "cannot decide" in _o.getvalue(), _o.getvalue()
-_sh.clear()
-with contextlib.redirect_stdout(io.StringIO()): BF.main(["--apply"])
-assert any("label create game" in c for c in _sh) and any("label create infra" in c for c in _sh), _sh
-assert any("issue edit 2" in c and "--add-label game" in c for c in _sh) and not any("issue edit 9" in c for c in _sh), _sh
-BF.r.sh = _s0
-# the script imports on its own in a fresh process (no other module put tools/ on sys.path first)
-_imp = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'tools/runner'); import backfill_route"], cwd=ROOT, capture_output=True, text=True)
-assert _imp.returncode == 0, _imp.stderr
-# a dotted folder (.github/) is kept: only a leading ./ is removed
-assert BF.decide(iss(8, ["pack"], "edit .github/workflows/x.yml"), (["oren2/"], [".github/"])) == "infra"
-assert BF.decide(iss(8, ["pack"], "edit ./oren2/x.js"), (["oren2/"], [".github/"])) == "game"
-print("ok #1375 backfill routes every issue or lists it; pack+game files -> GAME")
 # ---- #1122: until the cutover switch (route_to_game, default off) every issue, core too, starts in INFRA
 repos.ROUTE_GAME = False
 for labels in ([], ["pack"], ["core"], ["game"], ["core", "infra"], ["pack", "game"]): assert repos.route(labels) == I, labels

@@ -4,6 +4,7 @@
    Never an issue labelled owner-order / owner-decision / ready-for-human / in-progress / core / game (a game issue closes with its LIVE line, #1343).
 3. ready work below what the lanes can use in 24 h -> ONE message to the orchestrator (file tasks from the open audits).
 4. ONE summary line in the watchdog log. No run for 26 h -> ONE alarm. State keys live in nightly.state.json (upkeep_*)."""
+import no_lane as NL
 import calendar, json, re, time
 import nightly as N
 
@@ -41,12 +42,13 @@ def duplicates(issues):
     seen, out = {}, []
     for i in sorted(issues, key=lambda i: _ts(i.get("createdAt"))):
         k = " ".join(str(i.get("title", "")).lower().split())
+        if k.startswith("polish backlog (") : continue  # #4394: rolling lists share one title by design
         if k in seen and not _labels(i) & PROTECTED: out.append((i["number"], seen[k]))
         else: seen.setdefault(k, i["number"])
     return sorted(out)
 
 def ready_count(issues):
-    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & {"blocked", "in-progress", "manual"})
+    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"blocked", "in-progress"} | NL.NO_LANE))
 
 def shortage(ready, lanes):
     need = lanes * PER_LANE
@@ -75,7 +77,7 @@ def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
             st["upkeep_alarm"] = st["upkeep_at"]; N.save_state(st)
             alarm("BACKLOG-UPKEEP-IDLE", "backlog-upkeep", f"BACKLOG UPKEEP: no run for {IDLE_H} h (watchdog.log has the reason). The orchestrator checks it. No owner step.")
         if not due(now, st, hour): return None
-        issues = _json("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,createdAt,body")
+        issues = _json("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels,createdAt,body")
         prs = _json("pr", "list", "--state", "merged", "--limit", "100", "--json", "number,mergedAt,body")
         if issues is None or prs is None: return None          # GitHub unreadable: next tick
         tri = triage_list(issues, now)

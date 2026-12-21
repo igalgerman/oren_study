@@ -8,19 +8,26 @@ from collections import namedtuple
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import hygiene_flags as HF      # #4343 part 1B: flag `main-red` ("off" = today's behaviour)
+import still_true as ST
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 MIN_S = 30 * 60
 MIN_GAP_S = 120
 TITLE = "Main red for 30+ minutes"
 LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
-IO = namedtuple("IO", "read find_open file close log comment reopen", defaults=(None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak
+IO = namedtuple("IO", "read find_open file close log comment reopen rerun", defaults=(None, None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak; rerun(runs) -> bool: #4343 row 7, one re-run of the failed checks before filing (None = file at once, as before)
 RED_CONCLUSIONS = ("failure", "timed_out")
+NON_GATE = ("pregen",)     # #4723: post-deploy jobs (voice pre-generation runs for hours): not CI gates, so they never keep main 'pending' or mark it red
+
+def is_gate(r):
+    return not any(w in str(r.get("name") or "").lower() for w in NON_GATE)
 
 def classify(d):
     """Pure. d = {"sha", "runs": [check runs]} or None -> (kind, failing names, link): 'red' (a failure; link = the first failing run), 'green' (all done; link = the last run),
     'pending' (nothing failed but something still runs, or no runs yet) or 'unreadable' (None)."""
     if not d: return "unreadable", [], ""
-    runs = d.get("runs") or []
+    runs = [r for r in d.get("runs") or [] if is_gate(r)]
     bad = [r for r in runs if r.get("conclusion") in RED_CONCLUSIONS]
     if bad:
         names = list(dict.fromkeys(r.get("name") or "?" for r in bad))
@@ -44,7 +51,7 @@ def issue_number(out):
 def file_cmd(title, body, labels, python=None, root=None):
     """The ONE way issues are filed (#956): tools/file.py. The repo comes from projects.toml."""
     root = Path(root or HERE.parent.parent)
-    return [python or sys.executable, str(root / "tools" / "file.py"), "issue", "--title", title, "--body", body, *[x for l in labels for x in ("--label", l)]]
+    return [python or sys.executable, str(root / "tools" / "file.py"), "issue", "--title", title, "--body", body, "--creator", "main-red", *[x for l in labels for x in ("--label", l)]]
 
 def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -77,6 +84,12 @@ def tick(now, io, state_file, min_s=MIN_S):
     found = io.find_open()
     if found is None: return "unreadable"
     sha = (d.get("sha") or "")[:7]
+    if not found and not st.get("issue") and io.rerun and not st.get("rerun_at") and HF.on("main-red"):   # #4343 row 7: most reds clear by themselves: ONE re-run of the failed checks before the first issue of a streak
+        try: ok = bool(io.rerun([r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]))
+        except Exception: ok = False
+        if ok:
+            st["rerun_at"] = now; _save(state_file, st); io.log("main_red: re-ran the failed checks once before filing (#4343)"); return "rerun"   # still red at the next read: filed at once, top priority, as before
+    if not found and not ST.ready_after("main-red", {"kind": kind, "failed": sum(1 for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS)}, key="main-red"): return "waiting"   # #4343: the shared still-true check
     if not found and st.get("issue") and io.reopen and io.comment:       # #3227: the streak's issue was closed (its fix merged) but main is still red: the same issue again, never a second one
         n = st["issue"]
         if io.reopen(n) and io.comment(n, f"Main is still red (same streak), now at commit {sha}: {link}"):
@@ -139,7 +152,10 @@ def default_io(R, log):
     def reopen(n):
         rc, _ = gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/{n}", "-f", "state=open")
         return rc == 0
-    return IO(read=read, find_open=find_open, file=file, close=close, log=log, comment=comment, reopen=reopen)
+    def rerun(runs):
+        ids = list(dict.fromkeys(m[1] for r in runs for m in [re.search(r"/actions/runs/(\d+)", r.get("html_url") or "")] if m))
+        return bool(ids) and all(gh("api", "-X", "POST", f"repos/{R.REPO}/actions/runs/{i}/rerun-failed-jobs")[0] == 0 for i in ids)
+    return IO(read=read, find_open=find_open, file=file, close=close, log=log, comment=comment, reopen=reopen, rerun=rerun)
 
 def run(R, log, now=None, state_file=None, io=None):
     """Watchdog entry: one read per MIN_GAP_S. The gate time lives in the state file (`checked`), so the watchdog's reload of this module keeps it."""

@@ -1,4 +1,4 @@
-"""#1887 approval through the dot: ROY APPROVE + FACTORY CONFIRM (class A: merge-OK, T2), hard stops (class B) also need the owner's own 👍. Fakes only.
+"""#1887 approval through the dot: ROY APPROVE + FACTORY CONFIRM (class A: merge-OK, T2), hard stops (class B): #3553 (owner answer 12 Dec, #3553 re-spec) the plain dot yes counts only with the owner's console / chat-card yes (no 👍). Fakes only.
 Run: python3 tools/runner/test_dot_approve.py"""
 import os, sys, tempfile, json
 from pathlib import Path
@@ -6,6 +6,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B, tiers as TI, dot_approve as DA
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 OWNER, DOT, OTHER, DCH, ICH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1"
 now = [1000.0]
@@ -24,6 +25,7 @@ def msg(text, user=DOT, ch=DCH, ts="9.1", **kw):
     return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": user, "channel": ch, "text": text, "ts": ts, **kw}}}
 def react(user, ts, ch=ICH): return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "reaction_added", "user": user, "reaction": "+1", "item": {"type": "message", "channel": ch, "ts": ts}}}}
 def audit(H): return [json.loads(l) for l in (TI.home(H) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()] if (TI.home(H) / "audit" / "actions.jsonl").exists() else []
+def held(br): return [("inspector", t) for t in (br.noise.st.get("alarm_hold") or {}).get("items", [])]      # #5038 these alarms wait for the 3 h dot digest
 def counted(out): return [s for s in out.sent if "DOT APPROVAL COUNTS" in s[1]]
 
 # ---- #2865 class A: ROY APPROVE from the verified dot counts at once, no FACTORY CONFIRM step; audited with quote and sender=dot-relay ----
@@ -46,7 +48,7 @@ for i, w in enumerate(("ok but not yet", "merge later", "ok do not merge", "yes,
     br.handle(msg(f'ROY APPROVE q-aaa "{w}"', ts=f"8.{i}")); assert not counted(out), f"a condition or negation after the yes does not count: {w}"
 for i, w in enumerate(("yes when the tests pass", "yes once CI is green", "yes, as soon as Dan checks", "ok, tonight", "ok cancel it", "approve... actually reject", "merge #2891 instead", "ok?", "ok I'll think", "ok אבל לא עכשיו", "yes please but wait", "כן אבל לא עכשיו", "ok please do it later")):
     br.handle(msg(f'ROY APPROVE q-aaa "{w}"', ts=f"7.{i}")); assert not counted(out), f"allow list: not a plain yes: {w}"
-assert any("DOT APPROVAL DOES NOT COUNT" in x[1] for x in out.sent), "a refused conditional answer tells the inspector"
+assert any("DOT APPROVAL DOES NOT COUNT" in x[1] for x in held(br)) and not any("DOES NOT COUNT" in x[1] for x in out.sent), "a refused conditional answer is held for the inspector's dot digest (#5038)"
 br.approvals.close("q-aaa"); br.handle(msg('ROY APPROVE q-aaa "yes go"', ts="9.6")); assert not counted(out), "closed question refused"
 br, out, H = mk(); assert not br.approvals.expect("q-hk1", "A", kind="money", action="pay 5") and not br.approvals.s, "hard kind: no record"
 br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-stop kind never counts from the dot"
@@ -54,15 +56,15 @@ br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-
 for i, w in enumerate(("ok", "yes", "Yes, please!", "ok go ahead", "approve it", "merge it now", "yes approved", "כן", "מאשר מיזוג")):
     br, out, H = mk(); br.approvals.expect("q-yes1", "A"); br.handle(msg(f'ROY APPROVE q-yes1 "{w}"', ts=f"6.{i}")); assert len(counted(out)) == 1, f"allow list: a plain yes counts: {w}"
 
-# ---- class B: dot yes alone refused; dot yes + owner 👍 on the card passes, either order ----
+# ---- class B (#3553, owner answer 12 Dec, #3553 re-spec): no thumbs-up card; a plain dot yes counts only with the owner's console yes; the old ROY CONFIRM step is refused ----
 br, out, H = mk(); br.approvals.expect("q-hard", "B")
-card = [p for p in out.posted if p[0] == ICH]; assert len(card) == 1, "the card for the owner's thumbs-up is posted"
+assert not [p for p in out.posted if p[0] == ICH], "no card for a thumbs-up any more"
 br.handle(msg('ROY APPROVE q-hard "force push ok"')); br.handle(msg('ROY CONFIRM q-hard yes "yes me"', ts="9.2"))
-assert not counted(out), "B with only the dot yes is refused"
-br.handle(react(OTHER, "card1")); assert not counted(out), "a reaction from another user does not count"
-br.handle(react(OWNER, "card1")); assert len(counted(out)) == 1, "B with dot yes + owner reaction passes"
-br, out, H = mk(); br.approvals.expect("q-hard", "B"); br.handle(react(OWNER, "card1"))
-br.handle(msg('ROY APPROVE q-hard "go"')); br.handle(msg('ROY CONFIRM q-hard yes "me"', ts="9.2")); assert len(counted(out)) == 1, "reaction first also passes"
+assert not counted(out), "B: words that are not a plain yes never count, and ROY CONFIRM is no second step"
+br.handle(msg('ROY APPROVE q-hard "yes"', user=OTHER, ts="9.3")); assert not counted(out), "another sender does not count"
+br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.4")); assert not counted(out), "B: the plain dot yes alone never counts (owner answer 12 Dec, #3553 re-spec)"
+assert br.approvals.owner_tap("q-hard", "console", "yes") and len(counted(out)) == 1, "B: counts with the owner's own console yes"
+br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.5")); assert len(counted(out)) == 1, "one use"
 
 # ---- #1961 a dot request with text: the same text to Slack (dot channel); one request per key and per PR head; ACK opens nothing ----
 T = "Merge the change for PR 5? Recommended: yes. It only changes a test."
@@ -80,7 +82,7 @@ b3, o3, H3 = mk(); assert b3.approvals.expect("q-plain1", "A") and not o3.posted
 import dot_request as DR
 cardsq, ops = [], []
 assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t, **k: cardsq.append((w, t)), queue=ops.append) == "ok"
-assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa"}]
+assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa", "qkey": DR.owner_q.key_of("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")}]
 assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
 # #1968: scan BEFORE the card (nothing reaches GitHub, nothing queued, log has the kind only); one card per ref; a moved head = a new card
 DUMMY = "Dummykid"; logs = []; cq2, ops2, seen = [], [], {}
@@ -91,6 +93,20 @@ assert len(logs) == 2 and "name" in logs[0] and "secret" in logs[1] and not any(
 assert DR.request("q-dr012", "A", "Merge PR 8? Recommended: yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1
 assert DR.request("q-dr013", "A", "Merge PR 8 now, still yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1, "second text, same head: no second card"
 assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **kw) == "ok" and len(cq2) == 2 and cq2[1][0] == "dot-pr-8-bb", "moved head: one new card"
+# #4331 a copy of an already forwarded request (same text, new key, no ref) makes no second card and no second Dot post; a different real request / owner decision still goes
+cq4, ops4, seen4 = [], [], {}
+kw4 = dict(post=lambda w, t, **k: cq4.append(w), queue=ops4.append, seen=seen4)
+assert DR.request("q-dr030", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(cq4) == 1 and len(ops4) == 1
+lg4 = []
+assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4, log=lg4.append) == "duplicate" and len(cq4) == 1 and any("q-dr030" in l for l in lg4), lg4
+assert DR.request("q-dr031", "A", "Merge PR 30? Recommended: yes.", **kw4) == "duplicate" and len(cq4) == 1 and len(ops4) == 1, "duplicate suppressed"
+assert DR.request("q-dr032", "A", "Merge PR 31? Recommended: yes.", **kw4) == "ok" and len(cq4) == 2 and len(ops4) == 2, "a real different request still goes"
+assert DR.request("q-dr033", "B", "Delete the old key? Recommended: no.", kind="delete", **kw4) == "ok" and len(ops4) == 3, "owner decision still goes"
+# #4331 after the approval life the owner is asked again: same text, fresh key is a real re-ask, not a copy
+import time as _t
+DR.NOW = lambda: _t.time() + DA.APPROVE_S + 1
+try: assert DR.request("q-dr034", "A", "Merge PR 30? Recommended: yes.", **kw4) == "ok" and len(ops4) == 4, "expired re-ask goes"
+finally: DR.NOW = _t.time
 # #1968 review: the real _names() path (names=None) sees the KID_NAME secret (dummy JSON) and blocks
 os.environ["KID_NAME"] = json.dumps({"he": "דמיקיד", "he_nikud": "דָּמִיקִיד", "en": "Dummykid"}); os.environ["PRIVATE_NAMES_FILE"] = os.path.join(tempfile.mkdtemp(), "none.txt")
 cq3, ops3, logs3 = [], [], []
@@ -218,8 +234,8 @@ rc = PA.dot_run(req2("q-pa-002", "resume_today"), st, "2000-01-01", now[0], br.a
 br, out, H = mkc(); st = pa_state(); assert br.approvals.expect("q-pa-003", "A", kind="parent_action", action="pause_today"); now[0] += 31 * 60
 rc = PA.dot_run(req2("q-pa-003", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "expired" and st["set"]["lim"]["today"]["min"] == 30, rc
 # the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
-ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t, **k: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "refused" and not ops3 and not cards3, "#3125 the dead merge_ok route is gone: refused like any unknown kind, no card"
-assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t, **k: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[0]["options"] == ["a", "b"]
+ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t, **k: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "ok" and ops3 and ops3[0]["kind"] == "merge_ok" and cards3, "#3553 the merge_ok kind is back (the Dot route for merge OK replaces #3114/#3125): card + op"
+assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t, **k: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[-1]["options"] == ["a", "b"]
 assert DR3.request("q-dr302", "B", "x", kind="merge_ok") == "refused" and DR3.request("q-dr303", "A", "x", kind="nonsense") == "refused", "plain kind is class A; unknown kind refused"
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-kind", "cls": "A", "kind": "keep_question", "options": ["yes please", "no thanks"], "text": "t"}) == "queued"
 assert code_for(out, "answer q-op-kind option 1: yes please") and code_for(out, "answer q-op-kind option 2: no thanks"), "the inspector's op carries kind and options"
@@ -234,7 +250,7 @@ assert not br.approvals.expect("q-keep-6", "A", kind="design_override", ref="r6"
 # #2918 a plain relayed yes to a question with several options names no option: refused, ONE line to the inspector; the code route still works; one option still counts
 br, out, H = mkc(); assert br.approvals.expect("q-multi-1", "A", kind="keep_question", options=["small", "big"]); n0 = len(out.sent)
 br.handle(msg('ROY APPROVE q-multi-1 "yes"', ts="9.1")); assert not counted(out), "#2918 a plain yes to several options does not count"
-lines = [x for x in out.sent[n0:] if "DOT APPROVAL DOES NOT COUNT" in x[1]]; assert len(lines) == 1 and lines[0][0] == "inspector" and "q-multi-1" in lines[0][1] and "code" in lines[0][1] and "one option" in lines[0][1], "#2918 the inspector gets one line: use the code for one option"
+lines = [x for x in held(br) if "DOT APPROVAL DOES NOT COUNT" in x[1]]; assert len(lines) == 1 and lines[0][0] == "inspector" and "q-multi-1" in lines[0][1] and "code" in lines[0][1] and "one option" in lines[0][1], "#2918 the inspector gets one line: use the code for one option"
 assert any(e["action"] == "dot_approve" and e["result"] == "refused" and "several options" in e["why"] for e in audit(H)) and br.approvals.s["q-multi-1"]["state"] == "waiting", "#2918 audited, the question stays open"
 br.handle(line(code_for(out, "answer q-multi-1 option 2: big"), "yes, answer q-multi-1 option 2: big", ts="9.2")); assert len(counted(out)) == 1, "#2918 the code route still counts"
 br, out, H = mkc(); assert br.approvals.expect("q-one-1", "A", kind="keep_question", action="start the small button"); br.handle(msg('ROY APPROVE q-one-1 "yes"')); assert len(counted(out)) == 1, "#2918 a one-option question still counts from a plain yes"
@@ -247,7 +263,7 @@ def plain(br, key, ts="9.1"): br.handle(msg(f'ROY APPROVE {key} "yes"', ts=ts))
 for n in (2, 3):      # no options key and several codes
     br, out, H = mkc(); old_rec(br, "q-old-multi", "keep_question", codes=n); plain(br, "q-old-multi")
     assert not counted(out) and br.approvals.s["q-old-multi"]["state"] == "waiting", f"#3018 no options key and {n} codes: a plain yes does not count"
-    assert any(e["action"] == "dot_approve" and e["result"] == "refused" for e in audit(H)) and any("DOES NOT COUNT" in x[1] and "q-old-multi" in x[1] for x in out.sent), "#3018 audited, the inspector is told"
+    assert any(e["action"] == "dot_approve" and e["result"] == "refused" for e in audit(H)) and any("DOES NOT COUNT" in x[1] and "q-old-multi" in x[1] for x in held(br)), "#3018 audited, the inspector is told"
 br, out, H = mkc(); old_rec(br, "q-old-multi", "", codes=2); plain(br, "q-old-multi"); assert not counted(out), "#3018 no options key and 2 codes, any kind: refused"
 br, out, H = mkc(); old_rec(br, "q-old-one", "design_override", codes=1); plain(br, "q-old-one"); assert len(counted(out)) == 1, "#3018 an old single-action record (no key, one code) still counts"
 br, out, H = mkc(); old_rec(br, "q-old-none"); plain(br, "q-old-none"); assert len(counted(out)) == 1, "#3018 an old plain question (no key, no codes, not keep_question) still counts as today"
@@ -260,14 +276,17 @@ assert not counted(out) and br.approvals.s["q-nopt-1"]["state"] == "waiting", "#
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-nopt-2", "cls": "A", "kind": "keep_question", "text": "t"}) == "queued"; plain(br, "q-nopt-2"); assert not counted(out), "#3018 same through the inspector op"
 br, out, H = mkc(); assert br.approvals.expect("q-nopt-3", "A", text="Which button?", kind="keep_question", action="start the small button"); plain(br, "q-nopt-3"); assert len(counted(out)) == 1, "#3018 a single-action keep_question still counts"
 br, out, H = mkc(); assert br.approvals.expect("q-nopt-4", "A", text="Merge?", kind="design_override", action="override notice d-1"); plain(br, "q-nopt-4"); assert len(counted(out)) == 1, "#3018 other kinds with an action still count"
-# hard-stop kinds (and unknown kinds): refused from the dot with ONE line to the dot channel, no code, no card, audited
+# hard-stop kinds: as class A refused with ONE line to the dot channel, no code, audited; as class B (#3553) registered with no code: a plain dot yes counts only with his console yes
 for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"):
-    for cls in ("A", "B"):
-        br, out, H = mkc(); n0 = len(out.posted)
-        assert not br.approvals.expect(f"q-hard-{hk}-{cls}", cls, text="t", action="do it now", kind=hk) and f"q-hard-{hk}-{cls}" not in br.approvals.s, hk
-        assert len(out.posted) == n0 + 1 and out.posted[-1][0] == DCH and "script or the console" in out.posted[-1][1] and hk in out.posted[-1][1], f"{hk}: one refusal line to the dot"
-        assert code_of(out) is None and not owner_posts(out) and refused(H, "hard stop"), f"{hk}: no code, refused and logged"
-        br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no relay approves it"
+    br, out, H = mkc(); n0 = len(out.posted)
+    assert not br.approvals.expect(f"q-hard-{hk}-A", "A", text="t", action="do it now", kind=hk) and f"q-hard-{hk}-A" not in br.approvals.s, hk
+    assert len(out.posted) == n0 + 1 and out.posted[-1][0] == DCH and "script or the console" in out.posted[-1][1] and hk in out.posted[-1][1], f"{hk}: one refusal line to the dot"
+    assert code_of(out) is None and not owner_posts(out) and refused(H, "hard stop"), f"{hk}: no code, refused and logged"
+    br, out, H = mkc(); assert br.approvals.expect(f"q-hard-{hk}-B", "B", text="t", action="do it now", kind=hk), hk
+    assert code_of(out) is None and not owner_posts(out), f"{hk}: class B gets no code"
+    br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no code relay approves it"
+    br.handle(msg(f'ROY APPROVE q-hard-{hk}-B "yes"', ts="9.7")); assert not counted(out), f"{hk}: the plain dot yes alone never counts"
+    assert br.approvals.owner_tap(f"q-hard-{hk}-B", "console", "yes") and len(counted(out)) == 1, f"{hk}: counts with his console yes"
 br, out, H = mkc(); assert not br.approvals.expect("q-unk-1", "A", action="x y", kind="nonsense") and "script or the console" not in out.posted[-1][1] and refused(H, "unknown kind"), "an unknown kind is refused too"
 # the bridge itself never opens a gate or writes an owner_q record
 src2 = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert "import owner_q" not in src2 and "record_answer" not in src2 and "chat_answer_body" not in src2, "the route only tells the inspector"
@@ -293,14 +312,5 @@ W = walk(); assert any("approved q-walk" in l or "DOT APPROVAL COUNTS" in l for 
 if os.environ.get("WALK"): print("\n".join(W))
 H = H_OLD
 # ---- every step audited; texts with secrets refused ----
-steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
-# ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
-import importlib.util, subprocess
-spec = importlib.util.spec_from_file_location("s1887", HERE.parent / "owner_scripts" / "1887_dot_approval.py")
-S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
-root = Path(tempfile.mkdtemp()); (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8"); os.environ["OREN_HOME"] = tempfile.mkdtemp()
-assert S.main(check=True, root=root) == 0 and (root / "CLAUDE.md").read_text() == "# rules\n"
-assert S.main(root=root) == 0 and S.MARK in (root / "CLAUDE.md").read_text() and "ROY APPROVE" in (root / "CLAUDE.md").read_text()
-once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root / "CLAUDE.md").read_text() == once
-assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1887_dot_approval.py"), "--nope"], capture_output=True).returncode == 2
+steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "dot_approval"} <= steps, steps      # #3553 no owner_card_reaction: a hard stop has no thumbs-up card any more
 print("test_dot_approve: OK")

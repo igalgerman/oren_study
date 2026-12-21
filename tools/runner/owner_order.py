@@ -7,6 +7,7 @@ Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA a
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
 Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
+import no_lane as NL
 import calendar, json, re, time
 
 LABEL = "owner-order"
@@ -18,9 +19,9 @@ def is_order(labels):
     return LABEL in (labels or ())
 
 def lane(labels):
-    """'A' (read-only investigation: label review), 'B' (owner script: label manual), 'C' (repo code)."""
+    """'A' (read-only investigation: label review), 'B' (owner script: label hand, or manual during the change-over, #5068), 'C' (repo code)."""
     l = set(labels or ())
-    return "A" if "review" in l else "B" if "manual" in l else "C"
+    return "A" if "review" in l else "B" if NL.no_lane(l) else "C"
 
 # ---------- lane A: read-only ----------
 LANE_A_MARK = "[OWNER-ORDER LANE-A READ-ONLY]"   # the FIRST line of a lane A task; the repo hook (.claude/hooks/guard.py) then refuses every write
@@ -32,9 +33,15 @@ LANE_A_TOOLS = ["Read", "Glob", "Grep",
 LANE_A_CLI = ["Edit", "Write", "NotebookEdit", "Agent", "--tools", "Read,Grep,Glob,Bash"]   # goes right after `--disallowedTools *DENY_TOOLS`
 
 _WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task")
-_WRITE_CMD = re.compile(r"\b(git\s+(push|commit|add|merge|rebase|reset|checkout|apply|rm|mv|tag|branch|stash|cherry-pick)|"
-                        r"gh\s+(pr\s+(create|merge|edit|close|ready|review|comment)|issue\s+(create|edit|close|reopen|delete|lock|transfer)|api|release|repo|workflow|run|label)|"
-                        r"python3?|node|npx|npm|bash|sh|rm|mv|cp|mkdir|touch|tee|sed\s+-i|chmod|curl|wget)\b|>")
+# #4493: lane A refuses by default. git and gh pass only on a short read list; everything else that runs code, changes a file or a ref is refused,
+# also behind quotes (r''m), a wrapper, a substitution or another interpreter.
+_GIT_READ = r"(?:log|diff|show|status|blame|grep|ls-files|ls-tree|rev-parse|rev-list|describe|cat-file|shortlog|merge-base|name-rev|show-ref)"
+_GH_READ = r"(?:issue\s+(?:view|list|status|comment)|pr\s+(?:view|list|diff|checks|status))"
+_WRITE_CMD = re.compile(r"(?:\bgit\s+(?!(?:(?:-C\s+\S+|--no-pager)\s+)*" + _GIT_READ + r"\b)|"
+                        r"\bgh\s+(?!(?:(?:-R|--repo)\s+\S+\s+)?" + _GH_READ + r"\b)|"
+                        r"--output\b|\$\(|`|<\(|\bfind\b.*\s-(?:delete|exec|execdir|ok)\b|\bsed\b(?:\s+\S+)*?\s(?:-[a-zA-Z]*i|--in-place)|"
+                        r"\b(?:python[\d.]*|node|npx|npm|perl|ruby|php|awk|gawk|bash|sh|zsh|dash|ksh|pwsh|powershell|eval|exec|source|xargs|env|command|nohup|timeout|nice|time|sudo|"
+                        r"rm|mv|cp|mkdir|touch|tee|chmod|chown|ln|dd|install|truncate|patch|ed|vi|vim|nano|unzip|tar|rsync|curl|wget|make|pytest|pip|pip3|cargo|go|kill|pkill)\b|>)")
 
 def refuses_write(call):
     """True when lane A must refuse this tool call: a write tool, a git/gh command that changes something, a script, a redirect.
@@ -46,7 +53,7 @@ def refuses_write(call):
     cmd = m.group(1).strip()
     if re.match(r"gh\s+issue\s+comment\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False    # the report: the one write the lane has
     if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
-    return bool(_WRITE_CMD.search(cmd))
+    return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
 
 MARK_HEAD = 800    # the runner's own prefixes (gitid e-mail line, sibling line) stay well under this; a review quoting the mark comes much later
 
@@ -149,8 +156,16 @@ def is_tracker(i):
     """An issue that stays open by design: 'tracker' / 'epic' as a whole word anywhere in the title (e.g. #3175 'Quest mapping tracker: ...'), or a label `tracker` / `epic`."""
     return bool(_TRACKER.search(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
 
-def _state(cache, i, now, after_s):
-    """-> (state word, quiet): quiet = a normal wait, no alarm."""
+def _head(byn, i):
+    """#4361: the first issue of a Blocked-by chain that is not itself blocked by an open issue (cycle-safe)."""
+    seen = {i["number"]}
+    while True:
+        nxt = [b for b in _blockers(i.get("body")) if b in byn and b not in seen]
+        if not nxt: return i
+        seen.add(nxt[0]); i = byn[nxt[0]]
+
+def _state(cache, i, now, after_s, allowed=None):
+    """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
@@ -158,10 +173,12 @@ def _state(cache, i, now, after_s):
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
-    if ch: return f"chained behind #{ch[0]}", any(_moving(cache, byn[b], now, after_s) for b in ch)
+    if ch:
+        hd = _head(byn, i)       # #4361: a planned serial chain waits behind its HEAD; only the head can alarm (its own state), the tail is a normal wait
+        return f"chained behind #{ch[0]}", (allowed == 0 or any(_moving(cache, byn[b], now, after_s) for b in ch) or _moving(cache, hd, now, after_s) or is_order(_names(hd)))
     if _moving(cache, i, now, after_s): return ("running" if "in-progress" in L else "in review"), True
-    if any(p.get("state") == "OPEN" for p in prs): return "in review", False
-    return "stuck", False
+    if any(p.get("state") == "OPEN" for p in prs): return "in review", allowed == 0
+    return "stuck", allowed == 0
 
 def _open(cache):
     return [i for i in cache.get("open") or [] if is_order(_names(i)) and i.get("number") is not None and _iso(i.get("createdAt"))]
@@ -170,12 +187,12 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S):
-    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait."""
+def reportable(cache, now, after_s=ALARM_S, allowed=None):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before."""
     out = {}
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
-        w, quiet = _state(cache, i, now, after_s)
+        w, quiet = _state(cache, i, now, after_s, allowed)
         if not quiet: out[i["number"]] = w
     return out
 

@@ -33,7 +33,7 @@ def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 assert ids(MG.stalled([pr(1)], NOW)) == [(1, "")], MG.stalled([pr(1)], NOW)
 assert ids(MG.stalled([pr(1, verdict="VERDICT: PASS-NOTES polish")], NOW)) == [(1, "")]      # blue merges too
 # younger than 30 min: the runner is still on it
-assert MG.stalled([pr(1, ago=20)], NOW) == []
+assert MG.stalled([pr(1, ago=10)], NOW) == []
 # not eligible at all: draft, red, pending, no review, FIX, conflict (conflicts.py owns that)
 assert MG.stalled([pr(1, draft=True), pr(2, green=False), pr(3, verdict=""), pr(4, verdict="VERDICT: FIX x"), pr(5, mergeable="CONFLICTING")], NOW) == []
 p6 = pr(6); p6["statusCheckRollup"] = [{"conclusion": "", "status": "IN_PROGRESS"}]
@@ -81,6 +81,18 @@ acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: tou
 assert alarms == [] and calls == [], (calls, alarms)                                      # same head: not asked again, no repeat
 acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFUSED: again")}, state=True)
 assert len(alarms) == 1                                                                   # a new head is a new alarm
+# #3632: the step's soft time budget cut the merge (a skipped gh call): no refusal, no MERGE-GAP alarm, no told -> the next pass merges the same head
+for cut in ("skipped: quick budget spent", "skipped: no time left for GitHub (quick budget spent)", "REFUSED: PR #1: cannot read the head commit"):
+    if not cut.startswith("skipped"):
+        q = MG.R.ghcache.quick(0); q.__enter__()                                      # the budget is gone: an unreadable head is a cut, not a refusal
+    try: acts, calls, alarms, path = run_tick([pr(1)], merge_rc={1: (124 if cut.startswith("skipped") else 1, cut)})
+    finally:
+        if not cut.startswith("skipped"): q.__exit__()
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)
+    assert json.loads(path.read_text(encoding="utf-8")).get("1", {}).get("told") is not True, path.read_text()
+    acts, calls, alarms, _ = run_tick([pr(1)], state=True)
+    assert calls == ["1"] and alarms == [], (cut, calls, alarms)                          # retried on the next pass and merged
+print("ok #3632 a budget-cut merge is retried, no alarm")
 # held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
 acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
 assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (calls, alarms)     # #2132: Tier R is not named at 30 min any more (own step below)
@@ -202,8 +214,8 @@ def actions_tick(prs, state=False):
 calls, alarms = actions_tick([pr(1, ago=45)])
 assert calls == [] and len(alarms) == 1, (calls, alarms)
 assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2] and "Fix thing 1" in alarms[0][2], alarms
-calls, alarms = actions_tick([pr(2, ago=20)])
-assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
+calls, alarms = actions_tick([pr(2, ago=5)])
+assert calls == [] and alarms == [], alarms                                                   # under 15 min: quiet
 assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
 # #3022: a PR whose issue has an open owner question raises no IDLE alarm; without a question it still does
 _qs = [{"window": "owner-task-7", "source": "owner-task-7", "gates": []}, {"window": "#9", "gates": ["#12"]}]
@@ -245,3 +257,162 @@ assert JE.prs_lines(Path(tempfile.mkdtemp()), NOW)[0].startswith("unknown")
 d2 = snap_tick([]); assert JE.prs_lines(d2, NOW + 1)[0].startswith("no approved PR is open")
 assert "gh(" not in open(JE.__file__).read().split("def prs_lines")[1].split("def main")[0]
 print("ok #3448 prs")
+# ---- #4004 fix: tick called WITHOUT card= (as watchdog.mergegap_tick does): one card, no exception ----
+_cards = []; _orig_dc = MG._default_card; MG._default_card = lambda r: _cards.append(r["pr"])
+def nocard_tick(prs, merge_res, stuck=None):
+    path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if path.exists(): path.unlink()
+    alarms = []
+    gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    _o = MG.R.approver_first_stuck
+    if stuck is not None: MG.R.approver_first_stuck = lambda *a, **k: stuck
+    try: MG.tick(gh, lambda p_, **k: merge_res, lambda *a, **k: alarms.append(a), path, now=NOW, gate=lambda r: "closed")
+    finally: MG.R.approver_first_stuck = _o
+    return alarms
+_cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
+_cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0])   # model-gate refusal, stuck approver
+assert _cards == [1], _cards
+MG._default_card = _orig_dc
+
+# ---- #4004 reopened: tier_r_step with the REAL card/post path against a fake GitHub: a retired card is re-posted as a NEW card; an owner decline is never reopened ----
+import merge_ok as M4, owner_q as OQ4
+class FakeGH:
+    """The questions issue as a list of comments; `gh issue comment` appends one."""
+    def __init__(self): self.cs = []
+    def __call__(self, *a, **kw):
+        if a[:2] == ("issue", "comment"): self.cs.append({"body": a[a.index("--body") + 1], "author": {"login": "igalgerman"}, "reactionGroups": []}); return 0, f"https://github.com/o/r/issues/205#issuecomment-{len(self.cs)}"
+        return 0, ""
+def run4004(fake, head, ans=None):
+    saved = (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.pr_conflicting, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title, M4.FINAL)
+    OQ4.find_issue = lambda gh=None: 205; OQ4.comments = lambda n, gh=None, why=None: list(fake.cs); OQ4.question_comments = lambda gh=None: list(fake.cs)
+    OQ4.GH = fake; OQ4.hebrew_of = lambda q: None; OQ4.touch = lambda n: None; OQ4._issue_title = lambda n: "t"
+    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.pr_conflicting = lambda pr, repo=None: False; M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "", ""); M4.card_plain = lambda pr: ""; M4.FINAL = lambda pr, head: ""
+    OQ4.answered_elsewhere = (lambda k: k in (ans or ())); OQ4.local_chat = lambda: {k: {"answer": "no"} for k in (ans or ())}
+    al = []
+    try:
+        row = {**MG.stalled([pr(77, labels=["owner-merge"], head=head)], NOW, None, 0)[0], "title": "t", "verdict": "VERDICT: PASS", "body": "Fixes #5"}
+        MG.tier_r_step([row], {}, lambda k: (1, "x"), lambda *a: al.append(a), NOW, gate=lambda r: "closed", first=lambda r: "", rejected=lambda r: False, card_open=lambda r: True)
+    finally: (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.pr_conflicting, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title, M4.FINAL) = saved
+    return al
+H77 = "7" * 40
+_s = OQ4._state(); _snap = json.dumps(_s)
+try:
+    fk = FakeGH(); run4004(fk, H77)
+    assert len(fk.cs) == 1 and M4.recorded(77, H77, fk.cs), fk.cs                                       # first pass: one card, recorded
+    run4004(fk, H77); assert len(fk.cs) == 1                                                       # same head again: no second card
+    key1 = OQ4.KEY_RE.search(fk.cs[0]["body"])[1]
+    fk.cs.append({"body": f"ANSWERED owner-q:{key1} retired: rerouted to the Opus approver (#3295)\n" + OQ4.MARK, "author": {"login": "oren-study-bot"}})   # the runner retired it
+    assert not M4.recorded(77, H77, fk.cs)                                                                # the record of a retired card no longer counts
+    run4004(fk, H77)
+    cards = [c for c in fk.cs if "merge-ok PR #77" in c["body"]]
+    assert len(cards) == 2 and OQ4.KEY_RE.search(cards[1]["body"])[1] != key1, [c["body"][:80] for c in fk.cs]   # a NEW card with a NEW key really appears on GitHub
+    run4004(fk, H77); assert len([c for c in fk.cs if "merge-ok PR #77" in c["body"]]) == 2        # the new card stands: no third
+    # owner decline: never reopened. (a) thumbs-down reaction, (b) console/chat answer not yet pulled, (c) ANSWERED retired line is only the runner's
+    for how in ("reaction", "console"):
+        fk = FakeGH(); H = ("8" if how == "reaction" else "9") * 40; run4004(fk, H)
+        k = OQ4.KEY_RE.search(fk.cs[0]["body"])[1]; n0 = len(fk.cs)
+        fk.cs.append({"body": f"ANSWERED owner-q:{k} retired: PR #77 has a new head\n" + OQ4.MARK, "author": {"login": "oren-study-bot"}})   # a retired line exists too (worst case)
+        if how == "reaction": fk.cs[0]["reactionGroups"] = [{"content": "THUMBS_DOWN", "users": {"nodes": [{"login": M4.trust.OWNER}]}}]
+        run4004(fk, H, ans=(k,) if how == "console" else None)
+        assert how != "reaction" or M4.recorded(77, H, fk.cs)
+        assert len(fk.cs) == n0 + 1, (how, [c["body"][:60] for c in fk.cs])                       # nothing new posted (only the retired line we added)
+finally:
+    OQ4._save(json.loads(_snap))
+print("ok #4004 tier_r_step: retired card re-posted with a new key through the real post; a decline (thumbs-down / console answer) never reopened")
+
+# ---- #3451: a recorded 'not now' for the CURRENT head: no card, no 'reissue it' alarm, listed as held by the owner (not waiting); a new head is a new question ----
+def declined_run(declined, sha, st=None, now=NOW):
+    cards, al = [], []
+    st = {} if st is None else st
+    row = {"pr": 7, "n": 5, "sha": sha, "held": "tier-r", "untested": False, "since": now - 3 * 3600, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
+    MG.tier_r_step([row], st, lambda k: (0, ""), lambda *a: al.append(a), now, card=lambda r: cards.append(r) or "", gate=lambda r: "closed", first=lambda r: "",
+                   rejected=lambda r: False, card_open=lambda r: False, escalate=lambda r: "", declined=declined)
+    return cards, al, st
+HA, HB = "a" * 40, "b" * 40
+cards, al, st = declined_run(lambda r: r["sha"] == HA, HA)
+assert cards == [] and al == [], (cards, al)                                    # 'not now' on this head: nothing posted, nothing said
+assert st["7"].get("declined") == HA and "owner" not in st["7"], st            # marked: not waiting for the owner, held by his answer
+cards, al, st = declined_run(lambda r: r["sha"] == HA, HB)
+assert len(cards) == 1 and len(al) == 1 and "reissues" in al[0][2], (cards, al)  # a new head after the answer: a new question, the old alarm as today
+assert "declined" not in st["7"] and st["7"]["owner"] == HB
+st2 = {"7": {"declined": HA}}                                                   # the decline is gone (new answer / new head): the mark is dropped
+cards, al, st2 = declined_run(lambda r: False, HA, st2); assert "declined" not in st2["7"] and len(cards) == 1
+def dboom(r): raise RuntimeError("gh down")
+cards, al, st = declined_run(dboom, HA); assert len(cards) == 0 and "card could not be made" in al[0][2], (cards, al)   # unreadable: the old error path, never silent
+# #3514: the entry for the PR is gone when the pop runs: no error, no alarm (fails with state[k].pop)
+for _g, _d in ((lambda r: (_s.clear(), "open")[1], lambda r: False), (lambda r: "closed", lambda r: (_s.clear(), False)[1])):
+    _s, _al = {}, []
+    MG.tier_r_step([{"pr": 7, "n": 5, "sha": HA, "held": "tier-r", "untested": False, "since": NOW, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}], _s, lambda k: (0, ""), lambda *a: _al.append(a), NOW, card=lambda r: "", gate=_g, first=lambda r: "", rejected=lambda r: False, card_open=lambda r: False, escalate=lambda r: "", declined=_d)
+    assert not any("could not be made" in a[2] for a in _al), _al
+
+# snapshot: the row says 'held by owner: not now' for the declined head only
+p_dec = pr(7, ago=45, labels=("owner-merge",), head=HA)
+row = [r for r in MG.snapshot([p_dec], declined={"7": HA}) if r["pr"] == 7][0]
+assert row["reason"] == "held by owner: not now" and row["who"].startswith("owner"), row
+row = [r for r in MG.snapshot([p_dec], declined={"7": HB}) if r["pr"] == 7][0]
+assert row["reason"] == "owner merge OK", row                                   # an old head's decline does not hold the new head
+row = [r for r in MG.snapshot([p_dec]) if r["pr"] == 7][0]; assert row["reason"] == "owner merge OK"
+# the whole tick: the mark is kept in the state file and reaches mergegap_prs.json (what `journal_events.py prs` prints)
+pth = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
+MG.tick(lambda *a: (0, json.dumps([p_dec])) if a[:2] == ("pr", "list") else (0, "[]"), lambda k, **kw: (1, "REFUSED: PR has label owner-merge"), lambda *a, **k: None, pth, now=NOW,
+        card=lambda r: "", gate=lambda r: "closed", declined=lambda r: True)
+assert json.loads(pth.read_text())["7"]["declined"] == HA
+assert [r["reason"] for r in json.loads((pth.parent / MG.SNAP).read_text())["rows"] if r["pr"] == 7] == ["held by owner: not now"]
+print("ok #3451 mergegap: 'not now' for this head is no alarm and no card")
+# ---- #3897: over the per-pass cap, EVERY Tier R head waiting for the owner gets its #2855 'owner' mark this pass (not only the ones looked at live) ----
+_cap = MG.TIER_R_PER_TICK; MG.TIER_R_PER_TICK = 1
+_prs = [dict(pr(n, labels=["owner-merge"], head=f"{n:040d}"), body=f"Fixes #{n}") for n in (21, 22, 23)]
+_pth = Path(tempfile.mkdtemp(prefix="mg3897-")) / "mergegap.json"; _cards = []
+try:
+    MG.tick(lambda *a, **k: (0, json.dumps(_prs)) if a[:2] == ("pr", "list") else (0, "[]"), lambda p_, **k: (1, ""), lambda *a, **k: None, _pth, now=NOW,
+            card=lambda r: _cards.append(r["pr"]), gate=lambda r: "closed")
+finally: MG.TIER_R_PER_TICK = _cap
+_st = json.loads(_pth.read_text())
+assert len(_cards) == 1, ("the live work stays capped", _cards)
+assert all(_st.get(str(n), {}).get("owner") == f"{n:040d}" for n in (21, 22, 23)), ("every head over the cap is marked at once", _st)
+print("ok #3897 mergegap: every Tier R head gets the owner mark in the same pass")
+R = MG.R
+# ---- #4983: an approver-approved Tier R head is tried EVERY pass on top of the per-pass limit; an unreadable approver check is no refusal (no alarm) ----
+_rows = [{"pr": n, "n": n, "sha": f"{n:040d}", "held": "tier-r", "untested": False, "since": NOW, "body": f"Fixes #{n}", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False} for n in (21, 22, 23, 24, 25)]
+_st, _al, _seen = {}, [], []
+_line = {"v": "REFUSED: PR #21: " + R.APPROVER_UNREADABLE % 21}
+def _merge(k): _seen.append(int(k)); return 1, _line["v"]
+def _pass(now):
+    MG.tier_r_step(_rows, _st, _merge, lambda *a: _al.append(a), now, card=lambda r: "", gate=lambda r: "closed", first=lambda r: "merge-system", stuck=lambda r: "running",
+                   approved=lambda r: r["pr"] == 21, rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", declined=lambda r: False, limit=2)
+for i in range(4): _pass(NOW + i * 300)
+assert _seen == [21, 21, 21, 21], ("the approved head is merged on every pass", _seen)
+assert not _al, ("an unreadable approver check is no refusal: no alarm", _al)
+assert _st["21"]["appr"] == "0" * 38 + "21"
+assert {k for k, v in _st.items() if v.get("chk")} == {"21", "22", "23", "24", "25"}, ("the others still rotate within the limit", _st)
+_line["v"] = "REFUSED: PR #21: PR has label owner-merge"; _pass(NOW + 1500); _pass(NOW + 1800)
+assert len(_al) == 1 and "refused" in _al[0][2], ("a real refusal still alarms once per head", _al)
+_rows[0]["sha"] = "f" * 40; _seen.clear(); _pass(NOW + 2100); _pass(NOW + 2400)
+assert _seen == [21], ("a moved head is no longer pinned: visited by rotation once its turn comes", _seen)
+# the tick: a non-Tier-R merge refused only because the approver check could not read GitHub is not named as a blocker
+_al2 = []
+_pth = Path(tempfile.mkdtemp(prefix="mg4983-")) / "mergegap.json"
+MG.tick(lambda *a, **k: (0, json.dumps([pr(31, ago=45)])) if a[:2] == ("pr", "list") else (0, "[]"), lambda k, **kw: (1, "REFUSED: PR #31: " + R.APPROVER_UNREADABLE % 31), lambda *a, **k: _al2.append(a), _pth, now=NOW,
+        card=lambda r: "", gate=lambda r: "closed")
+assert not _al2, _al2
+assert MG.retry_later("REFUSED: PR #3: cannot read the owner gate of PR #3 (merge-OK)") and not MG.retry_later("REFUSED: PR #3: PR has label owner-merge")
+print("ok #4983 mergegap: approved head every pass, unreadable approver check is no refusal")
+# ---- #4988: a pinned head whose approval is gone (approved(r) turns false, or the approver rejected it) is unpinned: back to the per-pass limit ----
+for _rej in (False, True):
+    _st, _seen, _ok = {}, [], {"v": True}
+    def _merge2(k): _seen.append(int(k)); return 1, "REFUSED: PR #%s: " % k + R.APPROVER_UNREADABLE % k
+    def _pass2(now):
+        _seen.clear()
+        MG.tier_r_step(_rows, _st, _merge2, lambda *a: None, now, card=lambda r: "", gate=lambda r: "closed", first=lambda r: "merge-system", stuck=lambda r: "running",
+                       approved=lambda r: r["pr"] == 21 and _ok["v"], rejected=lambda r: _rej and r["pr"] == 21 and not _ok["v"], card_open=lambda r: True, escalate=lambda r: "", declined=lambda r: False, limit=2)
+    _rows[0]["sha"] = f"{21:040d}"
+    _pass2(NOW); assert _st["21"].get("appr") == _rows[0]["sha"], _st
+    _ok["v"] = False; _pass2(NOW + 300)
+    assert "appr" not in _st["21"], ("the approval is gone: the head is unpinned", _rej, _st["21"])
+    _visits = 0
+    for i in range(2, 7):
+        _pass2(NOW + i * 300)
+        _vis = {r["pr"] for r in _rows if _st[str(r["pr"])].get("chk") == NOW + i * 300}
+        assert len(_vis) == 2, ("only the limit is visited once unpinned", _rej, i, _vis); _visits += 21 in _vis
+    assert _visits <= 3, ("21 is visited by rotation only, not every pass", _rej, _visits)
+print("ok #4988 mergegap: a pinned head whose approval is gone is unpinned")

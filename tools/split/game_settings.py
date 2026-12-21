@@ -110,13 +110,13 @@ def apply(game=GAME, ask=input, out=print):
     return 1 if fails else 0
 
 # ---- #1633: INFRA target (the fresh public `sw-factory`, plan section 4b) and the old-repo archive check. Read-only: GET calls only.
-REQUIRED_LABELS = ["core", "pack", "review", "game", "infra", "manual", "canary", "express", "blocked", "needs-orchestrator", "needs-triage", "needs-info",
+REQUIRED_LABELS = ["core", "pack", "review", "game", "infra", "manual", "hand", "rolling-list", "standing", "canary", "express", "blocked", "needs-orchestrator", "needs-triage", "needs-info",
                    "ready-for-agent", "ready-for-human", "wontfix", "P0", "P1", "P2", "P3", "tier-2", "tier-3", "no-automerge", "owner-merge",
                    "model:sonnet", "model:opus"]       # `in-progress` is not listed: the runner sets it itself
 INFRA_ITEMS = [(("issues on" if n == "issues off" else n), p, (lambda d: d.get("has_issues") is True) if n == "issues off" else f, w) for n, p, f, w in ITEMS]
 
 def _commit_email_ok(repo):
-    """e-mail privacy proof without a secret: the newest commit's author and committer e-mail is a GitHub noreply address. None = unreadable (empty repo too)."""
+    """e-mail privacy proof without a secret (a stand-in: the account-level "keep my email private" setting cannot be read without a user token, so the newest commit's addresses are checked instead): the newest commit's author and committer e-mail is a GitHub noreply address. None = unreadable (empty repo too)."""
     d = _j(RUN(f"repos/{repo}/commits?per_page=1"))
     try: c = d[0]["commit"]; mails = [c["author"]["email"], c["committer"]["email"]]
     except Exception: return None

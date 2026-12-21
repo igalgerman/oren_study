@@ -1,6 +1,6 @@
 """#1342 (step 13 of #1332) lanes from the measured cost per agent. Run: python3 tools/runner/test_lane_cost.py
 Lanes = (budget per hour - control use per hour) / use per busy agent-hour, inside the floor and the maximum; under pace it can raise lanes; the owner's
-lane override always wins; the AI governor only orders issues and has no say in the count; one simulated week: no lockout, no idle day, well used."""
+lane override always wins; one simulated week: no lockout, no idle day, well used."""
 import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-lane-cost-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import sys, json, time; sys.argv.append("--dry-run")
@@ -89,14 +89,9 @@ _stop = LC.apply({**core, "stop": True, "lanes": 0}, 0, hist, NOW, G, prev=3)
 assert _stop["lanes"] == 0 and _stop["stop"], _stop                                          # a stop is never lifted by the formula
 _none = LC.apply(core, 3, None, NOW, G, prev=3); assert _none["lanes"] == 3                  # a broken history changes nothing, raises nothing
 _bad = LC.apply(core, 3, [{"at": "x", "week": "y"}, None, 5], NOW, G, prev=3); assert _bad["lanes"] == 3
-# the AI governor has no say: whatever it answered (more or fewer lanes), the count is the measured one (or the core's)
-for ai_lanes in (0, 1, 8, 99):
-    a = LC.apply({**core, "lanes": ai_lanes, "ai": {"lanes": ai_lanes, "order": [5, 7]}}, 3, hist, NOW, G, prev=3)
-    assert a["lanes"] == gv["lanes"] and a["ai"]["order"] == [5, 7], (ai_lanes, a)         # its ORDER of the issues stays, its lanes are ignored
-print("ok #1342 formula, floor, maximum, fallbacks, AI has no say (pure)")
+print("ok #1342 formula, floor, maximum, fallbacks (pure)")
 
-# --- inside governor_pass: the owner's override wins, the AI overlay cannot move the count, the lane override is the off switch
-import ai_governor as AG
+# --- inside governor_pass: the owner's override wins, the lane override is the off switch
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def put_usage(week, now):
     (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": week, "at": iso(now - 30), "week_reset": iso(RESET)}))
@@ -104,23 +99,15 @@ def put_hist(now, rows):
     (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows), encoding="utf-8")
 def clean():
     for f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
-_old = (AG.maybe_start, AG.overlay, r.DRY, r.CFG.get("ai_governor"), P.DEFAULT_DAILY)
-AG.maybe_start = lambda *a: None
-r.CFG["ai_governor"] = True       # #2479: off by default; this test is about the overlay not setting the count
+_old = (r.DRY, P.DEFAULT_DAILY)
 try:
     for dry in (True, False):
         r.DRY = dry
         clean(); put_usage(40.0, NOW); put_hist(NOW, hist)
-        AG.overlay = lambda g, now, labels: g                                                  # no AI
         base = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2})
         assert base["rule"] == "measured cost" and base["cost"]["lanes"] == base["lanes"] and not base["stop"], base
         assert "measured cost" in r.decision_line(base, 2) or "measured cost" in base["why"], base
-        for says in (0, 1, 9):                                                                 # an AI step that answers any lane count
-            clean(); put_usage(40.0, NOW); put_hist(NOW, hist)
-            AG.overlay = lambda g, now, labels, _s=says: {**g, "lanes": _s, "ai": {"order": [5], "lanes": _s}}
-            g = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2})
-            assert g["lanes"] == base["lanes"] and (dry or g["ai"]["order"] == [5]), (dry, says, g)    # the same count; its issue ORDER still goes through (the dry run has no AI step)
-        # the owner's override wins over the measured count (and the AI): lanes N and the other modes
+        # the owner's override wins over the measured count: lanes N and the other modes
         for mode, want in (("1", 1), ("6", 6)):
             clean(); put_usage(40.0, NOW); put_hist(NOW, hist)
             (r.RUNS / "override.json").write_text(json.dumps(r.override_make(mode, NOW)))
@@ -133,7 +120,6 @@ try:
     # a broken or missing history file: the core's count, no error
     r.DRY = True
     clean(); put_usage(40.0, NOW); (r.RUNS / "usage_hist.jsonl").write_text("not json\n{]\n", encoding="utf-8")
-    AG.overlay = lambda g, now, labels: g
     g = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2}); assert g.get("rule") != "measured cost" and g["lanes"] >= 1, g
     # the pace brake (far ahead) stays the one 0 and the pace never double-cuts a count that already follows its target
     clean(); put_usage(40.0, NOW); put_hist(NOW, hist)
@@ -143,11 +129,9 @@ try:
     (r.RUNS / "pace.json").write_text(json.dumps({"level": "far", "diff": 12, "target": 28, "far": 7, "brake_until": NOW + 1800, "at": NOW}))
     g = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2}); assert g["lanes"] == 0 and g.get("pace_brake"), g
 finally:
-    AG.maybe_start, AG.overlay, r.DRY = _old[:3]
-    if _old[3] is None: r.CFG.pop("ai_governor", None)
-    else: r.CFG["ai_governor"] = _old[3]
+    r.DRY = _old[0]
     clean()
-print("ok #1342 governor_pass: override wins, AI has no say, stop and brake unchanged")
+print("ok #1342 governor_pass: override wins, stop and brake unchanged")
 
 # --- one simulated week (hourly passes): the true cost of an agent hour 0.25 %/h, control 0.15 %/h, work always ready.
 #     The meter is read in whole points (as the panel does); the first day has no measure yet (the core's 2 lanes).

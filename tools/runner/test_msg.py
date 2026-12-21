@@ -21,7 +21,7 @@ SECRET = "please fix the lane secret-text-123"
 r = M.send("executor", "orchestrator", "ASK", SECRET, runs=RUNS, hc=hc, now=1000.0)
 assert r["rc"] == 0 and r["id"], r
 assert len(sent) == 1 and sent[0][:2] == ("send", "orchestrator"), sent
-assert sent[0][2] == f"[executor>orchestrator ASK {r['id']}] {SECRET}", sent[0][2]
+assert sent[0][2] == f"[executor>orchestrator ASK {r['id']} 1970-01-01 02:16 IL] {SECRET}", sent[0][2]      # #4825: the header carries the Israel time (now=1000.0)
 # 2 journal: from, to, kind, id, rc; never the text
 ev = journal(); assert len(ev) == 1, ev
 d = ev[0].get("detail") or {}
@@ -104,4 +104,86 @@ for role in ("orchestrator", "inbox", "inspector", "executor"):
     argv = C.control_argv(role, "/x/repo", "/x/plug", role_env=True)[1]
     assert json.loads(argv[argv.index("--settings") + 1])["env"]["OREN_ROLE"] == role, role
 assert "role_env=True" in (HERE / "recover.py").read_text(encoding="utf-8").split("def start_control")[1], "start_control (the real launch) turns it on"
+
+# 10 #4549: an ASK that waits on an owner answer (NEEDS OWNER / NEEDS YOU) is never alarmed; an ask with a done_at is never alarmed; a plain old ask still is
+RUNS2 = Path(tempfile.mkdtemp(prefix="runs-msg4549-")); alarms2 = []; al2 = lambda sender, mid, text: alarms2.append(mid)
+w1 = M.send("orchestrator", "inspector", "ASK", "NEEDS OWNER: which voice?", runs=RUNS2, hc=hc, now=1000.0)
+w2 = M.send("orchestrator", "inspector", "ASK", "needs you: merge ok?", runs=RUNS2, hc=hc, now=1000.0)
+w3 = M.send("orchestrator", "inspector", "TASK", "NEEDS OWNER: x", runs=RUNS2, hc=hc, now=1000.0)
+pl = M.send("orchestrator", "inspector", "ASK", "what is the lane count?", runs=RUNS2, hc=hc, now=1000.0)
+dn = M.send("orchestrator", "inspector", "ASK", "plain ask with done_at", runs=RUNS2, hc=hc, now=1000.0)
+st2 = M.load(RUNS2); st2["open"][dn["id"]]["done_at"] = 1500.0; M.save(st2, RUNS2)
+assert "NEEDS OWNER" not in json.dumps(M.load(RUNS2)), "the state still holds no text, only a flag"
+assert M.tick(RUNS2, al2, now=1000.0 + 32 * 60) == [pl["id"]] and alarms2 == [pl["id"]], (alarms2, "only the plain ask without done_at is alarmed")
+assert M.tick(RUNS2, al2, now=1000.0 + 12 * 3600) == [], "the owner-waiting ask stays quiet for hours"
+# 11 #4549 point 1: the owner round list shows one line per open owner-waiting ask (roles, id, minutes), never the text, and never a plain ask
+wl = M.waiting_owner(RUNS2, now=1000.0 + 90 * 60)
+assert len(wl) == 3 and all(("NEEDS" not in x and "voice" not in x and "merge" not in x) for x in wl), wl
+assert {w1["id"], w2["id"], w3["id"]} == {x.split()[2] for x in wl} and pl["id"] not in " ".join(wl) and dn["id"] not in " ".join(wl), wl
+assert wl[0] == f"orchestrator>inspector ASK {w1['id']} - waits on the owner for 90 min", wl
+import owner_cards as OC      # owner_cards.py list = the source the owner-round skill reads
+assert all(x in OC.with_waits("אין כרגע שינויים שמחכים לאישורך.", wl) for x in wl) and OC.with_waits("t", []) == "t"
+assert len(M.waiting_owner(RUNS2, now=1000.0 + 3 * 86400)) == 3, "still listed after the 24 h that drop a plain ask"
+M.tick(RUNS2, al2, now=1000.0 + 8 * 86400); assert M.waiting_owner(RUNS2, now=1000.0 + 8 * 86400) == [], "dropped after 7 days"
+M.send("orchestrator", "inspector", "ANSWER", "ok", re=w1["id"], runs=RUNS2, hc=hc, now=1000.0)
+# 11 #4679: a reply without --re closes the ONE open ask/task of that pair; with two open it closes none and says which ids
+RUNS3 = Path(tempfile.mkdtemp(prefix="runs-msg4679-")); al3 = []
+alarm3 = lambda sender, mid, text: al3.append((sender, mid, text))
+one = M.send("executor", "orchestrator", "ASK", "q", runs=RUNS3, hc=hc, now=1000.0)
+other = M.send("inspector", "orchestrator", "ASK", "q", runs=RUNS3, hc=hc, now=1001.0)      # another pair: never touched by the reply below
+r1 = M.send("orchestrator", "executor", "ANSWER", "plain reply, no --re", runs=RUNS3, hc=hc, now=1100.0)
+assert r1.get("closed") == [one["id"]] and "open" not in r1, r1
+assert M.tick(RUNS3, alarm3, now=1000.0 + 31 * 60) == [other["id"]], "the one ask is closed, the other pair's ask still alarms"
+t1 = M.send("executor", "orchestrator", "TASK", "t1", runs=RUNS3, hc=hc, now=20000.0); t2 = M.send("executor", "orchestrator", "ASK", "q2", runs=RUNS3, hc=hc, now=20010.0)
+r2 = M.send("orchestrator", "executor", "RESULT", "plain", runs=RUNS3, hc=hc, now=20100.0)
+assert not r2.get("closed") and sorted(r2["open"]) == sorted([t1["id"], t2["id"]]), r2
+assert set(M.load(RUNS3)["open"]) >= {t1["id"], t2["id"]}, "two open: nothing is closed"
+cli_out = M.reply_hint(r2); assert t1["id"] in cli_out and "--re" in cli_out, cli_out
+r3 = M.send("orchestrator", "executor", "ANSWER", "named", re=t1["id"], runs=RUNS3, hc=hc, now=20200.0)
+assert set(M.load(RUNS3)["open"]) >= {t2["id"]} and t1["id"] not in M.load(RUNS3)["open"], "--re still closes exactly the named one"
+r4 = M.send("orchestrator", "executor", "ANSWER", "now one left", runs=RUNS3, hc=hc, now=20300.0); assert r4.get("closed") == [t2["id"]]
+nothing = M.send("orchestrator", "executor", "ANSWER", "nothing open", runs=RUNS3, hc=hc, now=20400.0); assert not nothing.get("closed") and not nothing.get("open")
+# a failed send closes nothing; an ALARM or a message to a third role closes nothing
+f1 = M.send("executor", "orchestrator", "ASK", "q3", runs=RUNS3, hc=hc, now=30000.0)
+M.send("orchestrator", "executor", "ANSWER", "x", runs=RUNS3, hc=lambda *a, **k: (1, ""), now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+M.send("orchestrator", "executor", "ALARM", "x", runs=RUNS3, hc=hc, now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+M.send("inspector", "executor", "ANSWER", "x", runs=RUNS3, hc=hc, now=30100.0); assert f1["id"] in M.load(RUNS3)["open"]
+# 12 #4679: the alarm names the id and what to run; no alarm for an ask the receiver already answered after it (fake journal, the open record is stale)
+al3.clear(); RUNS4 = Path(tempfile.mkdtemp(prefix="runs-msg4679b-"))
+q = M.send("executor", "orchestrator", "ASK", "q", runs=RUNS4, hc=hc, now=1000.0)
+st4 = M.load(RUNS4); M.send("orchestrator", "executor", "ANSWER", "a", re=q["id"], runs=RUNS4, hc=hc, now=1500.0)      # the answer is journaled ...
+M.save(st4, RUNS4)      # ... but the open record is stale again (an ask re-added): the journal still tells it was answered
+assert q["id"] in M.load(RUNS4)["open"]
+assert M.tick(RUNS4, alarm3, now=1000.0 + 31 * 60) == [] and al3 == [], "answered per the journal: no false alarm"
+M.send("orchestrator", "executor", "ANSWER", "old", runs=RUNS4, hc=hc, now=8000.0)      # an answer from BEFORE the ask does not count
+q2 = M.send("executor", "orchestrator", "ASK", "q2", runs=RUNS4, hc=hc, now=9000.0)      # nor does a message of someone else
+M.send("inspector", "executor", "ANSWER", "x", runs=RUNS4, hc=hc, now=9100.0)
+assert M.tick(RUNS4, alarm3, now=9000.0 + 31 * 60) == [q2["id"]]
+assert f"--re {q2['id']}" in al3[0][2] and q2["id"] in al3[0][2] and "msg.py send executor ANSWER" in al3[0][2], al3[0][2]
 print("ok test_msg")
+
+# 11 #4825: the header carries the Israel time (israel_time.fmt, no hand-rolled tz math); 2026-12-19 10:00 UTC = 12:00 IL (winter, +2)
+import israel_time as IT
+T = 1797674400.0
+stamp = IT.fmt(T)
+assert stamp.startswith("2026-12-19") and stamp.endswith("12:00"), stamp
+assert M.header("a", "b", "ASK", "m1", now=T) == f"[a>b ASK m1 {stamp} IL]"
+assert M.header("a", "b", "RESULT", "m2", "m1", now=T) == f"[a>b RESULT m2 re=m1 {stamp} IL]"
+sent11 = []
+M.send("executor", "orchestrator", "TASK", "x", runs=RUNS, hc=lambda *a, **k: (sent11.append(a) or (0, "")), now=T)
+assert sent11[0][2].startswith(f"[executor>orchestrator TASK m") and f" {stamp} IL] x" in sent11[0][2], sent11
+import spam_gate
+assert spam_gate.KIND_HEAD.match(sent11[0][2]), "spam_gate still reads the stamped header"
+import alerts as AL
+assert AL.stamped("WATCHDOG: x").endswith(" IL WATCHDOG: x") and AL.stamped("x")[:4] == IT.fmt()[:4], AL.stamped("x")      # the alert default send adds the same stamp
+print("msg israel time ok")
+
+# #4909 (4788 A): ASK/TASK/ALARM to the inspector only when it waits on the owner or is P0
+assert M.inspector_refused("orchestrator", "inspector", "ASK", "please look at X")
+assert M.inspector_refused("executor", "inspector", "TASK", "do Y")
+assert not M.inspector_refused("orchestrator", "inspector", "ASK", "NEEDS OWNER: money")
+assert not M.inspector_refused("inbox", "inspector", "ALARM", "p0 down")
+assert not M.inspector_refused("orchestrator", "inspector", "RESULT", "done")      # a reply is never refused
+assert not M.inspector_refused("orchestrator", "executor", "TASK", "do Y")
+assert not M.inspector_refused("inspector", "orchestrator", "TASK", "do Z")
+print("ok #4909")

@@ -27,7 +27,12 @@ import owner_q
 import utf8run   # #1111: one UTF-8 helper
 yes_in = owner_q.yes_in          # #1381: one shared rule (a real yes, no "no"; a bare reaction is not a yes)
 def GATE(): return owner_q.yes_gate(ISSUE)
-def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הקבצים האלה מראים משחק אמיתי של הילד ולכן ההעברה לריפו הפרטי דורשת את האישור שלך", "--keep", "privacy"])   # #3399
+def ASK(text):
+    """#3737: the whole Hebrew card (title, reco, yes, no) and the exit code is checked: a refused card prints why and returns False (never silent)."""
+    r = subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הקבצים האלה מראים משחק אמיתי של הילד ולכן ההעברה לריפו הפרטי דורשת את האישור שלך", "--keep", "privacy",
+                        "--title", "העברת קבצי משחק אמיתי לריפו הפרטי", "--reco", "כן, להעביר", "--yes", "הקבצים עוברים לריפו הפרטי ויוצאים מהריפו הזה (אפשר למחוק שורות מהרשימה לפני כן)", "--no", "שום דבר לא זז והקבצים נשארים במקומם"])
+    if r.returncode: print(f"owner question refused (exit {r.returncode}): the card is not complete")
+    return r.returncode == 0   # #3399
 
 def plan_path(): return scrub.HOME / "move_to_data_plan.txt"
 def result_path(): return scrub.HOME / "move_to_data_result.txt"
@@ -76,8 +81,7 @@ def dry_run(root=ROOT):
     shown = str(plan_path()).replace(str(Path.home()), "~")
     print(f"plan: {shown}\n{d} data, {i} infra, {len(bad)} refused")
     if items:
-        ASK(f"רשימת ההעברה מוכנה: {d} קבצים שמראים משחק אמיתי יעברו לריפו הפרטי, {i} דוחות יעברו לתיקיית הדוחות של התשתית. הרשימה המלאה בקובץ {shown} (לא ב-GitHub). "
-            "אפשר למחוק שורות מהקובץ, מה שנשאר ברשימה יעבור. האם להעביר? אפשרויות: 1. כן, להעביר (מומלץ) 2. לא")
+        if ASK(f"להעביר {d} קבצים שמראים משחק אמיתי לריפו הפרטי? הרשימה בקובץ {shown}. 1. כן, להעביר (מומלץ) 2. לא") is False: return 5      # #3737 a refused card is an error, never "asked"
     return 0
 
 def read_plan():

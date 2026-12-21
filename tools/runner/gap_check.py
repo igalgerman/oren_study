@@ -1,6 +1,6 @@
 """#3731 governor gap check, every 5 min, no AI. The governor says N lanes are wanted, the runner has M startable tasks, yet fewer run: nobody asked why (12 Dec 15:15: 0 running, 24 allowed, 40 startable).
 gap = min(wanted, startable) - running. Act only when gap > 0 two checks in a row. Every unstarted task gets ONE reason code:
-  GOOD (explained): SAME-FILE, BLOCKED-BY, WAIT-REVIEW, WAIT-MERGE, CAP, FREEZE, PACE-BRAKE, USAGE-RESET.
+  GOOD (explained): SAME-FILE, BLOCKED-BY, WAIT-REVIEW, WAIT-MERGE, CAP, FREEZE, PACE-BRAKE, USAGE-RESET, DAY-LIMIT (#4031).
   BAD  (a fault):   GH-READ-FAILED, POLLER-DEAD, START-CRASH, USAGE-READ-FAILED, UNKNOWN.
 Modes (.runs/gap_check.json, which is also the governor's request file):
   OK        no gap, or the first check with one.
@@ -10,6 +10,8 @@ A BAD reason has a fixed remedy (REMEDIES), then the check is read again to see 
 The incident key is the set of BAD reason codes (never task ids). HELD ends when that set changes, a worker starts, the gap closes, or by a manual clear (`gap_check.py clear`).
 The request is only honoured while fresh (REQUEST_TTL_S): a dead checker never keeps lanes capped. Runs in its own daemon thread (start_thread, one per process) so a slow watchdog loop
 cannot delay it; `python3 tools/runner/gap_check.py once|loop|status|clear` runs it by hand. #3373 (one reason + one idle alarm) reuses GOOD / BAD / explain(). Never raises into the caller."""
+import no_lane as NL
+import atomic_io as AW
 import json, os, sys, threading, time
 from pathlib import Path
 
@@ -21,14 +23,20 @@ EVERY_S = 300
 REQUEST_TTL_S = 15 * 60
 REMIND_S = 4 * 3600
 MAX_ROUNDS, MAX_DAY = 3, 6
+def _floor():
+    """#3843: governor_floor from config.toml (default 1), so the two never drift."""
+    try:
+        import localcfg; return int(localcfg.load(HERE).get("governor_floor", 1))
+    except Exception: return 1
+FLOOR = _floor()           # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
-GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
-BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "UNKNOWN")
-REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage"}
+GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET", "DAY-LIMIT")
+BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
-GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("cap", "CAP"))
-GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"))
+GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("day_limit", "DAY-LIMIT"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
+GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"), ("pass_killed", "PASS-KILLED"))
 
 # ---------- pure ----------
 def gap(s):
@@ -63,11 +71,37 @@ def apply_cap(gv, runs=None, now=None):
         gv = dict(gv); lanes = int(gv.get("lanes") or 0)
         if gv.get("stop"): return gv
         cap = governor_cap(runs, now)
+        if cap is not None: cap = max(cap, FLOOR)       # #3289: a gap-check request never goes below the floor of 1 (0 is only the pace brake or the safety stop, both already in gv)
         gv["gap_uncapped"] = lanes
         if cap is None or cap >= lanes: return gv
         st = load(runs)
         return {**gv, "lanes": cap, "lane_rule": f"gap check {st.get('mode', '')}: request {cap} of {lanes} ({', '.join(st.get('codes') or [])})"[:140]}
     except Exception: return gv
+
+def day_limit(gv, running):
+    """#4031: True when today's budget holds the lanes: the day room is used up (auto.room <= 0) and either the governor plans 0 lanes or the floor worker already runs
+    (ready_hold.day_limit_held). A free floor lane still starts work, so then it is no reason. Pure, never raises."""
+    try:
+        import ready_hold
+        a = (gv or {}).get("auto") or {}
+        used = isinstance(a, dict) and a.get("room") is not None and float(a["room"]) <= 0
+        return bool(used and (int((gv or {}).get("lanes", 1)) <= 0 or ready_hold.day_limit_held(gv, running)))
+    except (TypeError, ValueError, AttributeError): return False
+
+def just_started(events, now, window=600):
+    """#3893: issues whose worker 'start' event is younger than `window` s and not merged: they run, though the cached labels may not show in-progress yet."""
+    done = {e.get("issue") for e in events if e.get("event") == "merged"}
+    return {e["issue"] for e in events if e.get("event") == "start" and now - float(e.get("ts", 0)) <= window and e.get("issue") not in done}
+
+def count_running(open_, started):
+    """#3893: cached in-progress issues (not manual) plus just-started ones, each issue once."""
+    run = {i["number"] for i in open_ if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])}
+    return len(run | set(started))
+
+def blocked_fact(body, open_):
+    """#3893: True when a 'Blocked by:' issue of `body` is still open in `open_` (the named reason BLOCKED-BY)."""
+    import runner
+    return any(b in {i["number"] for i in open_} for b in runner.blockers(body))
 
 # ---------- state ----------
 def _path(runs=None): return Path(runs or RUNS) / STATE
@@ -78,8 +112,8 @@ def load(runs=None):
 
 def save(runs, st):
     try:
-        p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+        p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True)
+        AW.write_text(p, json.dumps(st, ensure_ascii=False))
     except OSError: pass
 
 def governor_cap(runs=None, now=None):
@@ -128,9 +162,9 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
             log("gap check: HELD ended (" + ("manual clear" if cleared else "reasons changed" if key != st.get("codes") else "a worker started") + ")")
             st.update(mode="OK", streak=1, request=None, codes=[], rounds=0, reminded=False, alerted_at=None)
             save(runs, st); return st
-        st["request"] = st["held_running"]
+        st["request"] = max(int(st["held_running"]), FLOOR)
         if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
-            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at the running count.", not is_night(now))
+            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at max(running, floor {FLOOR}).", not is_night(now))
         save(runs, st); return st
     if st["mode"] == "EXPLAINED" and key != st.get("codes"):     # our own cap (request = running) may be why a new task did not start: lift it, one uncapped pass, then judge the new set (two checks in a row again)
         log(f"gap check: reasons changed while EXPLAINED ({', '.join(st.get('codes') or [])} -> {', '.join(key)}): request lifted, judging again at the next check")
@@ -139,7 +173,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
     if key != st.get("codes"): st = _fresh_incident(st, key, now)
     if not ex["bad"]:
         if st.get("logged") != key: log(f"gap check EXPLAINED: gap {g}, running {s.get('running')}, {_why(ex, s)}"); st["logged"] = key
-        st.update(mode="EXPLAINED", request=int(s.get("running") or 0)); save(runs, st); return st
+        st.update(mode="EXPLAINED", request=max(int(s.get("running") or 0), FLOOR)); save(runs, st); return st
     st["logged"] = None
     todo = [REMEDIES[c] for c in key if c in REMEDIES]
     if todo and st["rounds"] < MAX_ROUNDS and st["day_rounds"] < MAX_DAY:
@@ -158,8 +192,8 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         else: log(f"gap check: remedy did not fix it yet (round {st['rounds']}/{MAX_ROUNDS})")
         save(runs, st); return st
     why = "no remedy exists for it" if not todo else "3 remedy rounds did not fix it" if st["rounds"] >= MAX_ROUNDS else "the 6 remedies of the day are used"
-    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=int(s.get("running") or 0), alerted_at=now, reminded=False)
-    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at the running count ({st['request']}) until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
+    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=max(int(s.get("running") or 0), FLOOR), alerted_at=now, reminded=False)
+    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at max(running, floor {FLOOR}) = {st['request']} until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
     log(f"gap check HELD: {', '.join(key)} ({why})")
     save(runs, st); return st
 
@@ -189,15 +223,20 @@ def collect(R, now=None, runs=None):
     for p in prs:
         m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
         if m: by_issue[int(m[1])] = p
-    running = sum(1 for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"])
+    import stats
+    started = just_started(stats.read_events(runs / "stats.jsonl"), now)      # #3893: a worker started a few minutes ago counts as running
+    running = count_running(open_, started)
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
     tasks = {}
-    for n in sp.get("startable", []):
+    for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
             if doublework.overlap_why(n, body, progress): f["same_file"] = True
+        except Exception: pass
+        try:
+            if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
         except Exception: pass
         p = by_issue.get(n)
         if p: f["wait_merge" if p.get("autoMergeRequest") else "wait_review"] = True
@@ -211,9 +250,17 @@ def collect(R, now=None, runs=None):
     try: pause = R.pause_why(R.refusal_state(), now)
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
-         "poller_dead": bool(wanted and tasks) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
+         "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), **pass_flags(runs, now)}
     return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
+
+PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed
+
+def pass_flags(runs, now):
+    """pure-ish (#4249): from .runs/pass.json -> {pass_killed, factory_cap}. No file = nothing claimed."""
+    p = _rj(runs, "pass.json")
+    if not p: return {"pass_killed": False, "factory_cap": False}
+    return {"pass_killed": now - float(p.get("at") or 0) > PASS_STALE_S, "factory_cap": "factory cap holds" in str(p.get("step") or "") or "factory share cap" in str(p.get("step") or "")}
 
 def default_remedies(R, runs=None):
     """The fixed remedies. Each is one small, reversible action; the re-read after it says whether it worked."""

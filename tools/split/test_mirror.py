@@ -42,8 +42,10 @@ E.RUN = fake_gh
 with contextlib.redirect_stdout(io.StringIO()): assert E.sync(infra, gw, "o/g") == 0          # first import
 assert sh(gbare, "for-each-ref", "--format=%(refname:short)").split() == ["main"]             # #1370: the first import IS main, no rename step
 sh(gw, "fetch", "-q", "origin"); assert M.last_mirrored(gw) == sh(infra, "rev-parse", "HEAD")    # the mirror starts from the import's Synced-From trailer
+rerun_rc = [0]
+def fake_rerun(rid): reruns.append(["rerun", rid]); return rerun_rc[0], ("" if not rerun_rc[0] else "Resource not accessible")
 def tick(now=1000.0):
-    sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now)
+    sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now, rerun=fake_rerun)
 def merge_pr():                                       # the mirror PR is merged (squash = the branch tip becomes main here)
     br = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
     sh(gbare, "update-ref", "refs/heads/main", f"refs/heads/{br}"); sh(gbare, "branch", "-D", br); pr_state[0] = "MERGED"
@@ -105,10 +107,17 @@ print("ok re-arm + stuck PR alert (#2273)")
 sh(gw, "checkout", "-q", "-B", "w", "origin/main"); put(gw, {"oren2/talents.js": "// GAME wins\n"}); C.git(gw, "add", "-A"); C.commit(gw, "game edits same line"); C.git(gw, "push", "-q", "origin", "w:main"); reset_gw()
 commit_infra({"oren2/talents.js": "// infra other\n"}); prs.clear(); alarms.clear()
 r = tick(); assert r == "paused: conflict" and len(alarms) == 1 and sh(infra, "rev-parse", "HEAD")[:12] in alarms[0] and not prs, (r, alarms)
+# #3780: a pause is ONE action line: the commit, the reason, the first git error line (path and reason, never text) and what to do
+a0 = alarms[0]; assert a0.startswith(M.ACTION) and "Do:" in a0 and "mirror.py --resume" in a0 and "oren2/talents.js" in a0 and "patch failed" in a0, a0
+assert "GAME wins" not in a0 and "infra other" not in a0, a0
+assert M.rule_of(a0) == "MIRROR-PAUSED" and M.rule_of("MIRROR PR #1: rerun failed for run 5; will retry") == "MIRROR"
+pause1 = M.load()["pauses"]; assert f"pause #{pause1}" in a0
 assert sh(gw, "status", "--porcelain") == "" and not [x for x in sh(gbare, "for-each-ref", "--format=%(refname:short)").split() if x.startswith("mirror/")]
 assert tick(2000.0) == "paused" and len(alarms) == 1 and len(prs) == 0
 # lag alarm: paused for over 30 minutes = ONE alarm, once
 tick(1000.0 + 31 * 60); tick(1000.0 + 40 * 60); assert len(alarms) == 2 and "lag" in alarms[1]
+assert alarms[1].startswith(M.ACTION) and "Do:" in alarms[1] and "mirror.py --resume" in alarms[1] and M.rule_of(alarms[1]) == "MIRROR-PAUSED", alarms[1]   # #3780: the lag alarm of a paused mirror is an action line too
+assert M.load()["pauses"] == pause1                      # the lag alarm is not a new pause
 print("ok conflict pause + lag alarm")
 
 # ---- --resume after the conflict is solved in GAME (the clashing edit is undone there): the mirror goes on
@@ -122,6 +131,7 @@ print("ok resume")
 commit_infra({"oren2/leak.js": "hi Zorro\n"}); prs.clear(); alarms.clear()
 r = tick(6000.0); assert r == "paused: verify" and len(alarms) == 1 and "oren2/leak.js" in alarms[0] and "Zorro" not in alarms[0] and not prs, (r, alarms)
 assert sh(gw, "status", "--porcelain") == ""
+assert M.load()["pauses"] == pause1 + 1 and f"pause #{pause1 + 1}" in alarms[0] and alarms[0].startswith(M.ACTION) and "Do:" in alarms[0], alarms   # #3780: a new pause after a resume is a new line
 print("ok verify hit")
 
 # ---- restart: state in GAME + runs file; a PR closed without merge pauses; --stop
@@ -174,6 +184,36 @@ assert mode_main("oren2/talents.js") == "100755"
 r = tick(10500.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
 print("ok drift both ways, missing file ignored (#2064 fix round)")
+# #4263: INFRA removing the exec bit reaches GAME too (the mode change rides a mirror PR, both ways)
+def infra_bit(path, plus):
+    sh(infra, "update-index", "--chmod=" + ("+x" if plus else "-x"), path); sh(infra, "commit", "-qm", "bit " + ("on" if plus else "off")); sh(infra, "push", "-q", "origin", "main")
+infra_bit("oren2/talents.js", True); r = tick(10800.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100755"
+infra_bit("oren2/talents.js", False); r = tick(11000.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
+print("ok INFRA removing the exec bit is mirrored (#4263)")
+# ---- #3811: a file newly added to GAME_FILES reaches GAME on the next mirror run (its content did not change since the last mirrored commit, so no delta names it)
+# cause: the mirror applies only the files that CHANGED between the last mirrored INFRA commit and INFRA main; an allowlist change alone changes no file.
+NEWF = "tools/newgame.txt"
+commit_infra({NEWF: "new game file\n"}, "add a file the allowlist does not name yet")
+assert "no allowlisted change" in tick(11500.0) and not M.load()["pr"]
+commit_infra({"oren2/c3811.js": "// x\n"}, "an unrelated game change moves the last mirrored commit past the new file")
+r = tick(11600.0); assert r.startswith("mirror PR"), r
+merge_pr(); reset_gw(); assert mode_main(NEWF) is None
+_d = C.is_game_path.__defaults__; C.is_game_path.__defaults__ = (_d[0], _d[1] + (NEWF,), _d[2])      # the allowlist change: GAME_FILES gets the file (HEAD does not move; the main sync brings the change itself)
+try:
+    commit_infra({"HOWTO.md": "flow after allowlist\n"}, "the allowlist commit itself (outside the allowlist)")
+    r = tick(11700.0); assert r.startswith("mirror PR"), r                                                  # before the fix: 'no allowlisted change'
+    brn = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
+    assert sh(gbare, "show", f"{brn}:{NEWF}") == "new game file", "the new file is in the mirror PR"
+    assert sh(gbare, "diff", "--name-only", "main", brn).split().count(NEWF) == 1
+    merge_pr(); reset_gw(); assert mode_main(NEWF) == "100644"
+    assert tick(11800.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"]           # now in GAME: no second PR
+    # a file a GAME commit deleted on purpose (it WAS in GAME) is not brought back
+    sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main"); sh(gw, "rm", "-q", NEWF); sh(gw, "commit", "-qm", "deleted in GAME on purpose"); sh(gw, "push", "-q", "origin", "HEAD:main")
+    assert tick(12500.0) in ("nothing to mirror", "no allowlisted change") and not M.load()["pr"] and tick(12600.0) == "nothing to mirror"
+finally: C.is_game_path.__defaults__ = _d
+print("ok a newly allowlisted file is mirrored once, a deliberate GAME delete stays (#3811)")
 # ---- #2450: an idle tick (INFRA unchanged, fetched < 5 min ago) runs no git fetch (only the one rev-parse of INFRA main)
 import subprocess as _sp
 _calls = []; _real = _sp.run
@@ -190,11 +230,21 @@ RED = [{"name": "tests (5)", "status": "COMPLETED", "conclusion": "FAILURE", "de
 M.resume(); M.save({**M.load(), "stopped": False, "pr": None, "paused": "", "behind_since": None, "lag_alarmed": False, "seen": ""})
 commit_infra({"oren2/c3362.js": "// a\n"}); pr_state[0] = "OPEN"; armed[0] = True; prs.clear(); alarms.clear(); reruns.clear(); closes.clear(); checks[0] = []
 K0 = 300000.0; r = tick(K0); assert r.startswith("mirror PR"), r; first = M.load()["pr"]
-checks[0] = RED; r = tick(K0 + 60); assert len(reruns) == 1 and "777" in " ".join(reruns[0]) and not closes and "rerun" in r, (r, reruns)
+checks[0] = RED; r = tick(K0 + 60); assert len(reruns) == 1 and reruns[0][1] == "777" and not closes and "rerun" in r, (r, reruns)
 checks[0] = [{**RED[0], "status": "IN_PROGRESS", "conclusion": ""}]; tick(K0 + 120); assert len(reruns) == 1 and not closes   # rerun running: wait
 checks[0] = RED; prs.clear(); r = tick(K0 + 240)                                                                       # still red after the rerun
 assert len(closes) == 1 and r.startswith("mirror PR") and len(prs) == 1, (r, closes, prs)
 print("ok red mirror PR: rerun once, then replace (#3362)")
+# ---- #3456: a refused rerun is reported as such (not 'still red'), is not counted as done, and is retried next tick
+M.save({**M.load(), "pr": first, "rerun": None, "red": ""}); pr_state[0] = "OPEN"; checks[0] = RED; reruns.clear(); closes.clear(); alarms.clear(); rerun_rc[0] = 1
+r = tick(K0 + 400); assert "rerun failed" in r and "still red" not in r and not closes and M.load()["rerun"] is None, (r, closes)
+assert any("rerun" in a and "failed" in a for a in alarms) and not any("still red" in a for a in alarms), alarms
+rerun_rc[0] = 0; r = tick(K0 + 460); assert "rerun once" in r and M.load()["rerun"] == first and len(reruns) == 2, (r, reruns)
+print("ok failed rerun call is reported, not 'still red' (#3456)")
+# ---- the lag clock restarts when the mirror PR merges (back-to-back PRs must not add up)
+M.save({**M.load(), "pr": first, "behind_since": K0, "lag_alarmed": True, "paused": "", "rerun": None}); pr_state[0] = "MERGED"; checks[0] = []; alarms.clear()
+r = tick(K0 + 3000); st = M.load(); assert st["behind_since"] in (None, K0 + 3000) and not st["lag_alarmed"] and not alarms, (st, alarms)   # cleared; a follow-up PR starts a NEW clock at now
+print("ok lag clock reset on merge")
 # lag alarm: after 24 h behind it repeats once a day and names the red check
 st = {**M.load(), "pr": 5, "paused": "", "behind_since": K0, "lag_alarmed": False, "red": "tests (5)"}; alarms.clear()
 M.lag_check(st, alarms.append, K0 + 31 * 60); assert len(alarms) == 1 and "tests (5)" in alarms[0], alarms
@@ -203,6 +253,43 @@ M.lag_check(st, alarms.append, K0 + 25 * 3600); assert len(alarms) == 2 and "tes
 M.lag_check(st, alarms.append, K0 + 26 * 3600); assert len(alarms) == 2                                                  # once a day
 M.lag_check(st, alarms.append, K0 + 50 * 3600 + 120); assert len(alarms) == 3
 print("ok lag alarm repeats daily and names the red check (#3362)")
+# ---- #3457: the mirror branch is built in a temporary worktree; the game checkout is never dirty or detached, and the worktree is always removed
+def wt_count(): return len([l for l in sh(gw, "worktree", "list").splitlines() if l.strip()])
+M.resume(); M.save({**M.load(), "pr": None, "paused": "", "behind_since": None, "lag_alarmed": False, "seen": ""}); pr_state[0] = "OPEN"; armed[0] = True; prs.clear(); alarms.clear()
+sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "main"); sh(gw, "reset", "-q", "--hard", "origin/main")
+head0 = sh(gw, "rev-parse", "HEAD"); seen_during = []
+def spy_gh(cmd, input=None):
+    if "pulls" in " ".join(cmd): seen_during.append((sh(gw, "status", "--porcelain"), sh(gw, "rev-parse", "--abbrev-ref", "HEAD"), wt_count()))
+    return fake_gh(cmd, input)
+commit_infra({"oren2/c3457.js": "// w\n"}); sh(gw, "fetch", "-q", "origin")
+r = M.tick(infra, gw, run=spy_gh, say=alarms.append, now=K0 + 9000, rerun=fake_rerun); assert r.startswith("mirror PR"), r
+assert seen_during == [("", "main", 2)], seen_during          # clean, still on main, one extra worktree while it worked
+assert sh(gw, "rev-parse", "HEAD") == head0 and sh(gw, "rev-parse", "--abbrev-ref", "HEAD") == "main" and not sh(gw, "status", "--porcelain")
+assert wt_count() == 1 and not sh(gw, "branch", "--list", "mirror/*"), sh(gw, "worktree", "list")
+# a failing run (conflict) removes the worktree too
+merge_pr(); M.save({**M.load(), "pr": None, "seen": "", "paused": ""}); sh(gw, "fetch", "-q", "origin")
+put(gw.parent / "g2", {}); g2 = gw.parent / "g2"; subprocess.run(["git", "clone", "-q", str(gbare), str(g2)], check=True, capture_output=True)
+put(g2, {"oren2/talents.js": "// changed in game\n"}); sh(g2, "add", "-A"); sh(g2, "commit", "-qm", "game"); sh(g2, "push", "-q", "origin", "main")
+commit_infra({"oren2/talents.js": "// changed in infra\n"}); sh(gw, "fetch", "-q", "origin"); head1 = sh(gw, "rev-parse", "HEAD"); alarms.clear()
+r = M.tick(infra, gw, run=fake_gh, say=alarms.append, now=K0 + 20000, rerun=fake_rerun); assert r == "paused: conflict", r
+assert wt_count() == 1 and sh(gw, "rev-parse", "HEAD") == head1 and not sh(gw, "status", "--porcelain") and not sh(gw, "branch", "--list", "mirror/*")
+print("ok mirror works in a temporary worktree (#3457)")
+# ---- #4568: the mirror branch name is already on the remote (replaced PR, stale branch): the push is accepted under a suffixed name, the old branch stays
+M.resume(); last0 = M.last_mirrored(gw); t0 = sh(infra, "show", f"{last0}:oren2/talents.js") + "\n"
+sh(g2, "pull", "-q", "origin", "main"); put(g2, {"oren2/talents.js": t0}); sh(g2, "add", "-A"); sh(g2, "commit", "-qm", "game catches up"); sh(g2, "push", "-q", "origin", "main")
+commit_infra({"oren2/talents.js": t0, "oren2/c4568.js": "// n\n"}); head2 = sh(infra, "rev-parse", "HEAD"); br2 = "mirror/" + head2[:12]
+sh(gw, "fetch", "-q", "origin"); stale = sh(gw, "commit-tree", "-m", "stale", "origin/main^{tree}"); sh(gw, "push", "-q", "origin", f"{stale}:refs/heads/{br2}")
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); alarms.clear()
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert sh(gbare, "rev-parse", br2) == stale, "the old remote branch is left untouched"
+assert f"head={br2}-{int(K0 + 30000)}" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "show", f"{br2}-{int(K0 + 30000)}:oren2/c4568.js") == "// n"
+# two mirror PRs for the same head with the same clock value do not collide
+M.save({**M.load(), "pr": None, "seen": "", "paused": "", "rerun": None}); prs.clear(); sh(gw, "fetch", "-q", "origin")
+r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
+assert f"head={br2}-{int(K0 + 30000)}-2" in " ".join(prs[0]), prs[0]
+assert sh(gbare, "rev-parse", br2) == stale
+print("ok mirror branch name already on the remote (#4568)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
@@ -299,6 +386,43 @@ assert [h[0] for h in held if h[0]] and all(h[0] is not None for h in held) and 
 G.set_hold = _sh
 # already on in GAME only and nothing running: nothing to do, no second deploy
 fresh(); VARS.clear(); VARS["o/g"] = "1"; rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 0 and "nothing to do" in line and not W["dispatched"] and not ORDER, line
+# #4984: a deploy.yml run whose only unfinished job is the voice pregen is no running deploy; any other unfinished job (or no job list) is
+def runs_world(jobs):
+    def run(cmd, input=None):
+        path = next(x for x in cmd if x.startswith("repos/"))
+        if "status=in_progress" in path: return 0, json.dumps({"total_count": 1, "workflow_runs": [{"id": 7}]})
+        if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 0, "workflow_runs": []})
+        if path.endswith("/runs/7/jobs?per_page=100"): return (0, json.dumps({"jobs": jobs})) if jobs is not None else (1, "HTTP 502")
+        return 1, "HTTP 404 " + path
+    return run
+done = lambda n: {"name": n, "status": "completed"}
+assert F.deploy_running("o/i", runs_world([done("plan"), done("deploy"), {"name": "pregen", "status": "in_progress"}])) == ""
+assert "active" in F.deploy_running("o/i", runs_world([done("plan"), {"name": "deploy", "status": "in_progress"}, {"name": "pregen", "status": "queued"}]))
+assert "active" in F.deploy_running("o/i", runs_world([done("plan"), {"name": "preview-main", "status": "in_progress"}]))
+assert "active" in F.deploy_running("o/i", runs_world([])) and "active" in F.deploy_running("o/i", runs_world(None))     # no jobs yet / unreadable = active
+# #4984: the flip waits for passing states (tests still running) with game-tree merges held, then flips; a real failure refuses at once
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept = []
+def finish(s): slept.append(s); W["tests"]["o/g"] = ("completed", "success", "g1") if len(slept) >= 2 else W["tests"]["o/g"]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600)
+assert rc == 0 and "flipped" in line and len(slept) >= 2 and ORDER[:2] == [("o/i", "0"), ("o/g", "1")] and not G.load(R0)["hold"], (line, slept)
+fresh(); W["tests"]["o/g"] = ("completed", "failure", "g1"); slept.clear()
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600); assert rc == 1 and not slept and not ORDER, line
+fresh(); W["running"] = {"o/i": ("in_progress",)}; tick_t = [0]
+def clk(): tick_t[0] += 100; return tick_t[0]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: None, clock=clk, wait_s=600)
+assert rc == 1 and "refused" in line and "active" in line and not ORDER and not G.load(R0)["hold"], line           # waited too long: refused, hold released
+# #4984: --check without --game reads config `game_checkout` (by hand it read 'not at lag 0' every time)
+assert F.game_checkout() is None or Path(F.game_checkout()).is_dir()
+import go_line as _GL
+seen, _gc, _ml, _mc = [], F.game_checkout, F.mirror_lag0, _GL.main_check
+F.game_checkout = lambda: str(tmp); F.mirror_lag0 = lambda src, game: seen.append(Path(game)) or True
+_GL.main_check = lambda infra, game, lag0, run, watch, now=None: 0 if lag0() else 1
+try: assert F.main(["--check"]) == 0 and seen == [Path(tmp)], seen      # --check with no --game reads the mirror of config game_checkout
+finally: F.game_checkout, F.mirror_lag0, _GL.main_check = _gc, _ml, _mc
+# #4984: a wait that ends green and then an early refusal (switch unreadable) still releases the hold
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept.clear(); READ403.add("o/i")
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600); READ403.clear()
+assert rc == 1 and "cannot read" in line and slept and not G.load(R0)["hold"], line
 # a failed GAME deploy: exactly ONE switch on, and the line says which (INFRA, as before the switch)
 for why, setup in (("job failed", lambda: W.update(conclusion="failure")), ("could not start", lambda: W.update(dispatch_rc=1)), ("job skipped", lambda: W.update(conclusion="skipped"))):
     fresh(); setup(); rc, line = F.flip("o/i", "o/g", **NOSLEEP)
@@ -326,6 +450,26 @@ def noon(cmd, input=None):
     return _v(cmd)
 rc, line = F.flip("o/i", "o/g", run=noon, runs=R0, sleep=lambda s: None)
 assert rc == 1 and VARS == {"o/i": "0", "o/g": "0"} and "no switch on" in line, (line, VARS)
+# #1651: the cancel itself fails -> the line says the run could NOT be cancelled
+fresh(); W.update(job=["in_progress"]); t = [0.0]; _w = world
+def nocancel(cmd, input=None): return (1, "HTTP 403") if any(x.endswith("/cancel") for x in cmd) else vgh(cmd)
+rc, line = F.flip("o/i", "o/g", run=nocancel, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+assert rc == 1 and "could NOT be cancelled" in line and "timed out" in line and ("cancel", "100") not in ORDER, (line, ORDER)
+# #1651: the run is never seen (no run id) -> timeout line says so and nothing is cancelled
+fresh(); W.update(job=["in_progress"]); t = [0.0]
+def unseen(cmd, input=None):
+    if any("workflow_dispatch" in x for x in cmd) and "-X" not in cmd: return 0, json.dumps({"workflow_runs": []})
+    return vgh(cmd)
+rc, line = F.flip("o/i", "o/g", run=unseen, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+assert rc == 1 and "never seen" in line and not any(o[0] == "cancel" for o in ORDER), (line, ORDER)
+# #1651: GAME re-on whose read-back fails (the write is accepted, the read is refused) -> not trusted, 'no switch on'
+fresh(); W.update(conclusion="failure"); _v = vgh
+def noread(cmd, input=None):
+    if "-X" not in cmd and "/actions/variables" in " ".join(cmd) and "o/g" in " ".join(cmd) and W["polls"] >= 2 and VARS.get("o/g") == "1": return 1, "HTTP 502"
+    if "-X" in cmd and "/actions/variables" in " ".join(cmd) and "o/i" in " ".join(cmd) and "value=1" in " ".join(cmd) and W["polls"] >= 2: return 1, "HTTP 403"
+    return _v(cmd)
+rc, line = F.flip("o/i", "o/g", run=noread, runs=R0, sleep=lambda s: None)
+assert rc == 1 and "no switch on" in line, (line, VARS)
 FAIL.clear(); VARS.clear(); ORDER.clear(); world_reset()
 print("ok deploy flip preconditions + GAME deploy (#1372)")
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")

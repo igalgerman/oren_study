@@ -20,3 +20,22 @@ assert a2 == [], a2
 a, _ = run("Part of #5")                          # readable: no such alarm
 assert a == [], a
 print("ok #3060")
+
+# #4233 (seen on PR #4463): a PR body that says "Part of #n" gets no closing line from the runner (merging must not close that issue)
+import remote
+assert remote.fixes("Part of #4463", 4463) and remote.fixes("part of " + R.REPO + "#4463", 4463)
+assert not remote.fixes("Part of #44630", 4463) and not remote.fixes("this is part of the game", 4463)
+edits = []
+def gh_body(body):
+    def g(*a, **k):
+        if a[:2] == ("pr", "view"): return 0, R.json.dumps({"body": body})
+        edits.append(a); return 0, ""
+    return g
+saved = R.gh
+try:
+    R.gh = gh_body("Summary\n\nPart of #4463\n"); R.add_fixes_line(4463, 9)
+    assert edits == [], edits
+    R.gh = gh_body("Summary only\n"); R.add_fixes_line(4463, 9)        # the other half: no line at all still gets the Fixes line
+    assert len(edits) == 1 and "Fixes " in edits[0][-1] and "4463" in edits[0][-1], edits
+finally: R.gh = saved
+print("ok #4233: Part of #n gets no Fixes line")

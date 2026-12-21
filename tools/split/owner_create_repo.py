@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """#1635 (move end T3, plan docs/plan-three-repos.md 4b): OWNER script, agents never run it (#1486). Creates the fresh public INFRA repo
 and applies its settings. Two phases, because the branch rule needs `main` to exist:
-  python tools/split/owner_create_repo.py --repo OWNER/NAME [--dry-run]                 phase 1: create (public, empty) + labels + settings
-  python tools/split/owner_create_repo.py --repo OWNER/NAME --settings-only [--dry-run]  phase 2, AFTER the first import: branch rule, then auto-merge
-Safe by design: --dry-run prints the plan and changes nothing; the state it found is saved to a backup file first; it REFUSES (changes nothing)
+  python tools/split/owner_create_repo.py --repo OWNER/NAME [--check]                   phase 1: create (public, empty) + labels + settings
+  python tools/split/owner_create_repo.py --repo OWNER/NAME --settings-only [--check]    phase 2, AFTER the first import: branch rule, then auto-merge
+Safe by design: --check (dry run, #3366) prints the plan and changes nothing; any unknown flag stops with exit 2 before any change; the state it found is saved to a backup file first; it REFUSES ("Nothing changed")
 when the state is not the expected one (phase 1: the repo already exists, or gh is another account; phase 2: no `main` yet, not public);
 it prints how to undo. At the end it runs the T1 check (game_settings.py --check-infra): the owner to-do item is done when that says OK."""
 import argparse, json, subprocess, sys, time
@@ -72,18 +72,18 @@ def undo_text(repo, phase):
     return f"UNDO: gh api -X DELETE repos/{repo}/branches/main/protection ; gh api -X PATCH repos/{repo} -F allow_auto_merge=false"
 
 def main(argv=None, out=print):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
     ap.add_argument("--repo", required=True, help="OWNER/NAME of the fresh repo"); ap.add_argument("--settings-only", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print the plan")
     a = ap.parse_args(argv)
     phase = "settings" if a.settings_only else "create"
     why = refusal(a.repo, a.settings_only)
-    if why: out(f"REFUSED: {why}"); return 2
+    if why: out(f"REFUSED: {why}. Nothing changed."); return 2
     cmds = commands(a.repo, phase)
-    out(f"{'DRY RUN: would run' if a.dry_run else 'Running'} ({phase}) for {a.repo}:")
+    out(f"{'DRY RUN: would run' if a.check else 'Running'} ({phase}) for {a.repo}:")
     for c, _ in cmds: out("  " + " ".join(c))
     out(undo_text(a.repo, phase))
-    if a.dry_run: out("dry run: nothing was changed"); return 0
+    if a.check: out("dry run: nothing was changed"); return 0
     out(f"backup of the found state: {save_backup(a.repo, phase)}")
     fails, protected = 0, None
     for c, body in cmds:

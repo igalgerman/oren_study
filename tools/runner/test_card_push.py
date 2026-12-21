@@ -44,4 +44,28 @@ assert [q["key"] for q in CM.shown([Q, MERGE], st2)] == ["m1"]      # the held q
 st.clear(); sent.clear(); alarms.clear()
 CP.tick(CM.shown([Q, MERGE], st2), st, NOW, notify, alarm); CP.tick(CM.shown([Q, MERGE], st2), st, NOW + 2000, notify, alarm)
 assert len(sent) == 1 and len(alarms) == 1 and alarms[0][1] == "m1"
+
+# #3619: a merge-OK card of the merge system that is no KEEP kind (money, keys, logins, privacy, deletes) is not pushed and does not ring; a KEEP card keeps both
+import merge_ok as MOK
+H = "a" * 40
+mcard = lambda k, pr, why: {"key": k, "text": MOK.question(pr, H, "t", "VERDICT: PASS", "o/r", why=why)}
+RULES = mcard("mr", 61, "חוקי האישור והמיזוג עצמם")          # merge system, no KEEP kind
+SETT = mcard("ms", 62, "הוראות, הרשאות או הגדרות")
+MONEY = mcard("mk", 63, "סודות, מפתחות, כניסות או כסף")      # KEEP kind
+DEL = mcard("md", 64, "מחיקה שאי אפשר להחזיר")                # KEEP kind
+NOWHY = mcard("mn", 65, "")                                   # reason unknown: fail safe, still rings
+st.clear(); sent.clear(); alarms.clear()
+cards3 = [RULES, SETT, MONEY, DEL, NOWHY]
+CP.tick(cards3, st, NOW, notify, alarm); d = CP.tick(cards3, st, NOW + 600, notify, alarm)
+assert sorted(k for _, k in d) == ["md", "mk", "mn"], d                       # the KEEP cards push, the merge-system cards do not
+d = CP.tick(cards3, st, NOW + 1800, notify, alarm)
+assert sorted(k for _, k in d) == ["md", "mk", "mn"] and sorted(a[1] for a in alarms) == ["md", "mk", "mn"], (d, alarms)
+assert "inspector to ring" not in alarms[0][2]                                # the alarm asks for an action somebody can do (no ring tool, 13 Dec)
+import owner_areas as OA
+assert set(CP.QUIET_AREAS_HE) <= {he for _, he in OA.HE} and not {"סודות, מפתחות, כניסות או כסף", "מחיקה שאי אפשר להחזיר"} & set(CP.QUIET_AREAS_HE)      # the quiet areas are real owner_areas names, never a KEEP kind
+# a held merge-system card (one question at a time) reaches card_push never, yet stays on the console list
+ORD.held = lambda items, *a, **k: {"mk"}
+st3 = {}; CM.push(cards3, {"url": "https://x.test", "push_key": "k"}, st3, "p", NOW)
+assert "mk" not in [q["key"] for q in CM.shown(cards3, st3)]
+assert "mr" in [q["key"] for q in CM.listed_of(cards3, st3)]      # a silent merge-system card is still listed on the console (and in the round)
 print("OK")

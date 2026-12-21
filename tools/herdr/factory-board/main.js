@@ -39,6 +39,8 @@ export default class FactoryBoard extends View {
     this.menu = false;
     this.tile = null;   // the tile whose list is open in place (not saved)
     this.dialog = null; // #3409: the index of the question whose card dialog is open (not saved)
+    this.area = null;   // #3957: the project row that is open (not saved)
+    this.sub = null;    // #3957: the sub-project row whose list is open, 'project/sub' (not saved)
     try {   // the open / hidden sections are remembered by herdr (UI state, not a file write)
       Promise.resolve(typeof H.shared === "function" ? H.shared(UI_KEY) : null).then((v) => {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
@@ -64,7 +66,7 @@ export default class FactoryBoard extends View {
       try { b = JSON.parse(await H.readTextFile(BOARD)); } catch { b = null; }
       // #3591: herdr stops a script that runs ~100 ms without giving control back ("interrupted"), render() included. So everything heavy happens HERE, in slices with an await between:
       // the layout of the new board and the display text (visual()) of every string in it. render() then only builds elements from the finished layout and finds every text in the cache.
-      try { const L = b ? layout(b, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog }) : null; await this.warm(L); this.cache = L ? { board: b, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, L } : null; } catch { this.cache = null; }
+      try { const L = b ? layout(b, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog, area: this.area, sub: this.sub }) : null; await this.warm(L); this.cache = L ? { board: b, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, area: this.area, sub: this.sub, L } : null; } catch { this.cache = null; }
       this.board = b; this.lite = false;
       cx.notify();
     });
@@ -76,9 +78,9 @@ export default class FactoryBoard extends View {
   }
   layoutNow() {   // the layout built by refresh() while nothing it depends on changed; else (a click) built here, its texts are mostly cached already
     const c = this.cache;
-    if (c && c.board === this.board && c.open === this.ui.open && c.hidden === this.ui.hidden && c.tile === this.tile && c.dialog === this.dialog) return c.L;
-    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog });
-    this.cache = { board: this.board, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, L };
+    if (c && c.board === this.board && c.open === this.ui.open && c.hidden === this.ui.hidden && c.tile === this.tile && c.dialog === this.dialog && c.area === this.area && c.sub === this.sub) return c.L;
+    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile, dialog: this.dialog, area: this.area, sub: this.sub });
+    this.cache = { board: this.board, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, dialog: this.dialog, area: this.area, sub: this.sub, L };
     return L;
   }
   save() {
@@ -88,9 +90,23 @@ export default class FactoryBoard extends View {
   toggle(id, isOpen) { this.ui.open = { ...this.ui.open, [id]: !isOpen }; this.save(); }
   openTile(key) { this.tile = this.tile === key ? null : key; this.cx.notify(); }
   openDialog(i) { this.dialog = i; this.cx.notify(); }
+  openArea(key) { this.area = this.area === key ? null : key; this.sub = null; this.cx.notify(); }
+  openSub(key) { this.sub = this.sub === key ? null : key; this.cx.notify(); }
   toggleSection(id) { this.ui.hidden = { ...this.ui.hidden, [id]: !this.ui.hidden[id] }; this.save(); }
 
+  // #4055: the panel is never black. A layout or a drawing that throws, or old data, shows ONE plain line that says so (the layout's own stale / missing view says old data).
   render() {
+    try { return this.draw(); } catch (e) {
+      this.rendering = false;
+      try {
+        const t = H.theme();
+        return S(vflex(), ["size_full"], ["bg", t.surface], ["p", PAD], ["gap", 6], ["text_color", t.foreground],
+          ["child", S(div(), ["text_size", 19], ["text_right"], ...BOLD, ["child", visual("אי אפשר לצייר את הלוח")])],
+          ["child", S(div(), ["text_size", 13], ["text_color", t.muted], ["child", String((e && e.message) || e).slice(0, 200)])]);
+      } catch { return S(div(), ["child", visual("אי אפשר לצייר את הלוח")]); }
+    }
+  }
+  draw() {
     const t = H.theme(), C = colors(t);
     const col = (tone) => C[tone] || t.foreground;
     // #3591: a render that never finished (the host stopped it) leaves `rendering` set: then the panel draws the light version (no hovers, folds closed) until the next board read
@@ -147,7 +163,8 @@ export default class FactoryBoard extends View {
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
-    const rowBody = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
+    const rowLine = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
+    const rowBody = (r) => (r.sub ? S(vflex(), ["w_full"], ["child", rowLine(r)], ["child", text(r.sub, "mute", { size: 11.5, cut: true })]) : rowLine(r));   // #5061: provider + model + effort under a running task
     // a question row (it has `dialog`: the card key) opens its card dialog (#3409); every other row is a link when it has an address
     const row = (r) => tip(r.dialog != null ? clickable(rowBody(r), "needs-row-" + r.dialog, () => this.openDialog(r.dialog)) : linked(rowBody(r), r.url), r.hover);
     const card = (title, hover, ...kids) => S(vflex(), ["w_full"], ["gap", 2], ["child", tip(text(title, "plain", { bold: true }), hover)], ...kids.filter(Boolean).map((k) => ["child", k]));
@@ -155,21 +172,26 @@ export default class FactoryBoard extends View {
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
     const CELL = { busy: "run", none: "dim", zero: "stuck", idle: "quiet" };
     const stripEl = L.strip ? card(L.strip.title, L.strip.hover, L.strip.points.length ? linked(S(hrow(), ["w_full"], ["gap", 0], ["h", 16], ["items_end"],
-      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 })) : null;
+      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 }),
+      L.strip.points.length && L.strip.legend ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.strip.legend.map((x) => text(x.text, x.tone, { size: 12 }))]) : null) : null;   // #3591: the legend
 
     // 3. Needs you, 4. Working now
-    const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
+    const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.groups ? text(L.needs.groups, "mute", { size: 12 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
       L.needs.oneByOne ? linked(text(L.needs.oneByOne.text, "run", { size: 13 }), L.needs.oneByOne.url) : null) : null;
-    const workEl = L.working ? card(L.working.title, L.working.hover, ...L.working.rows.map(row), L.working.why ? tip(text(L.working.why.text, L.working.why.tone, { size: 12.5 }), L.working.hover) : null) : null;
+    const workEl = L.working ? card(L.working.title, L.working.hover, ...L.working.rows.map(row), L.working.why ? tip(text(L.working.why.text, L.working.why.tone, { size: 12.5 }), L.working.hover) : null,
+      L.working.alarm ? tip(text(L.working.alarm.text, L.working.alarm.tone, { size: 12.5 }), L.working.alarm.hover) : null) : null;   // #5061: the one move / stuck line, only while it lasts
 
     // 5. All open tasks: one bar in five parts and a legend line
     const barEl = L.bar ? card(L.bar.title, L.bar.hover, L.bar.parts.length ? S(hrow(), ["w_full"], ["h", 14], ["rounded", 7], ["overflow_hidden"],
       ["children", L.bar.parts.map((p) => tip(S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 14], ["bg", p.tone === "quiet" ? t.dim : col(p.tone)]), p.hover))]) : null,
       S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.bar.legend.map((x) => text(x.text, x.tone === "quiet" ? "mute" : x.tone, { size: 12 }))])) : null;
 
+    // 5b. Budget (#3591): the week with its estimate and pace, the API credit with its pace
+    const budgetEl = L.budget ? card(L.budget.title, L.budget.hover, ...L.budget.lines.map((x) => text(x.text, x.tone, { size: 12.5 }))) : null;
+
     // 6. Health: five rows and one quiet line
     const healthEl = L.health ? card(L.health.title, L.health.hover, ...L.health.rows.map((r) => tip(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 2], ["child", pill(r.pill)], ["child", grow(text(r.text, "plain", { cut: true }))]), r.hover)),
-      L.health.note ? text(L.health.note.text, L.health.note.tone, { size: 13 }) : null, tip(text(L.health.alarm.text, L.health.alarm.tone, { size: 12.5 }), L.health.alarm.hover)) : null;
+      L.health.note ? text(L.health.note.text, L.health.note.tone, { size: 13 }) : null, L.health.who ? text(L.health.who.text, L.health.who.tone, { size: 12.5 }) : null, tip(text(L.health.alarm.text, L.health.alarm.tone, { size: 12.5 }), L.health.alarm.hover)) : null;
 
     // the list a tile opened, in place
     const listEl = L.list ? S(vflex(), ["w_full"], ["p", 8], ["rounded", 10], ["bg", t.hover], ["gap", 2], ["child", text(L.list.title, "mute", { size: 12, bold: true })],
@@ -191,10 +213,21 @@ export default class FactoryBoard extends View {
       return S(vflex(), ["w_full"], ["child", line], ...(f.open ? [["child", S(vflex(), ["pb", 12], ["children", f.body.map(bodyBlock).filter(Boolean)])]] : []));
     };
 
+    // 7. #3957: the project rows, at the very end; a tap opens the sub-project rows (with none: the issues) in place; a tap on a sub row opens its issues
+    const areaHead = (r, onTap) => tip(clickable(S(vflex(), ["w_full"], ["py", 5], ["px", 4], ["rounded", 8], ...(r.open ? [["bg", t.hover]] : []),
+      ["child", text(r.name, "plain", { bold: true })], ["child", text(r.line, r.tone, { size: 12.5 })]), "area-" + r.key, onTap), r.hover);
+    const areaList = (r) => [...r.items.map(row), ...(r.more ? [text(r.more, "mute", { size: 12.5 })] : []), ...(r.items.length ? [] : [text("אין משימות פתוחות", "mute")])];
+    const subRow = (r) => S(vflex(), ["w_full"], ["child", areaHead(r, () => this.openSub(r.key))],
+      ...(r.open ? [["child", S(vflex(), ["w_full"], ["px", 4], ["gap", 2], ["children", areaList(r)])]] : []));
+    const areaRow = (r) => S(vflex(), ["w_full"], ["child", areaHead(r, () => this.openArea(r.key))],
+      ...(r.open ? [["child", S(vflex(), ["w_full"], ["px", 12], ["gap", 2], ["children", [...(r.goal ? [text(r.goal, "mute", { size: 12.5 })] : []),
+        ...(r.subs.length ? r.subs.map(subRow) : areaList(r))]])]] : []));
+    const areasEl = L.areas ? card(L.areas.title, L.areas.hover, ...L.areas.rows.map(areaRow), L.areas.note ? text(L.areas.note.text, L.areas.note.tone, { size: 12.5 }) : null) : null;
+
     const footer = L.footer ? S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", svgIcon("clock", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]) : null;
-    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, healthEl].filter(Boolean);
+    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, budgetEl, healthEl].filter(Boolean);
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
-      ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
+      ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(areasEl ? [["child", areasEl]] : []), ...(footer ? [["child", footer]] : []));
     // #3409: the question dialog over the panel (FALLBACK: it shows the card; every button opens that exact card in the console, nothing is answered or stored here)
     const D = L.dialog;
     if (!D && this.dialog != null) this.dialog = null;   // the card is gone (answered, or the list shrank): back to the panel, and it does not come back by itself

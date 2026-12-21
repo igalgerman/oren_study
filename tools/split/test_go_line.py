@@ -65,8 +65,10 @@ assert T.deploy_go_line() in T.main_text(["line"]) if hasattr(T, "main_text") el
 
 # the watchdog step: ONE question after 8 h of GO with >= 3 mirrored merges
 asked = []
-def tick(now, go=True, merged=3, open_q=False):
-    return GL.tick("o/i", "o/g", lambda: go, world(merged=merged), OKW, ask=lambda w, q: asked.append((w, q)) or "url", open_q=lambda: open_q, now=now)
+def tick(now, go=True, merged=3, open_q=False, wait=False, running=False):
+    """go=False = a real failure (red tests); wait=True = a passing state (the mirror PR in flight, #4984)."""
+    return GL.tick("o/i", "o/g", lambda: not wait, world(merged=merged, running=running, tests=("completed", "success" if go else "failure")), OKW,
+                   ask=lambda w, q: asked.append((w, q)) or "url", open_q=lambda: open_q, now=now)
 (tmp / "runs" / GL.STATE).unlink()
 tick(NOW); assert not asked, "just became GO"
 tick(NOW + 7 * H + 3000); assert not asked, "GO for less than 8 h"
@@ -80,4 +82,25 @@ assert q.count("21:00") == 1 and "(מומלץ)" in q or "מומלץ" in q, q
 tick(NOW + 18 * H); tick(NOW + 30 * H); assert len(asked) == 1, "never a second one in the same GO period"
 tick(NOW + 31 * H, go=False); tick(NOW + 32 * H); tick(NOW + 41 * H); assert len(asked) == 2, "a new GO period may ask once more (the first is no longer open)"
 tick(NOW + 42 * H, open_q=True); assert len(asked) == 2
-print("ok go_line (#3364)")
+
+# #4984: passing states (tests running for a new head, a deploy running, a mirror PR in flight) keep the GO clock for up to WAIT_MAX_S in a row
+for why, w in (("tests of o/i are not green for the current main yet", True), ("tests are not green in o/i (in_progress/None)", True),
+               ("a deploy.yml run is active in o/i (in_progress)", True), ("the mirror is not at lag 0 (#854)", True),
+               ("no preview comparison for the current main of o/g", True), ("tests are not green in o/i (completed/failure)", False),
+               ("the preview comparison is not green (failure)", False), ("open P0 issue #7", False), ("cutover watch FAIL: access (x)", False)):
+    assert F.is_wait(why) is w, why
+(tmp / "runs" / GL.STATE).unlink(); asked.clear()
+T0 = NOW + 100 * H
+tick(T0); tick(T0 + 2 * H, wait=True); st = GL.load(); assert st["go"] and st["since"] == T0 and st["wait_since"] == T0 + 2 * H, st
+assert "passing state" in T.deploy_go_line() and T.deploy_go_line().startswith("deploy flip: GO since "), T.deploy_go_line()
+tick(T0 + 3 * H, running=True); assert GL.load()["since"] == T0 and GL.load()["wait_since"] == T0 + 2 * H     # still the same wait episode
+tick(T0 + 4 * H); st = GL.load(); assert st["go"] and st["since"] == T0 and "wait_since" not in st, st             # GO again: the episode ends, clock kept
+tick(T0 + 8 * H, wait=True); assert not asked, "no question while waiting"
+tick(T0 + 9 * H); assert len(asked) == 1, "8 h of GO with passing states in between -> the ONE question"
+asked.clear(); (tmp / "runs" / GL.STATE).unlink()
+tick(T0); tick(T0 + 1 * H, wait=True); tick(T0 + 4 * H + 1, wait=True); st = GL.load()
+assert not st["go"] and st["since"] == T0 + 4 * H + 1, "waiting longer than WAIT_MAX_S in a row is a real NO-GO"
+(tmp / "runs" / GL.STATE).unlink()
+tick(T0); tick(T0 + H, go=False); assert not GL.load()["go"], "a real failure resets at once"
+tick(T0 + 2 * H, wait=True); assert not GL.load()["go"] and "wait_since" not in GL.load(), "a passing state never turns NO-GO into GO"
+print("ok go_line (#3364, #4984)")

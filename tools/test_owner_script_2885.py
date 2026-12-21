@@ -17,9 +17,9 @@ assert rc == 0 and {n: (r / n).read_bytes() for n in FILES} == before, "--check 
 assert not (Path(os.environ["OREN_HOME"]) / "backups").exists(), "--check makes no backup"
 assert m.main(root=r) == 0, "the old wording is found exactly once in the real files"
 f, o, e = (r / "FLOW.md").read_text(encoding="utf-8"), (r / "ORCHESTRATOR.md").read_text(encoding="utf-8"), (r / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
-assert "## When to wake an agent (#2885" in f and "No `FYI:` lines" in f and "ROY REQUEST UNANSWERED, DOT NO ACK, refused" not in f and "3-hour digest (#2885)" in f
+assert "## When to wake an agent (#2885" in f and ("No `FYI:` lines" in f or m.FLOW_3357 in f) and "ROY REQUEST UNANSWERED, DOT NO ACK, refused" not in f and "3-hour digest (#2885)" in f
 # #3343 already put the no-FYI rule into ORCHESTRATOR.md and EXECUTOR.md (link to FLOW.md 'Task and report rule'): both stay as they are
-assert all(m.RULE_3343 in x and "FYI to the orchestrator" not in x for x in (o, e)), "the #3343 wording counts as done"
+assert all((m.RULE_3343 in x or m.RULE_3357 in x) and "FYI to the orchestrator" not in x for x in (o, e)), "the #3343 wording counts as done"
 assert {n: (r / n).read_bytes() for n in FILES[1:]} == {n: before[n] for n in FILES[1:]}, "ORCHESTRATOR.md and EXECUTOR.md untouched"
 assert len(list((Path(os.environ["OREN_HOME"]) / "backups").glob("*.md.*"))) == 1, "the changed file (FLOW.md) backed up first"
 # the old wording (before #3343) still gets the #2885 text

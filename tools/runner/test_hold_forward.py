@@ -85,7 +85,7 @@ assert not M.gate_open(7, H2, [5], {5: [rec(k1, M.LATER)]}, [q1], OQ.gate, {f"7:
 assert M.carry(7, H1, H2) and M.carry_map()[f"7:{H2}"] == H1 and not M.carry(7, "x", H3) and not M.carry(7, H1, H1)
 assert M.gate_open(7, H2, [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate, M.carry_map())
 # no new card for the carried head; a head with NO carry still gets one
-posted = []; fp = lambda w, qn, tail="", gh=None, gates=(): posted.append(qn) or "u"
+posted = []; fp = lambda w, qn, tail="", gh=None, gates=(), **kw: posted.append(qn) or "u"
 r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H2), existing=[q1])
 assert r == "" and not posted, "PR files unchanged: the card stays, none is re-posted"
 r = M.ensure_item(7, [5], H3, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H3), existing=[q1])
@@ -117,3 +117,17 @@ assert M.auto_carry(50, new4, [], git(wt4), "origin/main") is False and M.auto_c
 k4, q4 = qcomment(50, old4)
 assert M.gate_open(50, new4, [5], {5: [rec(k4, M.OK)]}, [q4], OQ.gate, M.carry_map()), "OK of the asked head holds for the carried head"
 print("ok #3596 auto_carry (the head moved by a session's merge)")
+
+# ---- #4546: a card the owner declined (NOT NOW) never carries to a later head; a yes (or unanswered) card still does ----
+wt5, old5, _ = scenario("declined", lambda d: write(d, "docs/a.md", "top from main\na1\na2\na3\n"))
+G(wt5, "fetch", "-q", "origin"); rc5, out5, new5 = MS.sync(run, wt5, "origin", "main", "lane/1")
+assert rc5 == 0 and new5
+qs5 = [qcomment(60, old5)[1]]
+M.note_answer(60, old5, "not now")
+assert M.auto_carry(60, new5, qs5, git(wt5), "origin/main") is False and f"60:{new5}" not in M.carry_map(), "declined card: same diff, new head -> not carried (a new card is posted)"
+posted5 = []
+r5 = M.ensure_item(60, [5], new5, "t", "PASS", "r/r", post=lambda *a, **k: posted5.append(a) or "url", live=lambda: ("OPEN", new5), existing=qs5, answered=lambda: False)
+assert r5 == "url" and len(posted5) == 1, "the new head gets its own card"
+M.note_answer(60, old5, "yes")
+assert M.auto_carry(60, new5, qs5, git(wt5), "origin/main") is True, "an answered yes card is still carried"
+print("ok #4546 declined card does not carry")

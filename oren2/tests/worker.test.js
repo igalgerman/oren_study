@@ -61,7 +61,7 @@ const path = require('path');
     ok('diag KV fallback keeps only the newest 200', [...kv.keys()].filter(k => k.startsWith('diag:')).length === 200);
     [...kv.keys()].filter(k => k.startsWith('diag:')).forEach(k => kv.delete(k)); }
   // Google voice: cache, game voice default, pregen (fake Google)
-  env.GOOGLE_TTS_KEY = 'k'; const calls = []; const realFetch = globalThis.fetch;
+  env.GOOGLE_TTS_KEY = 'k'; env.TTS_COUNTER = 'kv'; /* #3870: this suite has no D1; the hard block (tts-cap suite) refuses without an atomic counter unless a test opts in */ const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const writes = () => [...kv.keys()].length;
   const a1 = await f('/api/tts?t=' + encodeURIComponent('שָׁלוֹם') + '&r=0.9');
@@ -73,7 +73,7 @@ const path = require('path');
   const n0 = writes();
   const pg = await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['שָׁלוֹם', 'אַחַת', 'שְׁתַּיִם ', ''] }) }); const pj = await pg.json();
   ok('pregen skips cached and creates new', pg.status === 200 && pj.res.join() === 'hit,new,new,empty' && calls.length === 4, JSON.stringify(pj));
-  ok('pregen: one KV write per new sentence, month and day counters once', writes() - n0 === 2 && +kv.get('ttsuse:' + new Date().toISOString().slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
+  ok('pregen: one KV write per new sentence, month and day counters once', writes() - n0 === 2 && +kv.get('ttsuse:' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
   const a3 = await f('/api/tts?t=' + encodeURIComponent('שְׁתַּיִם') + '&v=he-IL-Chirp3-HD-Kore&r=0.9');
   ok('pregen sentence served from cache with the client key', a3.status === 200 && calls.length === 4);
   ok('pregen rejects >15 texts / GET / bad json', (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: Array(16).fill('a') }) })).status === 400 && (await f('/api/tts/pregen')).status === 405 && (await f('/api/tts/pregen', { method: 'POST', body: 'x' })).status === 400);
@@ -115,7 +115,7 @@ const path = require('path');
   ok('page load schedules background work', (await fc('/')) === 1);
   let q = await qs();
   ok('batch: at most 5 new, cached ones skipped free', calls.length - c0 === 5 && q.left === 4 && q.doneToday === 5, JSON.stringify(q));
-  ok('batch: KV writes = new sentences + queue + month counter + day counter', puts === 8, 'puts ' + puts);
+  ok('batch: KV writes = new sentences + queue + month counter (one per sentence now, #3870: reserved before each Google call) + day counter', puts === 12, 'puts ' + puts);
   c0 = calls.length; now += 5000; await fc('/api/save/' + id);
   ok('no new batch within the gap', calls.length === c0);
   now += 31000; await fc('/api/save/' + id); q = await qs();
@@ -148,11 +148,11 @@ const path = require('path');
   const fx = await (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת', 'אחדות': 'אֲחָדוֹת' } }) })).json();
   const want = 'יש עֲשָׂרוֹת, אֲחָדוֹת, ועשרות.';
   ok('fix: dictionary applied to whole words only (ועשרות untouched)', fx.ok && fx.sent === want && calls.at(-1).input.text === want, JSON.stringify(fx));
-  ok('fix: 3 KV writes (dictionary + audio + day counter)', puts === 3, 'puts ' + puts);
+  ok('fix: 4 KV writes (dictionary + audio + month counter, #3870 counted now + day counter)', puts === 4, 'puts ' + puts);
   const c1 = calls.length; const a4 = await f(u1);
   ok('fix: game URL now plays the fixed audio from cache', calls.length === c1 && Buffer.from(await a4.arrayBuffer()).toString() === 'MP3' + want);
   puts = 0; await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת' } }) });
-  ok('fix: same words again does not rewrite the dictionary', puts === 2, 'puts ' + puts);
+  ok('fix: same words again does not rewrite the dictionary', puts === 3, 'puts ' + puts);
   await f('/api/tts?t=' + encodeURIComponent('כמה עשרות?') + '&r=0.9');
   ok('new sentences get the dictionary', calls.at(-1).input.text === 'כמה עֲשָׂרוֹת?');
   await f('/api/tts?t=' + encodeURIComponent('three עשרות') + '&v=en-US-Chirp3-HD-Kore&r=0.85');
@@ -237,8 +237,6 @@ const path = require('path');
   const fl = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹתא' } }) }); const flj = await fl.json().catch(() => null);
   ok('fix: a failing KV write gives JSON 503 with the reason', fl.status === 503 && flj && flj.ok === false && /limit/.test(flj.why), fl.status + ' ' + JSON.stringify(flj));
   const vl = await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } }); const vlj = await vl.json().catch(() => null);
-  ok('voicecheck sends the key as a header', /x-admin-key[^\n]*DIAG_KEY/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')) && !/tts\/ver\?/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')));
-  ok('deploy voice-check step passes DIAG_KEY (#2088)', /DIAG_KEY: \$\{\{ secrets\.DIAG_KEY \}\}/.test(require('fs').readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8')));
   ok('ver: a failing KV write gives JSON 503 with the reason', vl.status === 503 && vlj && vlj.ok === false && /limit/.test(vlj.why), vl.status);
   env.SAVES.put = realPut;
   // /api/tts/try: made fresh with the dictionary, never stored
@@ -273,7 +271,9 @@ const path = require('path');
       first: async () => DG.find(x => x.id === +a[0]) || null,
       all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ bind: (...a) => ({
       first: async () => { const r = T[tb(q)].get(a[0]); return r === undefined ? null : r; },
-      run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; } T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
+      run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; }
+        if (/ON CONFLICT\(k\) DO UPDATE SET v=CAST\(CAST\(v AS INTEGER\)\+CAST/.test(q)) { const cur = T.meta.get(a[0]), u = cur ? +cur.v : 0, n = +a[1]; if (u + n > a[2]) return { meta: { changes: 0 } }; T.meta.set(a[0], { v: String(u + n) }); return { meta: { changes: 1 } }; }   // #3870 the month counter's one atomic statement (the real SQL runs in the tts-cap suite)
+        T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
     const env2 = { DB, SAVES: { get: async (k, t) => kv2.get(k) || null, put: async (k, v) => { kv2.set(k, v); } }, GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret' };
     const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env2);
     const id2 = 'cd'.repeat(16);
@@ -406,10 +406,36 @@ const path = require('path');
     ok('no console folder: the worker still builds and says so', b.status === 0 && /no console folder/.test(b.stderr), b.stdout + b.stderr);
     const nc = await import(require('url').pathToFileURL(out).href), g = (u, o) => nc.default.fetch(new Request('https://oren.test' + u, o), { SAVES: env.SAVES });
     const post = { method: 'POST', body: '{}' };
-    const st = await Promise.all([['/console'], ['/console/'], ['/console.webmanifest'], ['/api/console/questions'], ['/api/console/question', post], ['/mcp', post], ['/oauth/register', post],
+    const st = await Promise.all([['/console'], ['/console/'], ['/console.webmanifest']].map(async ([u, o]) => u + ' ' + (await g(u, o)).status));
+    ok('no console folder: the old page routes still redirect (302), as in the full build (#3733)', st.every(s => / 302$/.test(s)), st.join(', '));
+    const st2 = await Promise.all([['/api/console/questions'], ['/api/console/question', post], ['/mcp', post], ['/oauth/register', post],
       ['/.well-known/oauth-authorization-server'], ['/api/gh-webhook', post], ['/api/gh-events']].map(async ([u, o]) => u + ' ' + (await g(u, o)).status));
-    ok('no console folder: /console, /api/console/*, /mcp + OAuth and the GitHub hook answer 404', st.every(s => / 404$/.test(s)), st.join(', '));
+    ok('no console folder: /api/console/*, /mcp + OAuth and the GitHub hook answer 410 (#3733)', st2.every(s => / 410$/.test(s)), st2.join(', '));
     ok('no console folder: the game page is still served', (await g('/')).status === 200 && (await (await g('/')).text()).includes('window.OREN')); }
+  // #3733 the old console address on the game site: the page redirects (302) to the console's own address, every console door answers 410 with a short JSON hint,
+  // nothing of the console is served here any more, and each hit is counted (old_console_hits) (at most one row per route kind and hour; the kind only, never a path or a key)
+  { const NEW = 'https://sw-factory.pages.dev', rows = [];
+    const DBx = { prepare: q => ({ bind: (...a) => ({ first: async () => /SELECT/.test(q) ? (rows.find(r => r.text === a[0] && r.at > a[1]) ? { x: 1 } : null) : null,
+      run: async () => { rows.push({ at: a[0], text: a[1] }); return {}; } }) }) };
+    const E3 = { ...env, DB: DBx, CONSOLE_READ_KEY: 'readkey', CONSOLE_PUSH_KEY: 'pushkey' };
+    const h = (u, o, e = E3) => m.default.fetch(new Request('https://oren.test' + u, o), e);
+    const loc = async (u, e) => { const r = await h(u, { redirect: 'manual' }, e); return r.status + ' ' + r.headers.get('location'); };
+    ok('#3733 /console redirects (302) to the console address', (await loc('/console')) === '302 ' + NEW + '/console', await loc('/console'));
+    ok('#3733 /console/ and the manifest redirect too', (await loc('/console/')) === '302 ' + NEW + '/console' && (await loc('/console.webmanifest')) === '302 ' + NEW + '/console.webmanifest');
+    ok('#3733 the redirect target can be set (CONSOLE_URL, a pages.dev address); anything else falls back', (await loc('/console', { ...E3, CONSOLE_URL: 'https://sw-factory-9x2.pages.dev/' })) === '302 https://sw-factory-9x2.pages.dev/console' &&
+      (await loc('/console', { ...E3, CONSOLE_URL: 'https://evil.example' })) === '302 ' + NEW + '/console' && (await loc('/console', { ...E3, CONSOLE_URL: 'http://x.pages.dev' })) === '302 ' + NEW + '/console');
+    const post = { method: 'POST', body: '{}', headers: { 'x-console-key': 'readkey', authorization: 'Bearer pushkey' } };
+    for (const [u, o] of [['/api/console/now'], ['/api/console/questions', post], ['/api/console/push', post], ['/api/console/journal'], ['/mcp', post], ['/oauth/register', post],
+      ['/.well-known/oauth-authorization-server'], ['/api/gh-webhook', post], ['/api/gh-events']]) {
+      const r = await h(u + '?key=abc', o), t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
+      ok('#3733 ' + u + ' answers 410 with a JSON hint and no data', r.status === 410 && /json/.test(r.headers.get('content-type')) && j.error === 'moved' && j.use === NEW + u && t.length < 300 && !/key|abc|readkey|pushkey/.test(t.replace('"use"', '')), r.status + ' ' + t); }
+    ok('#3733 the game keeps /api/mcp, its page and its saves (not touched by the redirect)', (await h('/api/mcp', { method: 'POST', body: '{}' })).status !== 410 && (await h('/')).status === 200 && (await h('/api/save/xyz')).status === 400);
+    const n = rows.length;
+    ok('#3733 hits are counted: one row per route kind and hour, kind only', n === 4 && rows.every(r => /^(page|api|mcp|hook)$/.test(r.text)) && new Set(rows.map(r => r.text)).size === 4, JSON.stringify(rows));
+    await h('/console'); await h('/api/console/now');
+    ok('#3733 a second hit in the same hour adds no row', rows.length === n);
+    ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);
+    ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
   { const fam = 'f1'.repeat(16), ep = 'https://push.example/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
@@ -470,5 +496,20 @@ const path = require('path');
         await p.screenshot({ path: path.join(L.TMP, 'health-' + nm + '.png') }); await c.close();
         ok('#1069 health page ' + w + 'x' + h + ': rtl, readable font, centered column <= 640, no sideways scroll', v.over <= 0 && v.dir === 'rtl' && v.fs >= 16 && v.mw <= 640, JSON.stringify(v)); }
       await b.close(); } }
+  // #4886 the hourly evlog prune (DELETE old rows + the screenshot prune 'FROM evlog WHERE ns>0') runs at most once an hour across ALL isolates:
+  // the last-prune time lives in the database (meta row), not only in one isolate's variable. Two fresh isolates = two fresh imports of the bundle.
+  { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), seen = [];
+    const st = sql => { let a = []; seen.push(sql); return { bind(...x) { a = x; return this; }, async run() { db.prepare(sql).run(...a); return {}; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
+    const ED = { ...env, DB: { prepare: st, exec: async x => { db.exec(x); } } }, url = path.join(L.ROOT, 'cf', 'dist', '_worker.js');
+    const iso = async n => (await import(require('url').pathToFileURL(url).href + '?iso4886=' + n)).default;
+    const prunes = () => seen.filter(s => /FROM evlog WHERE ns>0/.test(s)).length;
+    const post = w => w.fetch(new Request('https://oren.test/api/log', { method: 'POST', headers: O, body: JSON.stringify({ fam: id, sid: 'abcd1234', tz: 0, ev: [{ i: 1, t: Date.now(), k: 'tap' }] }) }), ED);
+    const w1 = await iso(1), w2 = await iso(2), w3 = await iso(3);
+    const r1 = await post(w1); const p1 = prunes(); const r2 = await post(w2); const p2 = prunes(); await post(w3); const p3 = prunes();
+    ok('#4886 the first isolate stores its batch and prunes once', r1.status === 200 && p1 === 1, r1.status + ' prunes=' + p1);
+    ok('#4886 two more fresh isolates within the hour do not prune again (the slot is in the database)', r2.status === 200 && p2 === 1 && p3 === 1, 'prunes=' + p2 + ',' + p3);
+    db.prepare("UPDATE meta SET v=? WHERE k='evprune'").run(String(Date.now() - 37e5));
+    await post(await iso(4)); ok('#4886 after an hour the next fresh isolate prunes again, once', prunes() === 2, 'prunes=' + prunes());
+    await post(await iso(5)); ok('#4886 and another fresh isolate then waits for the next hour', prunes() === 2, 'prunes=' + prunes()); }
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

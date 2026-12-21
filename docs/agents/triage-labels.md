@@ -24,6 +24,17 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 | `pack` | Only inside one pack file + its own test. Many can run in parallel. |
 | `review` | Read-only check (content, clutter, screenshots). Produces a report, no code. |
 
+## Area labels (project and sub-project tags, #3957)
+
+Every issue gets exactly one project label `area:<key>` and, when that project has sub-projects, exactly one sub-project label `sub:<slug>` of that project.
+
+- **Lists:** `[mission.areas]` (projects) and `[mission.subs.<key>]` (sub-projects, approved by the owner on 13 Dec) in `tools/runner/config.toml`; the meaning of each is its GitHub label description. Projects: `area:console`, `area:panel` (herdr panel, no sub-projects), `area:3-repos`, `area:factory` (runner, merge, lanes), `area:dot` (Dot and Slack), `area:credit` (usage and credit), `area:game`.
+- **Who sets them:** the inbox at intake; `tools/file.py` (`--area`, `--sub`) and every automatic filer by themselves (paths and title; `mission.sub_for`: the earliest matching `words` in the title, else the table's `default`). Fix a wrong one by swapping the label.
+- **New ones (owner rule, 13 Dec):** on every new task the inbox checks whether a new project or sub-project is needed. If so it proposes it to the owner (an owner question) and uses the closest existing one meanwhile; it never creates one on its own. After his OK: add it to the config AND create the GitHub label in the same change (`gh issue create` refuses a missing label).
+- **Mechanical labels (#4834):** `tools/file.py issue` runs `tools/runner/triage_auto.py` (area/sub, and model:/effort: for the clear rows of `models.md`); the inbox checks judgment cases only (game files, no files, 4+ files: `triage_auto.py --last 20 --dry-run` lists them as "left for the inbox").
+- **Panel:** one row per project at the end; it opens to its sub-project rows. Open issues with no project or sub-project show in their own row.
+- **Hebrew title:** the inbox gives every issue it writes or triages one body line of its own, `שם בעברית: <short Hebrew title in plain words>`; the panel reads exactly that line. Never the kid's name. Automatic filers do not write it.
+
 ## Routing labels (runner)
 
 | Label | Who acts | Set when |
@@ -51,9 +62,18 @@ The inbox adds the label `owner-reported` to a bug the owner reported himself. I
 ## Inbox for the dot's add_task (#2354)
 `needs-triage` IS the Inbox for an issue made by the dot's `ADD TASK` (`tools/file.py issue --label needs-triage`): the inbox role gives it a P-level, an Acceptance list and a lane, then swaps it for `ready-for-agent`. No separate inbox entry exists. Each request id -> issue number -> label state is kept in the private `intake_trace.json` (`tools/runner/intake_trace.py`), the sender gets a `Receipt: request <id> -> #<n> (needs-triage)` line, and an issue from a request with neither `needs-triage` nor `ready-for-agent` for 30 min gets ONE alarm (inspector + dot).
 
+## Labels that keep a lane away (#5068, owner 21 Dec 2026)
+One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and an issue with it looked handled while nobody owned it.
+- `manual` = ONLY a step only the owner can do. It MUST have an open owner card (owner to-do item) or owner question at once; no card = it is not manual. `label_rules.findings` lists every `manual` issue with no open card.
+- `hand` = an agent outside the lanes works on it: an owner worker tab, the executor, codex, the orchestrator's parked run. Never the owner. A ready `hand` issue that nobody has goes to the executor by the existing task route (`task_trigger.py`: one TASK at a time; with a `Due:` line it waits and goes at the Due time, the same message as `Due-task: executor`).
+- A lane never takes either: `no_lane.no_lane(labels)`. Everything else is a regular ready task (`ready-for-agent` + lane label).
+- `rolling-list` = a rolling list that collects notes (polish backlog, follow-ups, health readings, intake lists); `standing` = a pinned system mailbox (owner questions, desk links, observer feed). Both are outside every task count, never startable, never a blocker, never a finding.
+- `later` is gone: no shelved work. Over the intake cap a task gets `P3`; a collecting list gets `rolling-list`. Only a true future plan stays on `later`, with a date ("Parked until YYYY-MM-DD") or a `Trigger:` line, outside the counts; `later` over 7 days with neither is a finding.
+- Check: `label_rules.findings(open_issues, open_cards, now, since)` (pure; the stuck-item pass calls it). `tools/runner/test_5068_labels.py` fails with the list of files that still test the bare literal `manual`.
+
 ## Evidence rule for new factory issues (#3337, epic #3309)
 A new factory (infra) issue names the evidence it fixes: an incident issue, an alarm, or a number from the SCOREBOARD line (#3334). Factory = no `core`/`game` label, the same split as SCOREBOARD.
-With none, the inbox labels it `later` and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
+With none, the inbox gives it the normal low priority `P3` (no `later` label, #5068) and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
 Exempt, never held: `P0`, `main-red`, security, kid privacy, `owner-order` issues.
 After one week the SCOREBOARD line shows the factory share of new issues; the baseline is in the PR body (#3592).
 Out of scope: closing existing issues (topic 11).

@@ -1,0 +1,78 @@
+"""#4884 ZERO-TOKEN-RUNS at 20 pct: the run lines that carried no tokens were mostly the runner's own auto-resume (`resuming at merge/review
+(no new worker)`): a worker_done line with no model call. Each run line now either carries the session's TOKENS line or says it made no
+model call (via "none"), and the alarm counts only real model calls. Run: python3 tools/runner/test_4884_zero_tokens.py"""
+import os, re, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-4884-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
+import json
+from pathlib import Path
+import usage_monitor as M
+import usage_entities as UE
+import runner as R
+R.RUNS = Path(RUNS)
+rows = lambda n: [json.loads(l) for l in (Path(RUNS) / "stats.jsonl").read_text().splitlines() if json.loads(l)["issue"] == n]
+
+# 1. a run line with no model call (auto-resume, a resolve whose cloud start failed) says so: via "none"; the alarm leaves it out
+R.stat(1, "pack", "start"); R.no_call(1, "worker"); R.stat(1, "pack", "worker_done", where="remote")
+wd = rows(1)[-1]; assert wd["event"] == "worker_done" and wd.get("via") == "none" and wd["input"] == 0, wd
+ok, why = M.zero_token_check([wd], 0); assert ok and "0 of 0" in why, why
+assert "none" in UE.NO_MODEL_VIA and "credit" in UE.NO_MODEL_VIA and "script" in UE.NO_MODEL_VIA
+R.stat(1, "pack", "worker_done", where="remote")          # the mark is used once: the next run line is a real run again
+assert "via" not in rows(1)[-1], rows(1)[-1]
+R.no_call(1, "worker"); R.note_tokens(1, "worker", ["TOKENS: input=3 output=2 cache_read=1"]); R.stat(1, "pack", "worker_done")
+assert "via" not in rows(1)[-1] and rows(1)[-1]["input"] == 3, rows(1)[-1]      # real tokens win over a stale mark
+
+# 2. a cloud resolve whose start failed made no model call: its resolve_done line says so
+out = R.remote_task(2, "resolve x", lambda *a: {"ok": False, "error": "refused"}, lambda: {}, lambda s: None, lambda: 0)
+assert out.startswith("RESULT: STUCK"), out
+R.stat(2, "pack", "resolve_done", where="remote"); assert rows(2)[-1].get("via") == "none", rows(2)[-1]
+
+# 3. the owner-answer resume (remote_resume) asks for the TOKENS line and copies it to the worker_done line
+sent = []
+st = lambda: {"state": "done", "line": "RESULT: DONE https://p", "comments": ["RESULT: DONE https://p\nTOKENS: input=40 output=5 cache_read=900"]}
+assert R.remote_resume(3, "pack", False, "s1", "yes", lambda s, t: sent.append(t) or {"ok": True}, None, st, lambda s: None, lambda: 0) == "RESULT: DONE https://p"
+assert "run_tokens.py" in sent[0], sent[0]
+R.stat(3, "pack", "worker_done", where="remote"); assert (rows(3)[-1]["input"], rows(3)[-1]["cache_read"]) == (40, 900), rows(3)[-1]
+
+# 4. guard: every run kind with a model call has a path that copies its TOKENS line (note_tokens with its role), and every cloud prompt of a run
+#    kind asks for it; the auto-resume and the failed resolve start mark their line no-call. A new run kind without one fails here.
+src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
+noted = set(re.findall(r'note_tokens\(n, "(\w+)"', src))
+missing = sorted(set(M.RUN_ROLE.values()) - noted)
+assert not missing, f"run roles with a model call but no note_tokens (their run lines carry no tokens): {missing}"
+body = lambda fn: src.split(f"def {fn}(", 1)[1].split("\ndef ", 1)[0]
+assert "TOKEN_NOTE" in body("remote_resume") and 'note_tokens(n, "worker"' in body("remote_resume")
+assert 'no_call(n, "worker")' in src.split("auto-resume at {step}", 1)[1][:600], "the auto-resume worker_done line must be marked no-call"
+assert 'no_call(n, "resolver")' in body("remote_task")
+
+# 5. (20 Dec re-check) a review verdict that came with no review run (3361: same-head skip; 3382: the known red verdict of an auto-resume at fix) says via none;
+#    a real review run (ran set) and a pre-check (VIA script) are untouched
+R.stat(5, "pack", "start"); R.no_review_mark(5, {}, "pass"); R.stat(5, "pack", "review_pass", model="opus")
+assert rows(5)[-1].get("via") == "none" and rows(5)[-1]["input"] == 0, rows(5)[-1]
+R.no_review_mark(5, {}, "fix"); R.stat(5, "pack", "review_fix", model="opus"); assert rows(5)[-1].get("via") == "none", rows(5)[-1]
+R.no_review_mark(5, {"model": "opus"}, "pass"); R.stat(5, "pack", "review_pass"); assert "via" not in rows(5)[-1], rows(5)[-1]
+R.VIA[5] = "script"; R.no_review_mark(5, {}, "fix"); R.stat(5, "pack", "review_fix"); assert rows(5)[-1].get("via") == "script", rows(5)[-1]
+R.no_review_mark(5, {}, "none"); R.stat(5, "pack", "review_pass"); assert "via" not in rows(5)[-1], "a verdict that is not a PASS/FIX is no mark"
+assert "no_review_mark(n, ran, kind)" in src.split("kind, text, extra = parse_verdict(verdict)", 1)[1][:400], "the review line of process_locked must call no_review_mark"
+
+# 6. (20 Dec re-check) a worker ended by the quiet-PR rule (no RESULT line yet, 4233 and 4923) gets a grace to post its TOKENS line; without it the line has no tokens
+clock = [0]; polls = [0]
+def get_status():
+    polls[0] += 1
+    return {"state": "working", "line": "", "comments": ["RESULT: DONE https://p\nTOKENS: input=7 output=2 cache_read=30"] if polls[0] >= 3 else []}
+byp = {"state": "done", "line": f"RESULT: DONE https://p ({R.remote.BY_PR})", "comments": []}
+got = R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=300)
+assert R.usage_monitor.parse_tokens(got["comments"]) == {"input": 7, "output": 2, "cache_read": 30} and polls[0] == 3, (got, polls)
+polls[0] = -99; clock[0] = 0; assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=100) is byp      # nothing came: unchanged, bounded
+assert clock[0] >= 100
+ok_st = {"state": "done", "line": "RESULT: DONE https://p", "comments": []}
+polls[0] = 0; assert R.token_grace(ok_st, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is ok_st      # a worker that posted its RESULT line is not waited for
+have = {**byp, "comments": ["TOKENS: input=1 output=1 cache_read=1"]}; assert R.token_grace(have, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is have
+assert "token_grace(st, get_status, sleep, clock)" in body("remote_worker"), "remote_worker must wait the grace before it copies the TOKENS line"
+assert body("remote_worker").index("token_grace(") < body("remote_worker").index('note_tokens(n, "worker"'), "grace first, then the copy"
+# 7. (#4976) token_grace_min is in config.toml, and a by-PR end never blocks the worker thread longer than the cap, whatever the setting
+import tomllib
+assert "token_grace_min" in tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8")), "token_grace_min must be in config.toml"
+assert R.TOKEN_GRACE_CAP_S == 300 and R.TOKEN_GRACE_S <= R.TOKEN_GRACE_CAP_S
+clock[0] = 0; polls[0] = -10**6
+assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=3 * 3600, poll_s=70) is byp
+assert clock[0] <= 300, f"a 3 h setting blocked the worker {clock[0]} s (cap 300 s)"
+print("ok")

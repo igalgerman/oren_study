@@ -5,7 +5,7 @@
 # Usage: bash tools/console/tests/run.sh   (SHOTS=1 keeps screenshots in tools/console/tests/.tmp/shots)
 set -uo pipefail
 cd "$(dirname "$0")"                                  # tools/console/tests/
-SUITES=(api login "console desktop" "console phone")
+SUITES=(api login "diary desktop" "diary phone" "console desktop" "console phone")
 # #284: never on the owner's PC: only CI, a cloud session, or an explicit ALLOW_LOCAL_TESTS=1
 if [ "${CI:-}" != true ] && [ "${ALLOW_LOCAL_TESTS:-}" != 1 ] && [ "${CLAUDE_CODE_REMOTE:-}" != true ]; then
   echo "console suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"; exit 3; fi
@@ -21,7 +21,7 @@ wait
 # a suite that ran and has a failing check is never retried (a real failure stays red)
 for s in "${SUITES[@]}"; do f="${s%% *}"; a=""; [ "$s" != "$f" ] && a="${s#* }"; k="${s// /-}"
   if ! grep -q '^RESULT' ".tmp/logs/$k.log"; then
-    echo "retrying crashed suite $k (once): $(grep -m1 -E 'Error|crashed' ".tmp/logs/$k.log" | cut -c1-160)"; cp ".tmp/logs/$k.log" ".tmp/logs/$k.crash1.log"
+    echo "retrying crashed suite $k (once): $(bash crash_where.sh ".tmp/logs/$k.log")"; cp ".tmp/logs/$k.log" ".tmp/logs/$k.crash1.log"
     timeout 120 node "$f.test.js" $a >".tmp/logs/$k.log" 2>&1; echo $? >".tmp/logs/$k.code"
   fi
 done
@@ -30,7 +30,8 @@ printf '%-18s %5s %5s  %s\n' suite pass fail status
 for s in "${SUITES[@]}"; do k="${s// /-}"; line=$(grep '^RESULT' ".tmp/logs/$k.log" | tail -1); p=0; f=-
   [ -n "$line" ] && read -r _ _ p f <<<"$line"
   if [ -z "$line" ] || [ "$(cat ".tmp/logs/$k.code")" != 0 ] || [ "$f" != 0 ]; then FAILED=1
-    printf '%-18s %5s %5s  FAILED\n' "$k" "$p" "$f"; grep -E '^FAIL|Error' ".tmp/logs/$k.log" | head -5 | sed 's/^/    /'
+    printf '%-18s %5s %5s  FAILED\n' "$k" "$p" "$f"; bash crash_where.sh ".tmp/logs/$k.log" | sed 's/^/    /'   # #4395: the test file and line of a crash
+    grep -E '^FAIL|Error' ".tmp/logs/$k.log" | head -5 | sed 's/^/    /'
   else printf '%-18s %5s %5s  ok\n' "$k" "$p" "$f"; fi
 done
 echo "logs: tools/console/tests/.tmp/logs/"

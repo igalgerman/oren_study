@@ -1,5 +1,8 @@
 # Project registry (#956). The ONE place that names repos. Every tool reads repos from here (tools/projects.py).
 # Add a project = one [project.<name>] block (+ `setup.ps1 -Project <name>`). `paths` = tree prefixes that map to it.
+# #3710: a project whose name must not show in this public repo lives in `projects.local.toml` in the private data folder (the HOME of tools/playlog.py),
+# merged over this file by tools/projects.py: same [project.<name>] blocks, plus optional `checkout` (local folder) and `owner_only` (owner-only paths).
+# Its private names list (`private_projects.txt`, same folder) is scrubbed from bot writes (tools/runner/scrub.py) and refused by the pre-push guard.
 default = "infra"          # tooling/system work and unknown paths go here
 
 [project.game]
@@ -13,7 +16,7 @@ labels = ["pack"]
 question_channel = "owner_q"
 
 [project.infra]
-repo = "igalgerman/oren_study"   # TODO: becomes the INFRA repo after the 3-repo move (#926)
+repo = "igalgerman/oren_study"   # TODO: becomes the INFRA repo after the 3-repo move (#926); until then the infra owner to-do done-checks read THIS repo and can look done early (#3938)
 kind = "infra"
 private = true
 paths = ["tools/", "docs/", ".github/", ".claude/"]

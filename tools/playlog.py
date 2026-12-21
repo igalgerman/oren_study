@@ -98,6 +98,22 @@ def fetch_all(get, frm, to):
     raise RuntimeError(f"more than {MAX_PAGES} pages")
 
 
+def fetch_new(get, frm, to, since):
+    """#4886 like fetch_all, but only the rows that arrived after row id `since` (0 = all) -> (events, top). top = the newest row id read, to pass as since next time;
+    None when the site does not know since (an older worker): the events are then the whole window."""
+    out, cur, top = [], None, since
+    for _ in range(MAX_PAGES):
+        q = {"from": frm, "to": to, "n": PAGE, "since": since}
+        if cur: q["after"] = cur
+        j = get(q)
+        out += j.get("ev") or []
+        t = j.get("top")
+        top = max(top, t) if isinstance(t, int) and top is not None else None
+        cur = j.get("next")
+        if not cur: return out, top
+    raise RuntimeError(f"more than {MAX_PAGES} pages")
+
+
 def http_get(key):
     def get(q):
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
@@ -121,6 +137,21 @@ def automated(ev):
     return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and (e.get("auto") or spoofed(e, e.get("sid", "?") in real))) or e.get("bot")}
 
 
+def adults(ev):
+    """#3388 the session ids of an adult try-out: any event marked ad:1 (the parent switch "I am trying the game" was on; every event carries it while it is on,
+    so a switch turned on mid-session marks the whole session). The mark changes only the log, never the save."""
+    return {e.get("sid", "?") for e in ev if e.get("ad")}
+
+
+def pointer_share(L):
+    """#3388 the share of touch / mouse / pen among the taps of one session that carry a pointer kind (old taps have none): 'touch 50% mouse 25% pen 25%' or ''."""
+    c = {}
+    for e in L:
+        if e.get("k") == "tap" and e.get("pt") in ("touch", "mouse", "pen"): c[e["pt"]] = c.get(e["pt"], 0) + 1
+    n = sum(c.values())
+    return " ".join(f"{k} {round(100 * c[k] / n)}%" for k in ("touch", "mouse", "pen") if k in c) if n else ""
+
+
 LATE_WAIT_MS = 2000    # #1187 a clip that started this long (or longer) after it was asked for is late
 SHORT_RATIO = 0.75     # #1187 a clip whose real length is under this share of the expected length was cut short (exp -1 = unknown, never short)
 
@@ -130,7 +161,7 @@ def clip_report(ev, include_auto=False):
     clips, late (wait >= LATE_WAIT_MS), short (real < SHORT_RATIO x exp) and voice failures (au fail/missing). Counts only, no ids.
     Automated sessions are left out unless include_auto (like summary). No clip event at all -> no lines.
     #1715 a clip stopped before its end (hush, error/timeout, a newer line) writes its clip event with cut:1; the line ends with the cut count."""
-    skip = set() if include_auto else automated(ev)
+    skip = set() if include_auto else automated(ev) | adults(ev)   # #3388 adult try-out clips are not the kid's
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     br = {}
     for e in ev:
@@ -181,16 +212,34 @@ def typing_counts(ev):
     return {k: len(v) for k, v in c.items()}
 
 
+PMARK_KINDS = ("bored", "lost", "loved")
+
+
+def pmark_counts(ev):
+    """#4256 parent watch-along marks (#1080): {activity (ks): {bored, lost, loved: n}}. A mark with a missing or unknown w or ks is skipped. Counts stay in the private data folder (#786)."""
+    c = {}
+    for e in ev:
+        if e.get("k") != "pmark": continue
+        w, ks = e.get("w"), e.get("ks")
+        if w not in PMARK_KINDS or not ks or not isinstance(ks, str): continue
+        c.setdefault(ks, dict.fromkeys(PMARK_KINDS, 0))[w] += 1
+    return c
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
     skip = set() if include_auto else automated(ev)
+    ad = set() if include_auto else adults(ev) - skip   # #3388 adult try-outs are left out of the kid's counts too (one line says how many)
+    n_ad = len(ad)
     n_skip = len(skip)
+    skip = skip | ad
     if skip: ev = [e for e in ev if e.get("sid", "?") not in skip]
     S = sessions(ev)
     n_par = sum(1 for L in S.values() if parent_only(L))
     lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({len(S) - n_par} play, {n_par} parent only)" if n_par else "")
-             + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
+             + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")
+             + (f" ({n_ad} adult try-out skipped, --all shows them)" if n_ad else "")]
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
         ss = next((e for e in L if e.get("k") == "ss"), None)
@@ -198,6 +247,8 @@ def summary(ev, include_auto=False):
                f"view {ss.get('vw', '?')}x{ss.get('vh', '?')} " + ("zoomed out" if zoomed_out(ss) else "zoom normal")) if ss else "no device event"
         if parent_only(L): dev += " parent only (not play)"   # #3130
         if not has_end(L): dev += " no end seen"   # #3130
+        ps = pointer_share(L)
+        if ps: dev += f" taps {ps}"   # #3388
         lines.append(f"session {sid} {hm(L[0]['t'])}-{hm(L[-1]['t'])}, {len(L)} events, {dev}")
         mis = [x for x, e in enumerate(L) if e.get("k") == "mis"]
         seen, qs = {}, {}
@@ -254,6 +305,10 @@ def summary(ev, include_auto=False):
     if arc:
         lines.append("arcade minutes per game")
         for m, (n, sec, best) in sorted(arc.items()): lines.append(f"  {m}: {n} rounds, {round(sec / 60)} min ({sec} s), best score {best}")
+    pm = pmark_counts(ev)   # #4256
+    if pm:
+        lines.append("parent marks (bored/lost/loved)")
+        for ks, n in sorted(pm.items()): lines.append(f"  {ks}: " + ", ".join(f"{w} {n[w]}" for w in PMARK_KINDS))
     ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
     if ends2:
         lines.append("day ends")

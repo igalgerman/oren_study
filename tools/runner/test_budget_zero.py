@@ -1,7 +1,7 @@
 """#3501 budget 0: the governor may set 0 workers for hours when the week would run out before the reset, and restarts them by itself.
 Run: python3 tools/runner/test_budget_zero.py
 Seams (public behaviour only): budget_zero.apply (the decision), runner.budget_zero_step / governor_now / pass_choice / zero_note / gov_hold (what the pass and the
-status read), usage_alarms.evaluate, starve.check, week_fill.tick, sos.blocker + budget_zero.quiet_counts (the alarms), governor.entry / status (the log)."""
+status read), usage_alarms.evaluate, idle_kind.check, week_fill.tick, sos.blocker + budget_zero.quiet_counts (the alarms), governor.entry / status (the log)."""
 import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-budget-zero-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import sys, json; sys.argv.append("--dry-run")
@@ -23,7 +23,10 @@ assert g["lanes"] == 0 and not g["stop"] and g["rule"].startswith("budget zero")
 z = g["budget_zero"]
 assert abs(z["forecast"] - 125.0) < 1e-6 and z["enough"] is True and abs(z["share"] - 5 / 30) < 1e-9, z
 # restart = when the share is back at 0.45: h = spare / (0.45 x cost) = 5 / 0.135 = 37.04 h left -> 62.96 h from now
-assert abs((z["until"] - NOW) / H - (100 - 5 / 0.135)) < 0.01, z
+t_full = B.restart(gv(85.0, 100), NOW, TARGET)[0]
+assert abs((t_full - NOW) / H - (100 - 5 / 0.135)) < 0.01, t_full
+# #3993: a zero lasts to the end of the Israel day at most; the next day starts fresh
+assert z["until"] == min(t_full, B.next_day(NOW)) and z["until"] <= B.next_day(NOW) and z["until"] > NOW, z
 assert "worker off" in z["text"]
 
 # 2. #3541 thresholds (W at 100 h left: share = (90 - W) / 30)
@@ -44,7 +47,7 @@ assert on["lanes"] == 3 and "worker on" in on["why"] and "no new starts" in on["
 assert B.apply({**gv(70.0, 100), "owner_kept": 15.0}, NOW, TARGET, False)["lanes"] == 0
 
 # 3. room again: it restarts by itself (no person): the 0 ends at the time it named, week meter moving by the base burn only
-t_end = z["until"]
+t_end = t_full
 w_end = 85.0 + 0.1 * (t_end - NOW) / H
 hl = (RESET - t_end) / H
 assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the share is 0.45: workers start again"
@@ -57,6 +60,27 @@ assert nb["lanes"] == 2 and "budget_zero" not in nb, "no budget zero: the lane c
 n3 = B.apply(gv(90.0, 3, lanes=4), RESET - 3 * H, TARGET, False)
 assert n3["lanes"] == 4 and "budget_zero" not in n3, n3
 assert B.apply(gv(97.9, 3, lanes=4), RESET - 3 * H, TARGET, False)["lanes"] == 4, "a worker's 1.2 points still fit under 100"
+
+# 2b. #3993 a new day = a fresh share: yesterday's zero does not hold today (start at the off share, not the on share); same day it does
+assert B.same_day(NOW, NOW + 60) and not B.same_day(NOW, B.next_day(NOW) + 1) and not B.same_day(None, NOW)
+assert B.next_day(NOW) - NOW <= 86400 and B.next_day(NOW) > NOW
+assert B.apply(gv(80.0, 100), NOW, TARGET, True)["lanes"] == 0, "same day: still waits for the on share"
+assert "budget_zero" not in B.apply(gv(80.0, 100), NOW, TARGET, False), "new day (no zero today): share 0.33 >= off share, workers run"
+# 2c. #3993 a carried cost (not measured) never switches workers off; a measured one does
+carried = {**RATES, "source": "carried"}
+assert "budget_zero" not in B.apply({**gv(85.0, 100), "rates": carried}, NOW, TARGET, False), "carried rate: no zero"
+assert B.apply({**gv(85.0, 100), "rates": {**RATES, "cost": 1.75, "source": "carried"}}, NOW, TARGET, False).get("lanes") == 3
+assert B.apply(gv(85.0, 100), NOW, TARGET, False)["lanes"] == 0, "measured: still the same decision"
+# 2c2. #4012 a carried cost with no spare at all (week truly spent): the weekly-reset zero still applies; the floor-of-1 rule (#4035) still wins after the brake
+cz = B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False)
+assert cz["lanes"] == 0 and cz["budget_zero"]["until"] == RESET and cz["budget_zero"]["enough"] is False, cz
+assert B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False, mem={"since": NOW - B.BRAKE_S - 1})["lanes"] == 1, "brake used up: the floor worker runs, carried or not"
+# 2d. #3993 the restart time counts the base burn while waiting: week meter moving by the base burn only reaches the on share exactly at `until`
+u, _ = B.restart(gv(85.0, 100), NOW, TARGET)
+w_u = 85.0 + 0.1 * (u - NOW) / H
+assert abs(B.share_of(gv(w_u, (RESET - u) / H), u, TARGET)[0] - B.ON_SHARE) < 1e-6
+# no spare at all: the weekly reset, not the day end
+assert B.apply(gv(95.0, 100), NOW, TARGET, False)["budget_zero"]["until"] == RESET
 
 # 5. the reason and the time are shown
 text = z["text"]
@@ -129,7 +153,7 @@ issues.pop()
 assert starts({**gv0, "budget_zero": True}, tester=lambda n: n == 1) == sorted(set(held) | {1}), "a run that only waits for its tester is a run already going"
 
 # 10. the alarms stay quiet during a budget 0 and work again after it
-import usage_alarms as U, starve, week_fill as WF, sos, lane_count as LC
+import usage_alarms as U, idle_kind, week_fill as WF, sos, lane_count as LC
 ug = {"week_pct": 70.0, "week_reset": NOW + 100 * H, "need": 0.0, "n_hi": 1, "lanes": 0, "b": 0.3, "b0": 0.1, "mode": "week-only"}
 hist = [{"at": NOW - i * 1200, "week": 70.0 - 0.1 * i / 3, "busy": 0} for i in range(30, -1, -1)]
 def names(f): return sorted(x[0] for x in f)
@@ -144,8 +168,8 @@ f_idle_off, _ = U.evaluate({**ug, "lanes": 2}, 1, hist, NOW, {"idle_since": NOW 
 assert "IDLE" in names(f_idle_off)
 # starved lanes: 0 running, 0 allowed is quiet (allowed 0); after the restart (allowed 1, ready work) it alarms again
 stv = {}
-assert starve.check(stv, 0, 0, 3, NOW) is None and starve.check(stv, 0, 0, 3, NOW + 3600) is None
-assert starve.check(stv, 0, 1, 3, NOW + 4000) is None and starve.check(stv, 0, 1, 3, NOW + 4000 + 11 * 60), "after the restart a starved lane alarms again"
+assert idle_kind.check(stv, 0, 0, 3, NOW) is None and idle_kind.check(stv, 0, 0, 3, NOW + 3600) is None
+assert idle_kind.check(stv, 0, 1, 3, NOW + 4000) is None and idle_kind.check(stv, 0, 1, 3, NOW + 4000 + 11 * 60), "after the restart a starved lane alarms again"
 # the week-fill alarm: the forecast is under the target because the workers wait on purpose: quiet while held, works after
 fc = {"recent": 90.0, "target": 100.0}; sent = []
 stw = {}
@@ -185,3 +209,47 @@ gp = r.governor_pass(3, now=NOW, ready=5, waiting=5)
 assert gp["lanes"] == 0 and gp.get("budget_zero") and not gp["stop"], gp
 assert "0 lanes" in r.decision_line(gp, 3, NOW) and "week budget" in r.governor_text(gp), (r.decision_line(gp, 3, NOW), r.governor_text(gp))
 print("budget zero ok")
+
+# 12. #4035 the floor wins: a budget 0 is a brake of at most 1 h; then one worker runs until the next Israel day
+z0 = B.apply(gv(85.0, 100), NOW, TARGET, False)
+assert z0["lanes"] == 0 and z0["budget_zero"]["since"] == NOW, z0
+z1 = B.apply(gv(85.0, 100), NOW + 1800, TARGET, True, mem={"since": NOW})
+assert z1["lanes"] == 0 and z1["budget_zero"]["since"] == NOW, "inside the hour the zero goes on and keeps its start"
+if B.same_day(NOW, NOW + 3600):
+    z2 = B.apply(gv(85.0, 100), NOW + 3600, TARGET, True, mem={"since": NOW})
+    assert z2["lanes"] == 1 and "budget_zero" not in z2 and z2["budget_zero_capped"] == NOW + 3600 and "floor 1" in z2["why"], z2
+    z3 = B.apply(gv(85.0, 100), NOW + 5400, TARGET, False, mem={"since": None, "capped": NOW + 3600})
+    assert z3["lanes"] == 1 and "budget_zero" not in z3, "no new zero the same day after the brake"
+z4 = B.apply(gv(85.0, 100), B.next_day(NOW) + 60, TARGET, False, mem={"since": NOW, "capped": NOW + 3600})
+assert z4["lanes"] == 0, "the next day starts fresh"
+d1 = B.next_day(NOW) + 60
+y = B.apply(gv(85.0, 100), d1, TARGET, False, mem={"since": NOW})
+assert y["lanes"] == 0 and y["budget_zero"]["since"] == d1, "a zero across midnight starts its brake at the new day"
+y2 = B.apply(gv(85.0, 100), d1 + 3600, TARGET, True, mem={"since": y["budget_zero"]["since"]})
+assert y2["lanes"] == 1 and "budget_zero" not in y2, y2
+print("ok #4035 budget 0 brake of 1 h, floor wins")
+
+# 13. #4035 persisted state: the real governor_pass chain over a temp runs folder, passes one after the other
+def usage_at(t, week): (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": week, "at": iso(t - 30), "week_reset": iso(RESET)}))
+def gj(): return json.loads((r.RUNS / "governor.json").read_text(encoding="utf-8"))
+r.DRY = False      # the dry-run switch returns before the file write; this test needs the real write of governor.json
+T0 = NOW
+if not B.same_day(T0, T0 + 5400): T0 = B.next_day(NOW) + 600      # keep the three passes inside one Israel day
+(r.RUNS / "governor.json").unlink(missing_ok=True)
+usage_at(T0, 85.0); p1 = r.governor_pass(3, now=T0, ready=5, waiting=5)
+s1 = gj()
+assert p1["lanes"] == 0 and s1["budget_zero"]["since"] == T0 and not s1.get("budget_zero_capped"), s1
+usage_at(T0 + 3600, 85.0); p2 = r.governor_pass(3, now=T0 + 3600, ready=5, waiting=5)
+s2 = gj()
+assert p2["lanes"] == 1 and "budget_zero" not in s2 and s2["budget_zero_capped"] == T0 + 3600, s2      # one hour later: the brake is used up, floor
+# share between off (0.30) and on (0.45): week 78.2 -> share about 0.40; before the fix this took the early return, gave full lanes and dropped the cap
+usage_at(T0 + 5400, 78.2)
+sh = B.share_of({**gj(), "rates": RATES, "week_pct": 78.2, "week_reset": RESET}, T0 + 5400, TARGET)[0]
+assert B.OFF_SHARE < sh < B.ON_SHARE, sh
+p3 = r.governor_pass(3, now=T0 + 5400, ready=5, waiting=5)
+s3 = gj()
+assert p3["lanes"] == 1 and s3["lanes"] == 1 and s3["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s3, (p3, s3)
+usage_at(T0 + 7200, 50.0); p4 = r.governor_pass(3, now=T0 + 7200, ready=5, waiting=5)      # a full recovery (share >= 1) the same day: the cap stays too
+assert p4["lanes"] == 1 and gj()["budget_zero_capped"] == T0 + 3600, gj()
+print("ok #4035 capped survives in governor.json across passes")
+r.DRY = True

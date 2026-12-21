@@ -15,7 +15,8 @@ import dot_latency as _L      # #2739
 
 POST_CAP, MAX_PARTS = 900, 6        # characters per Slack post (the bridge cap is 1000), parts per message
 ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S = 10 * 60, 15 * 60, 3600
-OWN_STALE_S = 6 * 3600      # #2117 a dq- request with no ACK after 6 h is dropped from the own/alarm set (one log line), never counted again
+OWN_STALE_S = 6 * 3600      # #2117 a dq- request with no ACK after 6 h is dropped from the own/alarm set (one log line), never counted again. "Older than its run" means exactly this: an id 1-6 h old from an earlier run still counts (and can alarm) once until it is 6 h old
+MIG_HISTORY_TRIES = 3       # note of PR #2130: a refused history read is flagged once and given up after this many ticks
 POSTED_RE = re.compile(r"(?:FACTORY )?(?:ANSWER|CONFIRM|STATUS|INFO) ([A-Za-z0-9_-]{4,40})\b")      # #2117 a post in the dot channel that starts with this closes the roy_req of that id
 NUDGE_RE = re.compile(r"(?i)\b(nudge|follow[- ]?up|cannot find|can'?t find|still waiting|any update|no answer|did not get|didn'?t get)\b")
 STATUS_RE = re.compile(r"(?i)\s*(?:please\s+)?(?:status|what(?:'s| is| are)\s+(?:running|in progress|going on|active)|how(?:'s| is) it going)(?:\s+please)?\W*")      # the WHOLE request is a status question (fullmatch): "change the status of issue 5" is a real request
@@ -101,7 +102,7 @@ def status_text(raw, now=None):
 
 class RoyProtocol:
     def __init__(self, br, status_fn=None):
-        self.br, self.status_fn = br, status_fn
+        self.br, self.status_fn, self.board_fn = br, status_fn, None
         self.st = br.state.setdefault("roy_proto", {"alarm_at": 0, "ids": [], "own": {}, "own_alarm_at": 0, "own_ids": [], "ver_alarm": []})
     def now(self): return self.br.clock()
 
@@ -145,14 +146,20 @@ class RoyProtocol:
         """#2117 once: drop the old dq ids from the own/alarm set, close open requests that already have an answer line in the dot channel history. No Slack post."""
         br = self.br
         if not self.st.get("mig2117_own"):
-            gone = [k for k in list(self.st["own"]) + list(br.dot.pending if br.dot is not None else []) if str(k).startswith("dq-")]
+            ats = {**{k: o.get("at") for k, o in self.st["own"].items()}, **{k: p.get("at") for k, p in (br.dot.pending if br.dot is not None else {}).items()}}
+            gone = [k for k in list(self.st["own"]) + list(br.dot.pending if br.dot is not None else []) if str(k).startswith("dq-")
+                    and not (isinstance(ats.get(k), (int, float)) and now - ats[k] < OWN_ACK_S)]      # note of PR #2130: only ids older than the ACK window; a fresh one (made at the upgrade) keeps its normal flow
             for k in set(gone): self.st["own"].pop(k, None); (br.dot.pending.pop(k, None) if br.dot is not None else None)
-            self.st["own_ids"] = [k for k in self.st["own_ids"] if not str(k).startswith("dq-")]; self.st["mig2117_own"] = True
+            self.st["own_ids"] = [k for k in self.st["own_ids"] if k not in gone]; self.st["mig2117_own"] = True
             br.outlog(f"proto migration #2117: dropped {len(set(gone))} old dq ids from the own/alarm set")
         hist = getattr(br, "history", None); ch = br.dot_channel
         if hist is None or not ch: self.st["mig2117"] = True; return
         try: msgs = hist(ch)
-        except Exception: br.flag("proto:migrate-history"); return      # no history yet: retried on the next tick
+        except Exception:      # no history yet: retried on the next tick, flagged once, given up after MIG_HISTORY_TRIES (note of PR #2130)
+            n = self.st["mig_hist_fail"] = self.st.get("mig_hist_fail", 0) + 1
+            if n == 1: br.flag("proto:migrate-history")
+            if n >= MIG_HISTORY_TRIES: self.st["mig2117"] = True; br.outlog(f"proto migration #2117: history unreadable after {n} tries, given up")
+            return
         n = sum(1 for m in msgs if isinstance(m, dict) and self.posted(m.get("text")))
         self.st["mig2117"] = True; br.outlog(f"proto migration #2117: closed {n} open requests from the dot channel history")
 
@@ -185,14 +192,25 @@ class RoyProtocol:
                 r["answered"], r["posted_n"], r["posted_ts"] = False, 0, []; r["state"], r["state_at"] = "answered", now; self.br._post_answer(rid); continue
             self._eta(rid, r, now)
         ids = [i for i, r in self.br.roy.items() if r.get("state") == "eta-given"]
-        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:
+        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:      # #4788 no inspector wake: ONE board count line (no model run); the ETA line to the dot already went out
             n = len(ids); self.st["alarm_at"], self.st["ids"] = now, []
-            self.br.send("inspector", f"ROY REQUEST UNANSWERED (#2076): {n} request{'s' if n != 1 else ''} with no substantive answer after {ETA_AFTER_S // 60} min (a receipt alone does not close one): {', '.join(ids[:8])}. "
-                                      "FACTORY ETA lines were posted. Answer with text: python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector (at most one alarm per hour).")
+            self.board_count(n, ids)
         self.own_tick(now)
+    def board_count(self, n, ids):
+        """#4788 open dot requests with no answer text: one count line in the bridge log and, when the glue set `board_fn`, on the board. Never an hc message, never a model wake."""
+        self.st["open_n"] = n; self.br.outlog(f"proto open requests {n}")
+        if self.board_fn:
+            try: self.board_fn(n, ids)
+            except Exception: self.br.flag("proto:board-feed")
     def _eta(self, rid, r, now):
         line = f"FACTORY ETA {rid} no answer text yet (asked {israel_time.fmt(now)[-5:]} Israel time), the inspector has it and will answer with text"
         r["state"], r["state_at"] = "eta-given", now; r["verified"] = self._post(rid, [line]); self.st["ids"].append(rid)
+
+    def drop(self, ids):
+        """#3986 ids closed in the ask registry: out of the own set and of the ids queued for the next DOT NO ROY ACK alarm."""
+        ids = set(ids)
+        for k in [k for k in self.st["own"] if k in ids]: del self.st["own"][k]
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i not in ids]
 
     # ---- our own requests to the dot: ROY ACK within 15 min, else ONE alarm ----
     def own_tick(self, now):
@@ -205,6 +223,7 @@ class RoyProtocol:
             del src[k]; own.pop(k, None); self.st["own_ids"] = [i for i in self.st["own_ids"] if i != k]
             if br.dot is not None: br.dot.pending.pop(k, None)
             br.outlog(f"proto dropped {k}: no ROY ACK after {OWN_STALE_S // 3600} h, not counted again (#2117)")
+        self.st["own_ids"] = [i for i in self.st["own_ids"] if i in src]      # #3986 a queued id whose request was closed meanwhile (ack, nack, answer, closed card) is not counted
         for k, at in src.items():
             o = own.setdefault(k, {"at": at, "alarmed": False})
             if not o["alarmed"] and now - o["at"] >= OWN_ACK_S: o["alarmed"] = True; self.st["own_ids"].append(k)
