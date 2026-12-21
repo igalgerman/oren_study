@@ -119,6 +119,6 @@ r.set_labels = lambda n, add=(), remove=(): labels.append((n, tuple(add), tuple(
 r.gh = lambda *a, **k: said.append(a) or (0, "")
 r.tell_orchestrator = lambda t: told.append(t)
 r.day_park(4172, 5)
-assert labels == [(4172, ("blocked", "manual"), ("in-progress", "ready-for-agent"))] and len(said) == 1 and len(told) == 1 and told[0].startswith("DAYCAP #4172")
+assert labels == [(4172, ("blocked", "hand"), ("in-progress", "ready-for-agent"))] and len(said) == 1 and len(told) == 1 and told[0].startswith("DAYCAP #4172")
 assert DAY_PARK is r.day_park
 print("ok")

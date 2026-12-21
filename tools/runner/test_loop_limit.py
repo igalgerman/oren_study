@@ -64,7 +64,7 @@ except starts.LimitHit: pass
 try: r.agent("issue-903-fix", "p", ".", [], RUNS / "x.log", "RESULT:", 903, "worker"); raise SystemExit("agent past the limit")
 except starts.LimitHit: pass
 assert len(ran) == n_ran
-assert labels == [(903, ("blocked", "manual"), ("in-progress", "ready-for-agent"))], labels
+assert labels == [(903, ("blocked", "hand"), ("in-progress", "ready-for-agent"))], labels
 assert len(told) == 1 and "#903" in told[0] and "starts.py reset 903" in told[0], told
 assert len(comments) == 1
 print("ok limit park")
@@ -145,7 +145,7 @@ for i, step in enumerate(seq):
     if i == 7: importlib.reload(starts); starts.limit = lambda: LIM; starts.ON_LIMIT = r.limit_park; remote.starts = starts; starts.day_limit = lambda: 0   # runner restart
     ok.append(step(f"step{i}"))
 assert len(started) == LIM and ok == [True] * LIM + [False] * (len(seq) - LIM), (len(started), ok)
-assert len(told) == 1 and labels == [(791, ("blocked", "manual"), ("in-progress", "ready-for-agent"))], (told, labels)
+assert len(told) == 1 and labels == [(791, ("blocked", "hand"), ("in-progress", "ready-for-agent"))], (told, labels)
 print("ok replay #791 stops at", LIM)
 starts.limit = real_limit
 print("ALL OK")

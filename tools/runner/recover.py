@@ -9,6 +9,7 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
+import no_lane as NL
 import json, os, re, shutil, sys, time, uuid
 import repos, localcfg   # #1837
 from pathlib import Path
@@ -323,7 +324,7 @@ def stale_locks(runs, alive, boot):
 
 def dead_runs(issues, live_names, lock_held):
     """Open in-progress issues (not manual hand work) whose runner is gone: no live run-<n> window and no live issue-<n>.lock."""
-    return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"]
+    return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])
                   and f"run-{i['number']}" not in live_names and not lock_held(i["number"]))
 
 def start_tabs(d, lines):

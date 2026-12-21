@@ -119,7 +119,7 @@ def _cf(path):
     import urllib.request
     req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{acct}/{path}", headers={"Authorization": "Bearer " + tok})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
+        with CM.R.ghcache.waiting("http cloudflare api"), urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
     except Exception: return 1, None
 
 def _login_probe(url):
@@ -128,7 +128,7 @@ def _login_probe(url):
     class _No(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k): return None
     try:
-        with urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
+        with CM.R.ghcache.waiting("http login probe"), urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
     except urllib.error.HTTPError as e: return e.code, e.headers.get("location", "")
     except Exception: return 0, ""
 
@@ -777,11 +777,12 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
         G = CM.R.ghcache; cap, down = G.tick_cap(), bool(getattr(G._TICK, "gh_down", False)); downs = []
+        wt, cnt = getattr(G._TICK, "waits", None), getattr(G._TICK, "count", None)      # #5068: the step's call timing and call count follow the checks into the workers
         def _chk(it):
             try:
                 if not cap: return run_item(it, ctx)
                 with CM.R.tick_mode(cap):
-                    G._TICK.gh_down = down
+                    G._TICK.gh_down = down; G._TICK.waits = wt; G._TICK.count = cnt
                     try: return run_item(it, ctx)
                     finally: downs.append(bool(getattr(G._TICK, "gh_down", False)))
             except Exception as e: log(f"check failed: {type(e).__name__}: {e}"); return None

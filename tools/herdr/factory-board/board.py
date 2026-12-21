@@ -6,6 +6,8 @@ import calendar, json, os, re, sys, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL   # #5068: the one label rule (pure, no I/O)
+
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
 STRIP_STEP_S = 900       # #3402: the 24 h strip = the journal's samples in 15-min buckets (96); the board keeps no history points of its own
@@ -127,7 +129,7 @@ def _queue(runs, gh, now, base=""):
     nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
-        held = sum(1 for i in gh["open"] if "ready-for-agent" in _names(i) and not _names(i) & {"in-progress", "blocked", "manual"} and i.get("number") not in order)
+        held = sum(1 for i in gh["open"] if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
     return {"ready": len(order), "held": held, "next": nxt, "open": len(gh["open"]) if gh and gh.get("open_complete") else None}
 
 MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original
@@ -937,12 +939,12 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None):
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "parked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
-        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress", "blocked"} | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
         elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
         elif open_blk or "blocked" in L:
             k = "blocked"
             why = "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
-        elif "manual" in L: k, why = "parked", "עבודה ידנית"
+        elif NL.no_lane(L): k, why = "parked", "עבודה ידנית"
         elif "later" in L: k, why = "parked", "נדחתה בכוונה (later)"
         elif n in set(held.get("core") or []): k, why = "parked", "מעוכבת: מכסת הליבה מלאה"
         elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה כרגע"
