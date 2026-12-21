@@ -2492,7 +2492,7 @@ def owner_task_tick():
             sent = sent if isinstance(sent, list) else []
             todo, sent2 = OT.idle_nudges(ws, terms, sent=sent)
             for n in todo:
-                rc = R.run(OT.nudge_cmd(os.environ.get("HC", "hc"), n), timeout=30)[0]
+                rc = R.hc(*OT.nudge_cmd("hc", n)[1:], timeout=30)[0]      # via the herdr seam (#4647), not a direct hc call
                 log(f"owner_task: #{n} idle with open items: keep-going rule re-sent (rc={rc})")
                 if rc != 0: sent2.remove(n)      # not delivered: the next pass tries again
             if sent2 != sent: nf.write_text(json.dumps(sent2), encoding="utf-8")
