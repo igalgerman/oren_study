@@ -6083,9 +6083,10 @@ def skip_step(step, e):
     SKIPPED.append(step)
     log_line(f"{now()} pass step {step} skipped: GitHub read refused, retry in {remote.retry_in(e)} s")
 
-def read_ok_each(step, chosen, fn, dropped=None):
+def read_ok_each(step, chosen, fn, dropped=None, fresh=None):
     """#2185: fn(list of issues) -> kept issues, run one issue at a time: an issue whose read is refused is not started this pass (unknown, not 'free'),
-    the others (a stored resume step needs no read) still start. #3206: `dropped` (dict) gets issue -> why for each pick this step removed."""
+    the others (a stored resume step needs no read) still start. #3206: `dropped` (dict) gets issue -> why for each pick this step removed.
+    #4707: fresh(n) True (cache_fresh: the gh cache shows no PR and no branch) = a refused read keeps the issue: the cache already answered it."""
     out = []
     for c in chosen:
         try:
@@ -6093,17 +6094,37 @@ def read_ok_each(step, chosen, fn, dropped=None):
             if not kept and dropped is not None: dropped.setdefault(c["number"], step)
         except remote.ReadRefused as e:
             skip_step(step, e)
+            if fresh and fresh(c["number"]): out.append(c); continue
             if dropped is not None: dropped.setdefault(c["number"], f"{step}: GitHub read refused")
     return out
 
-def refuse_safe(step, refuse):
-    """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once."""
+def refuse_safe(step, refuse, fresh=None):
+    """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once.
+    #4707: fresh(n) True (cache_fresh) = the read budget is spent but the gh cache shows no PR and no branch: not refused (a fresh issue starts)."""
     def f(n):
         try: return refuse(n)
         except remote.ReadRefused as e:
-            skip_step(step, e); REFUSED.setdefault(n, "budget-spent")     # #4643: unknown, not 'PR waits': named as a spent read budget, retried next pass
+            skip_step(step, e)
+            if fresh and fresh(n): return False
+            REFUSED.setdefault(n, "budget-spent")     # #4643: unknown, not 'PR waits': named as a spent read budget, retried next pass
             return True
     return f
+
+def cache_fresh(n, now=None):
+    """#4707: True when issue n is provably fresh without a live read: the gh cache is usable (not older than MAX_AGE), complete for open PRs and lane
+    branches, has no open PR of n (lane/<n> head or a Fixes line) and no lane/<n> branch in any repo, no write to n since it was read, and n has no local
+    resume step, merge-OK hold or pending owner answer. Anything unknown -> False (a spent budget still refuses it, #4643)."""
+    try:
+        if any(_resume_file(n, k).exists() for k in ("resume", "merge_ok_hold")) or pending_answer(n): return False
+        c = ghcache._usable(time.time() if now is None else now)
+        if not c or {str(n), f"g:{n}", "*", "?"} & ghcache._dirty_since(c["ts"]): return False
+        for repo, sec in [(REPO, c)] + ([(remote.repos.GAME, c["game"])] if c.get("game") and remote.repos.GAME else []):
+            prs = sec.get("prs") or []
+            if not (sec.get("prs_complete") or sum(p.get("state") == "OPEN" for p in prs) >= sec.get("open_prs", 0)): return False
+            if not sec.get("lanes_complete") or str(n) in (sec.get("lanes") or {}): return False
+            if any(p.get("state", "OPEN") == "OPEN" and remote.belongs(n, p.get("headRefName"), p.get("body"), repo) for p in prs): return False
+        return True
+    except Exception: return False
 
 def resume_lookup_safe(n):
     """#2185: auto_resume's lookup: a refused read ends the lookups of this pass (one log line), the issue stays blocked as it was."""
@@ -7652,7 +7673,7 @@ def run_pass():
         elif _lg_hold(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse, fresh=lambda n: cache_fresh(n) and not _lg_hold(n))))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     if not DRY:      # #4643: the blocked-issue lookups come after the fresh picks were checked; a resumed issue starts next pass
         for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
@@ -7662,8 +7683,8 @@ def run_pass():
     if not DRY:
         chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
         dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped)     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped, fresh=cache_fresh)     # #295; #2185: an issue with an open PR resumes; never a second worker
+        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped, fresh=cache_fresh)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)
