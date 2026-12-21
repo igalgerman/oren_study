@@ -855,7 +855,7 @@ def flush_answers(gh=None, keys=None):
     `keys` = only the records naming one of these question keys (qwin.chat_flush); None = all. -> how many were posted."""
     done = 0
     for p in list(_state().get("pending_answers", [])):
-        if keys is not None and not any(k in (p.get("text") or "") for k in keys): continue
+        if keys is not None and not set(keys) & record_keys(p.get("text") or ""): continue     # #4973: by the marker, never a substring
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s); done += 1
     return done
@@ -1058,6 +1058,10 @@ def queue_answer(n, text, now=None):
 
 QUEUE_KEY_RE = re.compile(r"owner-q:([0-9a-f]{12})|owner-answer:([0-9a-f]{12})")
 ALARM_S = int(R.CFG.get("owner_q_alarm_min", 10)) * 60   # #897/#912: a queued answer record still stuck after this (config.toml, default 10 min) -> one alarm
+
+def record_keys(text):
+    """#4973: the question keys a queued record names by its markers (owner-q:, owner-answer:, owner-answer-final:), exact 12-hex keys."""
+    return {m[1] or m[2] for m in QUEUE_KEY_RE.finditer(text)} | set(FINAL_RE.findall(text))
 
 def queued_keys():
     """#897: keys of the owner answers whose record waits in pending_answers (the owner HAS answered; the App has not posted it yet)."""

@@ -1507,3 +1507,18 @@ finally:
     OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, _st = _orig4745c
     OQ._save(_st)
 print("ok owner_q #4745 whole answers_tick pass shares one context")
+# #4973: flush_answers(keys=...) takes the records naming a key by its marker (owner-q:, owner-answer:, owner-answer-final:), never by a substring
+_st4973, _pa4973 = OQ._state(), OQ.post_app
+try:
+    KA, KB = "4973aa000001", "4973bb000002"
+    OQ._save({"issue": 205, "posted": [], "pending_answers": []})
+    OQ.queue_answer(61, f"OWNER ANSWER (inspector chat, owner-q:{KA}): yes\n<!-- owner-answer:{KA} via=inspector-chat -->", now=1.0)
+    OQ.queue_answer(61, f"<!-- owner-answer-final:{KA} -->", now=2.0)
+    OQ.queue_answer(62, f"OWNER ANSWER (inspector chat, owner-q:{KB}): no\nQuote: commit 9{KA}0 fixed it\n<!-- owner-answer:{KB} via=inspector-chat -->", now=3.0)
+    posted4973 = []; OQ.post_app = lambda n, text, gh=None: (posted4973.append((n, text)), True)[1]
+    assert OQ.flush_answers(None, [KA]) == 2, posted4973
+    assert [n for n, _ in posted4973] == [61, 61] and all(KB not in t for _, t in posted4973), posted4973
+    assert [p["n"] for p in OQ._state()["pending_answers"]] == [62], "KB's record (KA only inside a longer hex) stays queued"
+finally:
+    OQ.post_app = _pa4973; OQ._save(_st4973)
+print("ok owner_q #4973 flush_answers matches keys by marker")
