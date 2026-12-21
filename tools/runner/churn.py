@@ -77,6 +77,8 @@ def overlap_blockers(title, body, open_issues):
     """Open issues (dicts number/title/body) that name a file the new issue names (built outputs ignored), lowest number first.
     Returns [] when the new issue already has a `Blocked by` line."""
     if already_blocked(body): return []
+    import blocker_hygiene as BH      # #5067: only work that will run may block: a rolling list, a put-aside or held issue would hold the new one for days (two runs on one file are kept apart by ready_hold's same_file rule)
+    open_issues = [i for i in open_issues if not BH.never_blocks(i) and not BH.names(i) & set(BH.HOLDS)]
     mine = paths_in(f"{title}\n{body}") - set(BUILT)
     if not mine: return title_overlap(title, open_issues)       # #2916: no file named -> compare title words
     return sorted(i["number"] for i in open_issues if mine & (paths_in(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))

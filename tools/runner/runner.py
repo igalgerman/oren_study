@@ -119,8 +119,9 @@ def pending_nums(issues, waiting=None):
     (code merged, only a live/owner check left, #453; #652: 'later' is the owner-held state) counts as done. Shared by select() and the dashboard.
     #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
     the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
+    import blocker_hygiene as BH      # #5067: the ONE rule for what can block: a rolling list never closes, a `later` issue is put aside
     waiting = _unchained(owner_waiting() if waiting is None else waiting)
-    return {i["number"] for i in issues if "later" not in i["labels"] and i["number"] not in waiting}   # #2633: ["labels"] like select()
+    return {i["number"] for i in issues if "later" not in i["labels"] and not BH.never_blocks(i) and i["number"] not in waiting}   # #2633: ["labels"] like select()
 
 def owner_waiting():
     """#3047: {issue: {pr, sha}} of the issues whose open PR waits for the owner's merge-OK on this head (the runner's merge_ok_hold files; a model-gate wait is not the owner)."""
@@ -7292,11 +7293,12 @@ def blocker_open(m):
     if known is not None: return m in known
     t = time.time(); hit = _BLOCKER_CACHE.get(m)
     if hit and t - hit[0] < BLOCKER_TTL_S: return hit[1]
-    rc, out = gh("issue", "view", str(m), "--json", "state,labels")
+    rc, out = gh("issue", "view", str(m), "--json", "state,labels,title")
     try: d = json.loads(out)
     except ValueError: return False
     if rc != 0: return False
-    v = d.get("state") == "OPEN" and "later" not in [l["name"] for l in d.get("labels", [])]
+    import blocker_hygiene as BH
+    v = d.get("state") == "OPEN" and not BH.never_blocks(d)      # #5067: same rule as pending_nums
     _BLOCKER_CACHE[m] = (t, v)
     return v
 
