@@ -36,6 +36,7 @@ def _facts(p, ctx):
         out.append(f"TARGET #{p.get('target')}: {G._scrub(t.get('title'), 200)}\n{G._scrub(t.get('body'), 2000)}")
     if p.get("new_text"): out.append("NEW TEXT:\n" + G._scrub(p["new_text"], 4000))
     for c in p.get("children") or []: out.append(f"PART: {G._scrub(c.get('title'), 160)}\n{G._scrub(c.get('body'), 1500)}")
+    if p.get("facts"): out.append(G._scrub(p["facts"], 1500))      # #5068 (g): which files the blocker names (script facts, no proposer reason)
     for e in p.get("evidence") or []:
         t, r = e["type"], e["ref"]
         if t == "pr":
