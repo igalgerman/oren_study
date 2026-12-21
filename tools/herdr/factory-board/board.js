@@ -128,8 +128,7 @@ function tilesOf(b, now) {
     const v = s.value
     let r
     if (key === 'needs') { const nq = known && !old && Array.isArray(b.owner_qs) ? b.owner_qs.length : v; r = { ...o, value: String(nq), tone: nq > 0 ? 'need' : 'plain', sub: nq > 0 ? 'ממתינות' : 'שום דבר' } }   // #5060: the number is the rows
-
-    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}${cn.extra > 0 ? `+${cn.extra}` : ''}` : String(v).replace(/^(\d+) מתוך (\d+)(?: ועוד (\d+) .*)?$/, (_, a, m, x) => `${a}/${m}${x ? `+${x}` : ''}`), tone: 'run', sub: 'רצים' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}${cn.extra > 0 ? `+${cn.extra}` : ''}` : String(v).replace(/^(≈?\d+) מתוך (\d+)(?: ועוד (\d+) .*)?$/, (_, a, m, x) => `${a}/${m}${x ? `+${x}` : ''}`), tone: 'run', sub: 'רצים' }
     else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
     else if (key === 'done') r = { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
     else if (key === 'health') r = typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
