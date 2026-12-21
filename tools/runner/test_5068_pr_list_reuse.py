@@ -69,10 +69,10 @@ STATE.clear()
 reset(); views = []; gh = fake(20, views); wait0, PL.FLIGHT_WAIT_S = PL.FLIGHT_WAIT_S, 0.05
 with PL.reusing(300):
     PL.read(gh, FIELDS); views.clear()
-    for k, v in list(PL._heavy.items()): PL._heavy[k] = (*v[:3], v[3] - 900, v[4])      # read 15 min ago: past the normal reuse
-    STATE[7] = "BLOCKED"; PL._flight.acquire()
+    for k, v in list(PL._heavy.items()): PL._heavy[k] = v._replace(at=v.at - 900)      # read 15 min ago: past the normal reuse
+    STATE[7] = "BLOCKED"; PL._flights[""].acquire()
     try: waited = PL.read(gh, FIELDS)
-    finally: PL._flight.release()
+    finally: PL._flights[""].release()
     assert views == [7] and len(waited) == 20, (views, waited and len(waited))
     views.clear(); PL.read(gh, FIELDS); assert len(views) == 19, ("with the lock the normal 300 s reuse holds again", len(views))
 PL.FLIGHT_WAIT_S = wait0; STATE.clear()
@@ -80,5 +80,18 @@ PL.FLIGHT_WAIT_S = wait0; STATE.clear()
 # 4. a PR that cannot be read still makes the whole read unreadable (None), and the lock is free after it
 reset(); bad_gh = lambda *a, **k: (1, "x") if a[:2] == ("pr", "view") else fake(5, [])(*a)
 with PL.reusing(90): assert PL.read(bad_gh, FIELDS) is None
-assert PL._flight.acquire(timeout=1); PL._flight.release()
+assert PL._flights[""].acquire(timeout=1); PL._flights[""].release()
+
+# 5. one lock per repo: a refill of one repo never holds up a reader of the other
+reset(); views = []; PL._flights["o/one"].acquire(); t0 = time.time()
+with PL.reusing(90): assert len(PL.read(fake(3, views), FIELDS, repo="o/two")) == 3 and time.time() - t0 < 5
+PL._flights["o/one"].release()
+
+# 6. GraphQL refused (only it has the merge state): the list is read again without that field, unchanged PRs are still reused, and nothing is unreadable
+reset(); views = []; good = fake(4, views)
+no_state = lambda *a, **k: (1, "API rate limit exceeded") if a[:2] == ("pr", "list") and "mergeStateStatus" in a[a.index("--json") + 1] else good(*a)
+with PL.reusing(300):
+    PL.read(good, FIELDS); views.clear()
+    got = PL.read(no_state, FIELDS)
+assert got and len(got) == 4 and not views, (got and len(got), views)
 print("ok #5068 pr_list reuse: shared, single flight, merge state in the signature")

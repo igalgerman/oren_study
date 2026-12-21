@@ -112,11 +112,16 @@ assert {k for k, v in seen.items() if v} == {"orch_idle_tick", "mergegap_tick", 
 
 # 3. issue labels: a closed issue (not in the open list) is read live, at most the cap per run; the rest is unknown (None), never 'no labels'; an unreadable list never means 'no labels'
 one = []
-rd = W._issue_labels_reader(read_list=lambda: {1: ["blocked"]}, read_one=lambda n: one.append(n) or ["x"], live_max=2)
+rd = W._issue_labels_reader(read_list=lambda: {1: ["blocked"]}, read_one=lambda n: one.append(n) or ["x"], live_max=2, kept={})
 assert rd(1) == ["blocked"] and one == []
 assert rd(2) == ["x"] and rd(3) == ["x"] and rd(4) is None and rd(5) is None and one == [2, 3]
-one.clear(); rd = W._issue_labels_reader(read_list=lambda: None, read_one=lambda n: one.append(n) or ["y"], live_max=1)
+one.clear(); rd = W._issue_labels_reader(read_list=lambda: None, read_one=lambda n: one.append(n) or ["y"], live_max=1, kept={})
 assert rd(1) == ["y"] and rd(2) is None and one == [1]
+# 3b. asked twice = read once; the next run starts from the kept answers, so it reaches the issues past the cap; a failed read is asked again
+one.clear(); kept = {}; mk = lambda: W._issue_labels_reader(read_list=lambda: {}, read_one=lambda n: one.append(n) or (None if n == 9 and one.count(9) == 1 else ["z"]), live_max=2, kept=kept)
+rd = mk(); assert [rd(n) for n in (2, 2, 3, 4)] == [["z"], ["z"], ["z"], None] and one == [2, 3], one
+rd = mk(); assert [rd(n) for n in (2, 3, 4)] == [["z"]] * 3 and one == [2, 3, 4], one
+rd = mk(); assert rd(9) is None and rd(9) == ["z"], "a failed read is not kept"
 # unknown labels keep the old meaning: the PR waits for the owner (no nudge)
 assert W.pass_waits_for_owner({"labels": [], "body": "Fixes #9", "files": []}, lambda n: None) is True
 print("ok #5068 issue labels: one list, a capped live fallback, unknown stays unknown")
