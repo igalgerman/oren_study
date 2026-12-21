@@ -82,6 +82,11 @@ def _sub(name, sub):
 def _answer(): _sub("answer.json", "1"); m("runner").pending_answer(1); m("runner").take_answer(1)
 def _approved(): _sub("approved.json", "owner_apply"); m("owner_apply").approved({"kinds": {}}, home=RUNS)
 def _remote(): _sub("remote.json", "1"); assert m("qwin").session_of(1) == "s"
+def _providers():
+    P = m("providers"); st = P.state(RUNS); assert P.blocked(st, "codex", "local", "sol", NOW) and P.view(P.cfg(), RUNS, NOW)["rows"]      # #5061: a block, a kept usage reading, the last move
+def _grades(): P = m("providers"); assert P.grade_of(P.cfg(), "sol.low", P._load(RUNS / "grades.json", {})) == 88.0
+def _grades_proposal(): assert len(m("providers").approve(RUNS, NOW)) == 1 and m("providers").approve(RUNS, NOW) == []
+def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
 def _usage_mon(name): return lambda: m("usage_monitor")._read(name, {})
@@ -270,6 +275,10 @@ STATE_FILES = {
     "msg_open.json": lambda: (m("msg").load(RUNS), m("msg").tick(RUNS, lambda *a: None, now=NOW)),      # #3344
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
     "remote.json": _remote,
+    "providers.json": _providers,                                             # #5061
+    "grades.json": _grades,
+    "grades_proposal.json": _grades_proposal,
+    "record.json": _record,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
     "credit_budget.json": _credit_budget,
@@ -321,6 +330,7 @@ OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read
 OTHER["owner_task_orphans.json"] = "#4031: [tab names] already reported once, read with a [] default (a non-list counts as []); a missing or bad file means a finished orphan tab is named once more"
 OTHER["gate_unreadable.json"] = "#4974: {pr: {count, until, alarmed}}, read with a {} default (a broken or non-dict file counts as no back-off); a missing or bad file means an unreadable gate retries every pass as before"
 OTHER["fold_followups_undo.json"] = "#4343: one-shot undo file of fold_followups.py, written once and read only by its --undo; a missing or bad file means nothing to undo"
+OTHER["groom_health.json"] = "#5068 (b): {groomer: {first, tries, alarmed}} the open failed/missed groomer episodes (groom_health.py), read with a {} default; a missing or bad file means no episode is open (at worst one more re-run and one more alarm)"
 OTHER["groom_rejections.jsonl"] = "#4343/#4345: reviewer rejection lines read by world_map.py and groom.py line by line; a missing file or bad line means none"
 OTHER["groom_state.json"] = "#4345: {judged, queue, kept, holds, last_run, day_runs, closes_stopped}, read with a {} default and .get per key; a missing or bad file means every task is judged once more"
 OTHER["groom_runs.jsonl"] = "#4345: append-only run log of the groomer; readers skip a bad line; a missing file means no runs yet"
