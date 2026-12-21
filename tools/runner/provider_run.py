@@ -4,7 +4,7 @@ pass_pick(...)  while Claude may start nothing (week used, governor stop, cloud 
 Off ([role_routing] worker = "claude") nothing here runs."""
 import re, subprocess, sys, time
 from pathlib import Path
-import providers as P
+import no_lane as NL, providers as P
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
@@ -54,7 +54,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
             return {"done": why}
         log(f"{P.label(e)} did not finish ({kind}): {why[:200]}")
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
-        if unlabel: unlabel(n)      # codex_task marks the task `manual`; the next provider takes it over
+        if unlabel: unlabel(n)      # codex_task marks the task `hand` (#5068; `manual` before); the next provider takes it over
         skip.add(e["provider"]); after = e if kind not in ("busy", "task") else None
 
 def claude_stop(gv, paused=""):
@@ -97,7 +97,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         old = _claude(model, effort) if refused else None
         if refused: P.note_block("claude", "online", "outage", refused, R.RUNS)
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
-                     unlabel=lambda k: R.set_labels(k, remove=["manual"]), runs=R.RUNS, after=old)
+                     unlabel=lambda k: R.set_labels(k, remove=sorted(NL.NO_LANE)), runs=R.RUNS, after=old)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]}
         R.set_labels(n, remove=["in-progress"])
         return {"text": got.get("wait") or f"WAITING: Codex opened {got['done']}; its review, fixes and merge go on by themselves (codex_auto.py)"}
