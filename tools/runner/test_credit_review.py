@@ -256,7 +256,7 @@ runner.RUNS = Path(runs()); runner.run = lambda cmd, **k: (1, "boom") if cmd[:3]
 assert runner.api_review(1463, 8, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None
 assert "failed" in lg.read_text(encoding="utf-8")
 # the plan is computed before the API lane in the review round
-assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511') < src.index("api_review(n, pr, rred, plan[")
+assert src.index('review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478/#1511') < src.index("api_review(n, pr, rred, plan[")
 # the expiry alert tells the owner to change the config date too
 assert "key_expires" in A.ALERT and "by itself" not in A.ALERT
 
