@@ -398,6 +398,7 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
+CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."      # sent by stuck_wire (the stuck ladder)
 KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
