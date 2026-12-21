@@ -186,3 +186,14 @@ finally: subprocess.run = _run
 steps = [c[c.index("--steps") + 1] for c in got]
 assert all("|" not in s and "ag.py" in s and "--check" not in s and len(s) <= 200 for s in steps) and "כמנהל" in steps[1] and "כמנהל" not in steps[0], steps
 print("ok #3972 gate")
+
+# #4666: the two repo-move scripts (create repo 1635a, switch remote 1635b) may go to script_gate (Opus approver); privatising the old repo (1637, T5) stays owner-only
+_regs = {e["id"]: e for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"]}
+for _id in ("1635a", "1635b"):
+    assert _regs[_id].get("kind", "agent") != "owner-only", _id
+    _p = REG.parent / _regs[_id]["file"]
+    assert not G.registry_never(_p), (_id, G.registry_never(_p))
+    assert not G.eligible(_p).startswith("never:"), (_id, G.eligible(_p))
+    assert G.todo_label(_p) != "needs you", _id
+assert _regs["1637"]["kind"] == "owner-only" and G.eligible(REG.parent / _regs["1637"]["file"]).startswith("never:")
+print("ok #4666 repo-move scripts go through the gate, T5 stays owner-only")
