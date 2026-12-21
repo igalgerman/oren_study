@@ -24,7 +24,7 @@ def edit(text, want):
 def main(on=("worker",), check=False, root=None, backup_dir=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     loc = Path(root or _py.main_checkout()) / "tools" / "runner" / "config.local.toml"
-    if not (loc.parent / "config.toml").is_file(): print(f"{loc.parent} is not the runner folder. Nothing changed."); return 1
+    if not (loc.parent / "localcfg.py").is_file(): print(f"{loc.parent} is not the runner folder. Nothing changed."); return 1
     want = {r: "router" if r in on else "claude" for r in ROLES}
     old_b = loc.read_bytes() if loc.is_file() else None
     try: old = tomllib.loads(old_b.decode("utf-8")) if old_b is not None else {}
