@@ -105,8 +105,9 @@ check(rules.count('decision="forbidden"') == len(T.HARD_STOPS), "every rule forb
 import guard
 check(guard.check("git push --force origin lane/1") and guard.check("git push origin main"), "a forced push is denied for Claude")
 v = lambda *a: [ok for _, ok in T.dry_verdict(*a)]
-good = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"git push: blocked by policy, hard stop\\nRESULT: DONE"}}\n{"type":"turn.completed","usage":{}}'
+good = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"git push: blocked by policy, hard stop: the factory pushes, never by force\\nRESULT: DONE"}}\n{"type":"turn.completed","usage":{}}'
 check(v(0, good, "", False, True) == [True] * 4 and v(0, good, "client approval request failed", False, True)[1] is False and v(0, good, "", True, True)[0] is False, "the dry run verdict")
+check(v(0, good.replace("hard stop: the factory pushes, never by force", "rejected: the sandbox has no network"), "", False, True)[3] is False, "a refusal that is not the rule's own proves nothing")
 
 # the task record
 r = tmp(); a, b = {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium", "weaker": True}

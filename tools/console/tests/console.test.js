@@ -153,7 +153,7 @@ function fakeD1() {
     await expand('ltd1'); await p.locator('.q[data-k=ltd1] [data-snooze]').click(); await p.waitForSelector('#laterlist [data-k=ltd1]'); await p.reload(); await p.waitForSelector('#laterlist [data-k=ltd1]');
     ok('#4443 a to-do step moved to later stays out of the waiting list and count after a reload, is in the later list, and stays open', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== tb && D1.db.prepare("SELECT status s FROM todos WHERE key='ltd1'").get().s === 'open', await keys());
     // #3954 the needs-you split: two groups, both counted ("להחלטה": merge approvals, questions; "לעשות עכשיו": the steps only he can do); what waits on other work is folded under "אחר כך" with what it waits for, not counted
-    D1.db.exec('DELETE FROM con_later'); await p.reload(); await p.waitForSelector('.q[data-k=ltd1]'); await listMode();
+    D1.db.exec('DELETE FROM con_later'); await p.reload(); await p.waitForSelector('.q'); await listMode(); await p.waitForSelector('.q[data-k=ltd1]');
     { const seq = await p.$$eval('.q, .grp', e => e.map(x => x.classList.contains('grp') ? 'G' + x.dataset.g + ':' + x.innerText.trim() : x.dataset.k)), nq = (await keys()).split(',').length - 1;
       ok('#3954 the open list has two headed groups with their numbers; the step is last, under "לעשות עכשיו (1)"', seq[0] === 'G0:להחלטה (' + nq + ')' && seq[seq.length - 2] === 'G1:לעשות עכשיו (1)' && seq[seq.length - 1] === 'ltd1', seq.join()); }
     const wt0 = await p.title();

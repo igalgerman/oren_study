@@ -87,19 +87,23 @@ def _claude(model, effort): return {"provider": "claude", "mode": "online", "mod
 
 def _err(R, n, what, e): R.log_line(f"{R.now()} #{n}: provider {what} failed, the old rules go on: {e!r} (#5061)")
 
+def stays(R, n, labels):
+    """A task that only Claude goes on with: the review lane, an owner-only model, the fast path, a waiting owner answer, an open PR."""
+    return bool(R.lane_of(labels) == "review" or "model:fable" in labels or R.fast_ok(labels) or R.pending_answer(n) or R.find_pr(n))
+
 def hook(R, issue, model, effort, stepped, log, refused=""):
     """process_locked: before a fresh worker starts (and when the cloud refused it). -> {} the runner goes on as before | {model, effort} Claude with this rung |
     {text} the end of this run (another provider opened the PR, or nothing can take it and it waits)."""
     n, labels = issue["number"], issue["labels"]
     try:
         if not refused: P.note_record(n, "worker", _claude(model, effort), R.RUNS)
-        if not P.routed(R.CFG, "worker") or R.lane_of(labels) == "review" or "model:fable" in labels or R.fast_ok(labels) or R.pending_answer(n) or R.find_pr(n): return {}
+        if not P.routed(R.CFG, "worker") or stays(R, n, labels): return {}
         old = _claude(model, effort) if refused else None
         if refused: P.note_block("claude", "online", "outage", refused, R.RUNS)
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=lambda k: R.set_labels(k, remove=["manual"]), runs=R.RUNS, after=old)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]}
-        R.set_labels(n, remove=["in-progress"])
+        if not refused or "done" in got: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
         return {"text": got.get("wait") or f"WAITING: Codex opened {got['done']}; its review, fixes and merge go on by themselves (codex_auto.py)"}
     except Exception as e: _err(R, n, "routing", e); return {}
 
@@ -115,7 +119,9 @@ def limit_hit(R):
 def after_pass(R, issues, pairs, gv, paused, refuse):
     try:
         if (R.CFG.get("providers") or {}).get("codex", {}).get("enabled") and not __import__("os").environ.get("OREN_TEST"): P.usage_now(R.RUNS)      # the panel's Codex row, also with the router off
-        return pass_pick(issues, pairs, gv, paused, R.CFG, lambda g: R.pass_now(issues, g, refuse), R.RUNS)
+        by = {i["number"]: i["labels"] for i in issues}
+        no = lambda n: bool(refuse and refuse(n)) or stays(R, n, by.get(n, []))      # a task only Claude goes on with is no pick while Claude is stopped: hook() would start Claude past its stop
+        return pass_pick(issues, pairs, gv, paused, R.CFG, lambda g: R.pass_now(issues, g, no), R.RUNS)
     except Exception as e: _err(R, 0, "pass pick", e); return pairs
 
 def _pick(R, n, role, model, effort, labels, avoid=""):
