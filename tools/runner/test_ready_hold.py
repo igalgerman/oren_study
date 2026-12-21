@@ -206,11 +206,11 @@ _f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51]}))      # 
 _r51 = RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)
 assert _r51["owner"] == [51] and "approver" not in _r51, _r51
 print("ok4408c stuck approver")
-# #4873: an error inside _mark_refused is logged, not swallowed silently
-_f52 = _RN._resume_file(50, "merge_ok_hold"); _f52.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
+# #4873: an error inside _mark_refused is logged, not swallowed silently (_f50b: issue 50's hold file again, a new record for PR 952)
+_f50b = _RN._resume_file(50, "merge_ok_hold"); _f50b.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
 def _boom(*a, **k): raise RuntimeError("gate read failed")
 _MO.refused_gate = _boom
-try: _RN._mark_refused(_f52, {"pr": 952, "sha": "c" * 40, "issues": [50]})
+try: _RN._mark_refused(_f50b, {"pr": 952, "sha": "c" * 40, "issues": [50]})
 finally: _MO.refused_gate = _old_rg
 assert "gate read failed" in (_RN.RUNS / "runner.log").read_text(encoding="utf-8"), "the swallowed exception is logged"
 print("ok4873 mark_refused log")

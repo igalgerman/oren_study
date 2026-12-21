@@ -1248,7 +1248,8 @@ def _unchanged(n, now=None):
 @contextlib.contextmanager
 def watch_pass(gh=None):
     """#4745: ONE pass context for this thread (accepted cache age, gh, the one updated-issues memo); a nested call joins the open one, the outermost clears it."""
-    if getattr(_PASS, "s", None) or getattr(_PASS, "on", False): yield; return
+    if getattr(_PASS, "s", None) or getattr(_PASS, "on", False):     # nested: join the open pass (the outermost one sets and clears it)
+        yield; return
     _PASS.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
     _PASS.gh, _PASS.upd, _PASS.on = gh, {}, True
     try: yield

@@ -170,6 +170,16 @@ bak = json.loads((d / "codex.json.bak").read_text(encoding="utf-8"))
 check(bak["codex"] == str(old) and old.exists(), "backup of the old settings, old exe still there")
 real.download = lambda url: None
 check(real.fetch_exe(ui, "0.180.0") is None, "failed download -> None")
+# #4870: once a switch succeeds only the new exe and the previous one (the rollback target) stay; older codex-<X>.exe files are removed
+(d / "codex-0.170.0.exe").write_bytes(b"STALE"); prev = d / "codex-0.178.0.exe"; prev.write_bytes(b"PREV"); new = d / "codex-0.180.0.exe"; new.write_bytes(b"NEW2")
+cfgp.write_text(json.dumps({"codex": str(prev), "work": str(d)}), encoding="utf-8")
+check(real.switch_exe(ui, str(new)), "second switch done")
+check(not (d / "codex-0.170.0.exe").exists() and prev.exists() and new.exists() and old.exists() and not Path(p).exists(),
+      f"only the new and the previous exe stay (the plain codex.exe is never touched): {sorted(x.name for x in d.iterdir())}")
+# #4870: tool_update finds the settings by codex_launch's own rule
+import importlib.util
+_spec = importlib.util.spec_from_file_location("codex_launch_real", str(Path(T.__file__).parent / "codex_launch.py")); CLR = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(CLR)
+check(T.codex_settings_path() == CLR.settings_path() == cfgp, f"one settings rule: {T.codex_settings_path()} {CLR.settings_path()}")
 
 # busy: a plain program or node running the package; an unrelated list is not busy
 check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")

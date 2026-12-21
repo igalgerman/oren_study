@@ -517,6 +517,8 @@ def _load_shared():
         return c
 
 def _usable(now, max_age=None):
+    """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
+    a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
     c = _load_shared()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 

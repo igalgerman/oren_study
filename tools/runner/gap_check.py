@@ -81,9 +81,8 @@ def day_limit(gv, running):
     """#4031: True when today's budget holds the lanes: the day room is used up (auto.room <= 0) and either the governor plans 0 lanes or the floor worker already runs
     (ready_hold.day_limit_held). A free floor lane still starts work, so then it is no reason. Pure, never raises."""
     try:
-        import ready_hold
-        a = (gv or {}).get("auto") or {}
-        used = isinstance(a, dict) and a.get("room") is not None and float(a["room"]) <= 0
+        import ready_hold, sos
+        used = sos.room_used(gv)
         return bool(used and (int((gv or {}).get("lanes", 1)) <= 0 or ready_hold.day_limit_held(gv, running)))
     except (TypeError, ValueError, AttributeError): return False
 

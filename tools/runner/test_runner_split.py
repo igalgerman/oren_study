@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
-CEILING = 7590          # runner.py lines after move 1 (runner_rungs.py); the last move sets 2000
+CEILING = 7582          # runner.py lines after move 1 (runner_rungs.py) and #4870 (runner_grace.py); the last move sets 2000
 
 def patch_list(files=None):
     """Every name a test replaces on runner: `<alias>.<name> =` (also in a tuple), setattr(<alias>, "<name>" (monkeypatch too),

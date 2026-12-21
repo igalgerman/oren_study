@@ -216,18 +216,20 @@ def _prompt(n, diag, why):
             f"If you re-spec, remove the labels blocked and manual from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
-def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None, task_state=None, pr_status=None):
+def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None, task_state=None, pr_status=None, labels=None):
     """The task hit the cap / the token ceiling / stalled. -> 'replanned' (first time), 'parked-final' (second failure) or 'rehold' (#3699: back into
     the hold after the free re-review). Idempotent per stage.
     The park flag (starts.hit) is set at once and stays until the planner frees the task (release(): the watchdog sees the labels gone):
-    every restart path is refused meanwhile, not only the dispatcher."""
+    every restart path is refused meanwhile, not only the dispatcher. labels (#4870) = the live labels of the task when the caller has them (the watchdog tick)."""
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     stage, count = d.get("stage", ""), int(d.get("count", 0) or 0)
     pending = d.get("cap_pending")
     if pending:                                                                            # #4411: an earlier on_cap was killed mid-flow: finish it, never start over
         why = (pending.get("why") if isinstance(pending, dict) else "") or why
-        return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, pending.get("state", "open") if isinstance(pending, dict) else "open", None)
+        try: pr = pr_status(n) if pr_status else None                                    # #4870: the same live input as the first try, never pr=None
+        except Exception: pr = None
+        return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, pending.get("state", "open") if isinstance(pending, dict) else "open", pr, labels)
     if stage == "parked-final": return "parked-final"
     if stage == "replanned" and not d.get("released"):                                      # the cap hold (#3699: this stage without `released` tells it from a hand manual)
         if not d.get("rereview_out"): return "replanned"                                    # the same event seen again: the planner has not freed the task yet
@@ -252,13 +254,15 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
     try: pr = pr_status(n) if pr_status else None
     except Exception: pr = None
     if _still_true_skip(n, d, state, pr, comment, runs, now): return "skip"                 # #4311: closed / ready to merge: nothing is blocked, no diagnosis, no planner
+    for k in ("diag", "planner", "cap_noted"): d.pop(k, None)                               # #4870: a new cap hit never trusts these keys from an earlier flow (a hand reset)
     d["cap_pending"] = {"why": why[:200], "at": int(now), "state": state}                  # #4411: saved BEFORE the label write; cleared only when the flow is done
     starts._write(n, d, runs)
     return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr)
 
-def _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr):
+def _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, state, pr, labels=None):
     """The first-time at-cap steps (#3674), resumable (#4411): every step saves its result, so a rerun after a kill skips the done ones."""
-    landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
+    if labels is not None and d.get("planner") is True and "blocked" not in labels: landed = True   # #4870: the label landed before the planner started, and the planner freed the task since: no re-add
+    else: landed = set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]) is True   # #3723: the adapter reads the labels back; True = blocked is on the issue
     diag = d.get("diag")                                                                    # #4411: filed before a kill: never a second one
     if not diag:
       try:
@@ -338,7 +342,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         d = starts._read(n, runs)
         stage = d.get("stage", "")
         if d.get("cap_pending"):                                                           # #4411: an on_cap killed mid-flow: finish it now (never left as a silent hold)
-            on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status)
+            on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status, labels=labels)
             done.append(n); continue
         held = bool(labels & {"blocked", "manual"})
         if stage in ("replanned", "parked-final") and str(d.get("why", "")).startswith("token ceiling") and held and release_token(n, d, runs, lim):   # #3753

@@ -634,6 +634,34 @@ check(len(K2.issues) == 1 and len(K2.planner) == 1 and len([c for c in K2.commen
 starts._write(4413, {"count": 1}, RUNS)
 check(not run_cap.cap_hold(4413, RUNS) and run_cap.watchdog_tick([{"number": 4413, "labels": ["manual", "blocked"], "updatedAt": ""}], **K.kw(), lim=6) == [],
       "#4411: an old state without cap_pending: a plain hand hold, untouched")
+# #4870: a state reset by hand to stage '' that keeps old diag/planner/cap_noted keys: a new cap hit files a new diagnosis, starts a planner, comments
+K3 = World(); K3.labels[4414] = {"in-progress"}
+starts._write(4414, {"count": 0, "stage": "", "diag": 9999, "planner": True, "cap_noted": 1}, RUNS)
+for _ in range(6): starts.take(4414, "worker", runs=RUNS, lim=6)
+run_cap.on_cap(4414, "6 model starts", **K3.kw())
+check(len(K3.issues) == 1 and len(K3.planner) == 1 and len([c for c in K3.comments if c[0] == 4414]) == 1 and starts._read(4414, RUNS).get("diag") == 9001,
+      f"#4870: leftover diag/planner/cap_noted keys are cleared on a new cap hit ({K3.issues}, {K3.planner}, {K3.comments})")
+# #4870: killed after the planner started (while the comment was written); the planner freed the task before the next tick:
+# the resume never puts blocked back, it only finishes the comment and the stage; it reads pr_status again (not pr=None)
+class DiesInComment(World):
+    def __init__(s): super().__init__(); s.die = True; s.adds = []
+    def set_labels(s, n, add=(), remove=()): s.adds.append(tuple(add)); super().set_labels(n, add, remove)
+    def comment(s, n, text):
+        if s.die: s.die = False; raise Killed()
+        super().comment(n, text)
+K4 = DiesInComment(); K4.labels[4415] = {"in-progress"}
+for _ in range(6): starts.take(4415, "worker", runs=RUNS, lim=6)
+try: run_cap.on_cap(4415, "6 model starts", **K4.kw())
+except Killed: pass
+check(len(K4.planner) == 1 and starts._read(4415, RUNS).get("cap_pending"), "#4870 setup: planner started, killed in the comment")
+K4.labels[4415] = {"ready-for-agent"}; K4.adds.clear(); asked = []
+run_cap.watchdog_tick([{"number": 4415, "labels": ["ready-for-agent"], "updatedAt": ""}], **K4.kw(), lim=6, pr_status=lambda k: asked.append(k))
+d4415 = starts._read(4415, RUNS)
+check(not any("blocked" in a for a in K4.adds) and "blocked" not in K4.labels[4415], f"#4870: the resume does not re-add blocked after the planner freed it ({K4.adds})")
+check(len([c for c in K4.comments if c[0] == 4415]) == 1 and d4415.get("stage") == "replanned" and not d4415.get("cap_pending"), f"#4870: the comment and stage are finished ({d4415})")
+check(asked == [4415], f"#4870: the resume reads pr_status again ({asked})")
+run_cap.watchdog_tick([{"number": 4415, "labels": ["ready-for-agent"], "updatedAt": ""}], **{**K4.kw(), "now": NOW + 60}, lim=6)
+check(starts._read(4415, RUNS).get("released") and not any("blocked" in a for a in K4.adds), "#4870: the next tick sees the planner's release, no blocked re-add")
 
 # 1b. a PR stacked on another unmerged PR waits for it without a start (#4032 Acceptance 1, "or for another PR")
 starts._write(4120, {"count": 2, "log": []}, RUNS)

@@ -514,7 +514,7 @@ def queue_notice(project, issue, text, today):
     NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
 
 def post_notice_seed(c, st, now, cfg=None):
-    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only. -> True when one failed."""
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only (an older one is logged once). -> True when one failed."""
     try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
@@ -522,7 +522,8 @@ def post_notice_seed(c, st, now, cfg=None):
         k = _notice_key(e)
         if k in sent: continue
         try:
-            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS: continue
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS:     # #4870: said once (kept in notice_sent), never posted
+                log(f"notice seed entry #{e['issue']} of {e['date']} skipped: older than {NOTICE_SEED_DAYS} days, not posted"); sent.add(k); continue
             p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
         except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
         if post_notice(c, p): sent.add(k)
