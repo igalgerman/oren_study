@@ -113,7 +113,9 @@ def limit_hit(R):
     if P.routed(R.CFG, "worker"): P.note_block("claude", "online", "limit", "the usage limit ended a worker", R.RUNS)
 
 def after_pass(R, issues, pairs, gv, paused, refuse):
-    try: return pass_pick(issues, pairs, gv, paused, R.CFG, lambda g: R.pass_now(issues, g, refuse), R.RUNS)
+    try:
+        if (R.CFG.get("providers") or {}).get("codex", {}).get("enabled") and not __import__("os").environ.get("OREN_TEST"): P.usage_now(R.RUNS)      # the panel's Codex row, also with the router off
+        return pass_pick(issues, pairs, gv, paused, R.CFG, lambda g: R.pass_now(issues, g, refuse), R.RUNS)
     except Exception as e: _err(R, 0, "pass pick", e); return pairs
 
 def _pick(R, n, role, model, effort, labels, avoid=""):

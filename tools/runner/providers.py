@@ -159,13 +159,13 @@ def codex_usage():
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
 def usage_now(runs=None, now=None, read=codex_usage, max_age=300):
-    """-> {provider: {pct, at, reset}}. The Codex files are read at most once in 5 minutes (kept in providers.json)."""
+    """-> {provider: {pct, at, reset}}. The Codex files are read at most once in 5 minutes (kept in providers.json); read=None = the kept reading only."""
     now = time.time() if now is None else now
     st = state(runs); u = (st.get("usage") or {}).get("codex")
-    if not u or now - u.get("read", 0) > max_age:
+    if read and (not u or now - u.get("read", 0) > max_age):
         u = {**read(), "read": now}
         st = state(runs); st.setdefault("usage", {})["codex"] = u; save_state(st, runs)
-    return {"claude": claude_usage(runs), "codex": u}
+    return {"claude": claude_usage(runs), "codex": u or {}}
 
 # ---------------------------------------------------------------- the task record
 def record(n, runs=None): return _load(Path(runs or RUNS) / str(n) / "record.json", {})
@@ -221,9 +221,9 @@ def word(c, st, usage, name, now):
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
 def view(c=None, runs=None, now=None, usage=None):
-    """What the panel and the console draw: one row per enabled provider, and the last move while its provider is still blocked."""
+    """What the panel and the console draw (a screen never starts a Codex read: the runner's pass keeps the reading fresh): one row per enabled provider, and the last move while its provider is still blocked."""
     c = c or cfg(); now = time.time() if now is None else now
-    usage = usage or usage_now(runs, now); st = state(runs)
+    usage = usage or usage_now(runs, now, read=None); st = state(runs)
     rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now)}
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")
