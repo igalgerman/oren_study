@@ -1,7 +1,7 @@
 """#5068 (pure: imports ghcache only): a step names its slowest call. ghcache.waiting times a call inside a step (thread-local _TICK.waits); slow_text says which call a step
 is still waiting for (an abandoned step) or which finished call was slowest. Run: python3 tools/runner/test_5068_waits_pure.py"""
-import os, sys, threading, time
-os.environ["OREN_TEST"] = "1"
+import os, sys, tempfile, threading, time
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ghcache as G

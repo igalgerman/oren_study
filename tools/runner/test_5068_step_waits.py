@@ -1,7 +1,8 @@
 """#5068 part 3: an abandoned or slow watchdog step names what it waited for; todo_tick reads each path once; the console model build is off the 20 s console views step.
 Not run on the owner PC (imports watchdog); CI runs it. Run: python3 tools/runner/test_5068_step_waits.py"""
 import os, sys, tempfile, threading, time, json
-os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"      # #876: with no names list the console tick sends nothing and returns at once
 sys.argv.append("--dry-run")
 import runner as R, watchdog as W, console_now as CN, owner_todo as OT
 
