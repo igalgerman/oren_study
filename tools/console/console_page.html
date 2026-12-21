@@ -182,8 +182,8 @@ async function load(){
  if(r.s===403){if(fresh())signin();return;}
  if(r.s!==200){if(fresh()){authed=true;$('#out').hidden=false;loadErr='שגיאה';draw();}return;}
  let nr=r.j.questions||[];
- const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
- if(!tErr)nr=nr.concat((td.j.todos||[]).map(t=>({...todoQ(t),...(t.later_until?{later_until:t.later_until}:{})})));
+ const td=await api('todos?state=all').catch(()=>null),tErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so; #4992 a step that waits on other work is left out */
+ if(!tErr)nr=nr.concat((td.j.todos||[]).filter(t=>!t.waiting).map(t=>({...todoQ(t),...(t.later_until?{later_until:t.later_until}:{})})));
  nr=nr.map(q=>q.later_until?{...q,later:q.later_until}:q);      /* #4443 the server's 'אחר כך' */
  const n=await api('notices').catch(()=>null),nw=await api('now').catch(()=>null),ak=await api('asks').catch(()=>null),cm=await api('cmds').catch(()=>null),w=await api('state?project=weekly').catch(()=>null);
  if(!fresh())return;      /* a newer load already set the screen: this older answer is dropped */
