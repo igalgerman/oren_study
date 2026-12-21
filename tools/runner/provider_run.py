@@ -1,12 +1,12 @@
 """#5061 The runner's side of the provider router (providers.py): start a routed task, go past a provider that is blocked, never a dead stop.
 worker(...)   the pick of a fresh task; a Codex pick runs here (codex_task.py run --standing), a Claude pick goes back to the runner's own start.
 pass_pick(...)  the extra slot (#5098): one ready task past the ones Claude takes starts on another provider, also while Claude may start nothing.
-#5098 The other providers only ADD: while Claude may start, a normal pick runs on Claude. An extra run holds the label `manual`, never `in-progress`, so no count of
+#5098 The other providers only ADD: while Claude may start, a normal pick runs on Claude. An extra run holds the label `hand`, never `in-progress`, so no count of
 the Claude lanes sees it; .runs/<n>/extra_lane marks it. When it does not work out the task goes back to the queue, never to Claude above the governor's number.
 Off ([role_routing] worker = "claude") nothing here runs."""
 import re, subprocess, sys, time
 from pathlib import Path
-import providers as P
+import no_lane as NL, providers as P
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
@@ -50,7 +50,7 @@ def extras(runs=None):
 
 def is_extra(n, runs=None): return _file(runs, n, "extra_lane").exists()
 
-def claim_label(n, runs=None): return "manual" if is_extra(n, runs) else "in-progress"      # `manual` + no `in-progress` = in no lane count, and no lane takes it
+def claim_label(n, runs=None): return NL.HAND if is_extra(n, runs) else "in-progress"      # `hand` + no `in-progress` = in no lane count, and no lane takes it
 
 def begin_extra(n, runs=None):
     f = _file(runs, n, "extra_lane"); f.parent.mkdir(parents=True, exist_ok=True); f.write_text("1", encoding="utf-8")
@@ -62,6 +62,10 @@ def end_extra(n, runs=None, skip_until=None):
 def skipped(n, runs, now):
     try: return float(_file(runs, n, "extra_skip").read_text(encoding="utf-8")) > now
     except (OSError, ValueError): return False
+
+def has_it(n, runs=None):
+    """Another provider works on issue n, or opened its PR (then codex_auto.py goes on with it): the label `hand` is not for the executor (task_trigger)."""
+    return is_extra(n, runs) or (P.record(n, runs).get("implementer") or {}).get("provider") in RUN
 
 def others(c): return {k for k in c.get("providers") or {} if k in RUN}
 def claude_side(c): return {k for k in c.get("providers") or {} if k not in RUN}
@@ -88,7 +92,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         log(f"{P.label(e)} did not finish ({kind}): {why[:200]}")
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
         if kind == "task": end_extra(n, runs, now() + SKIP_S)      # this task is not for it: the extra slot leaves it to Claude
-        if unlabel: unlabel(n)      # codex_task marks the task `manual`; the next provider takes it over
+        if unlabel: unlabel(n)      # codex_task marks the task `hand`; the next provider takes it over
         skip.add(e["provider"]); after = e if kind not in ("busy", "task") else None
 
 def claude_stop(gv, paused=""):
@@ -143,7 +147,7 @@ def suits(R, labels):
 
 def give_back(R, n, skip_until=None):
     """An extra run that did not open a PR: the task is a normal ready task again."""
-    end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=["manual"])
+    end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=[NL.HAND])
 
 def hook(R, issue, model, effort, stepped, log, refused=""):
     """process_locked: before a fresh worker starts (and when the cloud refused it). -> {} the runner goes on as before | {model, effort} Claude with this rung |
@@ -159,9 +163,9 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         if refused: P.note_block("claude", "online", "outage", refused, R.RUNS)
         only = "extra" if extra else "" if P.blocked(P.state(R.RUNS), "claude", "online", "", time.time()) else "claude"
         def begin(k):
-            if not extra: begin_extra(k, R.RUNS); R.set_labels(k, add=["manual"], remove=["in-progress"])      # Claude cannot start: its lane is free while the other provider works
+            if not extra: begin_extra(k, R.RUNS); R.set_labels(k, add=[NL.HAND], remove=["in-progress"])      # Claude cannot start: its lane is free while the other provider works
         def unlabel(k):
-            if not extra: end_extra(k, R.RUNS); R.set_labels(k, add=["in-progress"], remove=["manual"])
+            if not extra: end_extra(k, R.RUNS); R.set_labels(k, add=["in-progress"], remove=[NL.HAND])
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
@@ -184,7 +188,7 @@ def limit_hit(R):
     if P.routed(R.CFG, "worker"): P.note_block("claude", "online", "limit", "the usage limit ended a worker", R.RUNS)
 
 def sweep(R, now=None):
-    """An extra run whose process died (PC restart): its task goes back to the queue. One with an open PR keeps `manual`: codex_auto.py takes it from there."""
+    """An extra run whose process died (PC restart): its task goes back to the queue. One with an open PR keeps `hand`: codex_auto.py takes it from there."""
     import lanes
     now = time.time() if now is None else now
     old = [n for n, at in extras(R.RUNS).items() if now - at > START_S]

@@ -51,4 +51,9 @@ try:
     CN._save({"done": [], "tried": 2300.0})        # a tick's own save never drops the model a build wrote meanwhile
     assert CN._load().get("built") == 2000.0 and CN._load().get("tried") == 2300.0, CN._load()
 finally: dashboard.gather = g0; release.set()
+# 3b. a build that hangs is not joined by a second one; when it ends (or fails) the next one runs
+_n = []; CN._BUILDING.acquire(); CN.build_model(1.0, lambda: _n.append(1) or {}); assert _n == [], "a second build started beside the first"
+CN._BUILDING.release()
+def _boom(): _n.append(1); raise SystemExit(1)
+CN.build_model(2.0, _boom); CN.build_model(3.0, _boom); assert len(_n) == 2, "the lock stayed closed after a failed build"
 print("ok #5068 step waits named; to-do paths once; console model off the step")

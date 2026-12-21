@@ -12,7 +12,7 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 ## Codex only adds (#5098)
 **While Claude may start, every lane of the governor's number stays Claude's; Codex takes only a task past them, on its own plan budget (no new task from 50%, a run ends at 60%).**
 - A normal pick runs on Claude, whatever the pace of the other provider. After Claude's picks a pass gives at most ONE more ready task to the extra slot (`provider_run.extra_pick`); one extra run at a time.
-- An extra run holds the label `manual`, not `in-progress`, so no lane count sees it; `.runs/<n>/extra_lane` marks it. If it does not work out, the task goes back to the queue, never to Claude above the governor's number. A task Codex could not do is Claude's for 6 hours (`extra_skip`).
+- An extra run holds the label `hand`, not `in-progress`, so no lane count sees it; `.runs/<n>/extra_lane` marks it. If it does not work out, the task goes back to the queue, never to Claude above the governor's number. A task Codex could not do is Claude's for 6 hours (`extra_skip`).
 - While Claude may start, the extra slot takes no `core` task (it would hold the core slot). Reports, the fast path, `model:fable` and tasks with an open PR are never for it.
 
 ## The choice

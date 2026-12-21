@@ -9,6 +9,7 @@ import calendar, json, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
 import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
@@ -55,7 +56,8 @@ def kind(i, bm):
     """Dashboard bucket of a not-started issue: 'batch' (member of a safe batch), 'manual', 'later', or None."""
     L = set(i["labels"])
     if batch_safe(bm.get(i["number"])): return "batch"
-    if "manual" in L: return "manual"
+    if NL.system_item(L): return "standing"      # #5068: a rolling list or a pinned mailbox is outside every task count
+    if NL.no_lane(L): return NL.OWNER_STEP if NL.is_owner_step(L) else NL.HAND
     if "later" in L: return "later"
     return None
 
@@ -95,7 +97,7 @@ def unblockable(issues):
     out = []
     for i in _open(issues):
         L = set(i["labels"])
-        if "blocked" not in L or {"ready-for-human", "later", "manual", "in-progress"} & L: continue
+        if "blocked" not in L or ({"ready-for-human", "later", "in-progress"} | NL.NO_LANE) & L: continue
         bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
         if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
     return out
@@ -116,7 +118,7 @@ def parked_alarms(issues, prs, qs, now, hours=PARK_H):
     out = []
     for i in _open(issues):
         L, n = set(i["labels"]), i["number"]
-        if "later" not in L or "manual" in L or is_polish(i) or i.get("title") == OWNER_Q_TITLE: continue
+        if "later" not in L or NL.no_lane(L) or is_polish(i) or i.get("title") == OWNER_Q_TITLE: continue
         if n in qs or "in-progress" in L or pr_of(n, prs): continue
         if (now - (epoch(i.get("updatedAt")) or now)) / 3600 < hours: continue
         d = date_of(i)
@@ -197,6 +199,7 @@ def reason(i, issues, prs, qs, bm, now):
     L, n = set(i["labels"]), i["number"]
     open_nums = R.pending_nums(_open(issues))          # #2633: same rule as select(): an open 'later' blocker is done, not "waits for"
     if "in-progress" in L: return "running"
+    if NL.system_item(L): return "standing list"        # #5068: marker label (rolling-list / standing), never a task
     if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
@@ -204,7 +207,7 @@ def reason(i, issues, prs, qs, bm, now):
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
     if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"
-    if n in qs: return ("manual, " if "manual" in L else "later, " if "later" in L else "") + "waiting for owner question"
+    if n in qs: return (f"{NL.OWNER_STEP}, " if NL.is_owner_step(L) else f"{NL.HAND}, " if NL.is_hand_work(L) else "later, " if "later" in L else "") + "waiting for owner question"
     d = date_of(i)
     if d and d >= time.strftime("%Y-%m-%d", time.gmtime(now)): return ("later until " if "later" in L else "due ") + d
     bl = [b for b in R.blockers(i.get("body")) if b in open_nums and b != n]
@@ -279,8 +282,8 @@ def _carry(gh, i, rest, collecting, api=None):
             except Exception: pass
     if collecting: target, todo = str(collecting["number"]), parts
     else:
-        gh("label", "create", creator.label("followup"), "--color", "ededed", "--force")
-        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--label", creator.label("followup"), "--body-file", "-",
+        gh("label", "create", creator.label("followup"), "--color", "ededed", "--force"); gh("label", "create", NL.LIST, "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", NL.LIST, "--label", creator.label("followup"), "--body-file", "-",
                      input="Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + parts[0])
         new_no = _id(out, r"/issues/(\d+)")
         if rc: return None
@@ -407,7 +410,7 @@ def _promote(gh, polish, i, lane, head, rest, api, body=None):
                 others = [x for x in _live_lists(gh, polish, lane) if x["number"] != i["number"]]
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
-            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST,
                        *[x for k, v in (("model:", "model:sonnet"), ("effort:", "effort:medium")) if not any(l.startswith(k) for l in i.get("labels") or []) for x in ("--add-label", v)],   # #3525: a ready list always has model + effort, an existing one is kept
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
                        "--body-file", "-", input=with_acceptance(head or body or i.get("body"), POLISH_PR if head else None))
