@@ -9,7 +9,7 @@ _real_tile_age = W.tile_age_tick   # section 3 needs the real one (section 2 stu
 
 # 1. the fast pass holds the two every-minute steps, and the slow tail does not hold them a second time (so the fast thread is the only board writer)
 names = [n for n, _ in W.FAST_STEPS]
-assert names == ["lane_count_tick", "board_tick", "tile_age_tick"], names
+assert names == ["lane_count_tick", "needs_you_tick", "board_tick", "tile_age_tick", "board_check_tick", "console_views_kick"], names   # #4980: + the needs-you refresh and the console views kick
 tail = {n for g in W.TAIL_GROUPS for n, _ in g}
 assert not (set(names) & tail), sorted(set(names) & tail)
 

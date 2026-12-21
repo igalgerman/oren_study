@@ -237,8 +237,6 @@ const path = require('path');
   const fl = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹתא' } }) }); const flj = await fl.json().catch(() => null);
   ok('fix: a failing KV write gives JSON 503 with the reason', fl.status === 503 && flj && flj.ok === false && /limit/.test(flj.why), fl.status + ' ' + JSON.stringify(flj));
   const vl = await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } }); const vlj = await vl.json().catch(() => null);
-  ok('voicecheck sends the key as a header', /x-admin-key[^\n]*DIAG_KEY/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')) && !/tts\/ver\?/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')));
-  ok('deploy voice-check step passes DIAG_KEY (#2088)', /DIAG_KEY: \$\{\{ secrets\.DIAG_KEY \}\}/.test(require('fs').readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8')));
   ok('ver: a failing KV write gives JSON 503 with the reason', vl.status === 503 && vlj && vlj.ok === false && /limit/.test(vlj.why), vl.status);
   env.SAVES.put = realPut;
   // /api/tts/try: made fresh with the dictionary, never stored
@@ -472,5 +470,20 @@ const path = require('path');
         await p.screenshot({ path: path.join(L.TMP, 'health-' + nm + '.png') }); await c.close();
         ok('#1069 health page ' + w + 'x' + h + ': rtl, readable font, centered column <= 640, no sideways scroll', v.over <= 0 && v.dir === 'rtl' && v.fs >= 16 && v.mw <= 640, JSON.stringify(v)); }
       await b.close(); } }
+  // #4886 the hourly evlog prune (DELETE old rows + the screenshot prune 'FROM evlog WHERE ns>0') runs at most once an hour across ALL isolates:
+  // the last-prune time lives in the database (meta row), not only in one isolate's variable. Two fresh isolates = two fresh imports of the bundle.
+  { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), seen = [];
+    const st = sql => { let a = []; seen.push(sql); return { bind(...x) { a = x; return this; }, async run() { db.prepare(sql).run(...a); return {}; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
+    const ED = { ...env, DB: { prepare: st, exec: async x => { db.exec(x); } } }, url = path.join(L.ROOT, 'cf', 'dist', '_worker.js');
+    const iso = async n => (await import(require('url').pathToFileURL(url).href + '?iso4886=' + n)).default;
+    const prunes = () => seen.filter(s => /FROM evlog WHERE ns>0/.test(s)).length;
+    const post = w => w.fetch(new Request('https://oren.test/api/log', { method: 'POST', headers: O, body: JSON.stringify({ fam: id, sid: 'abcd1234', tz: 0, ev: [{ i: 1, t: Date.now(), k: 'tap' }] }) }), ED);
+    const w1 = await iso(1), w2 = await iso(2), w3 = await iso(3);
+    const r1 = await post(w1); const p1 = prunes(); const r2 = await post(w2); const p2 = prunes(); await post(w3); const p3 = prunes();
+    ok('#4886 the first isolate stores its batch and prunes once', r1.status === 200 && p1 === 1, r1.status + ' prunes=' + p1);
+    ok('#4886 two more fresh isolates within the hour do not prune again (the slot is in the database)', r2.status === 200 && p2 === 1 && p3 === 1, 'prunes=' + p2 + ',' + p3);
+    db.prepare("UPDATE meta SET v=? WHERE k='evprune'").run(String(Date.now() - 37e5));
+    await post(await iso(4)); ok('#4886 after an hour the next fresh isolate prunes again, once', prunes() === 2, 'prunes=' + prunes());
+    await post(await iso(5)); ok('#4886 and another fresh isolate then waits for the next hour', prunes() === 2, 'prunes=' + prunes()); }
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

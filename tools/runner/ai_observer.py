@@ -117,14 +117,6 @@ def owner_merge(finding):
     """#899: a finding that asks the owner to merge a PR. The watchdog shows an owner-only PR once (#542); never the observer."""
     return for_owner(finding) and bool(re.search(r"\bmerge\b.*#\d+", finding.split("->", 1)[1], re.I))
 
-def owner_issue():
-    """Number of the open 'Questions for the owner' issue, 0 when it does not exist (never created here)."""
-    import owner_q as OQ
-    rc, out = OQ.GH("issue", "list", "--state", "open", "--search", f'"{OQ.TITLE}" in:title', "--json", "number,title")
-    if rc: return 0
-    try: return next((i["number"] for i in json.loads(out or "[]") if i["title"] == OQ.TITLE), 0)
-    except ValueError: return 0
-
 def load_state():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except Exception: return {}
@@ -153,12 +145,15 @@ def report(ok, out, tell, log, now, head="AI OBSERVER (hourly, read-only):"):
     save_state(st)
     log(f"ai observer: {len(found)} finding(s), {len(new)} new")
     new = [f for f in new if not owner_merge(f)]                    # #899: 'owner: merge #n' is the watchdog's job (#542)
-    if new: tell(head + "\n" + "\n".join(new))                    # #899: findings go to the orchestrator ONLY, never owner_q
+    if new:                                                       # #899: findings go to the orchestrator ONLY, never owner_q
+        import observer_route                                     # #4827: P0/SOS wakes; any other finding is told ONCE as one tracked issue + a board count
+        observer_route.route(new, ROUTE_IO or observer_route.LiveIO(lambda t: tell(head + "\n" + t)), feed=head)
     return found
 
+ROUTE_IO = None   # #4827: observer_route io; None = live (file.py, board file, tell); tests swap in a fake
 CLOUD_TITLE, CLOUD_LABEL = "AI observer (cloud)", "ai-observer"
 RELAY_MIN = 5
-PERIOD_H = float(R.CFG.get("ai_observer_period_h", 3))   # #1265: the cloud task runs every PERIOD_H h (ONE config value); every silence limit below follows it
+PERIOD_H = float(R.CFG.get("ai_observer_period_h", 6))   # #1265: the cloud task runs every PERIOD_H h (ONE config value); every silence limit below follows it
 LIMIT_H = PERIOD_H * 1.5                                  # more than one missed run: after one normal gap nothing fires, after two missed runs it does
 SILENT_H = LIMIT_H
 
@@ -207,7 +202,7 @@ def relay(tell, log, now, gh=None, api=None):
     st = load_state()
     if last and (last.get("created_at") or "") > st.get("cloud_seen", ""):
         st["cloud_seen"] = last["created_at"]; save_state(st)
-        found = report(True, last.get("body"), tell, log, now, head="AI OBSERVER (cloud task every 3 h, read-only):")
+        found = report(True, last.get("body"), tell, log, now, head=f"AI OBSERVER (cloud task every {PERIOD_H:g} h, read-only):")
         st = load_state()
     newest = max(_epoch(last.get("created_at")) if last else 0, _epoch(st.get("cloud_seen")))
     st.setdefault("relay_since", now)                               # the first relay is no 'silent' alarm

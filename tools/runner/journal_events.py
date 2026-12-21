@@ -42,18 +42,22 @@ anything that looks like a prompt, credential or personal data, and a refused re
   python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)
   python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
+import atomic_io as AW
 import json, os, sys, time, uuid
 import pc_down as PD
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import factory_journal as J
+from usage_monitor import RUN_ROLE      # #2051 the events that end a run
+import run_facts as RF      # #4086
+PLAN_KEYS = ("plan_week_before", "plan_week_after", "plan_5h_before", "plan_5h_after")      # the plan percent around a run
 try: import fcntl
 except ImportError: fcntl = None
 
 WORKERS_STALE_S = 300            # a worker list older than this is stale (lane_count.WORKING_MAX_AGE_S)
 LANES_STALE_S = 300              # the actual count
-GOV_STALE_S = 900                # a governor decision older than this is stale (runner.py: governor.json < 15 min old)
+GOV_STALE_S = RF.GOV_STALE_S      # one number, defined in run_facts.py
 STATE = "journal_state.json"
 HOLDS = {"waiting": ("info", "why"), "parked": ("warn", "why"), "blocked": ("warn", "why"), "wait_save": ("info", "wait")}
 LIFE = {"start": "work_started", "worker_done": "work_finished", "merged": "work_merged", "ended": "work_ended", "wait_resume": "work_resumed"}
@@ -79,7 +83,7 @@ def _update(runs, fn):
                 try: fh.seek(0); msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1); break
                 except OSError: time.sleep(0.05)
         st = _load(runs); out = fn(st)
-        tmp = d / f"{STATE}.{os.getpid()}.tmp"; tmp.write_text(json.dumps(st, separators=(",", ":")), encoding="utf-8"); os.replace(tmp, d / STATE)
+        AW.write_text(d / STATE, json.dumps(st, separators=(",", ":")))
         return out
     finally: fh.close()
 
@@ -111,6 +115,11 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
         if not isinstance(n, int) or isinstance(n, bool) or n <= 0: return None
         extra = extra or {}
         ts = time.time() if now is None else now
+        if event in RUN_ROLE and extra.get("role"):      # #4086 one run_usage event per run line (stat() always adds the role): harness, model, effort and the usage of that run; unknown stays the word unknown
+            att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
+            _emit(runs, "runner", "run_usage", "info", task=n, ts=ts, detail={"attempt": att, "role": _short(extra["role"], 12), "harness": _short(extra.get("harness") or "unknown", 12),
+                  "model": _short(extra.get("model") or "unknown", RF.MODEL_MAX), "effort": _short(extra.get("effort") or "unknown", 12), **RF.usage_fields(extra),
+                  **{k: (_num(extra.get(k)) if _num(extra.get(k)) is not None else "unknown") for k in PLAN_KEYS}})
         if event in HOLDS:
             sev, key = HOLDS[event]
             why = _short(extra.get(key)) if extra.get(key) else ""
@@ -130,7 +139,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
         else: att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
         d = {"attempt": att}
         if lane: d["lane"] = _short(lane, 20)
-        keys = {"start": ("where", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
+        keys = {"start": ("where", "harness", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
                 "wait_resume": ("wait", "step")}[event]
         for k in keys:
             if extra.get(k) is not None: d[k] = _short(extra[k])
@@ -406,11 +415,19 @@ def incidents_view(runs, now=None):
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
 SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
-SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "governor": "governor"}
+SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
+
+WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
 
 def why_kind(why):
-    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown."""
+    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown.
+    #5068: a free lane says WHICH cause its blocker names: a GitHub read that was refused is a GitHub read gap ("poller"), not "nothing started"."""
     w = str(why or "")
+    if w.startswith("governor: budget zero"): return "budget zero"
+    if w.startswith("lanes free"):
+        if "GitHub read refused" in w: return "poller"
+        if "hand-started worker" in w: return "hand workers"
+        if " refused: " in w: return "start refused"
     for k, v in SAMPLE_WHY.items():
         if w.startswith(k): return v
     return "unknown"
@@ -544,6 +561,10 @@ def task_lines(runs, n, now=None):
     out = [f"{_clock(e['ts'])} {e.get('event')} {txt(e)}".rstrip() for e in evs]
     hold = next((e for e in reversed(evs) if e.get("event") == "work_held"), None)
     out.append("last hold reason: " + (str((hold.get("detail") or {}).get("reason")) if hold else "none recorded"))
+    ru = [e.get("detail") or {} for e in evs if e.get("event") == "run_usage"]
+    if ru:      # #4086 the sum of the runs that reported; the runs that did not are counted, never guessed
+        t = RF.task_total(ru)
+        out.append(f"usage total: input={t['input']} output={t['output']} cache_read={t['cache_read']} runs={t['runs']} unknown_runs={t['unknown_runs']}")
     return out[-40:]
 
 def main(argv=None):
@@ -554,6 +575,8 @@ def main(argv=None):
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
-    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>", file=sys.stderr); return 2
+    if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

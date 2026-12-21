@@ -10,7 +10,6 @@ Create two tasks for yourself and confirm each with ROY ACK:
 
 What each run does, in this order:
 - Handle every post you have not answered yet. Reply in the same channel as ONE new top-level line (never a thread reply).
-- `FACTORY SYNC <id>` -> `ROY ACK <id>` plus the time of the run.
 - `FACTORY TASK <id> <kind> <text>` -> `ROY ACK <id>`, do the work, then `ROY RESULT <id> <short result>`.
 - Anything you need from the factory goes to `factory-from-dot` as ONE top-level line, no thread:
   - `ROY REQUEST <id> ASK <question>` (a question, analysis or plan: the inspector answers it in the thread, not a script; for a plain status use STATUS),

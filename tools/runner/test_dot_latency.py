@@ -118,4 +118,32 @@ br.flush(); clk[0] += L.DAY_S + 1; br.flush(); n = len([x for x in logs if "dot 
 br.flush(); check("flush logs the daily line once", n == 1 and len([x for x in logs if "dot daily" in x]) == 1)
 check("daily log line has no text", not any("secret words" in x for x in logs))
 
+# 9 #4380 the real bridge loop (flush) over 5 h: ONE inspector wake per unanswered request (the 30 min slow alarm, never again at the 4 h no-answer mark),
+# and no wake at all once the request has a real answer (before or after the slow alarm)
+def wakes(sent, rid): return [t for r, t in sent if r == "inspector" and rid in t]
+def run_hours(br, clk, h, step=600):
+    for _ in range(int(h * 3600 // step)): clk[0] += step; br.flush()
+br, sent, flags, clk = bridge()
+req(br, clk, "r-w1"); br.flush(); sent.clear()
+run_hours(br, clk, 5)
+check("an unanswered request wakes the inspector once in 5 h", len(wakes(sent, "r-w1")) == 1)
+br, sent, flags, clk = bridge()
+req(br, clk, "r-w2"); br.flush(); sent.clear(); br.answer("r-w2", "ok", detail="the answer")
+run_hours(br, clk, 5)
+check("a request answered at once never wakes the inspector", wakes(sent, "r-w2") == [])
+br, sent, flags, clk = bridge()
+req(br, clk, "r-w3"); br.flush(); sent.clear()
+clk[0] += L.LIMIT_S + 1; br.flush(); n = len(wakes(sent, "r-w3")); br.answer("r-w3", "ok", detail="the answer"); sent.clear()
+run_hours(br, clk, 5)
+check("slow alarm fires once, then a real answer stops every later wake", n == 1 and wakes(sent, "r-w3") == [])
+
+# 10 #4380 how many inspector wakes the slow alarm caused in the last N days: one wake per tick send (a burst is one wake), counted from the stored alarm time
+br, sent, flags, clk = bridge(); sent.clear()
+for i in range(3): req(br, clk, f"r-c{i}")
+clk[0] += L.LIMIT_S + 1; L.tick(br)
+req(br, clk, "r-c9"); clk[0] += L.LIMIT_S + 1; L.tick(br)
+check("count: two wakes for four requests", L.wake_count(br.roy, clk[0], days=7) == {"wakes": 2, "requests": 4})
+check("count: an alarm older than the window is not counted", L.wake_count(br.roy, clk[0] + 8 * L.DAY_S, days=7) == {"wakes": 0, "requests": 0})
+check("count: an old True flag (before #4380) is not a crash", L.wake_count({"x": {"slow_alarmed": True}}, clk[0], days=7) == {"wakes": 0, "requests": 0})
+
 print("FAILED: " + ", ".join(fails) if fails else "all ok"); sys.exit(1 if fails else 0)

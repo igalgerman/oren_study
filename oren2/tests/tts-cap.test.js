@@ -26,7 +26,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, o), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
-    if (googleDown) return new Response('{}', { status: 500 });
+    if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });
     return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
   const MK = () => 'ttsuse:' + ptMonth(new Date());
   const used = () => { const r = D1.db.prepare('SELECT v FROM meta WHERE k=?').get(MK()); return r ? +r.v : 0; };
@@ -91,9 +91,14 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const noDb = { DIAG_KEY: 'sekret', GOOGLE_TTS_KEY: 'k', SAVES: KV }; const r4 = await f('/api/tts?t=' + T('אֵין מַאֲגָר נְתוּנִים') + '&r=0.9', undefined, noDb);
     ok('no database (no atomic counter): refused, Google never called', r4.status === 503 && calls.length === c0, String(r4.status)); }
 
+  const sentLen = () => calls[calls.length - 1].input.text.length;
   // 6. a failed Google call does not eat the month (nothing was made)
   { setUsed(100); googleDown = true; const r = await f('/api/tts?t=' + T('גּוּגֵל נוֹפֵל') + '&r=0.9'); googleDown = false;
-    ok('Google error: 502 and the reserved characters are given back', r.status === 502 && used() === 100, r.status + ' ' + used()); }
+    ok('Google 5xx: the reserved characters stay counted (Google may have billed)', r.status === 502 && used() === 100 + sentLen(), r.status + ' ' + used());
+    setUsed(100); googleDown = 'throw'; const r2 = await f('/api/tts?t=' + T('גּוּגֵל נוֹפֵל שׁוּב') + '&r=0.9'); googleDown = false;
+    ok('fetch throws or is aborted: 502 and the characters stay counted', r2.status === 502 && used() === 100 + sentLen(), r2.status + ' ' + used());
+    setUsed(100); googleDown = 400; const r3 = await f('/api/tts?t=' + T('גּוּגֵל אוֹמֵר לֹא') + '&r=0.9'); googleDown = false;
+    ok('Google 4xx: the reserved characters are given back (not billed)', r3.status === 502 && used() === 100, r3.status + ' ' + used()); }
 
   // 7. the month is Google's billing month (Pacific time), not UTC
   { const RD = Date; const at = iso => { const t = new RD(iso).getTime(); globalThis.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; };
@@ -103,12 +108,28 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     at('2031-01-01T09:00:00Z'); await f('/api/tts?t=' + T('תְּחִילַת הַחֹדֶשׁ') + '&r=0.9'); globalThis.Date = RD;
     ok('1 Jan 09:00 UTC is January (a new, empty month)', !!D1.db.prepare('SELECT v FROM meta WHERE k=?').get('ttsuse:2031-01')); }
 
-  // 8. a safety margin: the hard stop is below the free-tier maximum; TTS_CAP itself stays 250000 in this change
+  // 8. a safety margin: the hard stop is below the free-tier maximum; TTS_CAP itself is 950000 (#3915, owner 13 Dec: never higher without a new owner answer)
   { const FREE = +(/const TTS_FREE=(\d+)/.exec(SRC) || [])[1], MARGIN = +(/TTS_MARGIN=(\d+)/.exec(SRC) || [])[1];
     ok('free tier 1,000,000 characters and a margin of at least 1%', FREE === 1000000 && MARGIN >= 10000, FREE + ' ' + MARGIN);
     ok('TTS_CAP is below the free tier minus the margin', CAP > 0 && CAP <= FREE - MARGIN, String(CAP));
-    ok('TTS_CAP stays 250000 (the raise is a separate step, #3915)', CAP === 250000, String(CAP));
+    ok('TTS_CAP is 950000 (owner answer 13 Dec, #3915); never higher without a new owner answer', CAP === 950000, String(CAP));
     setUsed(0); const pj = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [] }) })).json(); ok('pregen reports the cap and the month count', pj.cap === CAP && pj.used === 0, JSON.stringify(pj)); }
+
+  // 9. #4077 pregen stops the batch on the first Google 5xx (or a thrown fetch = 502); a 4xx does not stop it
+  { const P = async texts => (await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts }) })).json());
+    const A = ['פְּרֶגֶן נוֹפֵל אֶחָד', 'פְּרֶגֶן נוֹפֵל שְׁנַיִם', 'פְּרֶגֶן נוֹפֵל שָׁלוֹשׁ'];
+    setUsed(0); googleDown = true; let c0 = calls.length; let j = await P(A); googleDown = false;
+    ok('#4077 3 new texts, Google 500: exactly 1 Google call, the month counter grows by that one text only', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.ok === true && j.res[0] === 'google 500' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0) + ' used ' + used());
+    const B = ['פְּרֶגֶן זוֹרֵק אֶחָד', 'פְּרֶגֶן זוֹרֵק שְׁנַיִם', 'פְּרֶגֶן זוֹרֵק שָׁלוֹשׁ'];
+    setUsed(0); googleDown = 'throw'; c0 = calls.length; j = await P(B); googleDown = false;
+    ok('#4077 a thrown fetch (502) stops the batch the same way', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.res[0] === 'google 502' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0));
+    const C = ['פְּרֶגֶן חֵלֶק אֶחָד', 'פְּרֶגֶן חֵלֶק שְׁנַיִם', 'פְּרֶגֶן חֵלֶק שָׁלוֹשׁ']; setUsed(0); c0 = calls.length;
+    const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
+    j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
+    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'new' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'new' || x === 'hit') && gn === 2, JSON.stringify(j.res));
+    ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
+    const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
+    ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
 
   globalThis.fetch = realFetch; L.finish('tts-cap', res);
 })().catch(e => { ok('crash', false, e.stack); L.finish('tts-cap', res); });

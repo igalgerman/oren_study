@@ -20,14 +20,17 @@ def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t 
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
 # #3766 (owner 12 Dec): at most 40% of NEWLY STARTED normal work is factory (infra) work; hard, counted over the starts of the last 7 days
+r.FACTORY_MAX = 40   # these cases test the cap itself; config.toml is 100 (no cap) since #4788
 G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
-def sp(issues, **k): return nums(r.select(issues, 20, 20, **k))      # what really starts, lanes and core limit free
+def sp(issues, slots=20, **k): return nums(r.select(issues, slots, 20, **k))      # what really starts, lanes and core limit free
 def H(g, f): return {"game": g, "infra": f}
 q = [I(1,[R,N]), I(2,[R,N]), I(3,[R,N]), I(4,[R,G]), I(5,[R,G]), I(6,[R,G])]
-assert sp(q, history=H(0,0)) == [4,5,6,1,2], "40% cap: 3 game start, then 2 infra (2 of 5 = 40%); the 3rd infra waits (3 of 6 = 50%)"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [], "no game start in the window: factory work is held (hard cap, not an empty side giving its slot away)"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,4)) == [], "10 starts, 4 infra: one more infra would be 5 of 11 = 45%: held"
-assert sp([I(1,[R,N]), I(2,[R,N])], history=H(6,3)) == [1], "exactly 40% is allowed (4 of 10), the next one is not"
+assert sp(q, 5, history=H(0,0)) == [4,5,6,1,2], "40% cap: 3 game start, then 2 infra (2 of 5 = 40%); the 3rd infra waits (3 of 6 = 50%)"
+assert sp([I(1,[R,N]), I(4,[R,G]), I(2,[R,N])], 1, history=H(0,0)) == [4], "a game issue is startable: it takes the slot, the cap holds factory work"
+assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [1,2], "#4458: no game issue startable and lanes free: the cap does not leave them idle"
+assert sp([I(1,[R,N]), I(2,[R,N])], 1, history=H(0,0)) == [1], "#4458: only the free lanes are filled"
+assert sp([I(1,[R,N]), I(4,[R,G])], 1, history=H(6,4)) == [4], "10 starts, 4 infra: one more infra would be 45%: held while a game issue can start"
+assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [1,4], "exactly 40% is allowed (4 of 10), the next one is not"
 assert sp([I(4,[R,G]), I(5,[R,G])], history=H(0,50)) == [4,5], "game work is never held"
 r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [1,2,3,4,5,6], "100 = cap off: the plain order"; r.FACTORY_MAX = 40
 assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [9,8,7], "owner order / express / P0 start at once, cap or not"
@@ -46,9 +49,9 @@ q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
 assert nums(r.select(q1, 3, 5, history=H(0,0))) == [4,5,1], "game first, then the first infra issue"
 assert nums(r.select(q1, 1, 5, history=H(0,0))) == [4], "one lane, empty window: the P3 game issue starts, the P1 infra issue waits (cap)"
 qp = [I(1,[R,N,"pack"]), I(2,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]
-assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4], "core limit 1: only ONE game issue really starts (1 game of 2 starts = 50%), so no infra issue passes the cap"
+assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4,1,2], "core limit 1: only ONE game issue really starts; the free lanes then go to factory work (#4458: the cap does not idle lanes)"
 qs = [I(1,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]; busy_core = I(9,["in-progress",G])
-assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [], "core limit full: no game issue starts, so none is counted and the infra issue waits (5 of 11 = 45%)"
+assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [1], "core limit full: no game issue can start, a lane is free: #4458 the factory issue starts"
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,3))) == [1], "same, 4 of 10 = 40% is allowed"
 assert nums(r.select(qs, 1, 5, history=H(6,3))) == [1] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "one lane: the infra issue is first in the queue and allowed at 40%; at 45% the game issue takes the lane"
 assert nums(r.select(qs, 3, 5, history=H(6,3))) == [1,4,5] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
@@ -162,6 +165,13 @@ assert [k for k, _ in _al] == ["free", "pr70", "bl5"], _al
 assert _al[0][1] == "2 lane(s) free for 20 min while work is ready" and _al[1][1].startswith("PR #70 has not moved for 90 min"), _al
 assert _al[2][1] == "#5 blocked for 3.0 h (waits for the owner)", _al
 assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["bl5"]   # free only 5 min: no alarm yet
+# #3952: a PR whose CURRENT head got the owner's 'not now' raises no idle alarm; no answer, or a new head: it alarms again
+import stats as _S
+_pd = [{**_prs[0], "headRefOid": "h1"}, {**_prs[1], "number": 72, "updatedAt": "2026-11-26T04:30:00Z", "headRefOid": "h2"}]
+_dec = _S.declined_prs(_pd, {"70": {"declined": "h1"}})
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_dec)] == ["pr72"], "declined PR 70 is silent, undeclined 72 still alarms"
+assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_S.declined_prs(_pd, {"70": {"declined": "old"}}))] == ["pr70", "pr72"], "'not now' for an older head: alarms again"
+print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
@@ -541,7 +551,9 @@ assert r.reviewer_model(["model:haiku"]) == r.reviewer_model([]) == r.reviewer_m
 # #714: floors(role, model, effort, labels) table
 assert r.floors("reviewer", "sonnet", None, []) == ("opus", "medium")
 assert r.floors("reviewer", "sonnet", "low", []) == ("opus", "medium")
-assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "medium", ["model:opus"]) == ("opus", "medium")       # #4806: model:opus alone reviews on medium (docs/agents/models.md)
+assert r.floors("reviewer", "opus", None, ["model:opus", "effort:medium"]) == ("opus", "medium") and r.floors("reviewer", "sonnet", None, ["effort:high"]) == ("opus", "high")
+assert r.floors("reviewer", "sonnet", "high", ["model:opus"]) == ("opus", "high")             # a higher asked effort is never lowered
 assert r.floors("reviewer", "sonnet", None, ["effort:xhigh"]) == ("opus", "high")
 assert r.floors("worker", "sonnet", "low") == ("sonnet", "medium")
 assert r.floors("worker", "haiku", "high") == ("sonnet", "high") and r.floors("resolver", "haiku")[0] == "sonnet"
@@ -612,7 +624,7 @@ assert res["state"] == "timeout"
 assert r.wait_remote(lambda: {"state": "question", "line": "QUESTION: a or b?"}, sl, lambda: 0, 100, 30)["state"] == "question"
 # a started remote issue records where=remote in stats
 import json as _j
-r.RUNS = r.HERE / ".runs-test133"
+r.RUNS = _P(tempfile.mkdtemp(prefix="runs-test133-"))   # #4298: never inside the repo (test_game_health_privacy scans it in parallel)
 r.stat(5, "core", "start", where="remote")
 ev = _j.loads((r.RUNS / "stats.jsonl").read_text().splitlines()[-1]); assert ev["where"] == "remote"
 import shutil as _sh; _sh.rmtree(r.RUNS)
@@ -741,7 +753,6 @@ _blk = _src.split('with FileLock("integrate", wait=True, note=f"#{n} deploy"):\n
 assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_cmd", 1)[0] and "start_pregen(log)" in _blk
 print("ok pregen outside the merge lock")
 # #166: merge straight on green; update the branch only on a real conflict; lock only around `gh pr merge`
-assert r.needs_branch_update("CONFLICTING") and not r.needs_branch_update("MERGEABLE") and not r.needs_branch_update("UNKNOWN") and not r.needs_branch_update("")
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
 assert "mech_update" in _ci and "FileLock" not in _ci          # #185: no lock for merging (GitHub merges); deploy keeps its lock
@@ -880,7 +891,7 @@ def _tick700(blocked):
     def _gh(*a, **k):
         _gh_calls.append(a)
         if a[:2] == ("pr", "list"): return 0, _json.dumps(_pr700)
-        return 0, _json.dumps([{"number": 700}] if (a[:2] == ("issue", "list") and blocked) else [])
+        return 0, _json.dumps([{"number": 700, "labels": [{"name": "blocked"}]}] if (a[:2] == ("issue", "list") and blocked) else [])
     W.R.gh = _gh; W.review_passed = lambda nums, events=None, ever=False: {700} & set(nums)
     W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
     try: W.orch_idle_tick(now=_n, ts=[])
@@ -945,6 +956,35 @@ assert W.waiting_reviews([_f1], _n, queued_fix=set()) == [], "FIX, no queued fix
 assert W.waiting_fixes([_f1], _n, queued_fix=set()) == [801], "FIX, no queued fix: waits for a fix"
 assert W.waiting_fixes([_f1], _n, queued_fix={801}) == [] and W.waiting_fixes([_f2], _n, queued_fix=set()) == []
 print("ok #3065 FIX verdict on the head is not a review wait")
+import tempfile as _tf
+# #3662: PASS + approver REJECT on the CURRENT head is not a review wait; no verdict / old head / unreadable stays reported
+_ah = "c" * 40
+_ap = lambda n, **k: dict(_fx(n, "VERDICT: PASS-NOTES x", "2026-11-26T08:30:00Z"), headRefOid=_ah, headRefName=f"lane/{n}", **k)
+_a1, _a2 = _ap(901), _ap(902)
+_a3 = dict(_fx(903, "VERDICT: PASS", "2026-11-26T07:00:00Z"), headRefOid=_ah, headRefName="lane/903")   # PASS on an older head: no PASS now
+_code0 = W.R._approver_code; _reads = []
+W.R._approver_code = lambda pr, sha, issues: "" if pr == 902 else "0123456789abcdef"                     # 902: no approver run for the head
+def _rd(pr, sha, issues): _reads.append(pr); return "rejected"
+try:
+    assert W.approver_rejected_prs([_a1, _a2], [901, 902], _rd) == {901}, "REJECT on this head: hidden"
+    assert _reads == [901], _reads                                                                         # read only where an approver run exists
+    assert W.approver_rejected_prs([_a1], [901], lambda *a: "approved") == set() and W.approver_rejected_prs([_a1], [901], lambda *a: "") == set()   # an older-head REJECT reads as '' for this head
+    assert W.approver_rejected_prs([_a3], [903], _rd) == set(), "no PASS on the current head: still reported"
+    def _boom(*a): raise OSError("gh down")
+    assert W.approver_rejected_prs([_a1], [901], _boom) == set(), "unreadable verdict: as today, no crash"
+    assert W.approver_rejected_prs([_a1], [], _rd) == set()
+    _calls = []; _sv = W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck; _pw0, _nh0 = W.pass_waits_for_owner, W.NUDGED_HEADS
+    W.pass_waits_for_owner = lambda p, f: False; W.NUDGED_HEADS = Path(_tf.mkdtemp()) / "nh.json"
+    W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+    W.R.gh = lambda *a, **k: (0, _json.dumps([_a1, _a2])) if a[:2] == ("pr", "list") else (0, "[]")
+    W.R._approver_stuck = lambda pr, sha, issues: "rejected"
+    W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
+    W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    try: W.orch_idle_tick(now=_n, ts=[])
+    finally: W.R.hc_json, W.R.gh, W.alarm, W.R._approver_stuck = _sv; W.pass_waits_for_owner, W.NUDGED_HEADS = _pw0, _nh0; W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    assert len(_calls) == 1 and "#902" in _calls[0] and "#901" not in _calls[0], _calls
+finally: W.R._approver_code = _code0
+print("ok #3662 approver REJECT on the head is not a review wait")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
@@ -1386,7 +1426,7 @@ r.governor_pass(2); r.governor_pass(2)
 assert (r.RUNS / "runner.log").read_text(encoding="utf-8").count("governor: plan changed: 5h+week -> week-only") == 1
 r.DRY = _dry
 for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r.RUNS / _f).unlink()
-# #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override and the AI overlay; a stop stays a stop
+# #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override; a stop stays a stop
 assert r.GOV["floor"] == 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 1, "stop": False, "rule": "floor 1 (ready work)", "why": "floor 1 (ready work): 0 -> 1 lanes; w"}
 # #1516: the floor is 1 day AND night (the night floor 0 of #1260 is gone), over the week budget too
@@ -1408,19 +1448,17 @@ def _pass(week, ready):
     (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 0, "stop": False, "at": _time.time()}))
     (r.RUNS / "override.json").write_text(_json.dumps(r.override_make("0", _time.time())))
     return r.governor_pass(0, ready=ready)
-import ai_governor as _AG
-_ai = _AG.maybe_start, _AG.overlay, r.DRY
-_AG.maybe_start = lambda *a: None; _AG.overlay = lambda gv, now, labels: {**gv, "lanes": 0}     # an AI step that says 0
+_dry1134 = r.DRY
 for r.DRY in (False, True):
     assert _pass(8, 63)["lanes"] == 1, r.DRY
     _g = _pass(97.5, 63); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g   # #698/#703 week hard stop unchanged
     assert _pass(8, 0)["lanes"] == 0
 r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 1
-_AG.maybe_start, _AG.overlay, r.DRY = _ai
+r.DRY = _dry1134
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1134 lane floor after override and AI")
+print("ok #1134 lane floor after override")
 # #1138 replay of the night of 28 Nov 23:28 (the owner's 'why zero'): the real samples since the 17:00 weekly reset (testdata), week 9%,
-# 5h 11%, 1 busy cloud lane, 95 ready, and the AI step's real answer that night (0 lanes, hold). The new algorithm gives at least 2 lanes.
+# 5h 11%, 1 busy cloud lane, 95 ready. The new algorithm gives at least 2 lanes.
 _rp = [_json.loads(l) for l in (__import__("pathlib").Path(r.__file__).parent / "testdata" / "governor_replay_1128.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
 _rnow = 1795901332.38
 _ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct": 9, "week_reset": "2026-12-05T15:00:00.000Z",
@@ -1434,10 +1472,8 @@ assert _rg["n_lo"] == 1 and _rg["lanes"] == 1 and not _rg["stop"], _rg          
 assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
 assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
                   wins=[{"done": True, "eff": 2.0, "lanes": 1}, {"done": True, "eff": 1.0, "lanes": 3}])["lanes"] == 1   # the efficiency hold never goes under the floor
-_ra, _ = _AG.apply_ai(_rg, {"lanes": 0, "mode": "hold", "at": _rnow - 60, "raise": [{"issue": 7, "model": "opus"}]}, _rnow)
-assert _ra["lanes"] == 1, _ra                                                      # the AI's 0 is refused: N_lo is 1
-_rf = r.floor_clamp({**_rg, "lanes": _ra["lanes"], "ai": _ra}, 95)
-assert _rf["lanes"] >= 1 and _rf["ai"]["raise"] == [] and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
+_rf = r.floor_clamp({**_rg, "shift": 1}, 95)
+assert _rf["lanes"] >= 1 and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
 _rl = r.decision_line(_rf, busy=1)
 assert _rl.startswith("1 lanes | rule: floor 1 (ready work") and "week 9%" in _rl and "base burn 1.4" in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
 # the plain line for the other rules
@@ -1446,35 +1482,22 @@ assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: we
 _rs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9)
 assert r.decision_line(_rs, busy=3).startswith("0 lanes | rule: stop (week 98% >= "), r.decision_line(_rs, busy=3)
 print("ok #1138 replay of 28 Nov gives 2 lanes, one plain line per decision")
-# #1137: the manual override is applied AFTER the AI overlay (the AI cannot replace it); week hard stops still win
+# #1137: the manual override is applied to the core plan; week hard stops still win
 def _pass1137(week, override=None):
     (r.RUNS / "usage.json").write_text(_json.dumps({"five_h_pct": None, "week_pct": week, "at": _iso(_time.time() - 30), "week_reset": _iso(_time.time() + 163 * 3600)}))
     (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 2, "stop": False, "at": _time.time()}))
     (r.RUNS / "override.json").unlink(missing_ok=True)
     if override: (r.RUNS / "override.json").write_text(_json.dumps(r.override_make(override, _time.time())))
     return r.governor_pass(0, ready=63)
-_ai = _AG.maybe_start, _AG.overlay, r.DRY
-_calls1137 = []
-_AG.maybe_start = lambda *a: _calls1137.append("start")
-for _says in (0, 9):
-    _AG.overlay = lambda gv, now, labels, _s=_says: {**gv, "lanes": _s, "ai": {"order": [5]}}
-    for r.DRY in (False, True):
-        _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (_says, r.DRY, _g)
-        _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
-# #1137: config ai_governor = false turns the AI overlay off (core plan alone)
+_dry1137 = r.DRY
+for r.DRY in (False, True):
+    _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (r.DRY, _g)
+    _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 r.DRY = False
-r.CFG["ai_governor"] = True       # #2479: off by default now; this block tests the overlay itself
-_core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
-r.CFG["ai_governor"] = False; _calls1137.clear()
-_AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
-_g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
-del r.CFG["ai_governor"]
-# #2479: off by default: the shipped config says false, and no key at all means off (no overlay step, no headless start)
-assert "ai_governor = false" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
-_calls1137.clear(); _g = _pass1137(8); assert _calls1137 == [] and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
-_AG.maybe_start, _AG.overlay, r.DRY = _ai
+_core = _pass1137(8); assert _core["lanes"] == 2 and "ai" not in _core, _core      # no override: the core's count
+r.DRY = _dry1137
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1137 override after the AI overlay, AI switch")
+print("ok #1137 override on the core plan")
 print("ok #245 efficiency governor")
 # #234: a run ends as DONE when its issue is closed or its lane PR is merged elsewhere (every wait loop checks, one gh call per poll)
 _S0 = "2026-11-26T12:00:00Z"                         # run start
@@ -1518,10 +1541,13 @@ def _cm2(seq, **kw):
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
+import restfake
+_run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "issue_over", "set_where")}
 _saved_remote = (r.remote.start, r.remote.status)
 _lab, _did = [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.run = _run_answers   # #4301: the RESULT-line issue read must be answered (a refused read is unknown, not 'no PR')
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: _did.append("wt"); r.close_windows = lambda n: _did.append("win")
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: bool(since)
@@ -1674,7 +1700,7 @@ _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_
                                        "set_where", "record_refusal", "local_lane_free", "agent")}
 _saved_remote = r.remote.start
 _lab, _did, _wh = [], [], []
-r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None
+r.gh = lambda *a, **k: (_did.append(("gh",) + a), (0, ""))[1]; r.run = _run_answers; r.stat = lambda *a, **k: None
 r.set_where = lambda n, w: _wh.append(w); r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block"); r.issue_over = lambda n, since: False
@@ -1867,7 +1893,7 @@ print("ok #135 cloud question parks, answer resumes")
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator")}
 _saved_remote = (r.remote.start, r.remote.send, r.remote.status)
 _sent, _starts, _lab = [], [], []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
 r.set_labels = lambda n, add=(), remove=(): _lab.append((tuple(add), tuple(remove)))
 r.remote.start = lambda *a, **k: _starts.append(a) or {"ok": True, "session": "x", "url": "u"}
@@ -1999,7 +2025,8 @@ _n = __import__("time").time(); _gv = {"stop": True, "at": _n - 60}
 assert r.gov_is_stop(_gv, _n) and not r.gov_is_stop({**_gv, "reset": _n - 1}, _n) and not r.gov_is_stop({**_gv, "at": _n - 1000}, _n) and not r.gov_is_stop({**_gv, "stop": False}, _n)
 import canary as _cn
 assert _cn.gov_stop.__code__.co_names.count("gov_is_stop") == 1
-_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator", "merged_is_game", "reopened_at")}
+r.merged_is_game = lambda n: True; r.reopened_at = lambda n: ""      # #4037: the older checks below are game issues, never reopened
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
     def _lab(names, comments=(), state="OPEN"):
@@ -2039,12 +2066,12 @@ try:                                                                            
     assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
     assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
-    assert _calls[1][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
+    assert _calls[2][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
     # closed + True proof -> the LIVE line is posted as a comment (no reopen, no close); closed + exempt or an existing LIVE line -> nothing to do
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "comment", "7", "--body", "Merged.\nLIVE: smoke ok") in _calls and not any(a[1] in ("reopen", "close") for a in _calls), _calls
-    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and _calls == [_calls[0]], _calls
-    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 1, _calls
+    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and len(_calls) == 2 and _calls[1][0] == "api", _calls   # #4416: view + the fresh state read
+    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 2, _calls
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
@@ -2063,6 +2090,111 @@ try:                                                                            
     r.gh = _lab(["tooling", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False                               # exempt from LIVE, not from the cause list
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True                                              # other issues: unchanged
     assert "CAUSES:" in r.ACCEPT and "owner-reported" in r.ACCEPT and "CAUSES:" in r.REVIEW_REPORT                                           # worker and reviewer instructions say it
+    # #4037: the game site smoke line is no LIVE proof for a non-game issue; a reopened issue closes again only with a fresh CAUSES line; main-red is closed by main_red.py
+    _mg, _ra = _saved["merged_is_game"], _saved["reopened_at"]
+    try:
+        r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; _told4037 = []; r.tell_orchestrator = _told4037.append
+        r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: production smoke ok on https://x (2026-12-14): page loads")) is False   # non-game: the smoke is not its proof
+        assert not any(a[:2] == ("issue", "close") for a in _calls) and not any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls) and _told4037, (_calls, _told4037)   # open, no new model start, one alarm
+        r.gh = _lab(["pack"], ["LIVE: production smoke ok on https://x (2026-12-14): page loads"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is False
+        assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls              # closed at merge by `Fixes`: reopened
+        r.gh = _lab(["pack"], ["x\nLIVE: health card shows the new line, read 2026-12-14"]); assert r.finish_issue(7, "Merged.") is True and closes(), _calls   # its own point measured
+        r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False and not any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls)
+        r.gh = _lab(["pack", "tooling"]); assert r.finish_issue(7, "Merged.") is True and closes(), _calls          # docs/tooling stay exempt
+        r.merged_is_game = lambda n: True; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: production smoke ok on https://x")) is True   # game issue: unchanged
+        r.gh = _lab(["pack", "main-red"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
+        # reopened once: closes again only with a CAUSES line posted AFTER the reopen
+        def _lab_c(names, comments):
+            _calls.clear()
+            def g(*a, **k):
+                _calls.append(a)
+                if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "state": "OPEN", "comments": [{"body": b, "createdAt": t} for b, t in comments]})
+                return 0, ""
+            return g
+        r.reopened_at = lambda n: "2026-12-10T10:00:00Z"
+        r.gh = _lab_c(["pack"], [("CAUSES: 1 (old)", "2026-12-09T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False and not any(a[:2] == ("issue", "close") for a in _calls), _calls
+        assert any("every path" in " ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment")), _calls
+        _flat = [" ".join(map(str, a)) for a in _calls]      # #4052: no new model start just for one comment line: blocked + needs-orchestrator
+        assert not any("--add-label ready-for-agent" in s for s in _flat) and any("--add-label needs-orchestrator" in s for s in _flat), _calls
+        r.gh = _lab_c(["pack", "owner-reported"], []); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False
+        assert any("--add-label ready-for-agent" in " ".join(map(str, a)) for a in _calls), _calls     # #1626 owner-reported path: unchanged
+        r.gh = _lab_c(["pack"], [("CAUSES: 2 (a; b)", "2026-12-11T10:00:00Z")]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True, _calls
+        # #4254: the canary's own by-design reopen is no CAUSES case; a non-canary issue in the same state keeps the gate
+        _own = [("LIVE: health card shows the new line, read 2026-12-14", "2026-12-09T10:00:00Z")]
+        r.gh = _lab_c(["pack", "canary"], _own); assert r.finish_issue(7, "Merged.") is True and closes(), _calls
+        assert not any(a[:2] == ("issue", "comment") for a in _calls), _calls
+        r.gh = _lab_c(["pack"], _own); assert r.finish_issue(7, "Merged.") is False and not closes(), _calls
+        r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
+        # #4416: the state is read fresh (REST, no memo): a cached OPEN with GitHub CLOSED still reopens; a failed reopen is logged and never claimed open
+        def _stale(names, live_state="closed", reopen_rc=0):
+            _calls.clear()
+            def g(*a, **k):
+                _calls.append(a)
+                if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [], "state": "OPEN"})   # the snapshot's stale OPEN
+                if a[:1] == ("api",) and str(a[1]).endswith("/issues/7"): return 0, live_state
+                if a[:2] == ("issue", "reopen"): return reopen_rc, "" if not reopen_rc else "HTTP 502"
+                return 0, ""
+            return g
+        _logged = []; _ll = r.log_line; r.log_line = _logged.append
+        try:
+            r.merged_is_game = lambda n: False; _pc = r.pr_live_check; r.pr_live_check = lambda n: (None, "no LIVE-CHECK line")
+            r.gh = _stale(["pack"]); assert r.finish_issue(7, "Merged.") is False
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls                            # non-game, no LIVE line: reopened
+            assert any(a[:1] == ("api",) for a in _calls), _calls
+            r.gh = _stale(["pack"], reopen_rc=1); assert r.finish_issue(7, "Merged.") is False
+            _body = " ".join(" ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment"))
+            assert "stays open" not in _body and "reopen failed" in _body, _body                             # the comment does not claim it is open
+            assert any("#7" in l and "reopen failed" in l for l in _logged), _logged
+            r.merged_is_game = lambda n: True                                                                  # the failed live check branch uses the same fresh value
+            r.gh = _stale(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls
+            r.gh = _stale(["pack"], reopen_rc=1); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            _body = " ".join(" ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment"))
+            assert "stays open" not in _body and "reopen failed" in _body, _body
+            r.gh = _stale(["pack", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False   # the CAUSES gate too
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls
+            r.gh = _stale(["pack"], live_state="open"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            assert not any(a[1] == "reopen" for a in _calls), _calls                                          # really open: no reopen
+            r.gh = _stale(["pack"], live_state=""); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True   # live read failed: the view state (OPEN) is used
+            # the fresh read goes to the INFRA issue repo (REPO), never the PR repo, also inside a GAME PR thread (#792)
+            _seen = []; _g0 = r.gh
+            r.gh = lambda *a, **k: (_seen.append(a), (0, "closed") if a[:1] == ("api",) else _g0(*a, **k))[1]
+            repos.set_pr_repo("someowner/game-repo")
+            try: assert r.issue_closed_live(7, False) is True
+            finally: repos.set_pr_repo(None); r.gh = _g0
+            assert _seen and _seen[0][1] == f"repos/{r.REPO}/issues/7" and "game-repo" not in _seen[0][1], _seen
+        finally:
+            r.log_line = _ll; r.pr_live_check = _pc
+        # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
+        def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
+        r.reopened_at = _ra
+        r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T08:05:00Z")]); assert r.reopened_at(7) == ""
+        r.gh = _ev([("closed", "2026-12-10T08:00:00Z"), ("reopened", "2026-12-10T10:00:00Z"), ("closed", "2026-12-10T11:00:00Z")]); assert r.reopened_at(7) == "2026-12-10T10:00:00Z"
+        r.gh = lambda *a, **k: (1, "boom"); assert r.reopened_at(7) == "" ; r.gh = lambda *a, **k: (0, "not json"); assert r.reopened_at(7) == ""
+        # #4052: the timeline is paged (a reopen after the first 100 events still counts)
+        _page1 = [{"event": "commented", "created_at": "2026-12-01T00:00:00Z", "body": "x"}] * 100
+        _page2 = [{"event": "closed", "created_at": "2026-12-10T08:00:00Z"}, {"event": "reopened", "created_at": "2026-12-10T10:00:00Z"}]
+        def _pg(*a, **k):
+            url = a[1]; return 0, json.dumps(_page1 if url.endswith("page=1") else _page2 if url.endswith("page=2") else [])
+        r.gh = _pg; assert r.reopened_at(7) == "2026-12-10T10:00:00Z"
+        # #4052: the runner's own reopen after a merge close (commit_id set, no LIVE line yet) is no reopen, even when the deploy took hours
+        def _tl(items): return lambda *a, **k: (0, json.dumps(items if a[1].endswith("page=1") else []))
+        _merge_close = {"event": "closed", "created_at": "2026-12-10T08:00:00Z", "commit_id": "abc"}
+        r.gh = _tl([_merge_close, {"event": "reopened", "created_at": "2026-12-10T11:00:00Z"}]); assert r.reopened_at(7) == ""
+        r.gh = _tl([_merge_close, {"event": "commented", "created_at": "2026-12-10T08:30:00Z", "body": "Merged.\nLIVE: card shows it, read 2026-12-10"},
+                    {"event": "reopened", "created_at": "2026-12-12T11:00:00Z"}]); assert r.reopened_at(7) == "2026-12-12T11:00:00Z"   # proven done, then reopened: counts
+        r.gh = _tl([_merge_close, {"event": "reopened", "created_at": "2026-12-10T08:05:00Z"}]); assert r.reopened_at(7, 0) == "2026-12-10T08:05:00Z"   # #4220: min_closed=0 = any reopen
+        r.gh = _tl([{"event": "closed", "created_at": "2026-12-10T08:00:00Z"}, {"event": "reopened", "created_at": "2026-12-11T08:00:00Z"}]); assert r.reopened_at(7) == "2026-12-11T08:00:00Z"   # a hand close, reopened a day later
+        # merged_is_game: any merged-PR file under the game project's paths
+        r.merged_is_game = _mg
+        _find = r.remote.find_pr
+        try:
+            r.remote.find_pr = lambda *a, **k: {"number": 5, "files": [{"path": "tools/runner/x.py"}, {"path": "docs/a.md"}]}; assert r.merged_is_game(7) is False
+            r.remote.find_pr = lambda *a, **k: {"number": 5, "files": [{"path": "tools/x.py"}, {"path": "oren2/talents.js"}]}; assert r.merged_is_game(7) is True
+            r.remote.find_pr = lambda *a, **k: None; assert r.merged_is_game(7) is True       # unknown: the old rule (smoke counts)
+        finally: r.remote.find_pr = _find
+    finally: r.merged_is_game, r.reopened_at = lambda n: True, lambda n: ""
+    assert "CAUSES:" in r.ACCEPT and "reopened" in r.ACCEPT and "Refs" in r.ACCEPT and "main-red" in r.ACCEPT                    # worker prompt: CAUSES after a reopen, Refs for a live/owner step or main-red
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
@@ -2182,7 +2314,7 @@ print("ok #26 ended issue tabs settled")
 
 # #608: workers and reviewers never write 'approved' for the owner; the gate is the owner_q record (owner_q.py gate), never comment text
 for _p in (r.worker_prompt(5, "pack"), r.remote_worker_prompt(5, "pack"), r.review_prompt(5, 9), r.remote_review_prompt(5, 9)):
-    assert "on the owner's behalf" in _p and "owner_q.py gate #5" in _p, _p[-800:]
+    assert "on the owner's behalf" in _p and "owner_q.py gate '#5'" in _p, _p[-800:]
 print("ok #608 prompts: no approvals on the owner's behalf; the gate is the owner_q record")
 
 # #618: the reviewer adds a TEST level line; after a PASS the tester (cloud session test-<n>, Sonnet / Opus for T3) plays the preview
@@ -2371,7 +2503,7 @@ assert _gl[0]["p"] > _gl[1]["p"] > _gl[2]["p"] and _gl[0]["lanes"] >= _gl[1]["la
 assert all(x["shift"] in (0, 1) for x in _gl)
 
 # #719 budget shift at start: behind (+1) raises a core worker above the floors; tight (0) changes nothing; never lowers; an upgraded task keeps its rung
-assert r.apply_shift(1, "sonnet", "medium", "core") == ("sonnet", "high")                       # behind: Sonnet core task -> high
+assert r.apply_shift(1, "sonnet", "medium", "core") == ("opus", "medium")                       # behind: Sonnet core task -> one rung up (#4806: Opus medium)
 assert r.apply_shift(0, "sonnet", "medium", "core") == ("sonnet", "medium")                     # tight: labels as they are
 assert r.apply_shift(1, "sonnet", "medium", "pack") == ("sonnet", "medium")                     # not core: unchanged
 assert r.apply_shift(-1, "sonnet", "high", "core") == ("sonnet", "high")                        # no negative shift
@@ -2453,7 +2585,7 @@ def _pr(files, body="Fixes #50", head="lane/50", labels=()):
     return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
 _saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
 def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
-GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/runner.py"]      # #3295: FLOW.md is a moved (Tier R) path now
+GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/watchdog.py"]      # #3295: FLOW.md is a moved (Tier R) path now; #4806: runner.py too
 # 1 before the flip: INFRA is the source, game-tree PRs merge
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
 # 2 during the flip: game-tree merges are held, infra-only PRs are not
@@ -2521,6 +2653,8 @@ try:
     ts = [_th.Thread(target=r.post_polish, args=(k, "pack", 10 + k, "note")) for k in range(4)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(_made) == 1, _made                            # four runs at once, one issue
+    _lbl = _made[0][_made[0].index("--label") + 1].split(",")
+    assert "later" in _lbl and "pack" in _lbl, _lbl          # #3649: a new collecting list carries later
 finally: r.gh = _g0
 print("ok #978 post_polish")
 # --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
@@ -2703,7 +2837,7 @@ finally:
     for k, v in _saved.items(): setattr(r, k, v)
 print("ok #784 report relay")
 
-# --- #1220 governor inputs: one lane unit, local lanes counted, a gap -> the floor, ai_ready.json, tester/resolve cloud rows ---
+# --- #1220 governor inputs: one lane unit, local lanes counted, a gap -> the floor, tester/resolve cloud rows ---
 import json as _j, time as _t
 _T = 1_800_000_000.0
 _nowt = _t.time()      # the fit's lane column is the PLAIN busy count (same unit as n_week = need / b), not the model-weighted one
@@ -2733,8 +2867,8 @@ _gj.write_text(_j.dumps({"lanes": 5, "stop": False, "at": _t.time() - 3600}))
 assert r.governor_now()["lanes"] == r.GOV["floor"] and r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]
 r.GOV["fix_inputs"] = False; assert r.governor_now()["lanes"] == r.REMOTE_LANES; r.GOV["fix_inputs"] = True
 _gj.unlink()
-# ai_ready.json content
-assert r.ai_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent", "blocked"]), I(7, ["in-progress"])]) == [{"number": 5, "labels": ["ready-for-agent", "P1"]}]
+# ready list content
+assert r.waiting_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent", "blocked"]), I(7, ["in-progress"])]) == [{"number": 5, "labels": ["ready-for-agent", "P1"]}]
 # OVERUSE does not advise lowering the ceiling at the floor
 import usage_alarms as _UA
 _g = {"week_pct": 50.0, "week_reset": _T + 50 * 3600, "need": -0.5, "n_hi": 1, "n_lo": 1, "lanes": 1, "b": 0.2, "b0": 3.0, "mode": "week-only"}
@@ -2775,11 +2909,13 @@ for _no in ([], ["tools/a.py"], ["docs/a.md", "tools/a.py"], ["oren2/talents.js"
 assert not r.rule_file("docs/CLAUDE_notes.md") and r.rule_file(".claude\\commands\\go.md")   # the file NAME ends in CLAUDE.md; Windows paths too
 _docs, _code, _rule = _d("docs/design/x.md"), _d("tools/runner/runner.py"), _d("FLOW.md")
 _pl = lambda labels, diff, title="Fix x": r.review_plan(labels, title, diff)
-assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "sonnet"                 # canary: the explicit exception to 'reviewer is Opus'
-assert _pl(["canary"], _code)["model"] == "sonnet" and _pl(["canary"], _code)["effort"] == "medium"
-assert _pl(["pack"], _docs)["model"] == "sonnet" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter
+assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "opus"                 # #4397: canary reviewed by Opus too
+assert _pl(["canary"], _code)["model"] == "opus" and _pl(["canary"], _code)["effort"] in ("medium", "high", "xhigh", "max")
+assert _pl(["pack"], _docs)["model"] == "opus" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter checklist, Opus (#4397)
 assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
-assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+_plain = _d("tools/runner/eta.py")
+assert r.review_plan(["effort:high"], "x", _plain, None)["effort"] == "medium" and r.review_plan([], "x", _plain, "xhigh")["effort"] == "medium"   # #4339: the issue effort no longer raises the review
+assert r.review_plan(["core"], "x", _plain)["effort"] == "high" and r.review_plan([], "x", _code)["effort"] == "high" and r.review_plan([], "x", _d(".github/workflows/a.yml"))["effort"] == "high"   # #4339: core label, Tier R file
 assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
 assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
 assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged
@@ -2791,7 +2927,7 @@ assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, 
 assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, rred, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
+assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, rred, plan)" in _proc2 and "rereview_prompt(n, pr, base, new, plan)" in _proc2
 assert _proc2.count("post_polish(") == 3 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
 print("ok #1478 review plan")
 
@@ -2907,7 +3043,7 @@ try:
     (r.RUNS / "governor.json").write_text(_json.dumps({**_gj, "rule": "week pace", "lanes": 1}))
     assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"] and r.governor_now(_n1491)["lanes"] == r.GOV["floor"]   # any other stale value: unchanged
     # the watchdog refreshes a stale governor.json itself: stale night 0, then the meter is flat with 45+ min idle -> lanes >= 1 before 07:00
-    _dry1491, _ai1491 = r.DRY, r.CFG.get("ai_governor"); r.DRY = False; r.CFG["ai_governor"] = False
+    _dry1491 = r.DRY; r.DRY = False
     try:
         (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
         (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
@@ -2922,8 +3058,6 @@ try:
         assert W.gov_stale({}, _n1491) and W.gov_stale(_gj, _n1491) and not W.gov_stale(_gf, _n1491 + 60)
     finally:
         r.DRY = _dry1491
-        if _ai1491 is None: r.CFG.pop("ai_governor", None)
-        else: r.CFG["ai_governor"] = _ai1491
         for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 finally:
     r.time.time = _rt; (r.RUNS / "governor.json").unlink()
@@ -2957,8 +3091,8 @@ print("ok #1516 week stop resume")
 _bu16 = _n1491 + 30
 _bg16 = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"level": "far", "brake_until": _bu16}, "at": _bu16 - 60, "week_pct": 37}
 assert not W.gov_stale(_bg16, _bu16 - 1) and W.gov_stale(_bg16, _bu16 + 1) and not W.gov_stale({**_bg16, "pace_brake": False}, _bu16 + 1)
-_rt16, _dry16, _ai16 = r.time.time, r.DRY, r.CFG.get("ai_governor")
-r.time.time = lambda: _bu16 + 1; r.DRY = False; r.CFG["ai_governor"] = False
+_rt16, _dry16 = r.time.time, r.DRY
+r.time.time = lambda: _bu16 + 1; r.DRY = False
 try:
     r.RUNS.mkdir(exist_ok=True)
     (r.RUNS / "governor.json").write_text(_json.dumps(_bg16))
@@ -2972,8 +3106,6 @@ try:
     assert r.governor_now(_bu16 + 2)["lanes"] == 1
 finally:
     r.time.time = _rt16; r.DRY = _dry16
-    if _ai16 is None: r.CFG.pop("ai_governor", None)
-    else: r.CFG["ai_governor"] = _ai16
     for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1516 passed brake is stale")
 
@@ -3111,34 +3243,6 @@ assert r.CFG.get("max_core") is None and r.CFG["max_core_min"] == 3 and r.CFG["m
 assert r.core_limit_now() == r.MAX_CORE == 8, "no state file yet: the old ceiling, no change at deploy"
 print("ok #903 core limit rule")
 
-# #864: governor_no_reading_lanes: no usage.json at all (or older than 2 h) -> a fixed number of lanes
-_gn = {"stale_s": 900, "no_reading_lanes": 3}
-_g = r.governor(None, [], _now, _gn, busy=0, ready=9)
-assert _g["lanes"] == 3 and not _g["stop"] and "no usage reading: fixed 3 lanes" in r.governor_text(_g), (_g, r.governor_text(_g))
-assert r.governor(_ux(40, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "older than 2 h = no reading"
-assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 1, "stale but present (1 h): the #704 rule, unchanged"
-assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9, prev=4)["why"] == "stale reading: hold"
-assert r.governor(None, [], _now, {"stale_s": 900}, busy=0, ready=9)["lanes"] == 1, "setting absent = today's behaviour"
-assert r.governor(None, [], _now, {"stale_s": 900, "no_reading_lanes": 0}, busy=0, ready=9)["lanes"] == 1, "setting 0 = off"
-assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 30, "ceiling": 24}, busy=0, ready=40)["lanes"] == 24, "never above N_hi (the ceiling)"
-assert r.governor(None, [], _now, _gn, busy=1, ready=1)["lanes"] == 2, "never above busy + ready work"
-assert r.governor(None, [], _now, _gn, busy=0, ready=0)["lanes"] == 0, "nothing busy or ready: N_hi = 0, no floor"
-assert r.governor(None, [], _now, _gn, busy=0, ready=None)["lanes"] == 3, "ready count unknown: the fixed N within the ceiling"
-assert r.governor(None, [], _now, _gn, busy=0, ready=9, prev=0)["lanes"] == 2, "at most +2 lanes per pass"
-assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 1}, busy=6, ready=9, prev=6)["lanes"] == 4, "at most -2 lanes per pass"
-# review of PR #1843: a stale reading that still shows a stop keeps the stop (never the fixed N past governor_week_stop / governor_stop)
-_gs = r.governor(_ux(98, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)
-assert _gs["stop"] and _gs["lanes"] == 0 and "no usage reading" not in _gs["why"], _gs
-assert (_gs["lanes"], _gs["stop"]) == (lambda g: (g["lanes"], g["stop"]))(r.governor(_ux(98, 80, age=3 * 3600), [], _now, {"stale_s": 900}, busy=0, ready=9)), "same as with the setting off"
-_u5 = {"five_h_pct": 99.5, "five_h_reset": _iso(_now + 3600), "week_pct": 40, "week_reset": _iso(_now + 80 * 3600), "at": _iso(_now - 3 * 3600)}
-assert "no usage reading" not in r.governor(_u5, [], _now, _gn, busy=0, ready=9)["why"], "5h at the stop: no fixed N"
-assert r.stale_stop(_u5, _now, r.GOV) and not r.stale_stop(_ux(40, 80, age=3 * 3600), _now, r.GOV) and not r.stale_stop(None, _now, r.GOV)
-assert not r.stale_stop({**_u5, "five_h_reset": _iso(_now - 60)}, _now, r.GOV), "a stop whose reset has passed is no stop"
-assert r.governor({**_ux(98, 80, age=3 * 3600), "week_reset": _iso(_now - 60)}, [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "week reset passed: the fixed N again"
-_gf = r.governor(_ux(40, 80, age=60), [], _now, _gn, busy=3, ready=9)
-assert _gf["mode"] == "week-only" and "no usage reading" not in _gf["why"], "a fresh reading: normal pacing at the next pass"
-assert r.CFG.get("governor_no_reading_lanes") == 0, "config default 0 = off"
-print("ok #864 fixed lanes without a reading")
 # #1824: every push a worker prompt asks for runs the name guard first (a name in a pushed commit never reaches GitHub)
 _pp = [r.ci_fix_prompt(7, ["x"]), r.resolve_prompt(7, []), r.remote_fix_prompt(7, "RED fix"), r.remote_prompt(7, "T", "B") if hasattr(r, "remote_prompt") else ""]
 _pp = [p for p in _pp if p]
@@ -3224,7 +3328,7 @@ print("ok #2329 idle alarm pushed to Slack/Dot")
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []
-r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.gh = lambda *a, **k: (0, ""); r.run = _run_answers; r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
 r.set_labels = lambda *a, **k: None; r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
 r.block = lambda *a, **k: _did.append("block")
 r.fresh_remote = lambda force=False: _did.append(("reload", force))
@@ -3271,3 +3375,38 @@ _t = _t2943(True); assert _t[0] == 0, _t
 _t = _t2943(False); assert _t[0] == "WAIT", _t                                       # no review at all: the approver is started, never 'gh pr merge failed'
 _t = _t2943(True, "code"); assert _t[0] == "WAIT", _t                                 # review on A, a worker code commit B, mech merge C: never merged without a review of the code
 print("ok #2943 review carries over two main merges; a gate refusal starts the approver")
+
+# #4197: a parent window id that no longer exists is dropped (the live orchestrator replaces it) and the worker still starts; notes still reach the orchestrator
+_saved = {k: getattr(r, k) for k in ("hc_json", "USE_HERDR", "NOTIFY")}
+try:
+    r.USE_HERDR = True
+    _wins = {"t15b3": {}, "orchestrator": {"state": "live", "parent": ""}, "t-live": {"state": "live"}}
+    r.hc_json = lambda *a, **k: _wins.get(a[1], {}) if a[:1] == ("get",) else {}
+    r.NOTIFY = "t15b3"                                                     # dead parent handed down by a notify-off pass
+    assert r.my_parent() == "orchestrator", r.my_parent()                  # replaced by the live orchestrator
+    assert r.parent_args() == ["--parent", "orchestrator"]
+    assert "t15b3" not in r.worker_run_cmd("issue-1", "/x", 1, "worker")   # the worker window starts without the dead id
+    r.NOTIFY = "t-live"; assert r.my_parent() == "t-live"                  # a live parent is kept
+    r.NOTIFY = "t15b3"; _wins["orchestrator"] = {}                          # nothing live: no parent at all, never the dead id
+    assert r.my_parent() == "" and r.parent_args() == []
+    assert "t15b3" not in r.run_cmd("run-1", ["1"], r.my_parent())
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
+print("ok #4197 dead parent window dropped")
+
+# #4267: a refused GitHub read is unknown, never 'no PR' and never a traceback (merged_proof, resolve_pr, the Ended handler's merged check)
+import remote as _rm4267
+_sv4267 = (_rm4267.pr_where, r.log_line)
+def _refuse4267(*a, **k): raise _rm4267.ReadRefused("GitHub read refused: x")
+_rm4267.pr_where = _refuse4267; r.log_line = lambda *a, **k: None
+try:
+    assert r.merged_proof(4267) == "", "a refused read costs only the proof line"
+    assert r.resolve_pr(4267, 1).startswith("STUCK GitHub read refused"), r.resolve_pr(4267, 1)
+    assert r.find_pr_merged(4267) is False, "a refused merged check is unknown: no escape"
+    assert r.is_transient(_rm4267.ReadRefused("x")) is True
+    # ci_integrate: 3 refused reads become GateUnreadable (a transient retry, no blocked label)
+    try: r.ci_integrate(4267, None, None); raise AssertionError("ci_integrate must raise GateUnreadable")
+    except r.GateUnreadable as e: assert r.is_transient(e)
+finally:
+    _rm4267.pr_where, r.log_line = _sv4267
+print("ok #4267 refused reads")

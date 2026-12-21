@@ -35,7 +35,9 @@ def queued(runs):
     return out
 
 def take(runs, n):
-    (_q(runs) / f"{n}.json").unlink(missing_ok=True)
+    """#4798: -> True only for the caller that removed the queued pick; a second poller that saw the same file gets False and must not start it."""
+    try: (_q(runs) / f"{n}.json").unlink(); return True
+    except FileNotFoundError: return False
 
 def _retired(runs, pid): return Path(runs) / f"lanes.{int(pid)}.json"
 
@@ -75,9 +77,6 @@ def primary_alive(runs, alive):
     try: st = json.loads(_state(runs).read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     return bool(st.get("pid") and alive(int(st["pid"])))
-
-def retired_alive(runs, alive):
-    return any(r and st.get("pid") and alive(int(st["pid"])) for st, r in _states(runs))
 
 def retired_count(runs, alive):
     """#3144: how many retired pollers are alive (each may hold a window name)."""
@@ -220,7 +219,9 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             with lock:
                 if n in running or n in others: continue    # its earlier run is still ending (a #364 stop): start it after that
                 running.add(n); issues_of[n] = issue
-            take(runs, n)
+            if not take(runs, n):                   # #4798: another poller took this pick first: it runs the lane, we do not
+                with lock: running.discard(n); issues_of.pop(n, None)
+                continue
             clear_stop(runs, n); served += 1
             save()
             start(lambda i=issue: lane(i))

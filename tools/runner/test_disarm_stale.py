@@ -132,10 +132,51 @@ for l in _lines[_r + 1:]:
 _script = "\n".join(_body) + "\n"
 assert re.search(r'elif \[ "\$rc" = 3 \]; then echo "::warning::disarm failed', _script), "#3093: the rc 3 branch starts with the ::warning:: echo, not a comment"
 if shutil.which("bash"):
-    _p = subprocess.run(["bash", "-n"], input=_script, text=True, capture_output=True)
+    _p = subprocess.run([shutil.which("bash") or "bash", "-n"], input=_script, text=True, capture_output=True)
     assert _p.returncode == 0, f"#3093: the 'Merge what is ready' shell does not parse: {_p.stderr}"
     _st = tempfile.mkdtemp(prefix="merge-step-"); _fake = os.path.join(_st, "tools", "runner"); os.makedirs(_fake)
     with open(os.path.join(_fake, "merge.py"), "w") as f: f.write("import sys; sys.exit(3)\n")
-    _p = subprocess.run(["bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
+    _p = subprocess.run([shutil.which("bash") or "bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
     assert _p.returncode == 0 and "::warning::disarm failed (--all)" in _p.stdout, ("#3093: exit 3 prints the warning and the run stays green", _p.returncode, _p.stdout, _p.stderr)
 print("OK test_disarm_stale workflows")
+
+# 8. #3806: a failed disarm call is checked again before the alarm: a cancelled / timed out call is retried; a PR that is closed, merged or no longer armed needs no alarm;
+#    a disarm that really fails (still armed, retry refused too) still raises it.
+def scripted(view, merge_results):
+    """a fake gh: `pr view` answers from the list `view` (last one repeats), `pr merge --disable-auto` from `merge_results` (last one repeats); -> (gh, log)."""
+    log = []; v = list(view); m = list(merge_results)
+    def g(*a, **k):
+        log.append(a)
+        if a[:2] == ("pr", "view"): r = v.pop(0) if len(v) > 1 else v[0]; return r
+        if a[:2] == ("pr", "merge") and "--disable-auto" in a: return m.pop(0) if len(m) > 1 else m[0]
+        return 0, ""
+    return g, log
+def vw(state="OPEN", armed=True): return 0, json.dumps({"state": state, "autoMergeRequest": {"enabledAt": iso(2)} if armed else None})
+CANCELLED = (1, "context canceled")
+# 8a. a cancelled call, the retry works -> no alarm (merge.py path and runner path)
+g, log = scripted([vw()], [CANCELLED, (0, "")])
+assert MG.disarm(7, g) == "", "retry after a cancelled call"; assert len([a for a in log if "--disable-auto" in a]) == 2
+raised.clear(); g, log = scripted([vw()], [CANCELLED, (0, "")]); R.gh = g
+assert R.disable_auto(7) is True and not raised, raised
+# 8b. a cancelled call, and by the check the PR is already no longer armed (the first call did work) -> no alarm, no second disarm
+g, log = scripted([vw(armed=False)], [CANCELLED])
+assert MG.disarm(7, g) == "" and len([a for a in log if "--disable-auto" in a]) == 1
+raised.clear(); g, log = scripted([vw(armed=False)], [CANCELLED]); R.gh = g; assert R.disable_auto(7) is True and not raised
+# 8c. a closed or merged PR needs no alarm, whatever the disarm call said
+for st in ("CLOSED", "MERGED"):
+    g, _ = scripted([vw(st, armed=False)], [(1, "Pull request is closed")]); assert MG.disarm(7, g) == "", st
+    raised.clear(); g, _ = scripted([vw(st, armed=False)], [(1, "Pull request is closed")]); R.gh = g; assert R.disable_auto(7) is True and not raised, st
+# 8d. a REAL failure still alarms: armed and open, the disarm refused twice -> the error text, and the alarm
+g, log = scripted([vw()], [(1, "boom")]); err = MG.disarm(7, g); assert err == "boom", err
+raised.clear(); g, _ = scripted([vw()], [(1, "boom")]); R.gh = g; assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], raised
+# 8e. the status cannot be read either (gh fully down) -> retry once, then alarm (nothing proves it is off)
+g, log = scripted([(1, "timeout")], [(1, "timeout")]); assert MG.disarm(7, g) == "timeout" and len([a for a in log if "--disable-auto" in a]) == 2
+# 8f. end to end through merge.py: a refused armed PR that is MERGED by the time the disarm fails -> exit 1 (a refusal), not 3, and no alarm
+FAIL[0] = True; alarms.clear(); PR.clear(); PR.update(pj(verdict=False)); calls.clear()
+_g = fake_gh
+def merged_gh(*a, **k):
+    if a[:2] == ("pr", "view") and "state,autoMergeRequest" in a: return vw("MERGED", armed=False)
+    return _g(*a, **k)
+MG.merge_where = lambda: "actions"; R.gh = merged_gh; rc, text = out(["--pr", "7"]); FAIL[0] = False; R.gh = fake_gh
+assert rc == 1 and not alarms, (rc, text, alarms)
+print("OK test_disarm_stale #3806")

@@ -102,7 +102,17 @@ const path = require('path');
     push('igalgerman/a', 'gate2', { project: 'game', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'game', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
-    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,show_status,propose_task,message_inspector');
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,answer_card,show_topics,show_status,propose_task,message_inspector');
+    { const cn = () => sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='approve'").get().n, b0 = cn();
+      const bad = [await call('answer_card', {}), await call('answer_card', { ref: '101', quote: '  ' }), await call('answer_card', { ref: '101', quote: 'x'.repeat(501) }), await call('answer_card', { ref: 'x'.repeat(81), quote: 'ok' })];
+      ok('answer_card: bad input is refused, nothing queued', bad.every(r => r.isError) && cn() === b0);
+      { const al = await call('answer_card', { ref: 'ALL', quote: 'approve all' }), q = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();      // #4820 owner 19 Dec: the app has the inspector chat's power; 'all' is queued, qwin decides
+        ok('answer_card: "all" is queued (channel app), qwin decides', !al.isError && cn() === b0 + 1 && JSON.parse(q[q.length - 1].arg).ref === 'ALL' && JSON.parse(q[q.length - 1].arg).channel === 'app'); }
+      const b1 = cn();                                                                    // fresh baseline after the 'all' row, no deleting
+      await call('answer_card', { ref: '101', quote: 'approve 101' }); await call('answer_card', { ref: '101', quote: 'approve 101' });
+      const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
+      ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b1 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
+      sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -174,9 +184,18 @@ const path = require('path');
         const sh2 = (await call('show_questions', {})).structuredContent.questions;
         ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה זה צריך אותך \(ולא אושר אוטומטית\)/.test(c1.text) && /מה זה חוסם/.test(c1.text) && /ההמלצה/.test(c1.text));
         ok('#3399 the console page shows the same lines', /facts=\(?function conCardFacts/.test(await (await w('/console')).text()) && !/whyLines/.test(await (await w('/console')).text()));
+        // #3737 the Hebrew card fields (title, asked, reco, yes, no) ride in why.card: kept in their own side table, trimmed, unknown keys dropped, an old question has none
+        { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר?', reco: 'כן', yes: 'השירות נפתח', no: 'הקול נשאר', junk: 'x' };
+          await td('question', wq('wy3', { why: 'כי אין קול', keep: 'money', card: CARD })); await td('question', wq('wy4', { card: { junk: 'x' } }));
+          const l3 = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, b3 = k => l3.find(q => q.key === k);
+          ok('#3737 a question keeps its card fields (trimmed to the five known ones) next to the why', JSON.stringify(b3('wy3').why.card) === JSON.stringify({ title: CARD.title, asked: CARD.asked, reco: 'כן', yes: 'השירות נפתח', no: 'הקול נשאר' }) && b3('wy3').why.why === 'כי אין קול');
+          ok('#3737 a card with no known field has no card; an old question has none', b3('wy4').why === undefined && b3('wy1').why.card === undefined);
+          sq.prepare("DELETE FROM question_card WHERE key LIKE 'wy%'").run(); }
         sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
+      ok('todo api: #4431 a check may carry = # / (main-has:path=text, variable:NAME=VALUE) but stays a strict allow-list (no space, quote, backtick, $ or ;, at most 80 characters)', (await td('todo', row('t4431', { check: 'main-has:CLAUDE.md=#3295' }))).status === 200 && (await td('todo', row('t4431b', { check: 'main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already' }))).status === 200 && (await td('todo', row('t4431c', { check: 'variable:V=1' }))).status === 200 && (await Promise.all(["x y", "a;b", "`x`", "$(x)", 'a"b', 'x'.repeat(81)].map(c => td('todo', row('t4431d', { check: c }))))).every(r => r.status === 400));
+      sq.exec("DELETE FROM todos WHERE key LIKE 't4431%'");      // keep the counts of the checks below
       ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
       await td('todo', row('t2', { repo: 'igalgerman/c', project: 'learn', check: 'secret:X' })); await td('todo', row('infra:igalgerman.a:s', { slug: 1 })); await td('todo', row('infra:igalgerman.c:s', { repo: 'igalgerman/c' }));
       ok('todo api: the same slug in two repos is two rows (keys unique across repos)', sq.prepare("SELECT COUNT(*) n FROM todos WHERE key LIKE '%:s'").get().n === 2);
@@ -204,6 +223,9 @@ const path = require('path');
       ok('todo tap: a closed item is a plain error, nothing reopened', (await tap('t1')).isError && sq.prepare("SELECT status s FROM todos WHERE key='t1'").get().s === 'done');
       ok('todo api: a done row is never reopened by a push', (await (await td('todo', row('t1', { title_he: 'שוב' }))).json()).created === false && sq.prepare("SELECT status s,title_he t FROM todos WHERE key='t1'").get().s === 'done' && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
       ok('todo api: the check closes an item (done_by check), once', (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === true && (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === false && sq.prepare("SELECT done_by d FROM todos WHERE key='t2'").get().d === 'check');
+      // #3538 the automatic closes send retired / credit_review: the server rule accepts both, still refuses other words
+      for (const w of ['retired', 'credit_review']) { await td('todo', row('a' + w, {})); ok('todo api: done_by ' + w + ' closes an item', (await td('todo-done', { key: 'a' + w, status: 'done', done_by: w })).status === 200 && sq.prepare("SELECT done_by d FROM todos WHERE key=?").get('a' + w).d === w); }
+      await td('todo', row('abad', {})); ok('todo api: an unknown done_by is still refused', (await td('todo-done', { key: 'abad', status: 'done', done_by: 'robot' })).status === 400);
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
       // #3405 the console page taps a to-do through its own route (the twin of the chat card's tap_todo): answer key, not an answer, writes no question
       { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, tp = (o, k) => w('/api/console/todo-tap', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
@@ -215,6 +237,48 @@ const path = require('path');
         ok('#3405 todo-tap: a step with a check stays open and waits for it (tap_at set, missing cleared)', (await (await tp({ repo: 'igalgerman/a', key: 'tp2' })).json()).checking === true && sq.prepare("SELECT status,tap_at t,missing m FROM todos WHERE key='tp2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='tp2'").get().t > 0);
         ok('#3405 todo-tap: a closed step is a 409, nothing reopened; it never writes an answer', (await tp({ repo: 'igalgerman/a', key: 'tp1' })).status === 409 && (await tp({ repo: 'igalgerman/a', key: 'nope' })).status === 409 && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === nq0);
         sq.prepare("DELETE FROM todos WHERE key LIKE 'tp%'").run(); }
+      // #4443 "later" is kept on the server: a question, a merge card or a to-do step moved to later leaves the waiting count on every device, stays in a visible later list,
+      // one tap brings it back, and an item with a due time returns by itself then
+      { const T2 = { ...tenv, CONSOLE_ANSWER_KEY: 'ak' }, lt = (o, k) => w('/api/console/later', { method: 'POST', headers: { 'x-console-key': k === undefined ? 'ak' : k }, body: JSON.stringify(o) }, T2);
+        const R = 'igalgerman/a'; await td('todo', row('lt1')); await td('todo', row('lt2'));
+        sq.prepare("INSERT INTO questions(repo,key,project,gates,text_he,options,asked_at) VALUES(?,?,?,?,?,?,?)").run(R, 'lq1', 'infra', '[]', 'שאלה', '[]', Date.now());
+        const srt4 = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+        const listed = async () => { const q = await (await w('/api/console/questions?state=open', { headers: { 'x-console-key': 'rk' } }, T2)).json(), t = await (await w('/api/console/todos?state=open', { headers: { 'x-console-key': 'rk' } }, T2)).json(); return [...q.questions, ...t.todos]; };
+        const count = async () => { const rows = await listed(); const x = srt4(rows.map(r => ({ ...r, answered_at: null, later: r.later_until })), Date.now()); return x; };
+        const c0 = (await count()).count;
+        ok('#4443 later: no key, the read key or the push key is refused; a GET and a bad body too', (await lt({ repo: R, key: 'lt1' }, '')).status === 403 && (await lt({ repo: R, key: 'lt1' }, 'rk')).status === 403 && (await lt({ repo: R, key: 'lt1' }, 'pk')).status === 403 && (await w('/api/console/later', { headers: { 'x-console-key': 'pk' } }, T2)).status === 403 && (await lt({ repo: 'bad repo', key: 'lt1' })).status === 400 && (await lt({ repo: R, key: 'lt1', until: 'x' })).status === 400);
+        ok('#4443 later: a step and a question moved to later leave the count and are in the later list, none is done or answered', (await lt({ repo: R, key: 'lt1' })).status === 200 && (await lt({ repo: R, key: 'lq1' })).status === 200 && (await count()).count === c0 - 2 && (await count()).later.map(q => q.key).sort().join() === 'lq1,lt1' && sq.prepare("SELECT status s FROM todos WHERE key='lt1'").get().s === 'open' && sq.prepare("SELECT answered_at a FROM questions WHERE key='lq1'").get().a === null);
+        ok('#4443 later: the console list for the runner names them (later_until), so its count drops too', (await listed()).filter(r => r.later_until).map(r => r.key).sort().join() === 'lq1,lt1' && (await (await w('/api/console/later', { headers: { 'x-console-key': 'rk' } }, T2)).json()).later.map(r => r.key).sort().join() === 'lq1,lt1');
+        ok('#4443 later: one tap brings an item back', (await lt({ repo: R, key: 'lt1', back: true })).status === 200 && (await count()).count === c0 - 1 && (await count()).later.map(q => q.key).join() === 'lq1');
+        ok('#4443 later: with a due time the item returns by itself then, and not before', (await lt({ repo: R, key: 'lt2', until: Date.now() + 60000 })).status === 200 && (await count()).later.some(q => q.key === 'lt2')
+          && (sq.prepare("UPDATE con_later SET until=? WHERE key='lt2'").run(Date.now() - 1), true) && !(await count()).later.some(q => q.key === 'lt2') && (await count()).open.some(q => q.key === 'lt2'));
+        ok('#4443 later: a due time in the past is refused (it would be a tap that does nothing)', (await lt({ repo: R, key: 'lt2', until: 5 })).status === 400);
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'lt%'").run(); sq.prepare("DELETE FROM questions WHERE key='lq1'").run(); sq.prepare('DELETE FROM con_later').run(); }
+      // #4992 (#3954): a step that waits on other work (owner_todo.waits_pass pushes the whole list to /waits) is not counted in the chat card or the console's to-do list;
+      // the runner's own read (todos?state=open) still lists it, marked waiting, so the waiting pass keeps seeing it
+      { const R = 'igalgerman/a', wt = (o, k) => td('waits', o, k); await td('todo', row('wt1')); await td('todo', row('wt2'));
+        const card = async () => (await call('show_questions', {})).structuredContent, k0 = await card();
+        ok('#4992 waits: the read key, no key, a GET and a bad body are refused', (await wt({ waits: [] }, 'rk')).status === 403 && (await wt({ waits: [] }, '')).status === 403 && (await td('waits', null, 'pk', 'GET')).status === 405 && (await wt({ waits: [{ repo: 'bad repo', key: 'wt1' }] })).status === 400 && (await wt({ waits: 'x' })).status === 400);
+        ok('#4992 waits: the push key saves the list', (await wt({ waits: [{ repo: R, key: 'wt1', on: 'the move (#1)', when: 'unknown' }] })).status === 200);
+        const k1 = await card();
+        ok('#4992 waits: a waiting step leaves the chat card and its count; the other step stays', k1.count === k0.count - 1 && !k1.questions.some(q => q.key === 'wt1') && k1.questions.some(q => q.key === 'wt2'));
+        const all = (await (await td('todos?state=all', null, 'rk', 'GET')).json()).todos, open = (await (await td('todos?state=open', null, 'rk', 'GET')).json()).todos;
+        ok('#4992 waits: the to-do list marks it waiting (the console page leaves it out), the runner read still has it', all.find(t => t.key === 'wt1').waiting && !all.find(t => t.key === 'wt2').waiting && open.some(t => t.key === 'wt1' && t.waiting));
+        const page = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+        ok('#4992 waits: the console page drops the waiting steps from its to-do list', /todos\|\|\[\]\)\.filter\(t=>!t\.waiting\)/.test(page));
+        ok('#4992 waits: a new list replaces the old one (the step counts again)', (await wt({ waits: [] })).status === 200 && (await card()).count === k0.count);
+        // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
+        { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
+          const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
+          const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
+          ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
+          const ql = async lite => (await (await td('questions?state=open' + (lite ? '&lite=1' : ''), null, 'rk', 'GET')).json()).questions;
+          ok('#5017 waits: the page read marks the waiting card, the mirror read (lite) is unchanged', (await ql()).find(q => q.key === 'wq1').waiting && !(await ql(true)).find(q => q.key === 'wq1').waiting);
+          ok('#5017 waits: the console page drops the waiting cards from its list', /questions\|\|\[\]\)\.filter\(q=>!q\.waiting\)/.test(page));
+          sq.prepare("DELETE FROM questions WHERE key='wq1'").run(); }
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'wt%'").run(); sq.prepare('DELETE FROM con_waits').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
       { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), fx = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conCardFacts[\s\S]*?\n(?=\/\* ---- ONE pure)/.exec(src)[0]))).default;
         const W = { why: 'כי כן', why_you: 'כסף', keep: 'money', blocks: { n: 2, titles: ['א', 'ב'] } };
@@ -227,13 +291,18 @@ const path = require('path');
         const real = require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for #3405 and PR #7 with a very long title '+'x'*100,'VERDICT: PASS','o/r','זה שינוי במנגנון המיזוג'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }), rt = JSON.parse(real), rm = fx({ text_he: rt, merge: { pr: 3405, head: 'abc1234' } });
         ok('#3405 a real merge-card line: the title has no #n, no PR, no PASS, no kind prefix, and is cut to 90', rm.title.length <= 90 && !/#\d/.test(rm.title) && !/PASS|PR |אישור מיזוג/.test(rm.title) && /^Console: one list for/.test(rm.title), rm.title);
         ok('#3405 a real merge-card line: the review, tests and version are "what is asked" (in Hebrew, no PASS), no link, no machine marker, no options line', /(?:בדיקה עצמאית|סקירת הקוד): עבר/.test(rm.asked) && /בדיקות אוטומטיות: עברו/.test(rm.asked) && /גרסה abc1234/.test(rm.asked) && /אצלך כי: זה שינוי/.test(rm.asked) && !/PASS|https?:|merge-ok|1\)|2\)|#\d/.test(rm.asked), rm.asked);
+        { // #4034 a merge card at its longest (verdict and why both over their limits): "what is asked" shows whole sentences and the rest-is-in-the-PR sentence, never a cut word
+          const lv = 'VERDICT: PASS-NOTES First note is whole. ' + 'Second note is a long sentence that will not fit in the limit '.repeat(4), ly = 'First reason is whole. ' + 'Second reason is a long sentence that will not fit in the limit '.repeat(8);
+          const lt = JSON.parse(require('child_process').execFileSync('python3', ['-c', 'import sys,json;sys.path.insert(0,"tools/runner");import merge_ok;print(json.dumps(merge_ok.question(4034,"abc1234"+"0"*33,"t",sys.argv[1],"o/r",sys.argv[2]),ensure_ascii=False))', lv, ly], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' })), lm = fx({ text_he: lt, merge: { pr: 4034, head: 'abc1234' } });
+          ok('#4034 the longest merge card is shown whole: both first sentences, the rest-is-in-the-PR sentence twice, no cut word', /First note is whole\./.test(lm.asked) && /First reason is whole\./.test(lm.asked) && (lm.asked.match(/המשך ההערות בבקשת המיזוג/g) || []).length === 2 && !/Second/.test(lm.asked) && /בקשת המיזוג\.$/.test(lm.asked), lm.asked);
+        }
         ok('#3405 a real merge-card line is a merge approval card; a short title is not cut', rm.kind.word === 'אישור מיזוג' && fx({ text_he: 'כותרת קצרה #12' }).title === 'כותרת קצרה');
         ok('#3405 facts: the boxes are ONE list (recommendation first and green, then why, why you amber, blocks), used by the page and the chat card', JSON.stringify(a.boxes.map(b => [b.k, b.c])) === JSON.stringify([['rec', 'g'], ['why', ''], ['you', 'a'], ['blocks', '']]) && o.boxes.length === 3 && /f\.boxes/.test(c1.text) && /f\.boxes/.test(await (await w('/console')).text()));
         const pageHtml = await (await w('/console')).text(), icons = [...pageHtml.matchAll(/<symbol id="i-(\w+)"/g)].map(x => x[1]);
         ok('#3405 facts: every kind icon is in the page\'s ONE icon set (no new icon)', [a, mg, st, o].every(f => icons.includes(f.kind.ic)), icons.join());
         ok('#3405 the chat card draws the same kind, boxes and a "עשיתי, לבדוק" step button, and no bare issue number in its head', /facts\(q\)/.test(c1.text) && /עשיתי, לבדוק/.test(c1.text) && !/'#'\+q\.issue/.test(c1.text)); }
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
-      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra');
+      ok('todo migration 0004: runs twice and creates todos (#3419: it no longer updates old rows)', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1);
       // #2721 the todos polls (ORDER BY created_at DESC LIMIT) must use an index: no full scan, no temp sort (each poll read ~136 rows before)
       { const plan = (q) => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
         const cols = 'key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
@@ -458,44 +527,51 @@ const path = require('path');
       // ----- #2760 the Factory journal view (project 'journal'): own validator, own (larger) size limit, never listed with the status cards -----
       const JV = () => ({ v: 1, at: 1800000000, store: { state: 'ok', newest_age_s: 12, n: 1 }, workers: { state: 'unknown', age_s: null, n: 0 },
         lanes: { requested: { v: null, state: 'unknown', age_s: null }, cap: { v: 2, state: 'ok', age_s: 5 }, actual: { v: 1, state: 'stale', age_s: 400 } }, incidents_open: 1,
-        events: [{ t: 1799999990, s: 'sos', v: 'error', e: 'incident_open', c: 'inc-sos-1', k: 12, w: 'cloud-12', d: 'kind=sos' }],
         items: { at: 1799999950, list: [{ n: 12, k: 'issue', t: 'Make mission X easier', st: 'open', lb: ['pack', 'P1'], u: 1799999000, r: 1799999950, f: 'ok' }, { n: 20, k: 'pr', t: 'Fixes #12', st: 'merged', lb: [], u: 1799980000, r: 1799990000, f: 'stale' }, { n: 99, f: 'missing' }] },
         forecast: { state: 'ok', source: 'eta_plan', updated_at: 1799999900, more: 0, windows: [{ what: 'retro', state: 'ok', at: 1800003600 }, { what: 'mode', state: 'ok', name: 'fast', until: 1800007200 }],
           items: [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [4], eta: { lo: 1800001000, hi: 1800002000 }, in24: true }, { n: 6, t: 'y', p: 'P2', st: 'blocked', blockers: [], eta: null, in24: false, why: 'blocked' }] } });
       const jp = (st, k = 'pk') => api({ project: 'journal', repo: 'o/r', state: st }, k);
-      ok('journal api: the push key stores it, the read key reads it by project, and it is one row', (await jp(JV())).status === 200 && (await (await api(null, 'rk', 'GET', '?project=journal')).json()).states[0].state.events[0].e === 'incident_open' && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='journal'").get().n === 1);
-      ok('journal api: the read key cannot push; unknown fields (a prompt, a token) are dropped, not stored', (await jp(JV(), 'rk')).status === 403 && (await jp({ ...JV(), prompt: 'secret text', events: [{ ...JV().events[0] }] })).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('secret text'));
+      ok('journal api: the push key stores it, the read key reads it by project, and it is one row', (await jp(JV())).status === 200 && (await (await api(null, 'rk', 'GET', '?project=journal')).json()).states[0].state.incidents_open === 1 && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='journal'").get().n === 1);
+      ok('journal api: the read key cannot push; unknown fields (a prompt, a token) are dropped, not stored', (await jp(JV(), 'rk')).status === 403 && (await jp({ ...JV(), prompt: 'secret text', events: [{ t: 1799999990, s: 'sos', v: 'error', e: 'incident_open', c: 'inc-sos-1' }] })).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('secret text') && !JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).events, 'journal api #4264: an older PC that still sends events: they are dropped, never stored');
       const jb = async f => { const x = JV(); f(x); return (await jp(x)).status; };
-      ok('journal api: bad shapes are refused', (await jb(x => { x.v = 2; })) === 400 && (await jb(x => { x.events[0].v = 'loud'; })) === 400 && (await jb(x => { x.events[0].c = ''; })) === 400 && (await jb(x => { x.store.state = 'fine'; })) === 400
-        && (await jb(x => { x.lanes.cap.v = -1; })) === 400 && (await jb(x => { x.forecast.items[0].eta = { lo: 'a', hi: 2 }; })) === 400 && (await jb(x => { x.forecast.windows[0].what = 'deploy'; })) === 400 && (await jb(x => { x.events[0].d = 'x'.repeat(101); })) === 400
-        && (await jb(x => { x.events = new Array(201).fill(x.events[0]); })) === 400 && (await jb(x => { x.forecast.items = new Array(13).fill(x.forecast.items[0]); })) === 400 && (await jb(x => { delete x.forecast; })) === 400);
-      ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
+      ok('journal api: bad shapes are refused', (await jb(x => { x.v = 2; })) === 400 && (await jb(x => { x.store.state = 'fine'; })) === 400
+        && (await jb(x => { x.lanes.cap.v = -1; })) === 400 && (await jb(x => { x.forecast.items[0].eta = { lo: 'a', hi: 2 }; })) === 400 && (await jb(x => { x.forecast.windows[0].what = 'deploy'; })) === 400
+        && (await jb(x => { x.forecast.items = new Array(13).fill(x.forecast.items[0]); })) === 400 && (await jb(x => { delete x.forecast; })) === 400);
+      ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
-      ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
+      ok('journal api #4264: store.routine_from is not stored any more (the events are in the diary)', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === undefined);
       ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
         && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
         && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
+      ok('journal api #3738: nd (the reason of every quarter of the 7 days, one character each, 672 at most) and pj (the buckets of a project) are stored; a bad code, a longer string, the old list shape, a bucket out of range or too many are refused', (await jb(x => { x.nd = { from: 1799900000, q: '-0122--1' }; x.pj = { game: { day: [null, 10203, 0], week: [5] }, infra: { day: [10100] } }; })) === 200
+        && (await jb(x => { x.nd = { from: 1, q: '-3' }; })) === 400 && (await jb(x => { x.nd = { from: 1.5, q: '-' }; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(673) }; })) === 400 && (await jb(x => { x.nd = [[1, 5, 1]]; })) === 400 && (await jb(x => { x.nd = { from: 1, q: '-'.repeat(672) }; })) === 200
+        && (await jb(x => { x.pj = { game: { day: [20000] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: [1.5] } }; })) === 400 && (await jb(x => { x.pj = { game: { day: new Array(97).fill(1) } }; })) === 400
+        && (await jb(x => { x.pj = { a: {}, b: {}, c: {}, d: {}, e: {}, f: {}, g: {} }; })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
         ok('journal api #3402: bad buckets are refused (97 day buckets, a short bucket, a negative count, a flag of 2)', (await jb(x => { x.day = new Array(97).fill(day[0]); })) === 400 && (await jb(x => { x.day = [[1, 2, 3]]; })) === 400
           && (await jb(x => { x.day = [[-1, 0, 0, 0, 0, 0, 0]]; })) === 400 && (await jb(x => { x.week = [[0, 0, 0, 0, 0, 2, 0]]; })) === 400);
         ok('journal api #3402: a push with no buckets (an older sender) is still accepted', (await jb(x => {})) === 200); }
-      ok('journal api #3734: the project of an event (p) and of a forecast row (j) is stored and read back; a project that is not text, or is over 60 characters, is refused (400)',
-        (await jb(x => { x.events[0].p = 'proj-a'; x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, why: 'x', j: 'proj-b' }]; })) === 200
-        && (j => j.events[0].p === 'proj-a' && j.forecast.items[0].j === 'proj-b')(JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json))
-        && (await jb(x => { x.events[0].p = 7; })) === 400 && (await jb(x => { x.events[0].p = 'p'.repeat(61); })) === 400);
-      const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
-      ok('journal api: 80 long events (over 10 KB) fit its own 26 KB limit (#3734: the project is on every event), 27 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(27000) })).status === 413);
-      ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
-        (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
+      ok('journal api #3734: the project of a forecast row (j) is stored and read back; a project that is not text, or is over 60 characters, is refused (400)',
+        (await jb(x => { x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, why: 'x', j: 'proj-b' }]; })) === 200
+        && (j => j.forecast.items[0].j === 'proj-b')(JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json))
+        && (await jb(x => { x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, j: 7 }]; })) === 400 && (await jb(x => { x.forecast.items = [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [], eta: null, in24: false, j: 'p'.repeat(61) }]; })) === 400);
+      ok('journal api #4264: 19 KB of unknown junk fits and is dropped (the 20 KB limit is on the stored, cleaned row)', (await jp({ ...JV(), junk: 'x'.repeat(19000) })).status === 200);
+      { // #4264 fix round: the size is checked on the row AFTER the clean, so an old PC that still pushes the old shape (its 48 h events inside, up to 26000 B) is accepted and its events dropped; over 26624 B is refused
+        const oe = { t: 1799999990, s: 'runner', v: 'info', e: 'work_started', c: 'c-old', k: 7, d: 'x'.repeat(150) }, old = { ...JV(), events: [] };
+        while (Buffer.byteLength(JSON.stringify({ ...old, events: [...old.events, oe] })) <= 26000) old.events.push({ ...oe, c: 'c-old-' + old.events.length });
+        const n = Buffer.byteLength(JSON.stringify(old));
+        ok('journal api #4264: an old-shape row of up to 26000 B (events inside) is accepted (200) and stored without its events', n > 25000 && n <= 26000 && (await jp(old)).status === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).events === undefined, String(n));
+        ok('journal api #4264: a push over 26624 B is still refused with 413', (await jp({ ...JV(), junk: 'x'.repeat(27000) })).status === 413); }
+      ok('journal api: a forecast window until must be a whole number; a float is refused (the sender writes whole seconds)', (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
         const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
-        ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
+        ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', !('events' in AX) && JSON.stringify(AX).includes('\u{1F512}') && (await jp(AX)).status === 200); }
       { // #2910 (third cause) float timestamps like the real journal's: store.routine_from must reach the validator as a whole number
         const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
         const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
-        ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, FL.events.some(e => e.e === 'float_ts') && Number.isInteger(FL.store.routine_from) && rf.status === 200); }
+        ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, !('events' in FL) && Number.isInteger(FL.store.n) && rf.status === 200); }
       { // #3564 a PC that slept 25 times in a week: journal_view sends only the newest 20 gaps, so the push is accepted (no HTTP 400) and the console never goes stale
         const PO = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'pcoff'], { encoding: 'utf8' }));
         const rp = await jp(PO); const rpt = rp.status === 200 ? '' : await rp.text();
@@ -503,9 +579,9 @@ const path = require('path');
       { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
         const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
         const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();
-        ok('journal api: a payload with numeric ids, a huge task number and a 2-unit incident is accepted (no HTTP 400): ' + rt, OD.events.some(e => e.e === 'odd_numbers') && ro.status === 200);
-        const bad = JV(); bad.events[0].c = ''; const rb = await jp(bad); const tb = await rb.text(); bad.events[0].d = 'SECRET-PAYLOAD';
-        ok('journal api: a refusal says which rule (event.c) and nothing of the payload', rb.status === 400 && tb.includes('event.c') && !tb.includes('SECRET'));
+        ok('journal api: a payload with numeric ids, a huge task number and a 2-unit incident is accepted (no HTTP 400): ' + rt, !('events' in OD) && ro.status === 200);
+        const bad = JV(); bad.forecast.source = 'x'.repeat(121); bad.forecast.items[0].t = 'SECRET-PAYLOAD'; const rb = await jp(bad); const tb = await rb.text();
+        ok('journal api: a refusal says which rule (forecast.head) and nothing of the payload', rb.status === 400 && tb.includes('forecast.head') && !tb.includes('SECRET'));
         const b2 = await (await jp({ ...JV(), v: 2 })).text(); ok('journal api: a refusal at the top says top', b2.includes('top')); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
@@ -541,17 +617,17 @@ const path = require('path');
         ok('journal api #2761: read returns the timestamped forecast of the 2760 view (order, blockers, source, unknown ETA as unknown)', rd.forecast.updated_at === 1799999900 && rd.forecast.source === 'eta_plan' && rd.forecast.items.map(i => i.n).join() === '5,6' && rd.forecast.items[0].blockers[0] === 4 && rd.forecast.items[1].eta === null && rd.forecast.items[1].why === 'blocked' && rd.forecast.windows.length === 2);
         // #2782 cached item info: the read answers from the pushed row (no GitHub request per item); stale and missing are marked, with the refresh time
         ok('journal api #2782: read returns the cached title, state, labels, updated and refresh time per item, and marks stale and missing ones', rd.items.at === 1799999950 && rd.items.list.length === 3 && rd.items.list[0].t === 'Make mission X easier' && rd.items.list[0].st === 'open' && rd.items.list[0].lb.join() === 'pack,P1' && rd.items.list[0].u === 1799999000 && rd.items.list[0].r === 1799999950 && rd.items.list[0].f === 'ok' && rd.items.list[1].f === 'stale' && rd.items.list[1].r === 1799990000 && rd.items.list[2].f === 'missing' && rd.items.list[2].t === undefined);
-        ok('journal api #2761: read returns the actual worker count (with its state) and one historical incident', rd.workers.n === 0 && rd.workers.state === 'unknown' && rd.lanes.actual.v === 1 && rd.lanes.actual.state === 'stale' && rd.incident.cid === 'inc-sos-1' && rd.incident.resolved === 1799999000 && rd.incident.resolution === 'owner answered' && Array.isArray(rd.events) && rd.events[0].e === 'incident_open');
+        ok('journal api #2761: read returns the actual worker count (with its state) and one historical incident', rd.workers.n === 0 && rd.workers.state === 'unknown' && rd.lanes.actual.v === 1 && rd.lanes.actual.state === 'stale' && rd.incident.cid === 'inc-sos-1' && rd.incident.resolved === 1799999000 && rd.incident.resolution === 'owner answered' && !('events' in rd));
         sq.exec("DELETE FROM console_state WHERE project='journal'");
         const empty = await (await J('jr')).json();
-        ok('journal api #2761: no journal row yet = unknown, never 0 or an empty "all quiet"', empty.state === 'unknown' && empty.forecast == null && empty.workers == null && empty.events.length === 0 && empty.added.length === 0);
+        ok('journal api #2761: no journal row yet = unknown, never 0 or an empty "all quiet"', empty.state === 'unknown' && empty.forecast == null && empty.workers == null && empty.added.length === 0);
         await jp(jrow);
         // add: server sets source and time
         const t0 = Date.now(); const r1 = await add({ text: 'the stall at 14:00 was the cloud queue', kind: 'note', task: 2761 }); const b1 = await r1.json();
         ok('journal api #2761: add stores one entry; source and time are set by the server (the sender cannot set them)', r1.status === 200 && b1.ok === true && b1.source === 'dot-api' && b1.at >= t0 && b1.at <= Date.now() && rows().length === 1 && rows()[0].source === 'dot-api' && rows()[0].at === b1.at && rows()[0].task === 2761);
         ok('journal api #2761: a sender who names source, at, id, by or any unknown field is refused (400) and nothing is stored', (await add({ text: 'x ok', kind: 'note', source: 'runner' })).status === 400 && (await add({ text: 'x ok', kind: 'note', at: 5 })).status === 400 && (await add({ text: 'x ok', kind: 'note', id: 1 })).status === 400 && (await add({ text: 'x ok', kind: 'note', approved: true })).status === 400 && rows().length === 1);
         const rd2 = await (await J('jr')).json();
-        ok('journal api #2761: read returns the added entries marked with source and time, apart from the pushed events', rd2.added.length === 1 && rd2.added[0].source === 'dot-api' && rd2.added[0].at === b1.at && rd2.added[0].text.startsWith('the stall') && rd2.added[0].task === 2761 && rd2.events.length === 1 && rd2.events.every(e => e.s !== 'dot-api'));
+        ok('journal api #2761: read returns the added entries marked with source and time, apart from the pushed events', rd2.added.length === 1 && rd2.added[0].source === 'dot-api' && rd2.added[0].at === b1.at && rd2.added[0].text.startsWith('the stall') && rd2.added[0].task === 2761);
         // append only: edit and delete of any entry, and every other method, are refused; the database refuses too
         const before = JSON.stringify(rows());
         const meths = []; for (const m of ['PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) meths.push((await J('ja', m, m === 'HEAD' || m === 'OPTIONS' ? null : { id: b1.id, text: 'changed ok', kind: 'note' })).status);
@@ -601,10 +677,12 @@ const path = require('path');
           tiles: [{ key: 'workers', value: '2 מתוך 3', why: '2 עובדים, 3 מותרים', unknown: false, at: nowS }, { key: 'week', value: null, why: 'לא ידוע', unknown: true, at: nowS - 9000 }],
           work: { total: 5, parts: { working: { n: 2, reasons: [] }, can_start: { n: 1, reasons: [] }, waits_for_you: { n: 1, reasons: [] }, blocked: { n: 1, reasons: [{ w: 'waits for #7', n: 1 }] }, parked: { n: 1, reasons: [{ w: 'manual', n: 1 }] } } }, deploy: { at: nowS - 600, ok: true } };
         const ev = (ago, s, v, e, k) => ({ t: nowS - Math.round(ago * 3600), s, v, e, c: 'c-' + e + '-' + ago, ...(k != null ? { k } : {}), d: 'detail ' + e });
-        const FJ = { v: 1, at: nowS, store: { state: 'ok', newest_age_s: 5, n: 5, routine_from: nowS - 47 * 3600 }, workers: { state: 'ok', age_s: 20, n: 2 },
+        const FJ = { v: 1, at: nowS, store: { state: 'ok', newest_age_s: 5, n: 5 }, workers: { state: 'ok', age_s: 20, n: 2 },
           lanes: { requested: { v: 4, state: 'ok', age_s: 5 }, cap: { v: 3, state: 'ok', age_s: 5 }, actual: { v: 2, state: 'ok', age_s: 5 } }, incidents_open: 0,
-          events: [ev(47, 'runner', 'info', 'work_started', 7), ev(30, 'runner', 'warn', 'work_failed', 8), ev(2, 'sos', 'error', 'incident_open', 7), ev(1, 'runner', 'info', 'work_finished', 7), ev(0.5, 'watchdog', 'info', 'tick', null)],
           forecast: { state: 'unknown', source: 'x', updated_at: null, items: [], windows: [], more: 0 } };
+        // #4264 the 48 h events are in the diary table (the snapshot has none): the same five events, plus one older than 48 h that must not show
+        const dEv = [ev(47, 'runner', 'info', 'work_started', 7), ev(30, 'runner', 'warn', 'work_failed', 8), ev(2, 'sos', 'error', 'incident_open', 7), ev(1, 'runner', 'info', 'work_finished', 7), ev(0.5, 'watchdog', 'info', 'tick', null), ev(60, 'runner', 'info', 'too_old', 7)];
+        dEv.forEach((e, i) => sq.prepare('INSERT INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('fe' + i, e.t, e.s, 'infra', 'work', e.e, e.v, null, e.k == null ? null : e.k, e.c, 'x', e.d, 'i-work'));
         const post = async (p, o) => (await w('/api/console/state', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify({ project: p, repo: 'o/r', state: o }) }, fenv)).status;
         const badNow = { ...FNOW, running: [{ ...FNOW.running[0], lane: 'x'.repeat(50) }] };
         ok('factory api #3445: the now row accepts lane and pr of each worker and allowed in counts; a bad lane is refused', (await post('now', badNow)) === 400 && (await post('now', FNOW)) === 200 && (await post('journal', FJ)) === 200 && (await post('health', { word: 'תקין', counts: '9 מתוך 9', overall: 'g', yellow: 0, fixes_24h: 1, reds: [] })) === 200);
@@ -618,13 +696,29 @@ const path = require('path');
         ok('factory api #3445: the queue is split into startable, blocked (with its blocker), waits for you and manual (parked)', f1.queue.startable.map(x => x.n).join() === '10' && f1.queue.blocked.map(x => x.n + ':' + x.w).join() === '9:waits for #7' && f1.queue.waits_for_you.map(x => x.n).join() === '11' && f1.queue.manual.map(x => x.n).join() === '12' && f1.queue.parts.parked.reasons[0].w === 'manual' && f1.queue.total === 5);
         ok('factory api #3445: the review route: each worker issue with its step and PR', f1.review_route.map(x => x.n + ':' + x.step + ':' + x.pr).join() === '7:רץ:70,8:בבדיקה:null');
         ok('factory api #3445: the tiles and health are there (an unknown tile stays unknown)', f1.tiles.find(x => x.key === 'week').value === null && f1.tiles.find(x => x.key === 'week').unknown === true && f1.health.overall === 'g' && f1.health.counts === '9 מתוך 9' && f1.deploy.ok === true);
-        ok('factory api #3445: events of the last 48 h, newest first, and the answer says from when (store.routine_from)', f1.events.items.length === 5 && f1.events.items[0].t >= f1.events.items[4].t && f1.events.hours === 48 && f1.events.routine_from === FJ.store.routine_from);
+        ok('factory api #3445: events of the last 48 h, newest first, and the answer says from when (routine_from stays null while the table holds fewer than the 200 it returns at most, #4264: from the events table)', f1.events.items.length === 5 && f1.events.items[0].t >= f1.events.items[4].t && f1.events.hours === 48 && f1.events.routine_from === null && f1.events.items.every(e => e.e !== 'too_old') && f1.events.items.find(e => e.e === 'work_failed').k === 8 && f1.events.items.find(e => e.e === 'work_failed').p === 'infra' && f1.events.items.find(e => e.e === 'work_failed').d === 'detail work_failed' && f1.events.items.find(e => e.e === 'tick').k === undefined);
+        { // #4264 fix round: past the newest 200 rows, the factory read still has every warn+ row AND every incident_* row (an incident_resolved row is info level) of the 48 h; routine_from / problems_from are set only when a read really hit its cap
+          const ins = (id, ago, ev, sev, kind) => sq.prepare('INSERT INTO events(id,ts,source,project,kind,event,severity,worker,issue,cid,text,detail,icon) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, nowS - Math.round(ago * 3600), 'runner', 'infra', kind, ev, sev, null, 7, 'c-' + id, 'x', null, 'i-work');
+          const del = w => { const tg = sq.prepare("SELECT sql FROM sqlite_master WHERE name='events_keep_14d'").get().sql; sq.exec('DROP TRIGGER events_keep_14d'); sq.exec('DELETE FROM events WHERE ' + w); sq.exec(tg); };      // the test's own rows go again (the table's 14-day guard is put back at once)
+          const clr = () => del("id LIKE 'xr%' OR id LIKE 'xi%' OR id LIKE 'xw%'");
+          ins('xi1', 40, 'incident_open', 'error', 'prob'); ins('xi2', 39, 'incident_resolved', 'info', 'prob'); ins('xi3', 39.5, 'incident_owner', 'info', 'prob');
+          for (let i = 0; i < 195; i++) ins('xr' + String(i).padStart(3, '0'), 0.1 + i / 1000, 'tick', 'info', 'work');      // with the 5 rows of the fixture inside 48 h: exactly 200, plus the 3 old incident rows
+          const g0 = (await (await F('fk')).json()).events;
+          ok('factory api #4264: an old incident (open error, owner and resolved info rows) beyond the newest 200 is still listed', ['incident_open', 'incident_resolved', 'incident_owner'].every(e => g0.items.some(x => x.e === e && x.t < nowS - 38 * 3600)) && Number.isInteger(g0.routine_from) && g0.problems_from === null, JSON.stringify([g0.routine_from, g0.problems_from, g0.items.length]));
+          del("id LIKE 'xi%'"); const g1 = (await (await F('fk')).json()).events;
+          ok('factory api #4264: exactly 200 rows in the 48 h is no cut: routine_from stays null', g1.items.length === 200 && g1.routine_from === null && g1.problems_from === null, String(g1.items.length));
+          for (let i = 0; i < 125; i++) ins('xw' + String(i).padStart(3, '0'), 20 + i / 100, 'work_failed', 'warn', 'prob');
+          const g2 = (await (await F('fk')).json()).events;
+          ok('factory api #4264: more than 120 warn+ rows: problems_from says from when they start, and at most 320 rows come back', Number.isInteger(g2.problems_from) && Number.isInteger(g2.routine_from) && g2.items.length > 300 && g2.items.length <= 320, JSON.stringify([g2.items.length, g2.problems_from]));
+          clr(); }
         const fe = async q => (await (await F('fk', q)).json());
         ok('factory api #3445: events filter by source, by severity, by issue and by hours', (await fe('?source=runner')).events.items.length === 3 && (await fe('?severity=warn')).events.items.map(x => x.e).join() === 'work_failed' && (await fe('?issue=7')).events.items.length === 3 && (await fe('?hours=3')).events.items.length === 3 && (await fe('?source=runner&severity=info&issue=7&hours=24')).events.items.map(x => x.e).join() === 'work_finished');
         ok('factory api #3445: a bad filter is refused (400): unknown severity, hours 0 or over 48, a source with odd characters, a non-number issue', (await F('fk', '?severity=loud')).status === 400 && (await F('fk', '?hours=0')).status === 400 && (await F('fk', '?hours=49')).status === 400 && (await F('fk', '?source=a%20b')).status === 400 && (await F('fk', '?issue=x')).status === 400);
         const qm = k => f1.questions.find(q => q.key === k);
         ok('factory api #3445: owner questions as metadata: key, issue, gates, pending or answered, the exact PR and head of a merge card, an owner-only card link', f1.questions.length === 3 && qm('merge-ok-70').state === 'pending' && qm('merge-ok-70').merge.pr === 70 && qm('merge-ok-70').merge.head === 'a'.repeat(40) && qm('merge-ok-70').merge.state === 'asked'
           && qm('q-old').state === 'answered' && qm('q-old').via === 'console' && qm('q-closed').state === 'closed' && qm('merge-ok-70').card === 'https://oren.test/console#merge-ok-70' && qm('merge-ok-70').issue === 7 && qm('merge-ok-70').gates[0] === '7');
+        { sq.exec("INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES('o/r','t1','#7','x')"); const fw = (await (await F('fk')).json()).todos; sq.exec('DELETE FROM con_waits');
+          ok('factory api #5017: a to-do step that waits on other work carries the waiting mark (the other one none)', fw.find(t => t.key === 't1').waiting && fw.find(t => t.key === 't1').waiting.on === '#7' && !fw.find(t => t.key === 't2').waiting, JSON.stringify(fw)); }
         ok('factory api #3445: to-do status: open and done, with kind, issue and times', f1.todos.length === 2 && f1.todos.find(t => t.key === 't1').status === 'open' && f1.todos.find(t => t.key === 't1').issue === 3445 && f1.todos.find(t => t.key === 't2').status === 'done' && f1.todos.find(t => t.key === 't1').title_he === 'todo title');
         ok('factory api #3445: no personal or game data: no question text, answer, options, merge detail, to-do steps, no saves or play log, no key', !/SECRETQ|SECRETA|SECRETDETAIL|SECRETSTEP|KIDGAME|KIDPLAY|the kid answered/.test(t1) && !/"(text_he_q|answer|options|recommended|steps_he|detail|data|ev|fam)"\s*:/.test(t1) && !/"(fk|pk|ak|rk)"/.test(t1));
         // read only: no write method, no write on any other door, nothing changes
@@ -652,20 +746,22 @@ const path = require('path');
           ok('factory api #3445: the questions query does not read the answer or the question text', !/\banswer\b|text_he|options/.test(qSql.replace(/answered_at/g, '')) && /answered_at/.test(qSql));
           // the cache: the same read again inside the window = no D1 prepare at all; another query string is its own entry; a revoked key is refused before the cache is looked at
           const cenv60 = { ...cenvF, FACTORY_CACHE_S: undefined };
-          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const b1 = await r1.text();
-          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = await r2.text();
+          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const nofrom = t => t.replace(/"from":\d+/g, ''); /* events.from moves with the clock: a slow runner can cross a second between the two reads */ const b1 = nofrom(await r1.text());
+          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = nofrom(await r2.text());
           ok('factory api #3445: two quick reads cost ONE full D1 read: the second runs no query and gives the same answer', n1 >= 4 && sqls.length === n1 && b1 === b2 && r2.status === 200 && r2.headers.get('x-factory-cache') === 'hit' && r1.headers.get('x-factory-cache') !== 'hit', n1 + ' ' + sqls.length);
           const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
           ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
           ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
-          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
-          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          const withNow = async (ms, fn) => { const realNow = Date.now; Date.now = () => realNow() + ms; try { return await fn(); } finally { Date.now = realNow; } };   // #4935 run fn with the clock moved ms ahead
+          const waited = Date.now(); await withNow(61000, () => F('fk', '?hours=24', 'GET', cenv60));
           ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
           // the same through the platform Cache API when there is one (Cloudflare caches.default)
           const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
           globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
-          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
-            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length;
+              /* #4923 the flaky cause: the two reads crossed a second on a loaded runner and events.from moved with the clock; the second read is now always 1 s later (inside the 60 s window) */
+              const c2 = await withNow(1000, () => F('fk', '?source=cacheapi', 'GET', cenv60));
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && nofrom(await c1.text()) === nofrom(await c2.text())); }
           finally { globalThis.caches = keepCaches; } }
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
@@ -844,6 +940,38 @@ const path = require('path');
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;
     ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
+    // #3419 the mirror reads lite (no merge cards, no why texts) and only answers newer than its last good pull; the three lists use indexes
+    { const fsx = require('fs'), plan = q => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+      await c('/question', 'push-k', { ...Q, key: 'lite1', merge: { pr: 7, head: 'a'.repeat(40) }, why: { why: 'סיבה' } });
+      const full = (await (await c('/questions?state=open', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      const lite = (await (await c('/questions?state=open&lite=1', 'read-k')).json()).questions.find(x => x.key === 'lite1');
+      ok('#3419 lite list: same rows, no merge card and no why text (the mirror does not use them); the full list still has them', full && full.merge && lite && !lite.merge && !lite.why && lite.text_he === full.text_he);
+      const reads = []; const prep = sq.prepare.bind(sq); sq.prepare = q => { reads.push(q); return prep(q); };
+      await c('/questions?state=answered&lite=1&since=0', 'read-k'); sq.prepare = prep;
+      ok('#3419 lite list: the server never reads merge_cards or question_why', reads.length > 0 && !reads.some(q => /merge_card|question_why/.test(q)), reads.join(' ; '));
+      // #4671 the why/card side tables are read for the SHOWN cards only (the old read took the newest 800 rows of each table on every poll = ~1600 D1 rows per list)
+      { for (let i = 0; i < 300; i++) { sq.prepare("INSERT OR REPLACE INTO question_why(repo,key,why) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, 'x'); sq.prepare("INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)").run('igalgerman/old', 'oldw' + i, '{"title":"t"}'); }
+        let rr = 0; const prep2 = sq.prepare.bind(sq); sq.prepare = q => { const st2 = prep2(q); if (!/question_why|question_card/.test(q)) return st2; return { all: (...a) => { const r = st2.all(...a); rr += r.length; return r; }, get: (...a) => st2.get(...a), run: (...a) => st2.run(...a) }; };
+        const sub = (await (await c('/questions?state=open', 'read-k')).json()).questions; sq.prepare = prep2;
+        ok('#4671 questions list: the why read returns only the shown cards\' rows (' + rr + ' rows for ' + sub.length + ' cards)', sub.some(x => x.key === 'lite1' && x.why && x.why.why === 'סיבה') && rr <= sub.length * 2 + 2, String(rr)); }
+      const n0 = (await (await c('/questions?state=answered&lite=1&since=0', 'read-k')).json()).questions.length, n1 = (await (await c('/questions?state=answered&lite=1&since=' + (Date.now() + 1e6), 'read-k')).json()).questions.length;
+      ok('#3419 since: answers older than the cut are not returned (' + n0 + ' then ' + n1 + ')', n0 >= 1 && n1 === 0);
+      { const seen = []; const prep3 = sq.prepare.bind(sq); sq.prepare = q => { if (/FROM questions/.test(q)) seen.push(q); return prep3(q); };
+        await c('/questions?state=answered&lite=1&since=' + (Date.now() - 6e4), 'read-k'); sq.prepare = prep3;
+        const q = seen.find(x => /answered_at>\?/.test(x)) || '', pl = q ? plan(q.replace('answered_at>?', 'answered_at>1')) : '';
+        ok('#4886 the answered poll with since reads only the newer answers (a search on the answered_at index, not a walk of every question: ' + pl + ')', /SEARCH questions USING (COVERING )?INDEX idx_questions_answered/.test(pl), q); }
+      ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
+      const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
+      ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));
+      ok('#3419 questions answered list uses an index (' + pAns + ')', /USING (COVERING )?INDEX/.test(pAns));
+      ok('#3419 questions asked_at list uses an index, no temp sort (' + pAll + ')', /USING (COVERING )?INDEX/.test(pAll) && !/TEMP B-TREE/.test(pAll));
+      const mg = fsx.readFileSync(path.join(L.CON, 'migrations', '0015_questions_index.sql'), 'utf8'), m15 = new DatabaseSync(':memory:');
+      m15.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m15.exec(mg); m15.exec(mg);
+      ok('#3419 migration 0015: runs twice and creates the questions indexes, the same statements as CON_SQL', m15.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='questions' AND name LIKE 'idx_questions%'").get().n >= 2 && (mg.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st.replace(/^--.*\n/, ''))));
+      const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
+      ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
+    { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+      ok('#3419 the page refreshes every 5 minutes (not 30 s), and reloads on focus and after a tap', /\},300000\);/.test(pg) && !/\},30000\);/.test(pg) && /addEventListener\('focus'/.test(pg) && /addEventListener\('click'/.test(pg)); }
     ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
     // #1619 a question closed locally leaves the waiting list; it is not an owner answer and never shows as answered
@@ -887,7 +1015,11 @@ const path = require('path');
       ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
       ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
       const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
-      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0); } }
+      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0);
+      { const sw = await m.default.fetch(new Request('https://oren.test/sw.js'), cenv), t = await sw.text();   // #3965 the page registers /sw.js: this site must serve it (it answered 404, so 'לא הצלחתי להפעיל התראות')
+        ok('#3965 /sw.js is served by the console site: javascript, shows one notification on a push, a tap opens /console', sw.status === 200 && /javascript/.test(sw.headers.get('content-type')) && /addEventListener\('push'/.test(t) && /showNotification/.test(t) && /notificationclick/.test(t) && /\/console/.test(t) && sw.headers.get('cache-control') === 'no-cache');
+        const pg2 = await (await m.default.fetch(new Request('https://oren.test/console'), cenv)).text();
+        ok('#3965 the notifications error says which step failed (permission, service worker, subscribe, send to the site)', ['permission', 'worker', 'subscribe', 'server'].every(s => pg2.includes("step='" + s + "'") && pg2.includes(s + ":'")) && pg2.includes('pushFail(step,e)') && !/>לא הצלחתי להפעיל התראות</.test(pg2)); } } }
   // #879 Web Push for new owner questions: subscription stored, one push per new question (no payload, VAPID), none for notices / updates / answered ones, dead endpoints dropped
   { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
@@ -937,7 +1069,10 @@ const path = require('path');
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); const kenv = { ...penv, CONSOLE_SUBSCRIBE_KEY: 'sub-k' };
       await own(SUB(500)); for (let i = 0; i < 30; i++) await c('/push-subscribe', 'sub-k', SUB(600 + i), null, kenv);
       sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p7' });
-      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', sent.length === 20 && sent.some(x => x.u.endsWith('/send/500')) && sent[0].u.endsWith('/send/500'));
+      // #2293 flaky (Q6): count only the push-service calls and let a late send settle (a stray fetch of another task, or a send still in flight on a loaded runner, made the count differ)
+      for (let w = 0; w < 50 && sent.filter(x => x.u.startsWith('https://push.example.test/')).length < 20; w++) await new Promise(r => setTimeout(r, 40));
+      const ps = sent.filter(x => x.u.startsWith('https://push.example.test/'));
+      ok('push #3424: with 30 junk subscriptions the owner still gets the push, and at most 20 are sent', ps.length === 20 && ps.some(x => x.u.endsWith('/send/500')), 'sent=' + ps.length + ' of ' + sent.length);   // #2160 not sent[0]: the sends run in parallel after an async signature, so their order is not fixed (it made this test flaky)
       sq.exec('DELETE FROM push_subs; DELETE FROM push_subs_key'); }
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);

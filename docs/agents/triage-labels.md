@@ -24,6 +24,17 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 | `pack` | Only inside one pack file + its own test. Many can run in parallel. |
 | `review` | Read-only check (content, clutter, screenshots). Produces a report, no code. |
 
+## Area labels (project and sub-project tags, #3957)
+
+Every issue gets exactly one project label `area:<key>` and, when that project has sub-projects, exactly one sub-project label `sub:<slug>` of that project.
+
+- **Lists:** `[mission.areas]` (projects) and `[mission.subs.<key>]` (sub-projects, approved by the owner on 13 Dec) in `tools/runner/config.toml`; the meaning of each is its GitHub label description. Projects: `area:console`, `area:panel` (herdr panel, no sub-projects), `area:3-repos`, `area:factory` (runner, merge, lanes), `area:dot` (Dot and Slack), `area:credit` (usage and credit), `area:game`.
+- **Who sets them:** the inbox at intake; `tools/file.py` (`--area`, `--sub`) and every automatic filer by themselves (paths and title; `mission.sub_for`: the earliest matching `words` in the title, else the table's `default`). Fix a wrong one by swapping the label.
+- **New ones (owner rule, 13 Dec):** on every new task the inbox checks whether a new project or sub-project is needed. If so it proposes it to the owner (an owner question) and uses the closest existing one meanwhile; it never creates one on its own. After his OK: add it to the config AND create the GitHub label in the same change (`gh issue create` refuses a missing label).
+- **Mechanical labels (#4834):** `tools/file.py issue` runs `tools/runner/triage_auto.py` (area/sub, and model:/effort: for the clear rows of `models.md`); the inbox checks judgment cases only (game files, no files, 4+ files: `triage_auto.py --last 20 --dry-run` lists them as "left for the inbox").
+- **Panel:** one row per project at the end; it opens to its sub-project rows. Open issues with no project or sub-project show in their own row.
+- **Hebrew title:** the inbox gives every issue it writes or triages one body line of its own, `שם בעברית: <short Hebrew title in plain words>`; the panel reads exactly that line. Never the kid's name. Automatic filers do not write it.
+
 ## Routing labels (runner)
 
 | Label | Who acts | Set when |

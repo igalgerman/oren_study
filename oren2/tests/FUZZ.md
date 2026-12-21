@@ -11,9 +11,12 @@ No network leaves the run (every outside request is blocked); the play log is ne
 - Manual run, other seed and time: GitHub Actions, workflow **fuzz**, "Run workflow": seed, minutes, desktop or phone.
 
 ## Replay a failure
-The failure prints the line to copy, for example `FUZZ FAIL seed=42 step 63: uncaught error: ...` and then:
+The failure prints `FUZZ FAIL seed=42 step 63: ...` and then the full replay line (seed, the failing step, `--seconds`, variant, `--stuck`, `--url` if used):
 
-    node oren2/tests/fuzz.js --seed 42 --steps 63 --variant phone
+    python3 oren2/build_talents.py                      # build first
+    node -e "require('./oren2/tests/lib.js')"           # writes tests/.tmp/t.html (the page the runner opens)
+    node oren2/tests/fuzz.js --seed 42 --steps 63 --seconds 100000 --variant phone --stuck 20
 
-(only in CI or a cloud session, never on the owner's PC: rule #284). `FUZZ_VERBOSE=1` prints every action. Other options: `--seconds N` (cap), `--stuck N`
-(seconds of a still screen that count as stuck), `--url file://...` (another build).
+(only in CI or a cloud session, never on the owner's PC: rule #284). `FUZZ_VERBOSE=1` prints every action. Failure texts keep ASCII only (other characters print as `?`).
+`--seconds N` is the time cap, `--stuck N` the seconds of a still screen that count as stuck, `--url file://...` another build.
+The phone variant uses real touch input (taps and swipes); a stuck-screen failure depends on the clock, so replay it on a quiet machine.

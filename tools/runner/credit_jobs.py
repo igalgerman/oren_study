@@ -16,6 +16,7 @@ order). A job's targets rotate until the whole area has been covered; a job that
 Spend: one ledger row per run in credit_review_ledger.jsonl (`job` field, issue 0), the file the pace reads, so the jobs lower the "behind" gap by themselves.
 #2480: no scheduled starts by default (`[credit_jobs] scheduled = false`): `tick` starts nothing; a job runs only when started by name (`credit_jobs.py run <job> <target>`).
 Run the tests: python3 tools/runner/test_credit_jobs.py"""
+import atomic_io as AW
 import asyncio, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def _state(runs=None):
 def _save(st, runs=None):
     try:
         p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def queue(cfg, runs=None):
@@ -105,15 +106,8 @@ def _mark_done(st, job, target):
 
 # ---- the decision ----
 def pid_alive(pid):
-    """#2006: is a process with this pid running. Windows: tasklist (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
-    try: pid = int(pid)
-    except (TypeError, ValueError): return False
-    if os.name == "nt":
-        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=__import__("runner").no_window()).stdout
-        except (OSError, subprocess.SubprocessError): return False
-        return f" {pid} " in out
-    try: os.kill(pid, 0); return True
-    except (OSError, SystemError, ValueError): return False
+    """#2006: is a process with this pid running. #4263: one copy, runner.pid_alive (looked up at call time: runner imports this module's siblings)."""
+    return __import__("runner").pid_alive(pid)
 
 def slot_name(k): return LOCK if k <= 1 else f"{LOCK}-{k}"      # #2053: job slot k (1 = the old single lock)
 

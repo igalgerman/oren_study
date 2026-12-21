@@ -230,7 +230,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const c=await p.evaluate(async()=>{const T=window.TAL,O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms));const g0=O.save.gems|0;T.parentPanel('day');await sl(150);
      const row=document.querySelector('#sPar .pdaskok'),btn=row&&row.querySelector('button');const had=!!btn,txt=row?row.textContent:'';btn.click();await sl(400);
      const st=T.S().daily.ask.st,g1=(O.save.gems|0)-g0;T.parentPanel('day');await sl(150);const gone=!document.querySelector('#sPar .pdaskok');
-     window.PDAY.send('askok');await sl(300);const g2=(O.save.gems|0)-g0;return {had,txt,st,g1,gone,g2,gems:T.ASK_GEMS,card:!!document.querySelector('.pdskip')||true};});
+     window.PDAY.send('askok');await sl(300);const g2=(O.save.gems|0)-g0;return {had,txt,st,g1,gone,g2,gems:T.ASK_GEMS};});
    ok('#685 the parent\'s day view shows the break and one tap confirms it: small reward, once (a second confirm pays nothing)',c.had&&c.st==='ok'&&c.g1===c.gems&&c.g2===c.gems&&c.gone&&/אומר שסיים/.test(c.txt)&&/אדום|עגול|כיסאות|גרביים|מרובע|חלונות|דלתות|רך|ספרים|קטן|משולש|שרואים|קולות|כחולים|מספרים|קל/.test(c.txt),JSON.stringify(c));
    const t2=await p.evaluate(()=>{const T=window.TAL;return [T.stepName('ask:round'),T.stepName('ask:nope')];});
    ok('#685 the parent\'s plan names the break in plain Hebrew',/הפסקה מהמסך/.test(t2[0])&&!/[ְ-ּ]/.test(t2[0]),t2.join(' | '));

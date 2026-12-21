@@ -1,7 +1,7 @@
 """#3632: the watchdog ticks that went over their time budget read GitHub live, one call per PR. Inside one loop the open PRs are read ONCE
 (the shared snapshot) and each named tick makes at most a fixed number of gh calls, however many PRs are open.
 Run: python3 tools/runner/test_watchdog_gh_budget.py"""
-import os, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, re, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R, pr_list, conflicts, mergegap
 
@@ -56,13 +56,16 @@ def fake_run(cmd, *a, **k):
     if c[1:3] == ["pr", "list"]: return 0, json.dumps([pr(i) for i in range(1, N_PRS + 1)])
     if c[1:3] == ["pr", "view"]: return 0, json.dumps({"comments": [], "commits": [], "files": [], "statusCheckRollup": []})
     if c[1:3] == ["issue", "list"]: return 0, json.dumps([iss(i) for i in range(1, 41)])
+    if c[1:3] == ["issue", "view"]: return 0, json.dumps({"comments": []})      # #4301: the RESULT-line issue read must be answered
+    m = c[1] == "api" and re.search(r"/issues/(\d+)$", c[2].split("?")[0])
+    if m: return 0, json.dumps({"number": int(m[1]), "state": "open", "title": "t", "body": "", "labels": [], "comments": 0, "user": {"login": "x"}})
     return 0, "[]"
 W._gh_read = lambda *a: fake_run(["gh", *a])          # the REST list reader answers like gh
 real_run, real_test = R.run, os.environ.pop("OREN_TEST")   # some ticks skip themselves under OREN_TEST (they never make the real read)
 R.run = fake_run; R.gh = lambda *a, **k: fake_run(["gh", *a])
 W.tell = lambda *a, **k: None; W.alarm = lambda *a, **k: None
 LANES = 3       # check_lanes: 3 free lanes (fixed here, not from the PC); it reads the issue list once and checks only the picks (one per free lane)
-CHECK_LANES_CAP = 1 + 4 * LANES     # the issue list + per pick: find its PR (2 list reads), the issue, the open PRs = 13, however many of the 40 issues are ready
+CHECK_LANES_CAP = 1 + 5 * LANES     # the issue list + per pick: find its PR (2 list reads), the issue + its comments (#4301: that read now succeeds or is refused, never skipped), the open PRs = 16, however many of the 40 issues are ready
 def lanes_case():
     gv0, loc0 = R.governor_now, R.local_lanes_now
     g = gv0(); R.governor_now = lambda: {**g, "lanes": LANES, "stop": False}; R.local_lanes_now = lambda *a: LANES
@@ -91,7 +94,7 @@ try:
         assert name != "check_lanes" or len(raw) == CHECK_LANES_CAP, f"check_lanes did not reach its per-pick reads (an early return tests nothing): {raw}"
         print(f"ok {name}: {len(raw)} gh call(s) <= {cap}")
 finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
-# #3632 second round: the cases above have PRs with no review, so the per-PR work (owner gate read, merge card, merge attempt, issue labels, stuck claim)
+# #3632 second round: the cases above have PRs with no review, so the per-PR work (owner gate read, merge card, merge attempt, issue labels)
 # never ran. These 40 PRs are reviewed + green (half Tier R), and 40 issues are stuck: what scales with the item count is capped per pass.
 def pass_pr(i):
     return {**pr(i), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "labels": [{"name": "owner-merge"}] if i % 2 == 0 else [], "headRefOid": "%040x" % i,
@@ -109,7 +112,7 @@ def fake_run2(cmd, *a, **k):
 def pr_issue_reads(): return [r for r in raw if r.startswith("issue view")]
 import owner_q, merge_ok
 def real_pass_cases():
-    import mergegap, stuck, cloudwatch
+    import mergegap, stuck
     gate_reads = []
     owner_q.gate_read = lambda n, *a, **k: (gate_reads.append(n), ([], []))[1]       # the owner-gate read of a Tier R PR (2 GraphQL/REST reads each)
     cases = {}
@@ -118,9 +121,9 @@ def real_pass_cases():
     def sweep(): W._sweep_last[0] = 0; W.merge_ok_sweep_tick()
     cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
     def stk():
-        stuck._st.clear(); stuck.STATE.unlink(missing_ok=True); cloudwatch.enabled = lambda: True; W.cloud_ran = lambda *a, **k: False
-        owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
-    cases["issues_stuck_tick (40 stuck issues, claims on)"] = (stk, 14)
+        stuck._st.clear(); stuck.STATE.unlink(missing_ok=True)
+        owner_q.open_list = lambda: []; W.issues_stuck_tick()
+    cases["issues_stuck_tick (40 stuck issues)"] = (stk, 14)
     return cases, gate_reads
 try:
     R.run = fake_run2; R.gh = lambda *a, **k: fake_run2(["gh", *a]); W._gh_read = lambda *a: fake_run2(["gh", *a]); os.environ.pop("OREN_TEST", None)
@@ -138,7 +141,7 @@ finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 import owner_todo
 def todo_cases():
     checked = []
-    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": "t", "project": "game"} for i in range(40)]
+    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
     owner_todo.dot_post = None; owner_todo.merge_ok_batch = lambda *a, **k: None
@@ -194,5 +197,18 @@ try:
     assert len([c for c in net if c[0] == "ls-remote"]) <= 1 and len([c for c in net if c[0] == "fetch"]) <= 1, f"sos_tick: git network calls in 3 passes: {net}"
     assert net and all(t <= 20 for _, t in net), f"sos_tick: a git network call may wait over 20 s: {net}"
     print(f"ok sos_tick: {len(net)} git network call(s) in 3 passes, each <= 20 s")
+    # #3912: a FAILED ls-remote is not cached: the next pass asks again (one slow GitHub moment must not blind the alarm for 5 min)
+    fail = {"on": True}; git_calls.clear()
+    def fake_git_fail(args, timeout=60):
+        if args[0] == "ls-remote" and fail["on"]: git_calls.append(("ls-remote", timeout)); return 1, "timeout"
+        return fake_git(args, timeout)
+    R.remote.git_run = fake_git_fail; W._sos_git.update(at=0.0, heads=None)
+    for on in (True, False):
+        fail["on"] = on; W._pr_snap_reset(); W._in_tick["on"] = True
+        try: W._bulk_refuse([iss(1)])
+        except Exception as e: print(f"  note: raised {e!r:.100}")
+        finally: W._in_tick["on"] = False
+    assert len([c for c in git_calls if c[0] == "ls-remote"]) == 2 and W._sos_git["heads"], f"failed ls-remote was cached: {git_calls}"
+    print("ok sos_tick: a failed ls-remote is retried on the next pass")
 finally: R.remote.git_run = _g0; R.run = real_run; os.environ["OREN_TEST"] = real_test
 print("OK")

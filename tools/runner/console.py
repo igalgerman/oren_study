@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import console_mirror as CM
 import owner_todo as OT
 import runner as R
+import creator   # #4315: creator:<name> tag on every issue
 import scrub as SC
 import owner_push as OP
 import trust
@@ -86,10 +87,11 @@ def file_issue(i, text, name, repo, run):
     if hit: return hit["number"], hit.get("title") or ""
     title = "מהקונסולה: " + text[:70]
     body = f"> {text}\n\nFrom the owner console (project {name}). Needs triage; no worker was started.\n{marker(i)}"
-    rc, out = run(["gh", "issue", "create", "--repo", repo, "--title", title, "--label", "needs-triage", "--body", body], timeout=60)
+    rc, out = run(["gh", "issue", "create", "--repo", repo, "--title", title, "--label", "needs-triage," + creator.label("owner"), "--body", body], timeout=60)
     num = re.search(r"/issues/(\d+)", out or "")
     if rc or not num:
-        if "needs-triage" in (out or ""): run(["gh", "label", "create", "needs-triage", "--repo", repo], timeout=60)
+        if "needs-triage" in (out or "") or "not found" in (out or ""):   # a missing label fails the create: make both, the next tick files
+            run(["gh", "label", "create", "needs-triage", "--repo", repo], timeout=60); creator.ensure(lambda a: run([*a, "--repo", repo], timeout=60), "owner")
         log(f"console:{i} issue not created in {repo}; retried next tick"); return None
     return int(num[1]), title
 
@@ -120,7 +122,7 @@ def deliver(m, c, st, pr, main_checkout, hc, run, now):
         who = "inspector" if m["kind"] == "inspector" else p["inbox"]
         if who:
             line = inspector_line(i, text, name, main_checkout) if m["kind"] == "inspector" else inbox_line(i, text, name, p["repo"])
-            rc, _ = hc("send", who, line, timeout=30)
+            rc, _ = hc("send", who, f"[owner>{who}] {line}", timeout=30)      # #4199: the owner's words still count as the owner
             if rc: log(f"console:{i} not sent to {who}; retried next tick"); return False
         else:
             found = file_issue(i, text, name, p["repo"], run)

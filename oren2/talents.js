@@ -541,16 +541,16 @@ const HOME=['ש','ד','ג','כ','ע','י','ח','ל','ך','ף'];
 const plainK=s=>String(s).replace(/[֑-ׇ]/g,'').replace(/[^א-ת ]/g,' ').replace(/\s+/g,' ').trim();
 const mixSet=(set,n,rev)=>{const out=[];let pool=[];while(out.length<n){if(!pool.length)pool=O.shuffle(set.concat(set,set));let c=pool.pop();if(rev&&rev.length&&out.length>2&&Math.random()<.25)c=pick(rev);if(c===out[out.length-1])continue;out.push(c);}return out;};
 const wordsFrom=n=>O.shuffle(WL.filter(x=>x.length<=4)).slice(0,n).join(' ').split('');
-const sentences=()=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
-  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,3).join(' ').split('');};
-const nameSeq=()=>{const nm=plainK('{{KID_NAME}}')||'ילד';return (nm+' '+nm+' '+nm).split('');};
+const sentences=(n=3)=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
+  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,n).join(' ').split('');};
+const nameSeq=(n=3)=>{const nm=plainK('{{KID_NAME}}')||'ילד';return Array(n).fill(nm).join(' ').split('');};
 const C=(t,set,extra)=>Object.assign({t,k:'blocks',set,mk:()=>mixSet(set,12,extra&&extra.rev)},extra||{});
 const COURSE=[
   {t:'הַמִּקְלֶדֶת',k:'keys',mk:()=>[' ','Enter','Backspace','כ','ח']},   /* the big keys, then the two bumps: on a Hebrew layout they are on כ and ח (the F and J keys) */
   C('ש ד ג כ',['ש','ד','ג','כ']),C('ע י ח ל',['ע','י','ח','ל'],{rev:['ש','ד','ג','כ']}),C('ך ף',['ך','ף','כ','ח','ל'],{rev:HOME}),
   C('ק ר א ט',['ק','ר','א','ט'],{rev:HOME}),C('ו ן ם פ',['ו','ן','ם','פ'],{rev:HOME}),
   C('ז ס ב ה',['ז','ס','ב','ה'],{rev:HOME}),C('נ מ צ ת ץ',['נ','מ','צ','ת','ץ'],{rev:HOME}),
-  {t:'מִלִּים',k:'words',speed:1,mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',speed:1,mk:nameSeq},{t:'מִשְׁפָּטִים',k:'words',speed:1,mk:sentences}];
+  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq,mk1:()=>nameSeq(1)},{t:'מִשְׁפָּטִים',k:'words',mk:sentences,mk1:()=>sentences(1)}];
 const learnedAt=n=>{const s=new Set();COURSE.slice(0,n+1).forEach(L=>(L.set||[]).forEach(c=>s.add(c)));if(n>=8)ROWS.flat().forEach(c=>s.add(c));return [...s];};
 const tySt=()=>{const ty=T.S().typ;if(!ty.c||typeof ty.c!=='object')ty.c={};if(!ty.days||typeof ty.days!=='object')ty.days={};return ty;};
 const curLevel=()=>{const c=tySt().c;const n=COURSE.findIndex((_,k)=>(c[k]|0)<2);return n<0?COURSE.length-1:n;};   /* level-up after 2+ stars */
@@ -579,13 +579,38 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
     hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
   draw();O.sayNow=say1(seq[0]);takeFocus();
   window.__type={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},get err(){return err;},get level(){return n;}};
-  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1,secs=Math.max(1,(Date.now()-t0)/1000),wpm=L.speed?Math.round(seq.length/5/(secs/60)):0;
-    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;if(wpm)ty.wpm=Math.max(ty.wpm|0,wpm);const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
+  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1;
+    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
     Object.keys(ty.days).sort().slice(0,-14).forEach(k=>delete ty.days[k]);O.addGems(5+st*2);T.record('type-lessons',st);
     const up=st>=2&&n+1<COURSE.length;
-    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`+(wpm?` · ${wpm} מִלִּים בְּדַקָּה`:''),stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
+    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`,stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
   T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
+    else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
+/* #3198 the typing workshop: a broken kite (original art); each right key of the ladder step he is on (keys, words or a short sentence, #3187) mends the next piece.
+   Accuracy decides, never speed: a wrong key mends nothing and the same key stays; a try with too many wrong keys quietly starts again (no stars lost, no card). Nothing typed is stored. */
+const SHOP_PARTS=['#e4572e','#f28c28','#e9b949','#4fae4f','#3a8fc4','#b065c9'],SHOP_AGAIN='נְנַסֶּה עוֹד פַּעַם, לְאַט וּבְדִיּוּק!',SHOP_WIN='תִּקַּנְתָּ אֶת הָעֲפִיפוֹן!';
+const SHOP_PATHS=['M100 10 L100 100 L30 100 Z','M100 10 L170 100 L100 100 Z','M30 100 L100 100 L100 150 Z','M100 100 L170 100 L100 150 Z','M100 150 C80 170 120 180 100 200 L106 200 C124 180 84 170 106 150 Z','M92 188 L72 180 L72 200 Z M108 188 L128 180 L128 200 Z'];
+const shopSvg=f=>`<svg class="wkite" viewBox="0 0 200 210" aria-hidden="true">${SHOP_PATHS.map((d,k)=>`<path class="wpart${k<f?' fixed':''}" d="${d}" fill="${SHOP_PARTS[k]}"/>`).join('')}</svg>`;
+/* #3198 a words step gives whole words only: the name or one sentence (mk1), else whole words up to 12 letters; never a word cut in the middle */
+const wholeWords=(seq,max)=>{if(seq.length<=max)return seq;const cut=seq.slice(0,max+1).lastIndexOf(' ');return cut>0?seq.slice(0,cut):seq.slice(0,max);};
+function shopSeq(L){return L.k!=='words'?L.mk().slice(0,8):L.mk1?L.mk1():wholeWords(L.mk(),12);}
+/* #3198 how many wrong keys a try may have and still mend the kite: about 15%, but always at least one, so one slip on a short step (the 5 big keys, the name) never undoes it */
+const shopSlack=len=>Math.max(1,Math.ceil(len*0.15));
+function shopLevel(n){n=n==null?curLevel():n;return {n,seq:shopSeq(COURSE[n])};}
+function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,done=0;
+  O.setScreen('sTal','city',()=>{T.setKey(null);back();});T.hudT('סַדְנַת הַתִּקּוּנִים');const s=$('#sTal');s.innerHTML='';
+  const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
+  const fixedN=()=>Math.floor(i*SHOP_PARTS.length/seq.length);
+  const draw=()=>{const t=seq[i];stage.innerHTML=`<div class="wshop">${shopSvg(fixedN())}</div><div class="tfield"><div class="tc cur tblk" data-k="${t}">${t===' '?'רֶוַח':SPL[t]||t}</div></div>`;hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
+  draw();O.sayNow=say1(seq[0]);takeFocus();
+  const W=window.__shop={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},fixed:false};
+  T.setKey(e=>{const k=keyOf2(e);if(!k||done)return;e.preventDefault();
+    if(k===seq[i]){i++;sfx.key();if(i>=seq.length){done=1;T.setKey(null);const acc=Math.round(100*seq.length/(seq.length+err));
+      if(err>shopSlack(seq.length)){stage.innerHTML=`<div class="wshop">${shopSvg(0)}</div><div class="lsent">${SHOP_AGAIN}</div>`;O.say&&O.say(SHOP_AGAIN);setTimeout(()=>{if(stage.isConnected)workshop(back);},O.D?O.D(1500):1500);return;}
+      W.fixed=true;stage.innerHTML=`<div class="wshop">${shopSvg(SHOP_PARTS.length)}</div>`;const st=acc>=95?3:2;O.addGems(5+st*2);T.record('type-workshop',st);
+      T.result({title:SHOP_WIN,stars:st,gems:5+st*2,back,again:()=>workshop(back)});return;}
+      draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
 /* one big button: the course level he is on (level-up after 2+ stars) */
 function lessonsMenu(back){O.setScreen('sTal','city',back);T.hudT('לוֹמְדִים לְהַקְלִיד');O.sayNow=START_LINE;const s=$('#sTal');s.innerHTML='';const n=curLevel();
@@ -596,11 +621,12 @@ const invOf=()=>{const ty=tySt();return ty.inv&&ty.inv.d===O.today()?ty.inv:{d:O
 function inviteDue(){if(!T.ACT['type-lessons']||T.bState(T.ACT['type-lessons'].b)!=='on'||T.S().set.noDaily||courseDone()||leftTwice())return false;
   if(navigator.webdriver&&!window.__typeInvite)return false;const v=invOf();return v.n<INV_MAX&&Date.now()-v.t>=INV_GAP;}
 function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.persist();
-  O.setScreen('sTal','city',onward);O.hud('');const s=$('#sTal');s.innerHTML='';let go=1;const n=curLevel();
+  let go=1;const back=()=>{go=0;O.track('tyinv',{a:'back'});O.showMap();};back.home=true;/* #4060 Back never starts a mission: it stops the auto start and goes home (not 'onward') */
+  O.setScreen('sTal','city',back);O.hud('');const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
-  no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
-  setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
-T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,...Object.values(SPN),...ROWS.flat()]);
+  no.onclick=()=>{go=0;O.track('tyinv',{a:'no'});noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.track('tyinv',{a:'show'});/* #4064 shown / answered, no text */O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
+  setTimeout(()=>{if(go&&box.isConnected){go=0;O.track('tyinv',{a:'go'});playLevel(n,onward);}},O.D?O.D(2000):2000);}
+T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,SHOP_AGAIN,SHOP_WIN,...Object.values(SPN),...ROWS.flat()]);
 function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEach(k=>{top=Math.max(top,+k);});const cl=new Set(learned(Math.max(1,top)));Object.keys(ty.c||{}).forEach(k=>{if((ty.c[k]|0)>=1)learnedAt(+k).forEach(c=>cl.add(c));});const al=[...cl];
   O.setScreen('sTal','city',back);T.hudT('גֶּשֶׁם אוֹתִיּוֹת');O.sayNow='לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!';const s=$('#sTal');s.innerHTML='';const field=h('div','rainf');const sc=h('div','score','⭐ 0');s.append(h('div','lsent','לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!'),sc,field);
   let score=0,blocks=[],t0=performance.now(),last=t0,spawn=0,alive=true,end=t0+60000;const H=()=>field.clientHeight;
@@ -614,8 +640,9 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   requestAnimationFrame(loop);}
 building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶת',color:'#5a5f66',bg:'city',icon:()=>X.keys,blurb:'לוֹמְדִים לְהַקְלִיד בְּעִבְרִית בְּעֶשֶׂר אֶצְבָּעוֹת.',acts:[
   {id:'type-lessons',name:'לוֹמְדִים לְהַקְלִיד',icon:()=>X.keys,run:lessonsMenu,offPath:leftTwice},
+  {id:'type-workshop',name:'סַדְנַת הַתִּקּוּנִים',icon:()=>X.keys,run:workshop},
   {id:'type-rain',name:'גֶּשֶׁם אוֹתִיּוֹת',icon:()=>X.cloud,run:rainGame}]});
-T.TYPE={CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
+T.TYPE={shopLevel,shopSlack,WL,CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
 })();
 
 /* ===== MUSIC: notes, durations, ear, rhythm, piano ===== */
@@ -765,7 +792,7 @@ window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
 const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
 /* #2243 the show button on the draw and compose screens (same #679 flow as the building game): saves a copy for the parent panel; over the size cap the kid is told */
 function showBtn(row,make){const B=window.BW;if(!B||!B.send||O.isParentPlay)return null;const b=h('button','bigbtn blue bwshow',`<span aria-hidden="true">📤</span><span>${B.SHOWB}</span>`);
-  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}const r=B.send(it);if(r===true){b.disabled=true;b.classList.add('sent');O.floatText(b,B.SHOWSAID);O.sayNow=B.SHOWSAID;}else if(r==='big'){O.floatText(b,B.SHOWBIG);O.sayNow=B.SHOWBIG;}};row.append(b);return b;}
+  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}B.reply(b,B.send(it),m=>{O.sayNow=m;});};row.append(b);return b;}
 window.TAL_showBtn=showBtn;
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
@@ -886,6 +913,8 @@ function stopAmb(){if(amb){try{amb.stop();}catch(e){}amb=null;}}
 const quiet=()=>{O.musicStop();O.hush&&O.hush();};
 const leave=back=>()=>{clearT();stopAmb();if((O.save.snd|0)>=2)O.musicStart();back();};
 function soft(f,dur,vol){const a=O.audio();if(!a||(O.save.snd|0)<1)return;O.tone(f,a.ctx.currentTime+.02,dur,{type:'sine',vol:vol||.12,rel:dur*.6,bus:a.sfxBus});}
+const DONE_SAY='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';/* #3938 one faces row for the breath and sounds done screens; the screen's spoken line now matches what is shown */
+function moodRow(s,bk){O.sayNow=DONE_SAY;const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
 /* --- breathing --- */
 function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.setScreen('sTal','forest',bk);quiet();T.hudT('נְשִׁימַת בּוּעָה');O.sayNow='נוֹשְׁמִים יַחַד עִם הַבּוּעָה.';const s=$('#sTal');s.innerHTML='';
   const v=h('div','breathv','<div class="bub"><span class="bt"></span></div><div class="bc"></div>');const lab=h('div','lsent blab','נוֹשְׁמִים יַחַד עִם הַבּוּעָה');s.append(v,lab);
@@ -896,7 +925,7 @@ function breath(back,cycles){cycles=cycles||5;clearT();const bk=leave(back);O.se
     later(()=>{bub.className='bub grow hold';lab.textContent='הַחְזֵק';later(()=>{bub.style.transitionDuration=OUT+'ms';bub.className='bub';lab.textContent='נְשֹׁף...';soft(196,OUT/1000,.06);later(()=>{c++;step();},OUT);},HOLD);},IN);};
   later(step,D(600));
   function done(){bc.innerHTML='';bt.textContent='😊';lab.innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';sfx.star(0);T.record('mind-breath',3);O.addGems(4);
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);}
+    moodRow(s,bk);}
   window.__breath={finish:()=>{clearT();c=cycles;done();}};}
 /* --- calm sounds --- */
 const AMB={rain:['גֶּשֶׁם','🌧️'],waves:['גַּלִּים','🌊'],wind:['רוּחַ','🍃'],birds:['צִפּוֹרִים','🐦']};
@@ -916,7 +945,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
   const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);{const first=!(T.S().tl['mind-sounds']||{}).n;T.record('mind-sounds',3);if(first)O.addGems(3);}/* #2728 every play is recorded (so today's list d.q has it and the feel offer does not repeat it); gems only the first time */
     s.querySelector('.lsent').innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
-    const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);};
+    moodRow(s,bk);};
   const left=()=>t0?Math.max(0,SOUND_SEC-(((Date.now()-t0)/1000)|0)):SOUND_SEC;
   const iv=setInterval(()=>{if($('#sTal').hidden){clearInterval(iv);stopAmb();return;}if(t0&&cur&&!fin){const r=left();tm.textContent=`🕰️ ${Math.floor(r/60)}:${String(r%60).padStart(2,'0')}`;if(r<=0)done();}},1000);timers.push(iv);
   window.__sounds={sec:SOUND_SEC,get left(){return left();},get text(){return tm.textContent;},get fin(){return fin;},finish:done};}
@@ -985,7 +1014,7 @@ function menu(back){O.setScreen('sTal','city',back);T.hudT('רוֹבּוֹט ה�
   const b=h('button','bigbtn lvgo',ICON.play+`<span>שָׁלָב ${i+1}</span>`);b.onclick=()=>LS&&LV[i].rep?LS.first('code-rep',back,go):go();s.appendChild(b);
   if(LS)s.appendChild(LS.againBtn(LV[i].rep?['code-prog','code-rep']:'code-prog',back,()=>menu(back)));}
 function play(li,back){const L=LV[li];const n=L.n;let prog=[],running=false;const mback=()=>menu(back);O.setScreen('sTal','city',mback);T.hudT(`רוֹבּוֹט הַקּוֹד · שָׁלָב ${li+1}`);O.sayNow='סַדֵּר חִצִּים כְּדֵי שֶׁהָרוֹבּוֹט יַגִּיעַ לַיַּהֲלוֹם, וּלְחַץ הַפְעֵל.';
-  const s=$('#sTal');s.innerHTML='';const maxB=L.opt+4;
+  const s=$('#sTal');s.innerHTML='';const maxB=L.opt+4;let tries=0;T.evq('code-maze','l'+li,li);/* #4064 the level is a question: ids and counts only */
   const board=h('div','cboard');board.style.setProperty('--n',n);for(let c=0;c<n*n;c++){const d=h('i','ct'+(L.w.has(c)?' wall':''));if(L.w.has(c))d.innerHTML=X.stone;if(c===L.g)d.innerHTML=`<span class="cg bob">${SPR.gem}</span>`;board.appendChild(d);}
   const bot=h('div','cbot','🤖');board.appendChild(bot);
   const place=(c,anim)=>{bot.style.transitionDuration=anim?'':'0s';bot.style.left=(c%n)/n*100+'%';bot.style.top=((c/n)|0)/n*100+'%';};
@@ -998,13 +1027,13 @@ function play(li,back){const L=LV[li];const n=L.n;let prog=[],running=false;cons
     for(let j=prog.length;j<maxB;j++)prow.appendChild(h('i','cslot'));}
   function add(k){if(running||prog.length>=maxB)return;prog.push({d:k,k:1});sfx.key&&sfx.key();drawP();}
   undo.onclick=()=>{if(running)return;prog.pop();drawP();};
-  run.onclick=()=>{if(running||!prog.length)return;running=true;run.disabled=true;let c=L.s;place(c);const steps=[];prog.forEach((p,j)=>{for(let k=0;k<p.k;k++)steps.push([p.d,j]);});let i=0;
+  run.onclick=()=>{if(running||!prog.length)return;running=true;tries++;run.disabled=true;let c=L.s;place(c);const steps=[];prog.forEach((p,j)=>{for(let k=0;k<p.k;k++)steps.push([p.d,j]);});let i=0;
     const tick=()=>{if($('#sTal').hidden||!board.isConnected)return;prow.querySelectorAll('.cblk').forEach((b,j)=>b.classList.toggle('now',steps[i]&&steps[i][1]===j));
       if(i>=steps.length){fail('הָרוֹבּוֹט לֹא הִגִּיעַ לַיַּהֲלוֹם. נְנַסֶּה שׁוּב?');return;}
       const [dx,dy]=DIRS[steps[i][0]];const x=c%n+dx,y=((c/n)|0)+dy;if(x<0||y<0||x>=n||y>=n||L.w.has(y*n+x)){bot.classList.add('bump');sfx.hit&&sfx.hit();setTimeout(()=>bot.classList.remove('bump'),400);fail('אוּפְּס! הָרוֹבּוֹט נִתְקַע. תַּקְּנוּ אֶת הַקּוֹד.');return;}
       c=y*n+x;place(c,1);sfx.jump?sfx.jump():sfx.pop(2);i++;if(c===L.g){setTimeout(()=>{if(board.isConnected)win();},D(400));return;}setTimeout(tick,D(380));};setTimeout(tick,D(200));};
-  function fail(msg){sfx.no();info.innerHTML=msg;setTimeout(()=>{place(L.s);running=false;run.disabled=false;prow.querySelectorAll('.now').forEach(b=>b.classList.remove('now'));},D(900));}
-  function win(){const used=prog.length;const st=used<=L.opt?3:used<=L.opt+2?2:1;const cs=C();const prev=cs[li]|0;cs[li]=Math.max(prev,st);
+  function fail(msg){T.eva('code-maze',0,li,tries-1);sfx.no();info.innerHTML=msg;setTimeout(()=>{place(L.s);running=false;run.disabled=false;prow.querySelectorAll('.now').forEach(b=>b.classList.remove('now'));},D(900));}
+  function win(){T.eva('code-maze',1,li,tries-1);const used=prog.length;const st=used<=L.opt?3:used<=L.opt+2?2:1;const cs=C();const prev=cs[li]|0;cs[li]=Math.max(prev,st);
     const doneN=Object.values(cs).filter(v=>v>0).length;const tot=Object.values(cs).reduce((a,v)=>a+(v|0),0);T.record('code-maze',Math.min(3,Math.round(tot/NL)),{b:doneN});
     const g=prev?1:5+st;O.addGems(g);T.result({title:st===3?'קוֹד מֻשְׁלָם!':'הָרוֹבּוֹט הִגִּיעַ!',sub:`הִשְׁתַּמַּשְׁתָּ ב-${used} בְּלוֹקִים${st<3?` · אֶפְשָׁר גַּם ב-${L.opt}`:''}`,stars:st,gems:g,back:li+1<NL?()=>play(li+1,back):mback,again:()=>play(li,back)});}
   drawP();
@@ -1026,14 +1055,23 @@ function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','ca
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בכל שורה, בכל טור ובכל ריבוע: כל תמונה פעם אחת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
     T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
-    const g=h('div','sud');cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
-      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};
-      else{c.disabled=true;c.tabIndex=-1;}g.appendChild(c);});
+    const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
+    const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בכל שורה, בכל טור ובכל ריבוע: כל תמונה פעם אחת');};
+    cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
+      if(v<0)c.onclick=()=>{if(cur[i]>=0)return full();if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));sudMiss(i);}};
+      else{c.tabIndex=-1;c.setAttribute('aria-disabled','true');c.onclick=full;}g.appendChild(c);});
     const pal=h('div','sudp');SYM.forEach((k,j)=>{const b=h('button','sdp'+(j===0?' on':''),ALLSPR(k));b.setAttribute('aria-label','תמונה '+(j+1));b.onclick=()=>{sel=j;pal.querySelectorAll('.sdp').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};pal.appendChild(b);});
     s.append(g,pal);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('think-sud',back,()=>sudoku(back)));let tries=0;
+    if(window.FRIEND)window.FRIEND.reset();
+    /* #4062 a wrong placement reaches the friend; the 2nd one in this puzzle also lights the cell that already has that picture (row, else column, else square) */
+    function sudMiss(i){const f=window.FRIEND;if(!f)return;const r=(i/4)|0,c=i%4,at=j=>cur[j]===sel&&j!==i;let kind='',hit=[];
+      for(const [k,fn] of [['row',j=>((j/4)|0)===r],['col',j=>j%4===c],['box',j=>((j/8)|0)===((r/2)|0)&&(((j%4)/2)|0)===((c/2)|0)]]){hit=cur.map((_,j)=>j).filter(j=>fn(j)&&at(j));if(hit.length){kind=k;break;}}
+      if(!kind){kind='none';hit=[i];}/* #4243 no visible rule is broken: say try another picture here and light this cell */
+      const n=f.onWrong({m:'think-sudoku',hint:f.SUDHINT[kind]});
+      if(n===f.SUDHINT[kind])hit.forEach(j=>g.children[j].classList.add('hint'));}
     T.setKey(e=>{const n=+e.key;if(n>=1&&n<=4)pal.children[n-1].click();});
     function solved(){const gg=tries?1:3;gems+=gg;O.addGems(gg);g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('think-sudoku',Math.floor(err/2),R*3,gems,back,()=>sudoku(back));}else run();},D(1000));}
-    window.__sud={solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
+    window.__sud={sol:()=>sol.flat(),cur:()=>cur.slice(),pick:j=>pal.children[j].click(),solve:()=>{cur.forEach((v,i)=>{if(v<0){sel=sol.flat()[i];g.children[i].click();}});}};};
   run();}
 /* --- maze --- */
 function genMaze(n){const W=Array.from({length:n*n},()=>[1,1,1,1]);const vis=new Set([0]);const st=[0];const D4=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
@@ -1065,7 +1103,7 @@ const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.pi
   ...[['code','code-maze'],['sudoku','think-sudoku'],['maze','think-maze'],['memory','think-mem']].map(([id,act])=>({id,act,name:null,icon:()=>T.ACT[act].icon(),run:b=>T.ACT[act].run(b)}))];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
-  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
+  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
   s.appendChild(grid);window.__gamesHub={tiles:GAMES.map(g=>g.id)};}
 /* --- memory --- */
 function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
@@ -1271,7 +1309,7 @@ const BAR=(v,max,col)=>`<span class="pbar"><i style="width:${max?Math.min(100,v/
 const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toFixed(1)+' שע׳';};
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #720 one skip section (the kid's skip setting + skipping a math world), and the rarely used ones (password and backup, reset and diamonds) sit last. #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
-const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת, הודעה ועצירה'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה {{KID_NAME}} כבר יודע'],['learn','🛤️ המסלול של {{KID_NAME}} — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של {{KID_NAME}}'],['skip','⏭️ דילוג {{KID_NAME|ל}}'],['perm','🎤 הרשאות'],['map','🗺️ מפת התוכן'],['set','🔑 סיסמה וגיבוי'],['prog','↺ איפוס ויהלומים']];
+const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת, הודעה ועצירה'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה {{KID_NAME}} כבר יודע'],['learn','🛤️ המסלול של {{KID_NAME}} — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של {{KID_NAME}}'],['skip','⏭️ דילוג {{KID_NAME|ל}}'],['perm','🎤 הרשאות'],['map','🗺️ מפת התוכן'],['set','🔑 סיסמה וגיבוי'],['back','🕘 שחזור שמירה קודמת'],['prog','↺ איפוס ויהלומים']];
 /* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
 const WORDS_N=5,WORDS_LEN=40;
 /* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
@@ -1293,11 +1331,11 @@ function wordsTab(box){const st=RSET(),w=st.words||{};
   if(st.words){const x=h('button','pchip bad','🗑️ למחוק את כל המילים');let arm=0;x.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();x.textContent='בטוחים? לחצו שוב';x.classList.add('arm');return;}
     delete st.words;O.persist();try{O.famNow&&O.famNow();}catch(e){}sfx.yes(1);panel('words');};row.appendChild(x);}
   d.appendChild(row);}
-const FN={map:box=>{if(T.contentMap)T.contentMap(box,sec,BAR);},full:fullTab,try:tryTab,tmpl:tmplTab,time:timeTab,iss:issues,
+const FN={back:backTab,map:box=>{if(T.contentMap)T.contentMap(box,sec,BAR);},full:fullTab,try:tryTab,tmpl:tmplTab,time:timeTab,iss:issues,
   rem:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('rem'),'today');},know:box=>{if(window.KNOW)window.KNOW.panel(box,sec,()=>panel('know'));},learn:box=>{if(window.LEARN)window.LEARN.parentPanel(box,sec,()=>panel('learn'));},
   health:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('health'),'set');},words:wordsTab,read:box=>{if(T.rdSettings)T.rdSettings(box,sec,()=>panel('read'));},skip:box=>{if(window.PDAY&&PDAY.skipSettings)PDAY.skipSettings(box,sec,()=>panel('skip'));worldSkip(box);},voice:voiceTab,perm:permTab,parts:partsTab,prog:progTab,set:setTab};
 /* a section that would be empty is not listed (G8) */
-const HAS={iss:()=>issList().length>0,perm:()=>!permNone(),rem:()=>!!window.HEALTH,know:()=>!!window.KNOW,learn:()=>!!window.LEARN};
+const HAS={back:()=>!!(O.famReady&&O.famReady()),iss:()=>issList().length>0,perm:()=>!permNone(),rem:()=>!!window.HEALTH,know:()=>!!window.KNOW,learn:()=>!!window.LEARN};
 const ALIAS={sum:'day',plan:'day','plan-t':'tmpl'};
 let curTab='day',openSec=null;
 /* on the website there is nothing to approve: no permissions section (G8: hide empty sections) */
@@ -1332,7 +1370,7 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
       clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
   const b=h('button','pchip bad',PAB.pause.now);b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);
-  marksRow(el);}
+  marksRow(row);}
 /* #1080 watch-along marks: while he plays, three one-tap marks (bored / did not understand / loved it) from the parent's phone. A mark is ONE 'pmark' event in
    the private event log (D1 evlog): w = which, ks = the activity he is on, kt = when he last moved (his clock), t = the tap. Never written to the save (the kid's
    device reads the save and so can never show it), never to GitHub (#786). The panel only exists on the parent side, so the kid sees nothing. */
@@ -1340,12 +1378,13 @@ const MARKS=[['bored','😐','משעמם לו'],['lost','🤔','לא הבין'],
 function marksRow(el){const box=h('div','pmarks');box.setAttribute('role','group');box.setAttribute('aria-label','לסמן את הרגע');
   MARKS.forEach(([w,ic,tx])=>{const b=h('button','pchip pmark',`${ic} ${tx}`);b.dataset.w=w;b.onclick=()=>{
     const nw=O.realSave.now||{};/* read at the tap: the panel may be up to 30 s old */O.track('pmark',{w,ks:String(nw.id||''),kt:+nw.t||0});O.evFlush('pmark');
-    box.querySelectorAll('.pmok').forEach(x=>x.remove());box.appendChild(h('span','pmok','נרשם ✓'));};box.appendChild(b);});
+    box.querySelectorAll('.pmok').forEach(x=>x.remove());box.appendChild(h('span','pmok',`נרשם ✓ ${ic} ${tx}`));};box.appendChild(b);});
   el.appendChild(box);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
    #612: and at once when the phone screen is opened again (a locked phone runs no timers) */
 let parLive=0;
-const parPull=()=>{O.parMark&&O.parMark();return Promise.resolve(O.famPull&&O.famPull()).then(()=>{if(!parentOn||$('#sPar').hidden)return;if(window.PDAY&&curTab==='day')window.PDAY.refresh();if(window.HEALTH&&window.HEALTH.remRefresh)window.HEALTH.remRefresh();if(curTab==='day'&&window.BW&&window.BW.parentShows){const old=document.querySelector('#sPar .bwshows'),nw=window.BW.parentShows();if(old&&nw)old.replaceWith(nw);else if(old)old.remove();else if(nw){const pb=document.querySelector('#sPar .pbody'),pc=pb&&pb.querySelector('.bwpic');if(pc)pc.after(nw);else if(pb)pb.insertBefore(nw,pb.querySelector(':scope > .btnrow'));}}});};
+const parPull=()=>{O.parMark&&O.parMark();return Promise.resolve(O.famPull&&O.famPull()).then(()=>{if(!parentOn||$('#sPar').hidden)return;if(window.PDAY&&curTab==='day')window.PDAY.refresh();if(window.HEALTH&&window.HEALTH.remRefresh)window.HEALTH.remRefresh();if(curTab==='day'&&window.BW&&window.BW.parentPic){const pb=document.querySelector('#sPar .pbody'),op=pb&&pb.querySelector('.bwpic'),np=window.BW.parentPic();/* #4418: a synced show of another area adds or drops the picture without reopening the tab */if(pb){if(op)op.remove();if(np)pb.insertBefore(np,pb.querySelector('.bwshows')||pb.querySelector(':scope > .btnrow'));}}if(curTab==='day'&&window.BW&&window.BW.parentShows){const old=document.querySelector('#sPar .bwshows'),nw=window.BW.parentShows();if(old&&nw)old.replaceWith(nw);else if(old)old.remove();else if(nw){const pb=document.querySelector('#sPar .pbody'),pc=pb&&pb.querySelector('.bwpic');if(pc)pc.after(nw);else if(pb)pb.insertBefore(nw,pb.querySelector(':scope > .btnrow'));}}});};
+T.parPull=parPull;/* #4418 test hook */
 function parLiveOn(){if(parLive)return;parLive=setInterval(()=>{if(!parentOn||$('#sPar').hidden){clearInterval(parLive);parLive=0;return;}parPull();},window.__parPull||30000);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&parentOn&&!$('#sPar').hidden){parPull();parLiveOn();}});
 const sec=(box,t,html)=>{const d=h('section','psec',`<h3>${t}</h3>`);if(html)d.insertAdjacentHTML('beforeend',html);box.appendChild(d);return d;};
@@ -1378,7 +1417,7 @@ function fullTab(box){const s0=T.S(),sv=O.save;
     <div class="psub">הכי חזק:</div>${strong.map(x=>`<div class="prow"><span class="pn">${x.u.name}</span>${BAR(x.r,1)}<span class="pc">${Math.round(x.r*100)}%</span></div>`).join('')}<div class="pnote">אחוז = תשובות נכונות בניסיון ראשון ובלי רמז.</div>`:'<div class="pnote">עוד אין מספיק נתונים. יופיע אחרי כמה שלבים.</div>');
   sec(box,'עיר הכשרונות',BUILD.map(b=>{const got=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).s|0),0),max=b.acts.length*3,plays=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).n|0),0);const bs=T.bState(b);
     return `<div class="prow"><span class="pn">${b.name}${bs==='off'?' <small>(כבוי)</small>':bs!=='on'?' <small>(🔒 עוד לא נפתח)</small>':''}</span>${BAR(got,max,b.color)}<span class="pc">${got}/${max} · ${plays} פעמים</span></div>`;}).join('')+
-    `<div class="pnote">הקלדה: ${s0.typ.wpm|0} מילים בדקה · ${Object.values(s0.typ.c||{}).filter(v=>v>=2).length}/${T.TYPE.COURSE.length} שלבי הקלדה · כתיבה: ${Object.keys(s0.wr||{}).length}/22 אותיות · קוד: ${Object.values(s0.code||{}).filter(v=>v>0).length}/15 שלבים · ציורים: ${s0.art.length}</div>`);
+    `<div class="pnote">הקלדה: ${Object.values(s0.typ.c||{}).filter(v=>v>=2).length}/${T.TYPE.COURSE.length} שלבי הקלדה · כתיבה: ${Object.keys(s0.wr||{}).length}/22 אותיות · קוד: ${Object.values(s0.code||{}).filter(v=>v>0).length}/15 שלבים · ציורים: ${s0.art.length}</div>`);
   const pr=prof();const md=s0.mood.slice(-14);const jarN=s0.jar.reduce((a,j)=>a+(j.i?j.i.length:0),0);
   sec(box,'{{KID_NAME}} — רגשות והעדפות',`${pr?`<div class="pnote">החבר: ${plain(O.PET().n)} · צבע: ${plain((P_COL.find(a=>a[0]===pr.col)||[])[1]||'')} · הכי כיף לו: ${plain((P_LOVE.find(a=>a[0]===pr.love)||[])[1]||'')}</div>`:''}
     ${md.length?`<div class="pmood">${md.map(m=>FACES[m.f]?`<span title="${m.d}">${FACES[m.f].s}<small>${m.d.slice(5).replace('-','/')}</small></span>`:'').join('')}</div>`:'<div class="pnote">עוד לא נרשמו רגשות.</div>'}<div class="pnote">בצנצנת התודה: ${jarN} דברים טובים.</div>`);}
@@ -1463,15 +1502,15 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   mk(pr,PAB.pause.end,stopNow).classList.add('bad');more.appendChild(pr);
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. {{KID_NAME}} רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם {{KID_NAME}} באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של {{KID_NAME}} תוך כדקה.</div>');
   const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
-  const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
+  const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;limLog('bed',v);O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
   const fr=h('div','popt','<span>בסוף הזמן:</span>');const fb=h('button','pchip'+(l.nofin?'':' on'),'לסיים את מה שהתחיל');fb.onclick=()=>{if(l.nofin)delete l.nofin;else l.nofin=1;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
-  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
+  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;limLog('stopdone',l.stopDone?1:0);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
 /* enforcement on the kid side */
-let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
+let warned={},lockEl=null,lockKind='',lockK='',lockT=0,lockSig='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 const amb3247=()=>{try{window.__oren4&&window.__oren4.ambSync();}catch(e){}};
 function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');amb3247();if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
-function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
+function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();lockSig=JSON.stringify(LIM());/* #4025 tuend 'auto' = the screen ended by itself (new day, bedtime over), 'sync' = the limit itself changed */O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
@@ -1494,7 +1533,7 @@ T.askStop=()=>timeUp('ask');
 function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks0=!bed&&!timeOver&&doneStop();
   if(byTasks0&&askedDone!==O.today()&&kidSide()&&window.HEALTH&&HEALTH.lockAsk){const n=doneN(),r='סיים '+(n===1?'משימה אחת':n+' משימות');if(HEALTH.lockAsk(r)||HEALTH.lq().some(x=>x.d===O.today()&&x.x===r))askedDone=O.today();}
   const byTasks=false;const over=bed||timeOver;pill(left);
-  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
+  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow(),JSON.stringify(LIM())===lockSig?'auto':'sync');}return;}
   if(!over){endGrace();graceDone=0;if(left&&kidSide())warn(left);return;}/* #1452 the spoken reminders are for the child side only, never a parent screen */
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}
@@ -1596,13 +1635,14 @@ function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let a
 function moreRow(row,...btns){const m=h('button','pchip pmore','⋯');m.setAttribute('aria-label','עוד');const a=h('span','practs');btns.forEach(b=>a.appendChild(b));
   m.onclick=()=>row.classList.toggle('open');row.append(m,a);return row;}
 /* #720 skipping a math world (all its levels for him) lives in the one skip section; what the skip does is unchanged */
+function worldRow(w){const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);return row;}
 function worldSkip(box){const sv=O.save;
   const ws=sec(box,'דילוג על עולם בחשבון','<div class="pnote">כל השלבים של העולם נחשבים עבורו.</div>');
-  O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
+  O.WORLDS.forEach(w=>{const row=worldRow(w);
     row.appendChild(armBtn('⏭️ דילוג','',()=>{w.levels.forEach(l=>{if(!O.stars(l.id))sv.s[l.id]=1;});sv.story[w.id+'-in']=1;sv.story[w.id+'-out']=1;},'skip'));ws.appendChild(row);});}
 function progTab(box){const sv=O.save,s0=T.S();
   const ws=sec(box,'עולמות החשבון','<div class="pnote">לחיצה על ⋯: איפוס העולם.</div>');
-  O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
+  O.WORLDS.forEach(w=>{const row=worldRow(w);
     moreRow(row,armBtn('↺ איפוס','bad',()=>{w.levels.forEach(l=>{delete sv.s[l.id];});delete sv.story[w.id+'-in'];delete sv.story[w.id+'-out'];w.units.forEach(u=>{if(sv.st)delete sv.st[u.id];});}));ws.appendChild(row);});
   const bs=sec(box,'בנייני עיר הכשרונות','<div class="pnote">לחיצה על ⋯: איפוס הבניין (הציורים נשמרים).</div>');
   BUILD.forEach(b=>{const got=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).s|0),0);const row=h('div','prow',`<span class="pn">${b.name}</span>${BAR(got,b.acts.length*3,b.color)}<span class="pc">${got}/${b.acts.length*3}</span>`);
@@ -1612,6 +1652,17 @@ function progTab(box){const sv=O.save,s0=T.S();
   if(window.LEARN)window.LEARN.skillsPanel(pdet(box,'skills','📶 רמות לפי מיומנות'),sec,()=>panel('prog'));
   const rs=sec(box,'איפוס מלא','<div class="pnote">מוחק את כל ההתקדמות של {{KID_NAME}}. הסיסמה, ההגדרות והכרטיס האישי נשמרים.</div>');
   const rr=h('div','popt');rr.appendChild(armBtn('🗑️ איפוס כל ההתקדמות','bad',()=>{const keep={set:SET(),prof:prof()};O.resetAll(keep);}));rs.appendChild(rr);}
+/* --- #4474 bring back an earlier version of the family save: built only inside the parents' panel (after the parent login); no kid screen links here --- */
+function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=at=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes());};
+  const s=sec(box,'שמירות קודמות','<div class="pnote">אפשר להחזיר את השמירה המשפחתית של {{KID_NAME}} למצב שהיה בתאריך קודם. לפני כל שחזור השמירה של עכשיו נשמרת, ואפשר לחזור אליה מאותה רשימה.</div>');
+  const msg=h('div','pnote pbkmsg'),conf=h('div','pbkconf'),list=h('div','popt');s.append(msg,conf,list);msg.setAttribute('role','status');
+  const fill=()=>{list.textContent='';O.famHist().then(l=>{list.textContent='';if(!l.length){list.textContent='אין עדיין שמירות קודמות.';return;}
+    l.forEach(x=>{const b=h('button','pchip pbk',fmt(x.at));b.dataset.h=x.h;b.onclick=()=>ask(x);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
+  const ask=x=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${fmt(x.at)}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
+    no.onclick=()=>{conf.textContent='';};
+    yes.onclick=()=>{yes.disabled=no.disabled=true;msg.textContent='משחזרים...';O.famRestore(x.h).then(()=>{sfx.ok(1);conf.textContent='';msg.textContent='השמירה שוחזרה. המכשיר של {{KID_NAME}} יתעדכן בסנכרון הבא.';fill();}).catch(()=>{yes.disabled=no.disabled=false;msg.textContent='לא הצלחנו לשחזר, כלום לא השתנה. אפשר לנסות שוב.';});};
+    const r=h('div','btnrow');r.append(yes,no);conf.append(q,r);};
+  fill();}
 /* --- settings --- */
 function setTab(box){const st=SET();
   const ps=sec(box,'סיסמת הורה','<div class="pnote">החלפת הסיסמה. (אם תשכחו: במסך הכניסה יש "שכחתי סיסמה".)</div>');const p1=h('input','pgin sm');p1.type='password';p1.placeholder='סיסמה חדשה';const p2=h('input','pgin sm');p2.type='password';p2.placeholder='שוב';
@@ -1621,7 +1672,7 @@ function setTab(box){const st=SET();
   const bk=sec(box,'גיבוי','<div class="pnote">ההתקדמות נשמרת אוטומטית בענן. אפשר גם להעתיק גיבוי ידני ולהדביק אותו במחשב אחר.</div>');
   const ta=h('textarea','pta');ta.setAttribute('aria-label','גיבוי');ta.rows=3;ta.onkeydown=e=>e.stopPropagation();const r=h('div','btnrow');
   const ex=h('button','bigbtn sm','<span>הצג גיבוי</span>');ex.onclick=()=>{ta.value=JSON.stringify(O.save);ta.select();try{navigator.clipboard&&navigator.clipboard.writeText(ta.value).then(()=>O.floatText(ex,'הועתק!'),()=>{});}catch(e){}};
-  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;/* #1613 the backup wins every field: its own field stamps (o.ft) are dropped and its time is newer than every stamp here */const sv=O.save;o.t=Math.max(Date.now(),+sv.t||0,...Object.values(sv.ft||{}).map(x=>+x||0))+1;delete o.ft;O.mergeIn(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
+  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;/* #1613 the backup wins every field: its own field stamps (o.ft) are dropped and its time is newer than every stamp here */const sv=O.save;o.t=Math.max(Date.now(),+sv.t||0,...Object.values(sv.ft||{}).map(x=>+x||0))+1;delete o.ft;o.rst=Math.max(Date.now(),(+sv.rst||0)+1);/* #4492 the backup REPLACES the whole save (the max/union rules would keep the newer progress and make this a silent no-op); a stamp higher than every other copy makes the other devices take it too, as a family restore does */O.restoreTake(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
   r.append(ex,im);bk.append(ta,r);}
 })();
 
@@ -1820,7 +1871,7 @@ function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap()
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
   /* #3241 free drawing, the gallery and free build are not in the daily pool: the tile of art / blocks opens that building's own menu, back returns here */
   const pickB=(b,g)=>peer(b)?openPeer(b,g):T.FREE_B.includes(b.id)?T.openBuilding(b,()=>other(g)):pickOther('b:'+b.id);
-  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
+  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more){for(let i=tp.length;i<3;i++)g.appendChild(h('div','dcard dgap'));/* #4061 an empty slot keeps the "more" tile in the same place on every page */add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});

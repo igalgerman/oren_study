@@ -7,13 +7,15 @@ the ready-work / 5h limit or the owner's own cap. Parameters: PARAMS below, each
 Authors: `owner` (an exact owner quote) beats `governor` (the agent). A governor rule or parameter ends at the weekly reset at the latest.
 When the owner removes a governor rule or parameter, the agent cannot set that kind again until its old end (veto).
 Pure functions; file IO only in load()/save()."""
+import atomic_io as AW
 import json, os, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 NAME = "gov_rules.json"
-KINDS = ("cap", "boost")
+KINDS = ("cap", "boost", "pause")
+PAUSE_GRACE_S = 3600      # #4607: an ended pause stays in the file this long, so the overrun alarm can see it
 OWNER, GOVERNOR = "owner", "governor"
 PARAM_MAX_H = 48.0
 SHARE_DEFAULTS = {"on_share": 0.45, "off_share": 0.30}      # #3543: only for the range check of the pair; the reader (config budget_on_share / budget_off_share) owns the real default
@@ -25,8 +27,8 @@ PARAMS = {
     "base_scale": (0.5, 2.0, "factor on the measured base burn, to calibrate the forecast (default 1)"),
     "cost_scale": (0.5, 2.0, "factor on the measured cost of a lane-hour (default 1)"),
     "margin_scale": (0.5, 2.0, "factor on the points kept for the owner's busy days (default 1): raise it when the history shows they use more"),
-    "on_share": (0.35, 0.70, "#3543: share of the week's spare (one worker's cost for all hours left) at which a worker starts again after a budget 0 (default 0.45)"),
-    "off_share": (0.20, 0.50, "#3543: share below which the running worker gets no new starts (default 0.30); always below on_share"),
+    "on_share": (0.05, 0.70, "#3543/#3994: share of the week's spare (one worker's cost for all hours left) at which a worker starts again after a budget 0 (default 0.45)"),
+    "off_share": (0.03, 0.50, "#3543/#3994: share below which the running worker gets no new starts (default 0.30); always below on_share"),
     "orch_notes_minutes": (30.0, 90.0, "non-urgent notes to the orchestrator are batched this long: fewer wake-ups of a long session (config)"),
 }
 
@@ -39,11 +41,11 @@ def load(runs=None):
 
 def save(st, runs=None):
     p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True)
-    tmp = p / (NAME + ".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p / NAME)
+    AW.write_text(p / NAME, json.dumps(st))
 
 def prune(st, now):
     """pure: drop what has ended."""
-    return {**st, "rules": [r for r in st["rules"] if r.get("end", 0) > now],
+    return {**st, "rules": [r for r in st["rules"] if r.get("end", 0) + (PAUSE_GRACE_S if r.get("kind") == "pause" else 0) > now],
             "params": {k: v for k, v in st["params"].items() if k in PARAMS and v.get("end", 0) > now},
             "vetoes": {k: v for k, v in st["vetoes"].items() if v > now}}
 
@@ -59,11 +61,13 @@ def add_rule(st, kind, lanes, hours, reason, by, now, week_reset=None, floor=1, 
     st = prune(st, now)
     if kind not in KINDS: return st, None, f"refused: kind must be cap or boost, not {kind!r}"
     if by == OWNER and not quote.strip(): return st, None, "refused: an owner rule needs the exact owner words"
+    if kind == "pause" and by != OWNER: return st, None, "refused: a pause (0 lanes) is the owner's choice only (#4607)"
     try:
         if float(lanes) != int(float(lanes)): return st, None, "refused: lanes must be a whole number"
         lanes = int(float(lanes)); hours = float(hours)
     except (TypeError, ValueError, OverflowError): return st, None, "refused: lanes and hours must be numbers"
-    if not floor <= lanes <= ceiling: return st, None, f"refused: lanes must be between the floor {floor} and the ceiling {ceiling}"
+    if kind == "pause" and lanes != 0: return st, None, "refused: a pause is 0 lanes"
+    if kind != "pause" and not floor <= lanes <= ceiling: return st, None, f"refused: lanes must be between the floor {floor} and the ceiling {ceiling}"
     if not 0 < hours <= max_h: return st, None, f"refused: hours must be above 0 and at most {max_h:g}"
     if not str(reason or "").strip(): return st, None, "refused: a rule needs a reason"
     if by != OWNER and st["vetoes"].get(kind, 0) > now: return st, None, f"refused: the owner removed a {kind} rule; none again before its old end"
@@ -141,6 +145,11 @@ def apply(gv, st, now, floor=1, ceiling=24):
     rs = [r for r in rs if r.get("by") == OWNER or not owner - {r["kind"]}]      # an owner rule of the other kind beats the governor's
     n = before = int(gv.get("lanes") or 0)
     used = []
+    pauses = [r for r in rs if r["kind"] == "pause"]
+    if pauses:      # #4607: the owner's timed 0 lanes beats every other rule; it ends by itself and the floor of 1 is back
+        p = max(pauses, key=lambda r: r["end"])
+        why = f"rule {p['id']} (owner: pause 0 lanes until the end, {p['reason']})"
+        return {**gv, "lanes": 0, "rule": "governor rule", "gov_rules": why, "pause_until": p["end"], "why": f"{why}: {before} -> 0 lanes; {gv.get('why', '')}"}
     boosts = [r for r in rs if r["kind"] == "boost"]
     held_by_owner_cap = (gv.get("override") or {}).get("mode") in ("lanes", "save")
     if boosts and not gv.get("pace_brake"):
@@ -163,3 +172,18 @@ def lines(st, now, fmt):
     out = [f"  rule {r['id']}: {r['kind']} {r['lanes']} lanes, {fmt(r['start'])} to {fmt(r['end'])}, by {r['by']}: {r['reason']}" for r in active(st, now)]
     out += [f"  param {k} = {v['value']:g} until {fmt(v['end'])}, by {v['by']}: {v['reason']}" for k, v in sorted(st["params"].items())]
     return out
+
+def pause_line(st, now, fmt):
+    """#4607 pure: the one startup-state line of an active pause (its end time), else None."""
+    ps = [r for r in active(st, now) if r["kind"] == "pause"]
+    if not ps: return None
+    p = max(ps, key=lambda r: r["end"])
+    return f"lane pause: 0 lanes until {fmt(p['end'])} ({p['reason']})"
+
+def overrun(gv, st, now):
+    """#4607 pure: alarm text when a pause is past its end (within the grace hour) and the governor still allows 0 lanes, else None."""
+    if gv.get("stop"): return None
+    for r in st["rules"]:
+        if r.get("kind") == "pause" and r["end"] <= now < r["end"] + PAUSE_GRACE_S and int(gv.get("lanes") or 0) == 0:
+            return f"pause rule {r['id']} overran its end: still 0 lanes {int((now - r['end']) // 60)} min after it should have ended; floor 1 must be back"
+    return None

@@ -4,13 +4,21 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   1. no CI check of the PR has failed already (#2061: the runner waits for a pending `tools` check before this, runner.wait_tools_green; red = FIX at once)
   2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
-  4. the PR body names its issue (`Fixes #n` / `Closes #n`)
+  4. the PR body names its issue (`Fixes #n` / `Closes #n` / `Refs #n`); an issue with a live or owner step in its Acceptance, or a `main-red` issue,
+     must be named with `Refs`, never a closing word (#4037: only the runner, or main_red.py, closes it after that step)
   5. the PR carries no `blocked` label
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import merge_rules
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+# #4359: a nameless STARTUP_FAILURE / CANCELLED entry is no red the worker can fix or even name (a run cancelled by the concurrency group): the fix round found
+# nothing to push and BLOCKED the issue ("pushed no new commit", #4291 #4331 #4336)
+NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
@@ -22,19 +30,21 @@ def tests_pending(pr):
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
 
-def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
-    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines))
+    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info))
     if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
-    fails = check(pr, issue, max_lines)
+    fails = check(pr, issue, max_lines, info)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
 def failed_names(pr):
-    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269)."""
-    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+    """Pure: the names of the CI checks of the PR that failed (a nameless STARTUP_FAILURE cannot be fixed by the worker: left out, #3269).
+    #4119: only the newest run per check counts (merge_rules.latest_checks, #2893): a run cancelled by the workflow's concurrency group (a push and a
+    label event at once) is not red when the newer run of the same check passed."""
+    return sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in merge_rules.latest_checks(pr.get("statusCheckRollup") or [])
                    if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
-                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})
+                   and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() in NAMELESS_SKIP)})
 
 def without_failed(pr, names):
     """Pure (#3676): the PR as the pre-check sees it once the checks in `names` were quarantined as flaky (they passed on a rerun): those checks read as green."""
@@ -56,8 +66,17 @@ HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
-    """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
+STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
+
+def needs_refs(labels, body):
+    """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
+    that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
+    if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
+    m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
+    return "an Acceptance point needs a live or owner step" if m and STEP_RE.search(m[1]) else ""
+
+def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
+    """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
     out = []
     bad = failed_names(pr)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
@@ -69,8 +88,11 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     nope = [p for p in paths if FORBIDDEN.search(p)]
     if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
     if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
-    if issue is not None and not re.search(r"\b(?:fix(?:es)?|close[sd]?|resolve[sd]?)\b[^\n]{0,40}#%d\b" % int(issue), pr.get("body") or "", re.I):
-        out.append(f"the PR body has no `Fixes #{issue}` line")
+    if issue is not None:
+        link = lambda words: re.search(r"\b(?:%s)\b[^\n]{0,40}#%d\b" % (words, int(issue)), pr.get("body") or "", re.I)
+        why = needs_refs(info.get("labels"), info.get("body")) if info else ""
+        if not link(r"fix(?:es)?|close[sd]?|resolve[sd]?|refs?|part\s+of"): out.append(f"the PR body has no `Fixes #{issue}` line")
+        elif why and link(r"fix(?:es|ed)?|close[sd]?|resolve[sd]?"): out.append(f"the PR body closes #{issue} but {why}: write `Refs #{issue}` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)")
     code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
     if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
@@ -95,12 +117,21 @@ def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
     if is_bounce(verdict) and free < cap: return rnd, free + 1
     return rnd + 1, free
 
-def run(pr, issue, cfg=None):
+def run(pr, issue, cfg=None, info=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
     if cfg.get("precheck", True) is False: return None
-    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)))
+    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info)
     return verdict_text(fails) if fails else None
+
+def cfg_max_lines(cfg=None):
+    """#4427: the size cap of the CLI, from config (`precheck_max_lines`, owner override included), the same number the runner uses; unreadable config = the default."""
+    try:
+        if cfg is None:
+            import localcfg
+            cfg = localcfg.load(Path(__file__).resolve().parent)
+        return int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES))
+    except Exception: return DEFAULT_MAX_LINES
 
 def main(argv):
     """CLI. `<pr-json-file> <issue>` (as before) or, #2455, `--pr <n> <issue>`: the worker reads its OWN PR over REST and runs the same rules before it says DONE.
@@ -113,13 +144,20 @@ def main(argv):
     elif len(argv) == 2 and not argv[0].startswith("-"):
         pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
     else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
-    f = check(pr, issue)
+    f = check(pr, issue, cfg_max_lines(), info=issue_info(issue))
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
+def issue_info(issue, gh=None):
+    """#4037: {labels: [names], body} of the issue (gh issue view), or None when unreadable (the old rule then)."""
+    try:
+        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body"])
+        d = json.loads(out) if not rc else None
+        return {"labels": [l.get("name") for l in d.get("labels") or [] if isinstance(l, dict)], "body": d.get("body") or ""} if isinstance(d, dict) else None
+    except Exception: return None
+
 def _gh(cmd):
-    import subprocess
-    import runner
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=runner.no_window())
+    import os, subprocess   # #4427: the whole runner is not loaded just for the no-window flag
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000 if os.name == "nt" else 0)
     return r.returncode, (r.stdout if r.returncode == 0 else r.stderr)
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

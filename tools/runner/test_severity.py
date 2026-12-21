@@ -44,18 +44,31 @@ check(remote.verdict_from(["VERDICT: FIX a real point here ok"])[0] == "VERDICT:
 
 # approver: only Acceptance / tests / blockers; a new finding only at level 1 with evidence; 2-5 never reject
 def ap(b): return S.approver_decision(b)[0]
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok") == "approve", "approver all ok -> approve")
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 2 @a.py:1 high thing evidence: x\nFINDING: 3 y\nFINDING: 5 z") == "approve", "approver: new 2-5 findings never reject")
-check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 no proof") == "approve", "approver: a level 1 without evidence never rejects")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no") == "approve", "approver all ok -> approve")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 2 @a.py:1 high thing evidence: x\nFINDING: 3 y\nFINDING: 5 z\nOWNER-ONLY: no") == "approve", "approver: new 2-5 findings never reject")
+check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 no proof\nOWNER-ONLY: no") == "approve", "approver: a level 1 without evidence never rejects")
 check(ap("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 1 @a.py:1 crash evidence: run x -> traceback") == "reject", "approver: a new level 1 WITH evidence rejects")
 check(ap("CHECKS: acceptance=no tests=ok blockers=ok") == "reject" and ap("CHECKS: acceptance=ok tests=no blockers=ok") == "reject" and ap("CHECKS: acceptance=ok tests=ok blockers=no") == "reject", "approver: each of the three checks rejects")
 check(ap("looks unsafe to me") == "reject", "an old-style reject text (no CHECKS / FINDING) stays a reject")
 # the real approval gate reads it
 H, CODE = "a" * 40, "b" * 16
 def cmt(body): return [{"body": f"{body}\napprover PR #5 head {H} REJECT {CODE}"}]
-check(approver.approval_state(5, H, cmt("CHECKS: acceptance=ok tests=ok blockers=ok\nFINDING: 3 style nit"), CODE) == "approved", "approval_state: a REJECT line whose checks are all ok and only 3-5 findings is no reject")
+check(approver.approval_state(5, H, cmt("CHECKS: acceptance=ok tests=ok blockers=ok\nOWNER-ONLY: no\nFINDING: 3 style nit"), CODE) == "approved", "approval_state: a REJECT line whose checks are all ok and only 3-5 findings is no reject")
 check(approver.approval_state(5, H, cmt("CHECKS: acceptance=no tests=ok blockers=ok"), CODE) == "rejected", "approval_state: a failed check still rejects")
 check(approver.approval_state(5, H, cmt("no good"), CODE) == "rejected", "approval_state: old-style reject stays")
+# #4130: a REJECT is overruled only with a clear `OWNER-ONLY: no` (fail-closed); the three real rejections are replayed in test_owner_only_reject.py
+OKC = "CHECKS: acceptance=ok tests=ok blockers=ok"
+check(ap(OKC) == "reject", "#4130: all checks ok but NO `OWNER-ONLY:` line = the rejection stands (fail-closed)")
+for v in ("yes", "maybe", "", "no, but", "YES"):
+    check(ap(OKC + f"\nOWNER-ONLY: {v}") == "reject", f"#4130: `OWNER-ONLY: {v}` = the rejection stands")
+check(ap(OKC + "\nOWNER-ONLY: no\nOWNER-ONLY: yes") == "reject", "#4130: two contradicting flag lines = the rejection stands")
+check(ap(OKC + "\nOWNER-ONLY: no") == "approve" and ap(OKC + "\n**OWNER-ONLY: No**") == "approve", "#4130: a single clear `no` lets the #3675 rubric decide")
+for t in ("Only the owner can approve a change to the approval rules.", "I am not allowed to approve changes to permissions.", "This is not the approver's decision (keys).",
+          "The approver may never approve that.", "A change like this must never approve itself.", "השינוי הזה נוגע בכללי האישור ורק הבעלים יכול להחליט עליו",
+          "החלטה כזו צריכה להיות שלך ולא של בודק אוטומטי"):
+    check(ap(t + "\n" + OKC + "\nOWNER-ONLY: no") == "reject", f"#4130: second net: a `no` that contradicts the words still rejects: {t[:40]}")
+check(ap("The owner will like this change.\n" + OKC + "\nOWNER-ONLY: no") == "approve", "#4130: the word owner alone is no hit")
+check(approver.approval_state(5, H, cmt(OKC + "\nOWNER-ONLY: yes"), CODE) == "rejected", "#4130: approval_state: `OWNER-ONLY: yes` = rejected = owner card")
 
 # ---------- 4. security exception: blocks without a test with a concrete path; a second reviewer confirms or downgrades in one run
 sec = "FINDING: 1 [security] @api/x.js:40 token in the log input: any request effect: the key is written to the public log"
@@ -95,12 +108,12 @@ more = lows + F("FINDING: 4 @c.py:1 low D")
 pa = S.plan_followup(9, more, 0, existing_body=body_)
 check(pa["action"] == "append" and len(pa["issue_lines"]) == 1, "a new finding is appended to the PR's one issue (never a second issue)")
 check(S.plan_followup(9, lows + lows, 0)["issue_lines"].__len__() == 3, "duplicates inside one review are filed once")
-check(S.followup_title(9) == S.followup_title(9) and "PR #9" in S.followup_title(9), "one title per PR (the dedupe key)")
-check(S.is_followup_pr(S.followup_title(4)) and S.is_followup_pr("x", ["followup"]) and not S.is_followup_pr("Fix the map", ["core"]), "a follow-up is recognised by title or label")
+check(S.followup_title("runner") == S.followup_title("runner") and "runner" in S.followup_title("runner") and S.followup_title("game") != S.followup_title("runner"), "one title per area (the dedupe key)")
+check(S.is_followup_pr(S.followup_title("game")) and S.is_followup_pr("Follow-up from PR #4: x") and S.is_followup_pr("x", ["followup"]) and not S.is_followup_pr("Fix the map", ["core"]), "a follow-up is recognised by title or label")
 pf = S.plan_followup(9, lows, 0, from_followup=True)
 check(pf["action"] == "none" and pf["issue_lines"] == [] and len(pf["pr_log"]) == 3, "a follow-up never spawns another: its findings are only logged on its PR")
 po = S.plan_followup(9, lows, open_count=20)
-check(po["action"] == "create" and len(po["issue_lines"]) == 1 and "medium A" in po["issue_lines"][0] and len(po["pr_log"]) == 2, "over 20 open: levels 4-5 only logged on the PR, level 3 still filed")
+check(po["action"] == "none" and po["issue_lines"] == [] and len(po["pr_log"]) == 3, "20 open: no level is filed, all stay in the PR log (#4312)")
 check(S.plan_followup(9, F("FINDING: 4 a\nFINDING: 5 b"), open_count=25)["action"] == "none", "over 20 open and only 4-5: nothing filed")
 check(S.plan_followup(9, lows, open_count=19)["issue_lines"].__len__() == 3, "below the limit: 4-5 are filed")
 cfg = (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
@@ -186,7 +199,7 @@ r = R.severity_round(109, 5, 2, "FINDING: 2 @old.py:5 old thing\nVERDICT: FIX ol
 check(r["kind"] == "pass" and posted == [([3], False)], f"round 2: a new blocker on old code goes to the follow-up, got {r['verdict']!r} {posted}")
 # a follow-up PR never spawns another one
 posted.clear()
-R.severity_round(110, 6, 1, "FINDING: 4 a thing\nVERDICT: FIX x", "VERDICT: FIX x", poster=poster, title=S.followup_title(5), state_runs=RD)
+R.severity_round(110, 6, 1, "FINDING: 4 a thing\nVERDICT: FIX x", "VERDICT: FIX x", poster=poster, title=S.followup_title("game"), state_runs=RD)
 check(posted == [([4], True)], "the poster is told this is a follow-up PR")
 # old comments pass through
 old_c = "VERDICT: FIX a point that is long enough"
@@ -200,21 +213,20 @@ def fake_gh(*a, **k):
     return 0, "https://github.com/x/y/issues/9"
 import json
 R.gh = fake_gh
-lows3 = S.parse_findings("FINDING: 3 @a.py:2 medium A\nFINDING: 4 @a.py:3 low B")
+lows3 = S.parse_findings("FINDING: 3 @tools/runner/severity.py:2 medium A\nFINDING: 4 @tools/runner/severity.py:3 low B")
 R.post_followup(7, 5, lows3)
 creates = [c for c in calls if c[:2] == ("issue", "create")]
-check(len(creates) == 1 and S.followup_title(5) in creates[0] and "followup,P3" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
-calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title(5), "body": creates[0][-1]}]
+check(len(creates) == 1 and S.followup_title("runner") in creates[0] and "followup,P3,pack,model:sonnet,effort:medium,ready-for-agent,creator:followup" in creates[0] and "fp:" in creates[0][-1], f"one follow-up issue created: {creates}")
+calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": creates[0][-1]}]
 R.post_followup(7, 5, lows3)
 check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))], "the same findings again: nothing new")
-calls.clear(); R.post_followup(7, 5, lows3 + S.parse_findings("FINDING: 5 @b.py:1 cosmetic C"))
+calls.clear(); R.post_followup(7, 5, lows3 + S.parse_findings("FINDING: 5 @tools/runner/runner.py:1 cosmetic C"))
 check([c[:3] for c in calls if c[:2] == ("issue", "edit")] == [("issue", "edit", "9")] and not [c for c in calls if c[:2] == ("issue", "create")], "a new finding is appended to the same issue")
-calls.clear(); R.post_followup(7, 8, S.parse_findings("FINDING: 4 @z.py:3 other low"), from_followup=True)
+calls.clear(); R.post_followup(7, 8, S.parse_findings("FINDING: 4 @tools/runner/nightly.py:3 other low"), from_followup=True)
 check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))] and [c for c in calls if c[:2] == ("pr", "comment")], "from a follow-up PR: only a PR comment")
 calls.clear(); openrows[:] = [{"number": 100 + i, "title": f"t{i}", "body": ""} for i in range(20)]
-R.post_followup(7, 6, S.parse_findings("FINDING: 4 @a.py:3 low B\nFINDING: 3 @a.py:2 medium A"))
-cr = [c for c in calls if c[:2] == ("issue", "create")]
-check(len(cr) == 1 and "medium A" in cr[0][-1] and "low B" not in cr[0][-1] and [c for c in calls if c[:2] == ("pr", "comment")], "20 open: level 4 only logged on the PR, level 3 filed")
+R.post_followup(7, 6, S.parse_findings("FINDING: 4 @tools/runner/severity.py:3 low B\nFINDING: 3 @tools/runner/severity.py:2 medium A"))
+check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))] and [c for c in calls if c[:2] == ("pr", "comment")], "20 open: nothing filed at any level, all logged on the PR (#4312)")
 
 # ---------- review round 1 fixes: cloud side runs post ONE comment, a tie-breaker PARK applies the run-cap park, the state lands in .runs/
 post_cmd = "gh pr comment 5 --repo o/r --body-file <file>"

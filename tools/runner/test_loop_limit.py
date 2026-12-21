@@ -1,7 +1,7 @@
 # #1259: a lane can never loop (resume, fix, review, test again) without a limit.
 # python3 tools/runner/test_loop_limit.py
 import json, os, tempfile, importlib
-os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"   # #4343: pins today's diagnosis issue
 import re, sys, trust
 _login = trust.login
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
@@ -17,9 +17,10 @@ LIM = 10
 # ---- the counter: persisted, survives a runner restart (module reload), at the limit nothing starts + ONE alarm ----
 fired = []
 starts.ON_LIMIT = lambda n, c, what: fired.append((n, c, what))
-for k in range(LIM): starts.take(901, "review", lim=LIM)
+for k in range(LIM): starts.take(901, "worker", lim=LIM)
 assert starts.count(901) == LIM
 importlib.reload(starts)                                   # a runner restart: only the file is left
+starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 assert starts.count(901) == LIM, "the count must survive a restart"
 starts.ON_LIMIT = lambda n, c, what: fired.append((n, c, what))
 for _ in range(3):
@@ -54,7 +55,7 @@ r.set_labels = lambda n, add=(), remove=(): labels.append((n, tuple(add), tuple(
 r.tell_orchestrator = lambda t: told.append(t)   # #2885: the start-limit line goes to the orchestrator only
 r.gh = lambda *a, **k: (comments.append(a) if a[:2] == ("issue", "comment") else None) or (0, "")
 starts.ON_LIMIT = r.limit_park
-for k in range(LIM - 3): starts.take(903, "review")
+for k in range(LIM - 3): starts.take(903, "worker")
 n_ran = len(ran)
 s = remote.launch(903, "task", ".", run=fake_run)
 assert not s["ok"] and s.get("limit") and len(ran) == n_ran, "at the limit no window may start"
@@ -141,7 +142,7 @@ seq = [L, L, S,                 # 05:51 unpark -> review, fix
        S, L, L]                 # 08:11 auto-resume at the top rung: fix, review, test
 ok = []
 for i, step in enumerate(seq):
-    if i == 7: importlib.reload(starts); starts.limit = lambda: LIM; starts.ON_LIMIT = r.limit_park; remote.starts = starts   # runner restart
+    if i == 7: importlib.reload(starts); starts.limit = lambda: LIM; starts.ON_LIMIT = r.limit_park; remote.starts = starts; starts.day_limit = lambda: 0   # runner restart
     ok.append(step(f"step{i}"))
 assert len(started) == LIM and ok == [True] * LIM + [False] * (len(seq) - LIM), (len(started), ok)
 assert len(told) == 1 and labels == [(791, ("blocked", "manual"), ("in-progress", "ready-for-agent"))], (told, labels)

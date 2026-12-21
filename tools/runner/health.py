@@ -8,7 +8,7 @@ Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the number
 GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
 voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.
 Usage: python3 tools/runner/health.py --text      (prints the latest value and colour of every metric)"""
-import calendar, json, os, re, statistics, subprocess, sys, time, urllib.request
+import calendar, json, os, re, statistics, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +21,7 @@ RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
 RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the site (Cloudflare); any answer = this PC is online
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
@@ -246,6 +247,8 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
+    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
+    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
@@ -295,13 +298,20 @@ def q6(c):
     if c.get("flaky") is None: return None
     return float(sum(1 for t in c["flaky"].values() if c["now"] - 7 * DAY < t <= c["now"]))
 
+def _canary_limit_h():
+    """#3665/#4576: how long without an OK canary run is still on schedule = the canary's own cadence (config canary_minutes) + its give-up time (canary.py)."""
+    try:
+        import canary as CA
+        return CA.cadence_h() + CA.GIVE_UP_H      # #4576: canary.py's own cadence (hygiene flag, EVERY_H, config canary_minutes): one definition
+    except Exception: return 6 + 3      # canary.py cannot load: the old 6 h interval + 3 h give-up
+
 @metric("Q7", "QUALITY", "canary: failures among the last 3 runs", unit="")
 def q7(c):
     h = sorted(c.get("canary_hist") or [])
     if not h: return None
     last3 = h[-3:]; fails = sum(1 for _, ok in last3 if not ok)
     last_ok = max((t for t, ok in h if ok), default=0)
-    if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
+    if not last3[-1][1] or c["now"] - last_ok > _canary_limit_h() * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
 @metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")
@@ -443,7 +453,7 @@ def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
     cnt = lambda ts: float(sum(1 for t in ts if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
     held = c.get("idle_held") or []
-    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"])}
+    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"]), "day": cnt([t for t, k in held if k == "day"])}      # #4429: day = minutes the daily budget stopped a start (not startable idle time)
     import ready_hold
     return {**out, "main": ready_hold.main_cause(out)}
 
@@ -465,11 +475,30 @@ def s1(c):
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
 
+def _owner_waiting(ca, p):
+    """#4407: the PR waits for the owner: its own Tier R label, the label on its linked issue (lane/<n> head or Fixes line; one read of the cache lists), or a Tier R path (the merge-gap rule)."""
+    if labels(p) & OWNER_ONLY: return True
+    try:
+        import mergegap
+        n = mergegap.conflicts.issue_of(p)
+        il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p)) or _stacked_owner(ca, n)
+    except Exception: return False
+
+def _stacked_owner(ca, n):
+    """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    if not n: return False
+    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    open_ = {i.get("number") for i in ca.get("open") or []}
+    return isinstance(st, dict) and any(int(b) in open_ for b in st)
+
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not _owner_waiting(ca, p) and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
@@ -478,7 +507,7 @@ def s3(c):
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
     seen, ages = c.get("dirty_seen") or {}, []
     for p in ca.get("prs") or []:
-        if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
+        if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
             ages.append((c["now"] - seen.get(p["number"], c["now"])) / 60)
     if not ages: return 0.0
     v = max(ages)
@@ -507,6 +536,8 @@ def i3(c):
     col = "r" if alive < want or share >= 1.0 else "y" if share >= 0.8 else "g"
     return float(alive), col
 
+I4_RED_MIN = 60     # #4678: high PC load (RAM >= 90% or CPU >= 95%) is red only after it held this many minutes (a short spike stays yellow)
+
 @metric("I4", "INFRA", "PC load: max of RAM used % and CPU %", unit="%")
 def i4(c):
     pc = c.get("pc")
@@ -514,7 +545,7 @@ def i4(c):
     ram, cpu = 100 - float(pc.get("ram_free") if pc.get("ram_free") is not None else 100), float(pc.get("cpu") or 0)
     red = ram >= 90 or cpu >= 95
     held = _sustained(c, "I4", red)
-    col = "r" if red and held >= 10 else "y" if red or ram >= 75 or cpu >= 80 else "g"
+    col = "r" if red and held >= I4_RED_MIN else "y" if red or ram >= 75 or cpu >= 80 else "g"
     return max(ram, cpu), col
 
 @metric("I5", "INFRA", "health job beat age (min)", th=(10, 15))
@@ -528,12 +559,23 @@ def collect(ctx):
     now, cfg, rows, errs = ctx["now"], ctx.get("cfg") or {}, [], {}
     ctx.setdefault("cfg", cfg)
     for id, spec in SPECS.items():
+        if ctx.get("cache_stale") and id in CACHE_IDS:      # #3658: stale copy = no value (grey), the collector is not even asked
+            rows.append({"ts": int(now), "id": id, "v": None, "c": "n"}); continue
         try: v, c = norm(spec, spec["fn"](ctx), cfg)
         except Exception as e: errs[id] = repr(e); continue
         row = {"ts": int(now), "id": id, "v": v, "c": c}
-        if id == "F5": row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
+        if id == "F5" and not ctx.get("cache_stale"): row["x"] = state_counts(ctx.get("cache"), ctx.get("ready") or [])
         rows.append(row)
     return rows, errs
+
+# #3658: metrics read from the GitHub cache copy (or from trackers fed by it). While the copy is older than CACHE_STALE_S they are grey, never a number from the old copy or a 0 for "unknown".
+CACHE_IDS = ("F1", "F4", "F5", "T1", "T2", "T3", "C1", "C2", "Q5", "Q8", "O1", "O2", "G2", "G3", "S1", "S2", "S3", "S4")
+CACHE_STALE_S = 15 * 60      # the stale-cache alarm's limit (watchdog.gh_stale_tick)
+
+def cache_stale(cache, now):
+    """True when the cache copy carries a `ts` older than 15 min (a copy without `ts`, as in tests, counts as fresh)."""
+    ts = (cache or {}).get("ts")
+    return isinstance(ts, (int, float)) and now - ts > CACHE_STALE_S
 
 BACKFILL = ("F2", "F3", "F4", "F6", "F8", "T1", "Q1", "C6")     # the metrics that read only stats.jsonl / usage_hist
 
@@ -618,15 +660,23 @@ def flaky_line_now(runs=None):
 
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
-    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""
+    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). A failure is counted only when
+    CONTROL_URL answers (#4766: this PC offline is not a site outage). -> the probes, or None when not due or not counted."""
     if now - st.get("probe_at", 0) < PROBE_EVERY_S: return None
     st["probe_at"] = now
     row = {"t": now}
-    try:
-        res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
-        ok = status == 200
-        if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
-    except Exception: ok = False
+    ok = False
+    for _try in (1, 2):   # #4766: one transient blip (timeout, reset) is retried at once, so it does not turn G1 red
+        try:
+            res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
+            ok = status == 200
+            if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
+        except Exception: ok = False
+        if ok: break
+    if not ok:   # #4766: no answer from the control host either = the probing PC is offline (sleep, wifi drop), not the site: not counted
+        try: http(CONTROL_URL)
+        except urllib.error.HTTPError: pass   # an HTTP error status (403 rate limit, 5xx) is still an answer: the network is up, the failure counts
+        except Exception: return None
     row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
     st["site_hist"] = ((st.get("site_hist") or []) + [{"t": now, "ok": ok, **{k: row[k] for k in ("ttfb", "ms") if k in row}}])[-12:]
@@ -685,7 +735,8 @@ def ready_numbers(cache, R=None):
     except Exception:
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
-_AUTO_REOPEN = ("Canary:", "Health:", "Health regression:")   # issues the canary / health filer reopen on purpose
+_AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
+_FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -697,14 +748,14 @@ def track(st, ctx, now):
         return {int(k): v for k, v in st[key].items()}
     ctx["ready_seen"] = seen("ready_seen", set(ctx.get("ready") or []), 3 * DAY)
     ctx["blocked_seen"] = seen("blocked_seen", {i["number"] for i in ca.get("open") or [] if {"blocked"} <= labels(i) and "ready-for-human" not in labels(i)}, DAY)
-    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
+    ctx["dirty_seen"] = seen("dirty_seen", {p["number"] for p in ca.get("prs") or [] if _open_pr(p) and not _owner_waiting(ca, p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY")}, DAY)
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
         for i in ca.get("open") or []:
             if i["number"] in closed:
                 closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN): reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not labels(i) & _FLOW_LABELS: reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
         for i in ca.get("closed") or []:
             if "in-progress" not in labels(i): closed.setdefault(i["number"], now)   # #2028: closed at merge while the runner still works on it: its reopen by finish_issue is the flow, not a regression
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop
@@ -724,9 +775,11 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_events(): ctx["events"] = stats.read_events(runs / "stats.jsonl")
     def p_cache():
         ctx["cache"] = cache if cache is not None else _json(runs / "gh_cache.json")
+        if cache_stale(ctx["cache"], now): ctx["cache_stale"], ctx["cache"] = True, None      # #3658: nothing below reads, tracks or resets from the old copy
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
+        if ctx.get("cache_stale"): return      # #3658: trackers neither updated nor reset
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
@@ -734,11 +787,19 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        _dh = []
+        def day_held():      # #4870: governor.json read + day_limit_held once for F1 and C2
+            if not _dh:
+                import ready_hold
+                _dh.append(ready_hold.day_limit_held(_json(runs / "governor.json"), busy))
+            return _dh[0]
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
         if sp is not None: rdy = set(sp["startable"])
+        if rdy and free:
+            if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -759,7 +820,8 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
             sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
-            if sp is None or sp["startable"]: idle.append(now)
+            if (sp is None or sp["startable"]) and day_held(): held += [[now, "day"]]      # #4429: the day limit stops the start (a free floor lane still counts as idle)
+            elif sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle
         st["idle_held"] = ctx["idle_held"] = held
@@ -820,6 +882,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["flaky"] = flaky_update(st, ctx["runs"], now, gh=gh_, repo=R_.REPO, allow=al)
     def p_deploy():
         """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
+        if ctx.get("cache_stale"): return      # #3658
         deps = (ctx.get("cache") or {}).get("deploys") or {}
         game = _game_repo()
         ctx["deploy_states"] = deploy_states(deps, game if game in deps else None)

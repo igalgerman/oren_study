@@ -309,5 +309,15 @@ ok("#3388 old taps with no pointer kind print no share", "touch" not in "\n".joi
 ADC = [dict(e, ad=1) for e in [ssr("adc", "Edge 130")] + [clip("adc", 2, 5000, 3000, 900)]]
 ok("#3388 clip report leaves adult try-out clips out (--all keeps them)", P.clip_report(ADC + CE) == P.clip_report(CE) and any("Edge" in l for l in P.clip_report(ADC, True)), "\n".join(P.clip_report(ADC + CE)))
 
+# #4256 parent watch-along marks (pmark: w bored/lost/loved, ks activity): counts per activity and kind; synthetic rows only
+def pm(i, w, ks, **x): return dict({"sid": "pm", "i": i, "t": T + i, "k": "pmark", "w": w, "ks": ks, "kt": T}, **x)
+PM = [pm(1, "bored", "act-a"), pm(2, "bored", "act-a"), pm(3, "lost", "act-a"), pm(4, "loved", "act-b"), pm(5, "lost", "act-b"),
+      pm(6, "weird", "act-b"), pm(7, None, "act-b"), pm(8, "bored", ""), pm(9, "bored", None), {"sid": "pm", "i": 10, "t": T + 10, "k": "pmark"}]
+ok("#4256 pmark counts per activity and kind, bad rows skipped", P.pmark_counts(PM) == {"act-a": {"bored": 2, "lost": 1, "loved": 0}, "act-b": {"bored": 0, "lost": 1, "loved": 1}}, str(P.pmark_counts(PM)))
+ok("#4256 no pmark -> empty counts", P.pmark_counts(sess("zz", {"k": "tap"})) == {})
+out4256 = "\n".join(P.summary(PM))
+ok("#4256 the summary has a marks section per activity", "parent marks (bored/lost/loved)" in out4256 and "act-a: bored 2, lost 1, loved 0" in out4256, out4256)
+ok("#4256 no pmark -> the report has no marks section", "parent marks" not in "\n".join(P.summary(KID)))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)

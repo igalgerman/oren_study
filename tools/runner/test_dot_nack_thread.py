@@ -4,7 +4,7 @@ import os, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-nackthr-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import slack_bridge as B, slack_io as IO, slack_e2e as E
+import slack_bridge as B, slack_io as IO, slack_fakes as E
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 def wired(clk):

@@ -5,6 +5,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import roy_push as OP, dot_factory as DF
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 def card(key="a1b2c3d4e5f6", n=2255, head="abc1234", extra=""):
     return {"key": key, "window": f"#{n}", "text": "", "at": "", "url": "https://github.com/x/y/issues/1#c1",
@@ -37,7 +38,12 @@ assert not re.search(r"\b(?:PR|issue)\s*#?\d", body.split("SCOPE:")[0]), "the re
 run([keep()], st, 1100.0, s); assert len(s.posts) == 1, "same card again: no second push"
 # ---- answered / closed card: nothing posted, marked closed, code revoked ----
 n = len(s.posts); run([], st, 1400.0, s); assert len(s.posts) == n and all(k.get("closed") for k in st["cards"].values()), "closed card posts nothing and is marked closed"
-run([], st, 1500.0, s); assert not s.closed, "no code was registered (no private channel): nothing to revoke"
+pid0 = st["cards"]["a1b2c3d4e5f6"].get("pid"); assert not pid0 or s.closed == [pid0], "#3518 the pushed card is closed with its push id, registered or not"
+run([], st, 1500.0, s); assert len(s.closed) == 1, "closed once only"
+# #3518 a card closed before the fix (pid kept, closed flag set) clears its ack once
+old = {"cards": {"k1": {"closed": True, "pid": "oq-k1-aaaaaa"}}, "sent": {}}; so = Sink(); run([], old, 2000.0, so); assert so.closed == ["oq-k1-aaaaaa"]; run([], old, 2100.0, so); assert so.closed == ["oq-k1-aaaaaa"], "once"
+# #3518 head moved: the old push id closes, even with no registration
+sh, sm2 = {}, Sink(); run([card(head="aaaaaa1")], sh, 1000.0, sm2); p1 = sh["cards"]["a1b2c3d4e5f6"]["pid"]; run([card(head="bbbbbb2")], sh, 1100.0, sm2); assert sm2.closed == [p1]
 # ---- test cards are never pushed ----
 st2, s2 = {}, Sink(); run([keep(key="7e57aaaaaaaa")], st2, 1000.0, s2); assert not s2.posts, "test key never pushed"
 # ---- secret in the card: not pushed, alarm ----
@@ -91,3 +97,17 @@ assert len(wl) == 1 and "roy push failed" in wl[0], wl
 print("test_roy_push: all ok")
 import dot_factory as DF2
 assert DF2.WATCH_RE.match(s.posts[0]), "the bridge ack tracking (ROY ACK) picks the push up"
+
+# #4788 with the card mirror off (default) tick() pushes nothing and reads nothing from GitHub
+def _t4788():
+    import types, importlib
+    _DAsw.CARDS_TO_DOT = False
+    try:
+        import owner_q; boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("GitHub read with the mirror off"))
+        old = owner_q.question_comments; owner_q.question_comments = boom
+        import runner as R, tempfile, pathlib; oldr = R.RUNS; R.RUNS = pathlib.Path(tempfile.mkdtemp(prefix="rp4788-"))
+        try: rc = OP.tick(now=1.0)
+        finally: owner_q.question_comments = old; R.RUNS = oldr
+        assert rc == 0, rc
+    finally: _DAsw.CARDS_TO_DOT = True
+_t4788(); print("test_roy_push 4788 ok")

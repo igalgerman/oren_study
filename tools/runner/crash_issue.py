@@ -6,10 +6,13 @@ group, the crashing steps listed inside it; a later crash of the group (another 
 files a new issue. State: counts in memory (a reload restarts the count), the groups {issue, steps} in .runs/crash_issue.json (so a reload never files twice).
 Privacy (#786): the issue names the step, the exception TYPE and the crash site (file:line, function) only, never the exception text (it may
 hold play data). Never raises out of the watchdog."""
-import json, os, subprocess, sys, threading, time, traceback
+import json, os, re, subprocess, sys, threading, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import alarm_issue as AI    # #3335: one comment per hour per issue; a new streak after a close names the old issue
+import hygiene_flags as HF      # #4343 part 1B, row 9: flag `bug-reports` ("off" = today's behaviour)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 NOWIN = 0x08000000 if os.name == "nt" else 0       # no console window flashes (#284, test_quiet)
 FAILS = 3                       # crashes in a row before an issue
@@ -58,14 +61,24 @@ def real_comment(num, text):
     rc, _ = R.run(["gh", "api", "-X", "POST", f"repos/{R.REPO}/issues/{num}/comments", "-f", f"body={text}"])   # not R.gh: it adds --repo, which `gh api` refuses
     return rc == 0
 
+def real_is_open(num):
+    """#3335: is the group's issue still open? Unreadable or a test -> True (nothing new is filed on a guess)."""
+    if os.environ.get("OREN_TEST") == "1": return True
+    try:
+        import runner as R
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/issues/{num}", "--jq", ".state"])
+        return rc != 0 or out.strip() != "closed"
+    except Exception: return True
+
 def comment_of(name, n): return f"Steps crashing here: also `{name}` ({n} times in a row, same exception type and crash site) (#2487)."
 
 def real_file(title, body, labels):
+    if os.environ.get("OREN_TEST") == "1": return None   # (independent of the flag)   # #4343 row 9: a test never reaches the real filer (one test made 47 junk issues, #2148)
     import main_red
     r = subprocess.run(file_cmd(title, body, labels), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NOWIN)
     return main_red.issue_number(r.stdout) if r.returncode == 0 else None
 
-def record(name, e, now=None, file=None, state_file=None, counts=None, log=None, comment=None):
+def record(name, e, now=None, file=None, state_file=None, counts=None, log=None, comment=None, is_open=None):
     """One crash of step `name`. Counting is quick and happens in the caller's thread; only the FILING (a subprocess, up to 2 min) goes to a background
     thread when `file` is the real filer (so a tick never waits and no thread starts for a crash that files nothing). With an injected `file` (tests) it is
     synchronous. -> the issue number when this call filed one (synchronous mode), else None. Never raises."""
@@ -78,28 +91,62 @@ def record(name, e, now=None, file=None, state_file=None, counts=None, log=None,
         if file is None and os.environ.get("OREN_TEST") == "1": return None   # #2148: a test crashes steps on purpose; it never reaches the real filer (it filed #2147-#2158)
         st = _load(state_file); key = sig(name, e)
         g = st.get(key)
-        if isinstance(g, dict) and name in g.get("steps", []): return None     # this step is already listed in the group's issue
+        if isinstance(g, dict) and name in g.get("steps", []):      # this step is already listed in the group's issue
+            if g.get("issue") and not g.get("closed") and now - g.get("chk", 0) >= 3600:      # #3335: once an hour: is that issue still open? closed + crashing again = a new streak
+                g["chk"] = now
+                if not (is_open or real_is_open)(g["issue"]): g["closed"] = True
+                _save(state_file, st)
+            if not g.get("closed"): return _count_repeat(g, st, now, state_file, log, comment, is_open)
         if file is None:
             with _lock:
                 if key in _filing: return None                     # one filing at a time per crash
                 _filing.add(key)
-            threading.Thread(target=_file_now, args=(name, e, n_now, key, now, state_file, log, None, comment), daemon=True).start()
+            threading.Thread(target=_file_now, args=(name, e, n_now, key, now, state_file, log, None, comment, is_open), daemon=True).start()
             return None
-        return _file_now(name, e, n_now, key, now, state_file, log, file, comment)
+        return _file_now(name, e, n_now, key, now, state_file, log, file, comment, is_open)
     except Exception:
         return None
 
-def _file_now(name, e, n, key, now, state_file, log=None, file=None, comment=None):
+def _count_repeat(g, st, now, state_file, log, comment, is_open=None):
+    """#4343 row 9: a repeat of a cause that already has its issue is a COUNT on it: counted in the state, ONE count comment per cause per day (never a comment per crash)."""
+    if not HF.on("bug-reports") or not g.get("issue"): return None
+    day = __import__("israel_time").day(now); g["more"] = int(g.get("more", 0)) + 1
+    first = g.get("cday") != day
+    if first: g["cday"] = day
+    _save(state_file, st)
+    if not first: return None
+    text = f"Crash count (#4343): {g['more']} repeat(s) of this cause so far, last on {day}. One issue per cause; repeats are counted here."
+    def post():
+        if (comment or real_comment)(g["issue"], text):
+            import hygiene_log; hygiene_log.log_action("fold", g["issue"], "crash_issue", f"repeat crash of the same cause counted (count {g['more']}), no new issue", {"comment_on": g["issue"]})
+    if comment is None: threading.Thread(target=post, daemon=True).start()
+    else: post()
+    return None
+
+REAL_CALL = re.compile(r"(?<![\w.]def )(?:\b\w+\.)?\b(real_file|real_comment)\s*\(")
+FAKED = re.compile(r"\.(?:real_file|real_comment)\s*=|\bR\.run\s*=|\bR\.gh\s*=")
+
+def real_filer_calls(text):
+    """#4343 row 9, the CI check (test_creator_fixes.py runs it over every tools test): line numbers where a test source CALLS the real filer (real_file / real_comment)
+    while it never replaces it (an assignment of real_file/real_comment, R.run or R.gh) -> a test that would write to GitHub. [] = clean."""
+    if FAKED.search(text): return []
+    return [n for n, l in enumerate(text.splitlines(), 1) if REAL_CALL.search(l) and not l.lstrip().startswith("#")]
+
+def _file_now(name, e, n, key, now, state_file, log=None, file=None, comment=None, is_open=None):
     try:
         st = _load(state_file); g = st.get(key)
-        if isinstance(g, dict) and g.get("issue"):               # known group: list this step in its issue, no new issue
-            if not (comment or real_comment)(g["issue"], comment_of(name, n)): return None   # not commented: no mark, the next crash tries again
-            g["steps"] = list(g.get("steps", [])) + [name]; _save(state_file, st)
-            if log: log(f"step {name} crashes like #{g['issue']} -> commented (#2487)")
-            return None
-        num = (file or real_file)(title_of(name, e), body_of(name, e, n), list(LABELS))
+        prev = None
+        if isinstance(g, dict) and g.get("issue"):
+            if not g.get("closed") and (is_open or real_is_open)(g["issue"]):           # known group, its issue open: list this step in it (#3335: one comment per hour), no new issue
+                if not AI.may_comment(st, g["issue"], now): return None   # held: no mark, the next crash comments (the step is added then)
+                if not (comment or real_comment)(g["issue"], comment_of(name, n)): return None   # not commented: no mark, the next crash tries again
+                g["steps"] = list(g.get("steps", [])) + [name]; _save(state_file, st)
+                if log: log(f"step {name} crashes like #{g['issue']} -> commented (#2487)")
+                return None
+            prev = g["issue"]                                    # #3335: the cause's issue was closed and it came back: a new streak, a new issue that names the old one
+        num = (file or real_file)(title_of(name, e), AI.follow_line(prev) + body_of(name, e, n), list(LABELS))
         if not num: return None                                  # not filed: no mark, the next crash tries again
-        st = _load(state_file); st[key] = {"issue": num, "steps": [name], "t": now}; _save(state_file, st)
+        st = _load(state_file); st[key] = {"issue": num, "steps": [name], "t": now, "cday": __import__("israel_time").day(now)}; _save(state_file, st)   # #4343: cday = the filing day needs no count comment
         if log: log(f"step {name} keeps crashing -> filed #{num} (#1827)")
         return num
     except Exception:

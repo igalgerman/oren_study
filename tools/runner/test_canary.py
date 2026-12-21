@@ -1,9 +1,11 @@
 # Unit test for canary.py (#330) with a fake gh and a fake clock: python tools/runner/test_canary.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_CANARY"] = "off"   # #4343 row 12: this suite pins today's 6 h cadence = the flag `canary` off; the daily rule is in test_creator_fixes.py
 import json, time
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import canary as C
+assert C.GAP_MIN == 1440, "#4344 row 12: config canary_minutes = once a day"
+C.GAP_MIN = 360   # this suite pins today's 6 h cadence (flag `canary` off); the daily rule is in test_creator_fixes.py
 
 M = 60
 T0 = time.mktime(time.strptime("2026-11-26 14:00", "%Y-%m-%d %H:%M"))
@@ -16,7 +18,6 @@ assert C.due({"started": T0 - 3600}, T0, T0 - 600, gap_min=60) == "tools/runner 
 assert C.due({"started": T0 - 3600}, T0, T0 - 7200) is None, "the change was before the last canary"
 assert C.due({"started": 0, "run": {"n": 5}}, T0, T0) is None, "never two canaries at once"
 # #538: at most one canary per canary_minutes (default 60), whatever the reason
-assert C.GAP_MIN == 360
 assert C.due({"started": T0 - 300 * M}, T0, T0 - 10 * M) is None, "a tooling change 30 min after the last canary waits"
 assert C.due({"started": T0 - 361 * M}, T0, T0 - 10 * M) == "tools/runner or tools/mods changed"
 assert C.due({"started": T0 - 30 * M}, T0, T0 - 10 * M, gap_min=20) == "tools/runner or tools/mods changed", "canary_minutes from config"
@@ -46,6 +47,27 @@ assert run["at"]["pr"] == run["at"]["review"] == T0 + 40 * M, "steps seen togeth
 assert run["at"]["start"] == T0 + 5 * M, "a step's first time is kept"
 assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close", 20)
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
+
+
+# ---------- #4128: refused GitHub reads never make the 'start' step look broken ----------
+_ref = lambda c, env=None: (1, "pr list, no answer (2247)")
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_ref, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "issue read refused: the start clock waits, no alarm"
+assert any("refused" in x for x in _log), "and it says GitHub reads were refused"
+def _half(c, env=None):   # the issue reads fine, the PR list is refused
+    if c[:3] == ["gh", "issue", "view"]: return 0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}]}'
+    return 1, "pr list, no answer (2247)"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+_log = []
+C._check(_half, {"run": _r}, T0 + 25 * M, lambda t: _log.append(t), lambda m: _log.append(m), stopped=lambda: False)
+assert _r["held"] == T0 + 25 * M and C.late(_r, T0 + 30 * M) is None and not _r["alarmed"], "PR list refused: the start clock waits, no alarm"
+_r = {"n": 9, "opened": T0, "at": {}, "alarmed": []}
+import restfake   # #4301: the RESULT-line issue read is REST now and must be answered (a refused one is a failed read, not 'no PR')
+_ok = restfake.wrap(lambda c, env=None: (0, '{"state":"OPEN","labels":[{"name":"ready-for-agent"}],"comments":[]}') if c[:3] == ["gh", "issue", "view"] else (0, "[]"))
+C._check(_ok, {"run": _r}, T0 + 25 * M, lambda t: None, lambda m: None, stopped=lambda: False)
+assert "held" not in _r and C.late(_r, T0 + 25 * M) == ("start", 10), "reads answered and still no start: a real failure still alarms"
 
 # ---------- fake GitHub ----------
 import restfake
@@ -95,7 +117,7 @@ gh, st = GH(), {}
 gh.pr_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + 15 * M))
 tick(gh, st, T0)
 c = gh.writes("gh", "issue", "create")[0]
-assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent", c   # #450: its own express lane
+assert c[c.index("--label") + 1] == "canary,express,P3,pack,ready-for-agent,creator:canary", c   # #450: its own express lane
 body = c[c.index("--body") + 1]
 assert "## Acceptance" in body and C.FILE in body and "Out of scope" in body, "the runner refuses an issue without Acceptance (#186)"
 assert c[c.index("--title") + 1] == C.TITLE, "one rolling canary issue (#538)"
@@ -211,7 +233,7 @@ assert len(said) == 3 and "closed" in said[2], said
 p0 = [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
 titles = [c[c.index("--title") + 1] for c in p0]
 assert titles == ["Canary: step 'start' of the flow is broken", "Canary: step 'review' of the flow is broken"], titles
-assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator" for c in p0), p0
+assert all(c[c.index("--label") + 1] == "P0,needs-orchestrator,creator:canary" for c in p0), p0
 assert "#401" in p0[0][p0[0].index("--body") + 1]
 # an open P0 for the same step already exists: none is created
 gh, st, said[:] = GH(), {}, []
@@ -365,4 +387,9 @@ assert _opened == ["every 6 h"] and not _st.get("blocked"), (_opened, _st.get("b
 _st2 = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
 C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st2, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: True, frozen=lambda: False, frozen_s=lambda a, b: 0)
 assert _st2["blocked"]["why"] == "governor STOP" and _st2["blocked"]["at"] == T0, _st2.get("blocked")
+# #4576: cadence_h() is the one definition due() and health Q7 use
+_on, _gap = C.HF.on, C.GAP_MIN
+C.HF.on = lambda *a, **k: True; C.GAP_MIN = 360; assert C.cadence_h() == 24, "flag on: daily, whatever the 6 h gap"
+C.HF.on = lambda *a, **k: False; assert C.cadence_h() == C.EVERY_H == 6 and C.cadence_h(1440) == 24
+C.HF.on, C.GAP_MIN = _on, _gap
 print("canary ok")

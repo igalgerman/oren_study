@@ -5,11 +5,12 @@ resolve worker: merge origin/main in, resolve, tests, normal push), lane/* and c
 running for RESOLVE_WAIT_MIN while the head has not moved.
 Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator (never ready-for-human: the owner never resolves).
 #1376: a GAME PR (listed with `game=`) gets its resolve run in its own repo and checkout: its action carries `repo`, its state key is
-`game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (lane/<n>, or a full `Closes owner/repo#n` in the body).
+`game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (issue_of, lookup).
 #3496: fewer resolve runs (141 in a day): a PR that only waits for the owner's merge-OK (label owner-merge / no-automerge, no auto-merge set)
 gets none (the merge-OK step updates it with main before it asks, #1252); a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
 #3808: a dirty PR that gets no resolve run says why in ONE line (.runs/conflict_skips.json, `note` callback, once per change of reason). Reasons: draft,
-no issue (head is not lane/<n> and the body has no Fixes #n), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done.
+no issue (issue_of and the PR lookup find none; the orchestrator is told once), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done, or the start was refused (run cap; the orchestrator is told once). A pre-check FIX is no review verdict.
+#3807: a refused resolve run (REFUSED) is remembered (.runs/conflict_refused.json {key: {head, main, reason}}) and not asked again while the PR head and main stay the same; it is asked again when either moves, and told again when the reason differs.
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
 import pr_list, trust, merge_ok
@@ -19,8 +20,12 @@ MAX_ROUNDS = 2
 COOLDOWN_MIN = 60         # #3496: a PR resolved this recently is not resolved again after main moved, unless auto-merge is set (it is about to merge)
 RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it counts as running this long (head unchanged)
 FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
-VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
+VERDICT = re.compile(r"^\s*VERDICT:(?!\s*FIX pre-check \(no review was started\))\s*(\S+)", re.M)   # #3808: a pre-check is no review
 BUSY = re.compile(r"^(?:run|resolve)-(\d+)$|^issue-(\d+)-resolve\d+$")
+REFUSED = "resolve run refused: "
+NO_ISSUE = "no issue number (head names none, no Fixes #n, the PR lookup finds none)"
+UNREAD = "PR lookup refused by GitHub, asked again next tick"
+LOOKUPS = 5               # #3808: issues mentioned in a body that the PR lookup is asked about
 FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments,labels"
 
 def key_of(p):
@@ -28,11 +33,21 @@ def key_of(p):
     return ("game:" if p.get("repo") else "") + str(p["number"])
 
 def issue_of(p):
-    """Issue number of a PR: lane/<n>, else the first Fixes/Closes/Resolves #n in its body; None when neither."""
-    m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
-    if m: return int(m[1])
-    m = FIXES.search(p.get("body") or "")
-    return int(m[1]) if m else None
+    """Issue number of a PR: lane/<n>[-<k>], else the first Fixes/Closes/Resolves #n in its body, else a cloud head claude/github-issue-<n>-*,
+    else what tick's PR lookup found (p["issue"]); None when none."""
+    head = p.get("headRefName") or ""
+    m = re.match(r"^lane/(\d+)(?:-\d+)?$", head) or FIXES.search(p.get("body") or "") or re.match(r"^claude/github-issue-(\d+)-", head)
+    return int(m[1]) if m else p.get("issue")
+
+def lookup(p, find):
+    """#3808: a claude/* (#4816: or lane/*) head that names no issue: the runner's own PR lookup (find(n) -> (pr, branch, ...), the find_pr rule: lane,
+    RESULT line, Fixes) is asked about the number of a lane/<n>-<word> head, then the issues the body mentions, `Refs #n` first, at most LOOKUPS.
+    -> issue number or None."""
+    body = p.get("body") or ""
+    # #4870: this regex also matches lane/<n>-<digits> (a numbered retry branch); issue_of already maps those directly, so lookup only sees them when
+    # issue_of found nothing; the find() check below still decides
+    nums = dict.fromkeys(int(n) for n in re.findall(r"^lane/(\d+)-", p.get("headRefName") or "") + re.findall(r"\bRefs\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", body, re.I) + re.findall(r"#(\d+)\b", body))
+    return next((n for n in list(nums)[:LOOKUPS] if tuple(find(n)[:2]) == (p["number"], p["headRefName"])), None)
 
 def is_dirty(p):
     return (p.get("mergeable") or "").upper() == "CONFLICTING" or (p.get("mergeStateStatus") or "").upper() == "DIRTY"
@@ -57,9 +72,10 @@ def busy(ts):
         if m and t.get("state") == "live": out.add(int(m[1] or m[2]))
     return out
 
-def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None):
+def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main=""):
     """Pure: -> [{do: start|escalate, pr, n, branch, round}]. state is changed in place (str(pr) -> {n, rounds, head, told, at}).
-    now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait."""
+    now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait.
+    refused (#3807): {key: {head, main, reason}} of resolve runs the start refused: held back while the PR head and `main` (sha) are the same."""
     acts, open_ = [], {key_of(p) for p in prs}
     skips = {} if skips is None else skips                                 # #3808: key -> why a dirty PR got no resolve run
     for k in [k for k in state if k not in open_]: state.pop(k)            # merged / closed
@@ -69,10 +85,13 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
             s = state.get(k)
             if (p.get("mergeable") or "").upper() == "MERGEABLE" and (now is None or not s or now - s.get("at", -1e18) >= COOLDOWN_MIN * 60): state.pop(k, None)   # resolved (#3496: the record stays through the cooldown); UNKNOWN = GitHub still computing
             continue
-        why = ("draft" if p.get("isDraft") else "no issue number (head is not lane/<n>, no Fixes #n in the body)" if n is None
+        why = ("draft" if p.get("isDraft") else "waits for the owner's merge-OK" if n is None and waits_for_owner(p)   # #4816: the true reason first
+               else (p.get("unread") or NO_ISSUE) if n is None
                else "no review PASS and no auto-merge (last verdict: " + (last_verdict(p) or "none") + ")" if not eligible(p, passed)
                else f"a run for #{n} is live" if n in busy else "waits for the owner's merge-OK" if waits_for_owner(p) else "")
         if why: skips[k] = why; continue
+        r = (refused or {}).get(k)
+        if r and r.get("head") == p.get("headRefOid") and r.get("main") == main: skips[k] = r["reason"]; continue   # #3807: the same refusal again would change nothing
         s = state.get(k)
         if s and now is not None and p.get("autoMergeRequest") is None and now - s.get("at", -1e18) < COOLDOWN_MIN * 60:
             skips[k] = f"resolved less than {COOLDOWN_MIN} min ago, no auto-merge set"; continue   # #3496: resolved a moment ago, not about to merge: wait
@@ -97,35 +116,64 @@ def _load(path):
 def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None):
-    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
-    say(text) tells the orchestrator. A gh error does nothing.
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None, read_prs=None, note=None, find=None, read_game=None, main=None):
+    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started (else it may
+    set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
-    (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone."""
+    (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone.
+    #3807: main() -> the sha of main (a refused resolve run is asked again only when the PR head or main moved; none = the PR head alone).
+    #3808: find = the runner's PR lookup for a dirty claude/* or lane/* (#4816) PR that names no issue; one that still maps to none is told to the orchestrator once.
+    #4587: read_game = the loop's own snapshot of the GAME repo's open PRs (the watchdog shares it with the stall alarm): no second list, and no `gh pr view` per PR after a refused list."""
     prs = read_prs() if read_prs else list_prs(gh)     # #3632: read_prs = the watchdog's one PR snapshot of this loop (no own list + per-PR reads)
     if prs is None: return []
     prs = [dict(p) for p in prs]
     all_prs = prs if read_prs and all("files" in p for p in prs) else None      # INFRA PRs with files: the churn read needs no second list
-    if game and in_repo:
-        with in_repo(game): gp = list_prs(gh)
+    if game and not read_game and in_repo:             # a caller without a loop snapshot: list the GAME repo in its own context
+        def read_game():
+            with in_repo(game): return list_prs(gh)
+    if game and read_game:                             # #4587: ONE way to the list (the watchdog passes its loop snapshot only)
+        gp = read_game()
         prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
     except OSError: pass
+    for p in prs:
+        if find and is_dirty(p) and not p.get("isDraft") and issue_of(p) is None and (p.get("headRefName") or "").startswith(("claude/", "lane/")):   # #4816: lane/<n>-<word> too
+            import remote
+            try: p["issue"] = lookup(p, find)
+            except remote.ReadRefused: p["unread"] = UNREAD               # unknown is not absent: no alarm on a refused read
     state = _load(path)
     nums = {n for p in prs for n in [issue_of(p)] if n}
     skips = {}
-    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips)
+    rp = path.parent / "conflict_refused.json"                             # #3807
+    live = {key_of(p) for p in prs if is_dirty(p) or (p.get("mergeable") or "").upper() != "MERGEABLE"}   # GitHub still computing (UNKNOWN) keeps the record
+    refused = {k: v for k, v in _load(rp).items() if k in live}            # merged / closed / clean: the record goes
+    try: main_sha = (main() if main else "") or ""
+    except Exception: main_sha = ""
+    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha)
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
-    for k, w in skips.items():
-        if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
-    try: sp.write_text(json.dumps(skips), encoding="utf-8")
-    except OSError: pass
+    for p in prs:                                                          # GitHub still computing: keep the line, do not say it again
+        k = key_of(p)
+        if k in old and not is_dirty(p) and (p.get("mergeable") or "").upper() != "MERGEABLE": skips[k] = old[k]
+        if old.get(k) == NO_ISSUE and skips.get(k) == UNREAD: skips[k] = NO_ISSUE   # a refused read does not re-arm the alarm
+        if skips.get(k) == NO_ISSUE and old.get(k) != NO_ISSUE:           # #3808: one alarm, not only a line in a skip file
+            say(f"CONFLICT (watchdog #262): PR #{p['number']}{' in ' + p['repo'] if p.get('repo') else ''} ({p.get('headRefName')}) conflicts with main and "
+                f"{NO_ISSUE}: no resolve run will start. Orchestrator: resolve it by hand.")
     for a in acts:
         k = ("game:" if a.get("repo") else "") + str(a["pr"])
-        if a["do"] == "start":
+        if a["do"] == "start" and not start(a):
+            st = state.get(k, {})                                              # not started: this round does not count
+            st["rounds"] -= 1
+            if st["rounds"] <= 0: state.pop(k, None)
+            else: st.pop("at", None)                                           # #4218: a refused round 2+ is not running and not in cooldown: no stamp
+            skips[k] = REFUSED + str(a.get("why") or "it could not start")[:200]   # #3808: e.g. the run cap
+            refused[k] = {"head": next((p.get("headRefOid") for p in prs if key_of(p) == k), None), "main": main_sha, "reason": skips[k]}   # #3807: not asked again until the head or main moves
+            if old.get(k) != skips[k]:                                     # #3807: told once per reason (a different reason is told again)
+                say(f"CONFLICT (watchdog #262): PR #{a['pr']} (issue #{a['n']}) conflicts with main and its {skips[k]}")
+        elif a["do"] == "start":
+            refused.pop(k, None)
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
                 lst = [{"number": q["number"], "files": q.get("files") or []} for q in all_prs] if all_prs is not None else pr_list.read(gh, "number,files")   # #3632: files come with the snapshot; else a read (#3274: small form when refused)
@@ -133,16 +181,16 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
                 me = next((o for o in fl if o["number"] == a["pr"]), None)
                 if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl), files=churn.shared_files(me, fl))
             except Exception: pass
-        if a["do"] == "start" and not start(a):
-            st = state.get(k, {})                                              # not started: this round does not count
-            st["rounds"] -= 1
-            if st["rounds"] <= 0: state.pop(k, None)
         elif a["do"] == "escalate":
             where = f" in {a['repo']}" if a.get("repo") else ""
             why = (f"PR #{a['pr']}{where} ({a['branch']}) still conflicts with main after {a['round']} automatic resolve rounds (watchdog #262).")
             gh("issue", "edit", str(a["n"]), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")
             gh("issue", "comment", str(a["n"]), "--body", "Runner: " + why + " Orchestrator: resolve it by hand or send it back to the lane.")
             say(f"CONFLICT (watchdog #262): {why} Issue #{a['n']} is blocked + needs-orchestrator.")
+    for k, w in skips.items():
+        if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
+    try: sp.write_text(json.dumps(skips), encoding="utf-8"); rp.write_text(json.dumps(refused), encoding="utf-8")
+    except OSError: pass
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(state), encoding="utf-8")

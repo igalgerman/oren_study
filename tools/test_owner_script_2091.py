@@ -1,6 +1,6 @@
 """#2091: the owner script that makes the dot's own DOT_READ_KEY. Fake Cloudflare + fake live site, no network, no real key.
 --check changes nothing (reads only); a run backs up first, sets the secret, redeploys, verifies, prints the key ONCE (never in the backup, never when something fails);
-an existing key / unreadable project / no token / failed set = nothing changed; --revoke deletes the secret and redeploys; unknown flag = exit 2.
+an existing key / unreadable project / no token / failed set = nothing changed (the token is read in owner_scripts/_deploy_dispatch.py, so the no-token check stubs gh_token there and records every http call: none may go out, #3467); --revoke deletes the secret and redeploys; unknown flag = exit 2.
 Run: python3 tools/test_owner_script_2091.py"""
 import importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -89,6 +89,7 @@ assert rc == 2 and "HTTP 404" in o and "Not Found" in o and "ONE step by hand" i
 assert not [x for x in f.log if "deployments" in x[1] and x[0] == "POST"], "no Pages-API deployment call at all"
 assert not [x for x in f.log if "/retry" in x[1] or x[1].startswith("/deployments")], f.log
 mk = list((home / "pending").glob("*.pending")); assert len(mk) == 1 and KEY not in mk[0].read_text(), "marker pending, holds no key"
+import json as _j; assert set(_j.loads(mk[0].read_text())) == {"at", "note"}, "marker holds only at + note"  # #4405
 assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")]
 n = len(f.writes()); rc, o, _ = run(f, home=home, check=True); assert rc == 0 and "PENDING" in o and len(f.writes()) == n, o
 # second run, no flags: the secret exists + marker pending -> new key, dispatch, verify, printed once, marker gone
@@ -96,9 +97,14 @@ f2 = Fake(f.names); f2.disp = Dispatch(); lines = []
 rc = m.main(call=f2, dispatch=f2.disp, probe=site(), gen=lambda: "dotk_SECOND_" + "y" * 30, home=home, tok="t", wait=0, tries=3, out=lines.append); o = "\n".join(lines)
 assert rc == 0 and o.count("dotk_SECOND_") == 1 and "Verified" in o and not list((home / "pending").glob("*.pending")), o
 assert f2.sent[0]["deployment_configs"]["production"]["env_vars"]["DOT_READ_KEY"]["value"].startswith("dotk_SECOND_")
-# the real dispatch with no token: status 0, never a network call
-os.environ.pop("GH_TOKEN", None); os.environ.pop("GITHUB_TOKEN", None); m.gh_token = lambda: ""
-assert m.dispatch_deploy() == (0, None)
+# the real dispatch with no token: status 0, never a network call (#3467: gh_token is read in _deploy_dispatch, so it is stubbed THERE;
+# a token in the environment (GH_TOKEN, as in a cloud session) must not make the check send a real request: m.http records, and fails the test if called)
+sys.path.insert(0, str(HERE / "owner_scripts")); import _deploy_dispatch
+_tok, _http, _sent = _deploy_dispatch.gh_token, m.http, []
+os.environ["GH_TOKEN"] = "fake-env-token"; os.environ.pop("GITHUB_TOKEN", None)
+_deploy_dispatch.gh_token = lambda: ""; m.http = lambda *a, **k: _sent.append(a) or (204, None)
+try: assert m.dispatch_deploy() == (0, None) and not _sent, _sent
+finally: _deploy_dispatch.gh_token, m.http = _tok, _http; os.environ.pop("GH_TOKEN", None)
 # without the marker an existing key is still left alone
 f = Fake(["DOT_READ_KEY"]); rc, o, _ = run(f); assert rc == 1 and not f.writes()
 
@@ -108,4 +114,6 @@ r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True,
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env); assert r.returncode == 1 and "Nothing changed" in r.stdout, r
 src = SCRIPT.read_text(encoding="utf-8")
 assert "agents never run" in src.lower() and "getpass" not in src
+# #4405: the marker write is split over lines (not one long line), and the marker keeps its two fields
+assert not [l for l in src.splitlines() if "pend.write_text" in l and "mkdir" in l], "marker write must not be one long line"
 print("ok #2091 owner script (dot read key)")

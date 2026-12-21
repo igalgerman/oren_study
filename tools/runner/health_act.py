@@ -16,13 +16,15 @@ import console_mirror as CM
 import console_state as CS
 import health as H
 import israel_time as IT
+import hygiene_flags as HF      # #4343 part 1B: flag `health` ("off" = today's behaviour)
+import still_true as ST
 
 HOUR, DAY = 3600, 86400
 VERIFY_S, SLOW_VERIFY_S, SLOW = 600, 1800, {"Q8", "G1", "G2", "G3"}
 RETRY_S, ACTION_EVERY_S = HOUR, HOUR              # one retry 1 hour after the first attempt; one auto-fix per rule per hour
 NEW_ISSUES_PER_DAY = 3
 LADDER_SKIP = {"O1", "O2", "C4", "C5", "Q7", "I5", "T2"}    # owner-only, shown-only, or with their own alarm/mechanism (design section 3): never a second one
-QUIET = ("acted", "retry_wait", "retried", "filed")         # an action is working or an issue is filed: no notice
+QUIET = ("acted", "retry_wait", "retried", "filed", "waiting")         # an action is working, an issue is filed, or a closed one waits out its window (#4037): no notice
 PUSH_EVERY_S, STALE_S, CARD_MAX = 600, 1800, 10 * 1024
 STALE_TEXT = "ישן: אולי המחשב כבוי"
 OBSERVERS = ("C3", "S1", "S2", "S3", "I1", "I3")          # their own mechanism acts and alarms (#1067, #1057, #365, #890 ...): never a HEALTH notice (design section 10)
@@ -69,17 +71,54 @@ def alarm_reds(st, ms, now, alarm):
         e["at"] = now
 
 # ---------- H6: the healing ladder ----------
-def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack")):
-    """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number)."""
+def window_s(id):
+    """#4037: the metric's own window in seconds, read from its label ('median 24 h', 'last 6 h', '7 days'); a label with no window = 1 hour."""
+    m = re.search(r"(\d+)\s*(h|days?)\b", _label(id))
+    return int(m[1]) * (HOUR if m[2] == "h" else DAY) if m else HOUR
+
+ROLL_TITLE = "Health: rolling list of answered readings"
+
+def reopen_rule(closed_at, since, reopened):
+    """#4343 row 6, pure: a closed health issue and a metric that is red again -> 'reopen' | 'wait' | 'line'. 'line': it was reopened once already, so one line goes
+    to the rolling health list instead. 'wait': the red started before the answer (closed_at), so it is the reading that was already answered; only evidence dated after the answer reopens."""
+    if int(reopened or 0) >= 1: return "line"
+    if closed_at is not None and since is not None and since <= closed_at: return "wait"
+    return "reopen"
+
+def rolling_line(gh, repo, id, n, text):
+    """One dated line on the ONE rolling health list (created `later`, never worked). -> its number or 0."""
+    q = urllib.parse.quote(f'repo:{repo} is:issue is:open in:title "{ROLL_TITLE}"')
+    f = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if i.get("title") == ROLL_TITLE]
+    num = f[0]["number"] if f else (gh(f"repos/{repo}/issues", "POST", {"title": ROLL_TITLE, "labels[]": ["later", "creator:health"],
+            "body": "Rolling list of health readings that were answered and came back (#4343): one line each, no reopen. Not a task."}) or {}).get("number", 0)
+    if num: gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": f"- {IT.day()} {id}: red again after #{n} was answered ({str(text)[:120]})"})
+    return num
+
+def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack"), now=None, rule=None):
+    """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number).
+    #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number).
+    #4343 row 6: rule = {"since", "reopened": {issue: count}, "line": fn(id, n, text)} (production only; flag `health`): an answered reading does not reopen (-> 'wait'), one
+    automatic reopen per issue, after that one line in the rolling health list (-> 'line')."""
     q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{key}{id} "')
     found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(f"{key}{id} ")]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"
+        if closed and i.get("closed_at") and (time.time() if now is None else now) - H.iso(i["closed_at"]) < window_s(id): return "wait", n
+        if closed and rule and HF.on("health"):
+            cnt = int((rule.get("reopened") or {}).get(str(n), 0)); act = reopen_rule(H.iso(i["closed_at"]) if i.get("closed_at") else None, rule.get("since"), cnt)
+            if act == "wait": return "wait", n
+            if act == "line":
+                rule["line"](id, n, body)
+                import hygiene_log; hygiene_log.log_action("fold", n, "health_act", f"{id}: red again after an answer; one line in the rolling health list, no second reopen", {"issue": n, "metric": id})
+                return "line", n
+            rule.setdefault("reopened", {})[str(n)] = cnt + 1
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
-    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": list(labels)}) or {}
+    labels = [*labels, *(l for l in ("ready-for-agent", "model:sonnet", "effort:medium") if l not in labels)]   # #3845: filed complete: lane (in `labels`), model, effort, ready
+    if not re.search(r"^#{2,3}\s*Acceptance\b", body, re.M): body += "\n\n## Acceptance\n- The cause of the red metric is found and fixed, with a test or a check that shows it.\n- The metric turns green on its next reading."
+    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": [*labels, "creator:health"]}) or {}   # #4315
     return "created", r.get("number", 0)
 
 def _body(id, m, now):
@@ -96,7 +135,7 @@ def _try(st, id, actions, env, now, log):
     if not fn: return "none", None
     rule = ACTION_NAME.get(id, id); la = st.setdefault("last_action", {})
     if now - la.get(rule, 0) < ACTION_EVERY_S: return "wait", None
-    try: ok, text = fn({**env, "st": st.setdefault("env", {}), "now": now})
+    try: ok, text = fn({**env, "st": st.setdefault("env", {}), "now": now, "log": log, "metric": id})
     except Exception as e: ok, text = False, f"error {e!r}"[:150]
     la[rule] = now
     if ok: log(id, rule, text)
@@ -131,15 +170,21 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=tim
             continue
         elif l["stage"] == "retried" and now >= l["verify_at"]:
             l["stage"] = "failed"; continue
-        if l["stage"] in ("none", "unfiled"):                         # no A path (or none worked here): ONE express issue
+        if l["stage"] == "filed" and l.get("issue") and env.get("issue_closed"):     # #3868: the filed issue was closed but the metric is still red -> back to the filer (search-first, window, daily cap)
+            try:
+                if env["issue_closed"](l["issue"]): l["stage"] = "waiting"
+            except Exception: pass
+        if l["stage"] in ("none", "unfiled", "waiting"):              # no A path (or none worked here): ONE express issue; #4037: waiting = a closed one inside its window, tried again next tick
+            if env.get("still_true") and not ST.ready_after("health", {"c": c, "id": id}, passes=l.setdefault("sr", {}), key=id): continue   # #4343 row 6: not ready until the reading is still bad on a second read
             if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY:
                 l["stage"] = "unfiled"; l["error"] = f"daily cap of {NEW_ISSUES_PER_DAY} new health issues reached"; continue
             for attempt in (1, 2):                                   # #1995: one retry after a delay, then the next tick; the title search runs again, so no second issue
                 try:
                     how, n = filer(id, f"Health: {id} {_label(id)}"[:90], _body(id, m, now))
                     if how in ("created", "reopened"): st["issues_new"].append(now)
-                    l["stage"], l["issue"] = "filed", n; l.pop("error", None); break
+                    l["stage"], l["issue"] = ("waiting" if how == "wait" else "filed"), n; l.pop("error", None); break
                 except Exception as e:
+                    if l["stage"] == "waiting": break                # #3657: a failed title search keeps a waiting metric waiting: no 'could not be filed' notice, next tick tries again
                     l["stage"] = "unfiled"; l["error"] = (str(e).strip().splitlines() or [repr(e)])[0][:200] or repr(e)[:200]
                     if attempt == 1: sleep(FILE_RETRY_S)
     return st
@@ -153,6 +198,22 @@ def _once(env, key):
     if key in done: return False
     done[key] = env["now"]; env["st"]["reran"] = dict(list(done.items())[-200:]); return True
 
+def _post_rerun(env, run_id, path, key):
+    """#3914: send a rerun request. A refusal is logged (metric, run id, GitHub's reason) and NOT remembered as done; if the App token was
+    refused, the same request is sent once more as the owner login (ghauth.OWNER). Raises when both are refused."""
+    log = env.get("log") or (lambda *a: None); metric = env.get("metric", "?"); rule = ACTION_NAME.get(metric, "rerun")
+    err = None
+    for owner in (False, True):
+        try:
+            env["gh"](path, "POST", None, owner=True) if owner else env["gh"](path, "POST")
+            return
+        except Exception as e:
+            err = e; why = (str(e).strip().splitlines() or [repr(e)])[0][:200]
+            try: log(metric, rule, f"refused rerun of run {run_id}" + (" (as owner)" if owner else "") + f": {why}")
+            except Exception: pass
+    env["st"].get("reran", {}).pop(key, None)                    # a refused rerun is not done: the next allowed try sends it again
+    raise err
+
 def _tier_r_branches(env):
     return {p.get("headRefName") for p in (env.get("cache") or {}).get("prs") or [] if H.labels(p) & H.OWNER_ONLY}
 
@@ -161,7 +222,7 @@ def a_rerun_main(env):
     r = next((r for r in _runs(env, H.TEST_WORKFLOW, head_branch="main") if r.get("conclusion") == "failure"), None)
     if not r or (r.get("run_attempt") or 1) >= 2: return False, "no first-attempt failed run on main"
     if not _once(env, f"run:{r['id']}"): return False, f"run {r['id']} was already re-run"
-    env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", "POST"); return True, f"rerun-failed-jobs of run {r['id']}"
+    _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']}"
 
 def a_rerun_pr(env):
     """Q2: a failed `tests` run of a PR -> rerun its failed jobs once per PR; never a PR held for the owner (Tier R) or one we cannot place."""
@@ -170,7 +231,7 @@ def a_rerun_pr(env):
         b = r.get("head_branch")
         if r.get("conclusion") != "failure" or (r.get("run_attempt") or 1) >= 2 or b in tier or b not in known: continue
         if _once(env, f"run:{r['id']}"):
-            env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", "POST"); return True, f"rerun-failed-jobs of run {r['id']} ({b})"
+            _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun-failed-jobs", f"run:{r['id']}"); return True, f"rerun-failed-jobs of run {r['id']} ({b})"
     return False, "no re-runnable failed PR run"
 
 def a_rerun_deploy(env, green=False):
@@ -179,7 +240,7 @@ def a_rerun_deploy(env, green=False):
     r = next((r for r in _runs(env, H.DEPLOY_WORKFLOW) if r.get("conclusion") in want and (green or (r.get("run_attempt") or 1) < 2)), None)
     if not r: return False, "no deploy run to re-run"
     if not _once(env, f"run:{r['id']}"): return False, f"deploy run {r['id']} was already re-run"
-    env["gh"](f"repos/{env['repo']}/actions/runs/{r['id']}/rerun", "POST"); return True, f"rerun of deploy run {r['id']}"
+    _post_rerun(env, r["id"], f"repos/{env['repo']}/actions/runs/{r['id']}/rerun", f"run:{r['id']}"); return True, f"rerun of deploy run {r['id']}"
 
 def a_dispatch_deploy(env):
     """G2 (game commit not deployed) and G3 (audio missing): dispatch the deploy workflow once; its `pregen` job is the voice pregen."""
@@ -233,7 +294,7 @@ def build_card(ms, st, now):
     ov = H.overall([m["c"] for m in real.values()])
     word = "יש בעיות" if ov in ("y", "r") else "הכל תקין" if ov == "g" else "אין נתונים"
     L = st.get("ladder") or {}
-    state = lambda id: "מתקן" if (L.get(id) or {}).get("stage") in ("acted", "retry_wait", "retried") else "נפתחה משימה" if (L.get(id) or {}).get("stage") == "filed" else "צריך אותך"
+    state = lambda id: "מתקן" if (L.get(id) or {}).get("stage") in ("acted", "retry_wait", "retried") else "נפתחה משימה" if (L.get(id) or {}).get("stage") in ("filed", "waiting") else "צריך אותך"
     reds = [{"id": k, "label": _label(k), "v": m.get("v"), "state": state(k)} for k, m in sorted(real.items()) if m["c"] == "r"]
     card = {"project": "health", "word": word, "overall": ov, "counts": f"{sum(1 for m in real.values() if m['c'] == 'g')} מתוך {len(real)} תקינים",
             "yellow": sum(1 for m in real.values() if m["c"] == "y"), "fixes_24h": sum(1 for f in st.get("fixed") or [] if now - f["ts"] < DAY),
@@ -297,12 +358,12 @@ def daily_line(ms, st, now, d):
     return ". ".join(parts) + "."
 
 # ---------- the entry the watchdog calls ----------
-def _gh_rest(path, method="GET", fields=None):
-    import runner as R
+def _gh_rest(path, method="GET", fields=None, owner=False):
+    import runner as R, ghauth
     cmd = ["gh", "api"] + (["-X", method] if method != "GET" else []) + [path]
     for k, v in (fields or {}).items():
         for x in (v if isinstance(v, list) else [v]): cmd += ["-f", f"{k}={x}"]
-    rc, out = R.run(cmd, timeout=60)
+    rc, out = R.run(cmd, timeout=60, env={ghauth.OWNER: "1"} if owner else None)
     if rc: raise RuntimeError(f"{' '.join(cmd[:4])} {path.split('?')[0]} rc={rc}: " + ((out or "").strip().splitlines() or ["no output"])[0][:150])
     return json.loads(out) if (out or "").strip() else {}
 
@@ -328,8 +389,10 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
     def p_ladder():
         if st.get("seen") == hs.get("last"): return "same tick"
         st["seen"] = hs.get("last")
-        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass}
-        ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo)), env,
+        env = {"gh": gh, "runs": (hs.get("track") or {}).get("runs") or [], "cache": cache or {}, "repo": repo, "start_pass": start_pass,
+               "issue_closed": lambda n: str((gh(f"repos/{repo}/issues/{n}") or {}).get("state", "open")).lower() == "closed", "still_true": filer is None}
+        rule = lambda id: {"since": (ms.get(id) or {}).get("since") or now, "reopened": st.setdefault("reopened", {}), "line": lambda i, n, t: rolling_line(gh, repo, i, n, t)}   # #4343 row 6
+        ladder(st, ms, now, default_actions(), filer or (lambda id, title, body: file_express(id, title, body, gh, repo, rule=rule(id))), env,
                log=lambda id, rule, text: actions_log(d, now, id, rule, text))
         return "ok"
     def p_alarm(): alarm_reds(st, ms, now, alarm); return "ok"
@@ -351,16 +414,9 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "daily.txt").write_text(text + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-DAILY", il_day(now), t, info=True)))(text)
         st["daily_day"] = il_day(now); return "sent"
-    def _env(rg):
-        import health_revert as RV
-        def pr_merged_at(n):
-            m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
-        def reopen(n, text):
-            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
-        return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
     def p_regress():
-        """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""
-        import health_regress as HR, health_revert as RV
+        """#1224 (H9, H10, H12): hourly drift + step change; the revert of a bad merge is /undo."""
+        import health_regress as HR
         rg = st.setdefault("regress_state", {})
         sha, cfg = HR.read_config()                                                         # fresh each tick (runner.CFG is read only at import)
         HR.track_config(rg, cfg, now, sha=sha)                                              # every call: a change is kept 24 h
@@ -374,15 +430,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         rg["budget_seen"] = lv or rg.get("budget_seen")
         ctx = {"config_changes": rg.get("cfg_changes") or [], "outside": HR.outside_signals(info, H.stats.read_events(rd_ / "stats.jsonl"), now),
                "load": (ms.get("I4") or {}).get("c") in ("y", "r")}
-        env = {**_env(rg), "later": prs}
-        rv = st.setdefault("revert_state", {})
-        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo), revert=lambda s_, id, step, m: RV.consider(s_, id, step, m, now, rv, env))
+        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo))
         return "ok" if not out_.get("errors") else "errors " + json.dumps(out_["errors"])[:100]
-    def p_revert():
-        import health_revert as RV
-        rv = st.setdefault("revert_state", {})
-        if rv.get("revert"): RV.followup(rv, ms, now, _env(rv))
-        return "ok"
     def p_weekly():
         """#1224 (H13): the Sunday component line, after the daily line."""
         import health_score as HS
@@ -391,7 +440,7 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "weekly.txt").write_text(line + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-WEEKLY", il_day(now), t, info=True)))(line)
         return "sent"
-    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("revert", p_revert), ("weekly", p_weekly)): part(name, fn)
+    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("weekly", p_weekly)): part(name, fn)
     try: save_act(d, st)
     except OSError: pass
     return out

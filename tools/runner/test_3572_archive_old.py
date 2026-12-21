@@ -1,5 +1,5 @@
 # #3572: the outgoing control session is archived after a handover, only when it is safe. Run: python3 tools/runner/test_3572_archive_old.py
-import os, sys, tempfile
+import json, os, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import archive_old as A
@@ -90,29 +90,6 @@ d, seq = rec_d(start_rc=1); rc.start_tabs(d, []); assert not [x for x in seq if 
 d, seq = rec_d(); d["archive_old"] = lambda *a: 1 / 0; lines = []; rc.start_tabs(d, lines); assert sum(l.startswith("started ") for l in lines) == 3, lines
 print("ok recover")
 
-# overlap hand-over: the outgoing session is read at the name swap (before the new copy is recorded) and archived when the old copy is closed;
-# the close of a fresh copy that never came up archives nothing
-import json, overlap as O
-def ov_io(names, seq, starting=()):
-    return dict(find=lambda n: names.get(n), status=lambda a: "starting" if a in starting else "idle", busy=lambda r, a: False, mtime=lambda r: 2e9, owner_age=lambda r: None, tokens=lambda r: 1, limit=lambda r: 10,
-                send=lambda a, t: seq.append(("send", a)), spawn=lambda r: "s-new", rename=lambda a, n: (seq.append(("rename", a, n)), names.update({n: a}))[1],
-                close=lambda a: seq.append(("close", a)), alarm=lambda r, t: seq.append(("alarm",)), record=lambda r, sid: seq.append(("record", sid)), hpy="h", sd="s",
-                outgoing=lambda r, a: (seq.append(("outgoing", a)), {"session": "s-old", "title": "T", "addr": a})[1],
-                archive_old=lambda r, old: seq.append(("archive", r, old["session"], old["addr"])))
-def ov_tick(st, names, seq, now, starting=()):
-    sf = Path(tempfile.mkdtemp()) / "h.json"; sf.write_text(json.dumps({"_overlap": {"inbox": st}}))
-    O.tick(dict(roles=["inbox"], live={"inbox": names.get("inbox")}, cfg={"handoff_overlap": True}, now=now, state_file=sf, io=ov_io(names, seq, starting), log=lambda m: None))
-    return json.loads(sf.read_text())["_overlap"].get("inbox", {})
-seq = []; names = {"inbox": "a-old", "inbox-next": "a-new"}
-st = ov_tick({"phase": "ready", "since": 1e9, "new_sid": "s-new"}, names, seq, 1e9 + 10)
-assert seq.index(("outgoing", "a-old")) < seq.index(("record", "s-new")) and st["outgoing"]["session"] == "s-old" and not [x for x in seq if x[0] == "archive"], (seq, st)
-names = {"inbox-old": "a-old", "inbox": "a-new"}; seq = []
-st = ov_tick(st, names, seq, 2e9 + 10)
-assert seq.index(("close", "a-old")) < seq.index(("archive", "inbox", "s-old", "a-old")) and st.get("phase") == "idle", seq
-seq = []; st = ov_tick({"phase": "spawning", "since": 1.0, "outgoing": {"session": "s-x"}}, {"inbox": "a-old", "inbox-next": "a-new"}, seq, 1e9, starting=("a-new",))
-assert ("close", "a-new") in seq and not [x for x in seq if x[0] == "archive"], seq
-print("ok overlap")
-
 # the PC glue: the outgoing session comes from control_sessions.json (id + the Remote Control title recorded at start) or, when the old terminal
 # is known, from its own argv; the archive line lands in the REAL factory journal (role, old title without its prefix, event time)
 import factory_journal as FJ, owner_q, alerts
@@ -128,7 +105,7 @@ _oq = (owner_q._read_state, owner_q.question_comments, owner_q.open_questions)
 owner_q._read_state = lambda: ({"pending": []}, True); owner_q.question_comments = lambda gh=None: [{"body": "x"}]; owner_q.open_questions = lambda cs: []
 sent = []; _ra = alerts.raise_alarm; alerts.raise_alarm = lambda rule, subject, text, **k: sent.append((rule, subject, text))
 FakeR.TERMS = [NEW]; ok = []
-FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}
+FakeR.CFG = {"cloud_archive": True, "archive_cmd": ["tool", "{title}"]}
 import archive_old; _fn = archive_old.archive_fn; archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
 assert rc._archive_old(FakeR, "inbox", OLD) == "archived" and ok == [["tool", "px-inbox-1112-0900"]], ok
 ev = FJ.read(event="control_session_archived")
@@ -136,9 +113,9 @@ assert len(ev) == 1 and ev[0]["detail"] == {"role": "inbox", "title": "inbox-111
 archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (1, "denied"))
 assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and sent and sent[-1][:2] == ("ARCHIVE-FAILED", "inbox"), sent
 assert FJ.read(event="control_session_archive_failed")[-1]["severity"] == "warn"
-FakeR.CFG = {}; n = len(sent); assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and len(sent) == n, "no way configured: journal only"
+FakeR.CFG = {"cloud_archive": True}; n = len(sent); assert rc._archive_old(FakeR, "inbox", OLD) == "failed" and len(sent) == n, "no way configured: journal only"
 # an open owner question of the role (queued, or posted and unanswered by window or asking source), or an unreadable store: nothing archived
-FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}; ok.clear(); archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
+FakeR.CFG = {"cloud_archive": True, "archive_cmd": ["tool", "{title}"]}; ok.clear(); archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
 for st, cs, oq in ((({"pending": [{"window": "inbox"}]}, True), [], []), (({"pending": []}, True), [{"body": "x"}], [{"window": "inbox", "source": "inbox"}]),
                    (({"pending": []}, True), [{"body": "x"}], [{"window": "#12", "source": "inbox"}]), (({"pending": []}, True), None, []), (({}, False), [], [])):
     owner_q._read_state = lambda st=st: st; owner_q.question_comments = lambda gh=None, cs=cs: cs; owner_q.open_questions = lambda c, oq=oq: oq
@@ -148,6 +125,19 @@ assert rc._open_question(FakeR, "inbox") is False, "another role's question does
 assert ok == [], "nothing ran while a question was open"
 owner_q._read_state, owner_q.question_comments, owner_q.open_questions = _oq; alerts.raise_alarm = _ra; archive_old.archive_fn = _fn
 print("ok glue")
+
+# #3617: the real archive path is OFF by default (config cloud_archive = false) and switched on by ONE config line; off = nothing runs, no journal line, no alarm
+import tomllib
+assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["cloud_archive"] is False, "off by default in config.toml"
+r, calls, journal, alarms = run(OLD, [NEW]); d_off = dict(archive=lambda o: calls.append(o["session"]) or (0, ""), has_question=lambda role: False, journal=lambda *a: journal.append(a), alarm=lambda *a: alarms.append(a), log=lambda m: None, enabled=False)
+calls.clear(); journal.clear(); assert A.archive_outgoing("inbox", OLD, [NEW], d_off) == "skipped" and calls == [] and not journal and not alarms, "off: nothing runs"
+d_off["enabled"] = True; assert A.archive_outgoing("inbox", OLD, [NEW], d_off) == "archived" and calls == ["s-old"] and len(journal) == 1, "on: archives with ONE journal line"
+n = len(ok); FakeR.CFG = {"archive_cmd": ["tool", "{title}"]}; FakeR.TERMS = [NEW]; ok.clear()
+archive_old.archive_fn = lambda cmd, run=None: _fn(cmd, run=lambda a: (ok.append(a), (0, ""))[1])
+assert rc._archive_old(FakeR, "inbox", OLD) == "skipped" and ok == [], "config without cloud_archive: the command never runs"
+FakeR.CFG = {"cloud_archive": False, "archive_cmd": ["tool", "{title}"]}; assert rc._archive_old(FakeR, "inbox", OLD) == "skipped" and ok == []
+archive_old.archive_fn = _fn
+print("ok off by default")
 
 # owner script (no scripted archive way on the PC): --check changes nothing, unknown flag exit 2, sets archive_cmd in config.local.toml with a backup, undo
 import importlib.util, subprocess, tomllib

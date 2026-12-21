@@ -22,10 +22,20 @@ assert res["fixes"] == [] and res["left"] == [] and res["file"] == [], res
 res = G.analyze([issue(3, body="## Problem\nno list"), issue(4, labels=("ready-for-agent", "P2")), issue(5, "Five", labels=("needs-triage", "P2"), body="x")], [], NOW)
 f3 = [f for f in res["fixes"] if f["number"] == 3]
 assert len(f3) == 1 and f3[0]["kind"] == "incomplete" and "needs-triage" in f3[0]["add"] and "ready-for-agent" in f3[0]["remove"] and "Acceptance" in f3[0]["comment"], f3
-f4 = [f for f in res["fixes"] if f["number"] == 4]
-assert len(f4) == 1 and "ready-for-agent" not in f4[0]["remove"] and all(w in f4[0]["comment"] for w in ("lane", "model", "effort")) and "Acceptance" not in f4[0]["comment"], f4
+# #1474 (reopened): ready-for-agent with an Acceptance list is never given needs-triage for a missing lane / model / effort label
+assert not [f for f in res["fixes"] if f["number"] == 4], res["fixes"]
+res6 = G.analyze([issue(6, labels=("pack", "P2"), body="no list"), issue(7, labels=("ready-for-agent", "pack", "P2"), body="no list")], [], NOW)
+f6 = [f for f in res6["fixes"] if f["number"] == 6]
+assert len(f6) == 1 and "needs-triage" in f6[0]["add"] and "Acceptance" in f6[0]["comment"] and not any(w in f6[0]["comment"] for w in ("model", "effort")), f6   # #3845: no Acceptance = flagged; a missing model / effort label never is
+f7 = [f for f in res6["fixes"] if f["number"] == 7]
+assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but no Acceptance: unchanged
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
+
+# --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
+res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
+assert not [f for f in res["fixes"] if f["number"] == 90], res
+assert kinds(res, 91) == ["blocker-closed"], res
 
 # --- exempt issues are never touched (owner waits, parked on purpose, running, retro/alarm bookkeeping)
 ex = [issue(10 + i, labels=(l,), body="") for i, l in enumerate(("ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order"))]
@@ -145,6 +155,22 @@ assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no al
 m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
 assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
 
+import json as _j, tempfile as _t, time as _tm   # #4314: the state says when a run found nothing
+_r = _t.mkdtemp(); _n = t("2026-12-08 12:00")   # fixed noon: the real clock before 01:00 made tick() skip (too early)
+_o = G.tick(_n, _r, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None)
+assert _o and _j.loads((Path(_r) / "ticket_groom.json").read_text())["nothing"] is True
+# #4376: the tick test uses a fixed time, so it holds whatever the machine's clock/zone is (every offset puts the fixed 09:00 at another hour)
+import os as _os
+for _tz in ("UTC", "Asia/Jerusalem", "Etc/GMT+12", "Etc/GMT-14"):
+    _os.environ["TZ"] = _tz; _tm.tzset(); _r2 = _t.mkdtemp()
+    _n2 = time.mktime(time.strptime("2026-12-08 09:00", "%Y-%m-%d %H:%M"))
+    assert G.tick(_n2, _r2, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None), _tz
+# --- #3525: a freshly promoted polish list (ready-for-agent, P3, lane, model, effort, Acceptance) produces no "incomplete" fix
+res = G.analyze([issue(8, "Polish backlog (pack)", labels=("pack", "ready-for-agent", "P3", "model:sonnet", "effort:medium"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
+res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
+assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
@@ -152,3 +178,55 @@ W = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8"
 assert '("ticket_groom_tick", ticket_groom_tick)' in W and "TICKET-GROOM-MISSED" in W and "TGR.tick(" in W and "TGR.missed(" in W
 assert "ticket_groom_hour" in (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
 print("ok wiring")
+
+# #3845: a missing model or effort label alone never sets needs-triage (the runner defaults both)
+_r = G.analyze([issue(95, labels=("pack", "P2"))], [], NOW)
+assert not [f for f in _r["fixes"] if f["number"] == 95], _r["fixes"]
+print("ok: #3845 no model/effort check")
+
+# --- #4897: the repo has more issues than one list call returns. A stub with a real `--limit` + `--state`: the newest N of the asked state only.
+class LimitGH:
+    def __init__(self, issues, view=True): self.issues, self.view, self.calls = issues, view, []
+    def __call__(self, *a):
+        self.calls.append(a)
+        if a[:2] == ("issue", "list"):
+            st, lim = a[a.index("--state") + 1], int(a[a.index("--limit") + 1])
+            rows = sorted((i for i in self.issues if st == "all" or i["state"] == st.upper()), key=lambda i: -i["number"])[:lim]
+            return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in rows])
+        if a[:2] == ("issue", "view"):
+            if not self.view: return 1, "boom"
+            i = [x for x in self.issues if str(x["number"]) == str(a[2])]
+            return (0, json.dumps({k: i[0].get(k) for k in ("number", "state", "closedAt")})) if i else (1, "not found")
+        return 0, ""
+# 1200 newer closed issues push the old ones out of any "newest 1000" window
+newer = [{**issue(5000 + k, state="CLOSED"), "closedAt": iso(NOW - 5 * DAY)} for k in range(1200)]
+def tick4897(issues, events, view=True):
+    gh = LimitGH(issues, view); filed = []
+    out = G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), gh, lambda t, b: (filed.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=events, log=lambda *_: None)
+    return out, gh, filed
+# an old open issue is checked: blocked label with no line gets its fix
+old_blocked = issue(100, labels=("blocked", "pack", "model:sonnet", "effort:medium"))
+out, gh, _ = tick4897([old_blocked] + newer, [])
+assert out and out["fixed"].get("blocked-no-line") == 1 and any(c[:3] == ("issue", "edit", "100") for c in gh.calls), (out, gh.calls[:3])
+# the #2051 case: an old OPEN issue with a failed run in the last 24 h files nothing
+out, gh, filed = tick4897([issue(2051)] + newer, [{"ts": NOW - 3600, "issue": 2051, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+# a failed run of an issue whose state cannot be read files nothing (lookup fails / pure analyze with no state)
+out, gh, filed = tick4897([issue(2052, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 2052, "event": "blocked"}], view=False)
+assert filed == [] and out["filed"] == 0, filed
+assert G.analyze([], [{"ts": NOW - 60, "issue": 9999, "event": "blocked"}], NOW)["file"] == [], "unknown state: never filed"
+# the #4894 case: an old issue closed AFTER its failed run (blocked 00:10, closed 00:13) files nothing: the lookup reads closedAt
+out, gh, filed = tick4897([{**issue(3120, state="CLOSED"), "closedAt": iso(NOW - 3600 + 180)}] + newer, [{"ts": NOW - 3600, "issue": 3120, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+assert any(c[:3] == ("issue", "view", "3120") and "closedAt" in c[c.index("--json") + 1] for c in gh.calls), gh.calls[-3:]
+# an old issue really closed before its failed run, no open ticket names it: still one ticket (#2821 kept)
+out, gh, filed = tick4897([{**issue(3121, state="CLOSED"), "closedAt": iso(NOW - 2 * DAY)}] + newer, [{"ts": NOW - 3600, "issue": 3121, "event": "blocked"}])
+assert len(filed) == 1 and "#3121" in filed[0][0], filed
+# gh calls stay small: at most 2 list calls + 1 lookup per unknown failed issue (none for a known one)
+lists = [c for c in gh.calls if c[:2] == ("issue", "list")]; views = [c for c in gh.calls if c[:2] == ("issue", "view")]
+assert len(lists) <= 2 and len(views) == 1, (lists, views)
+assert any(c[c.index("--state") + 1] == "open" for c in lists), lists
+out, gh, filed = tick4897([issue(5001 + 1200, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 6100, "event": "blocked"}])
+assert not [c for c in gh.calls if c[:2] == ("issue", "view")], "a failed issue already in the lists: no lookup"
+assert G.analyze([{"number": 7, "state": "OPEN", "title": "", "body": "", "labels": [], "lookup": True}], [{"ts": NOW - 60, "issue": 7, "event": "blocked"}], NOW) == {"fixes": [], "left": [], "file": []}, "a lookup row only gives the state"
+print("ok: #4897 old open issues checked, unknown state never filed")

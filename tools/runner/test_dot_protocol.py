@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotproto-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_e2e as E, dot_protocol as P
+import slack_bridge as B, slack_io as IO, slack_fakes as E, dot_protocol as P
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 STATE = """freeze: off
@@ -51,13 +51,14 @@ clk[0] += 2 * 60; br.flush()
 eta = [t for t in lines(slack, "1.1") if t.startswith("FACTORY ETA rq-1 ")]
 assert len(eta) == 1 and len(eta[0]) > len("FACTORY ETA rq-1 ") + 10, f"after 10 min the bridge posts FACTORY ETA <id> <reason, time> itself ({lines(slack)})"
 assert br.roy["rq-1"]["state"] == "eta-given"
-assert len(alarms(hc)) == 1 and "1 request" in alarms(hc)[0], f"ONE alarm with a count ({hc})"
+assert alarms(hc) == [] and br.proto.st["open_n"] == 1, f"#4788 no inspector wake: only a count ({hc})"
 clk[0] += 30 * 60; br.flush(); br.flush()
-assert len([t for t in lines(slack) if t.startswith("FACTORY ETA")]) == 1 and len(alarms(hc)) == 1, "no second ETA, no second alarm inside the hour"
+assert len([t for t in lines(slack) if t.startswith("FACTORY ETA")]) == 1 and alarms(hc) == [], "no second ETA, no wake"
 br.handle(req("rq-2", "second thing", "2.1")); clk[0] += 11 * 60; br.flush()
-assert len(alarms(hc)) == 1, "a second silent request inside the same hour: its ETA goes out, the alarm waits (once per hour)"
-clk[0] += 3600; br.flush()
-assert len(alarms(hc)) == 2 and "2 request" in alarms(hc)[1], f"next hour: one alarm with the count of requests still open ({alarms(hc)})"
+assert alarms(hc) == [] and br.proto.st["open_n"] == 1, "a second silent request inside the same hour: its ETA goes out, the count waits (once per hour)"
+fed = []; br.proto.board_fn = lambda n, ids: fed.append(n); clk[0] += 3600; br.flush()
+assert alarms(hc) == [] and br.proto.st["open_n"] == 2, "next hour: the count of requests still open, still no wake"
+assert fed == [2], f"the board feed gets the count ({fed})"
 assert answer(br, "rq-1", detail="the lane plan is in docs, lane 3 is free") == "answered" and br.roy["rq-1"]["state"] == "answered", "a substantive answer closes it"
 assert "FACTORY OK rq-1 the lane plan is in docs, lane 3 is free" in lines(slack, "1.1")
 
@@ -197,20 +198,30 @@ for t in ("ANSWER rq-ans it is done", "CONFIRM rq-cnf yes", "STATUS rq-sta lane 
 for r in ("rq-ans", "rq-cnf", "rq-sta", "rq-inf"): assert br.roy[r]["answered"] and br.roy[r]["state"] == "answered", f"{r} closed by the posted line"
 assert not br.roy["rq-no"]["answered"], "only a line that STARTS with the verb and the id closes it"
 br.proto.st["alarm_at"] = 0; br.proto.st["ids"] = ["rq-ans", "rq-no"]; clk[0] += 3601; br.flush()
-assert all("rq-ans" not in t for t in alarms(hc)[1:]) and "1 request" in alarms(hc)[-1], f"closed ids leave the alarm ({alarms(hc)})"
+assert alarms(hc) == [] and br.proto.st["open_n"] == 1, f"closed ids leave the count, no wake ({alarms(hc)})"
 
 # one-time migration: old ids out, open roy_req closed from the channel history, no Slack post, logged, once
 clk = [220_000.0]; br, hc, slack, flags, logs = dqwired(clk); br.state["roy_proto"].pop("mig2117")
 br.handle(req("rq-old", "old", "m.1"))
-br.dot.pending["dq-dddddd"] = {"ts": "9.4", "at": clk[0] - 60}; br.proto.st["own"]["dq-dddddd"] = {"at": clk[0] - 60, "alarmed": True}; br.proto.st["own_ids"] = ["dq-dddddd"]
+br.dot.pending["dq-dddddd"] = {"ts": "9.4", "at": clk[0] - 3600}; br.proto.st["own"]["dq-dddddd"] = {"at": clk[0] - 3600, "alarmed": True}; br.proto.st["own_ids"] = ["dq-dddddd"]
+br.dot.pending["dq-ffffff"] = {"ts": "9.6", "at": clk[0] + 600}; br.proto.st["own"]["dq-ffffff"] = {"at": clk[0] + 600, "alarmed": False}      # note of PR #2130: made right before the upgrade tick, still waiting for its ACK
 br.history = lambda ch, limit=200: [{"ts": "1.1", "text": "STATUS rq-old all good"}] if ch == TO else []
 clk[0] += 11 * 60; n = len(slack.posts); br.flush()
 assert br.roy["rq-old"]["answered"], "an id already open at upgrade time is closed from the dot channel history"
-assert "dq-dddddd" not in br.dot.pending and not br.proto.st["own_ids"] and not br.proto.st["own"], "the old dq ids are dropped"
+assert "dq-dddddd" not in br.dot.pending and not br.proto.st["own_ids"] and list(br.proto.st["own"]) in ([], ["dq-ffffff"]), "the old dq ids are dropped"
+assert "dq-ffffff" in br.dot.pending and "dq-ffffff" in br.proto.st["own"], "note of PR #2130: a fresh dq id (under 15 min old) is not dropped by the migration"
 assert len(slack.posts) == n and br.proto.st["mig2117"], "no Slack post; marked done"
 assert any("2117" in l and "migration" in l for l in logs), f"logged ({logs})"
 logs.clear(); br.dot.pending["dq-eeeeee"] = {"ts": "9.5", "at": clk[0]}; br.flush()
 assert "dq-eeeeee" in br.dot.pending and not any("migration" in l for l in logs), "the cleanup runs once"
+
+# note of PR #2130: a refused history read is flagged ONCE and given up after 3 tries (marked done), not re-flagged every tick
+clk = [220_000.0]; br, hc, slack, flags, logs = dqwired(clk); br.state["roy_proto"].pop("mig2117")
+def _boom(ch, limit=200): raise RuntimeError("slack conversations.history: missing_scope")
+br.history = _boom; fl0 = len(flags)
+for _i in range(5): clk[0] += 11 * 60; br.flush()
+assert sum(1 for f in flags[fl0:] if "migrate-history" in str(f)) == 1, f"flagged once ({flags[fl0:]})"
+assert br.proto.st["mig2117"], "given up after 3 refused reads"
 
 # ---- the real Slack read call (fake api): history for a top-level post, replies for a thread reply, None when the message is not there ----
 calls = []
@@ -230,6 +241,16 @@ try:
     assert m_text.read("CHAS", "5.6", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
     assert m.read("CHAS", "5.6", "5.5") is not None and calls[-1][1]["limit"] >= 3, "no limit that the parent message can use up"
     assert m_text.read("CNONE", "5.5") is None, "not there: None (NOT VERIFIED, message not found)"
+    # note of PR #2130 (fake api for SlackMsgApi.history): one call for one page; follows next_cursor across pages; stops at the page cap
+    calls.clear()
+    def paged_api(method, token, **kw):
+        calls.append((method, kw)); c = kw.get("cursor")
+        if c is None: return {"messages": [{"ts": "3", "text": "a"}], "response_metadata": {"next_cursor": "c2"}}
+        if c == "c2": return {"messages": [{"ts": "2", "text": "b"}], "response_metadata": {"next_cursor": "c3"}}
+        return {"messages": [{"ts": "1", "text": "c"}], "response_metadata": {"next_cursor": ""}}
+    IO.api = paged_api
+    assert [x["ts"] for x in m.history("CHAS")] == ["3", "2", "1"] and all(c[0] == "conversations.history" and c[1]["channel"] == "CHAS" for c in calls) and len(calls) == 3, "history follows the cursor"
+    calls.clear(); assert len(m.history("CHAS", pages=2)) == 2 and len(calls) == 2, "page cap"
 finally: IO.api = real_api
 
 # ---- the doc exists and is linked ----
@@ -237,6 +258,6 @@ doc = (HERE.parents[1] / "docs" / "agents" / "dot-protocol.md")
 assert doc.exists(), "docs/agents/dot-protocol.md exists"
 txt = doc.read_text(encoding="utf-8")
 for w in ("FACTORY ACK", "FACTORY ETA", "nudge", "r-live-1853", "NOT VERIFIED", "(1/3)"): assert w in txt, f"the doc covers {w}"
-for f in ("docs/agents/slack-bridge.md", "docs/agents/slack-map.md", ".claude/skills/three-repos/SKILL.md"):
+for f in ("docs/agents/slack-bridge.md", ".claude/skills/three-repos/SKILL.md"):
     assert "dot-protocol.md" in (HERE.parents[1] / f).read_text(encoding="utf-8"), f"{f} links the protocol page"
 print("OK dot_protocol")

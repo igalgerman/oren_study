@@ -32,10 +32,10 @@ MAX_REASONS = 3
 MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
 PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
-STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
+STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג", "waiting": "מחכה לך"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
-CMDS = ("mode", "freeze", "unfreeze", "undo")
+CMDS = ("mode", "freeze", "unfreeze", "undo", "approve")
 KEEP_DONE = 200
 MAX_AGE_S = 600               # a command older than this (the PC was off) does nothing: an old 'undo' could revert another merge
 
@@ -64,7 +64,7 @@ def by_project_of(names, parts, b, cn):
                    "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
     return out
 
-def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
+def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
     b = b or {}
@@ -72,7 +72,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     cn = b.get("counts") or {}
     t = lambda x, n=100: CS.cut(scrub((x.get("title") if isinstance(x, dict) else x) or ""), n)
     n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
-    running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
+    running = [{"n": r["n"], "t": t(r), "step": CS.cut(("שלך · " if r.get("own") else "") + scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
                 "project": CS.cut(str(r.get("project") or ""), 60)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
@@ -99,8 +99,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     credit = {k: (CS.cut(scrub(str(pc.get(k))), 20) if k in ("status", "ends") else pc.get(k)) for k in PACE_KEYS} if isinstance(pc, dict) and pc.get("status") else None      # #3735 the panel's credit pace (the owner's private page only)
     topics = [{"title": CS.cut(scrub(str(x.get("title") or "")), 40), "status": CS.cut(scrub(str(x.get("status") or "")), 100), "tone": CS.cut(str(x.get("tone") or "plain"), 10), "stale": bool(x.get("stale")), "needs_owner": bool(x.get("needs_owner"))}
               for x in b["topics"] if isinstance(x, dict)][:MAX_TOPICS] if isinstance(b.get("topics"), list) else None      # #3735 the owner's topic rows
-    s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
-         "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
+    s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
+         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ לנתיבים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,
@@ -135,14 +135,6 @@ def mode_text(now):
     except (OSError, ValueError): return ""
     if not isinstance(ov, dict) or not ov.get("mode") or (ov.get("until") and ov["until"] < now): return ""
     try: return R.override_text(ov)
-    except Exception: return ""
-
-def dot_sync_text(now):
-    """#1982 the ONE console line of the factory-dot sync, from the bridge's saved state ('' when there is none or it cannot be read)."""
-    try:
-        st = json.loads((R.RUNS / "slack_state.json").read_text(encoding="utf-8"))
-        import dot_factory as DF
-        return DF.sync_line_of(st, now) if isinstance(st, dict) and st.get("dot_sync") else ""
     except Exception: return ""
 
 def mission_text():
@@ -204,6 +196,12 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: rows from the answer-key door (console) proved the owner; rows from the MCP answer_card (app): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
+        try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
+        except Exception: return False, "bad approve, nothing done"
+        import qwin
+        rc, msg = qwin.owner_answer(ch, str(a.get("ref") or ""), str(a.get("text") or "approve"), str(a.get("quote") or ""), verified=True)
+        return (rc == 0), msg[:300]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
         rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
@@ -248,7 +246,7 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
         b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
         if repo is None:
             import ghcache; repo = ghcache.REPO
-        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
+        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True)
         digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
         since = now - st.get("pushed", 0)
         if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
