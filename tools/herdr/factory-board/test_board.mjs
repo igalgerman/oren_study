@@ -853,7 +853,7 @@ t('5061: ONE folded alarm line only while a move or a stuck task lasts; gone whe
 t('5060: the Needs you number is the rows shown (tile, title, rows + more); Decide and Do now are told apart; a step shows as a row too', () => {
   const qs = [...full.owner_qs, { text: 'להריץ סקריפט', en: '', window: '', url: '', title: '', merge: false, todo: true, old: false, since: now - 100 }]
   const l = L({ ...full, owner_q: 9, owner_qs: qs })
-  assert.equal(tile(l, 'needs_you' === 'x' ? '' : 'needs').value, String(qs.length)); assert.equal(l.needs.title, `דורש אותך (${qs.length})`)
+  assert.equal(tile(l, 'needs').value, String(qs.length)); assert.equal(l.needs.title, `דורש אותך (${qs.length})`)
   assert.equal(l.needs.rows.length + (l.needs.more ? +l.needs.more.replace(/\D/g, '') : 0), qs.length, 'rows + more = the number')
   assert.equal(l.needs.groups, 'להחליט 3, לעשות עכשיו 1')
   assert.equal(L({ ...full, owner_q: 0, owner_qs: [] }).needs.groups, ''); assert.equal(tile(L({ ...full, owner_q: 0, owner_qs: [] }), 'needs').value, '0')

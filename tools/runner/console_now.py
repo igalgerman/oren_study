@@ -62,13 +62,9 @@ def by_project_of(names, parts, b, cn):
                    "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
     return out
 
-def who_of(rec, state):
-    """#5061 -> {p, m, d, e} (provider, mode, model, effort) of the step a running row is in, from the task's record; None = no record (nothing is invented).
-    A task in review shows its last reviewer, any other step the implementer."""
-    r = rec if isinstance(rec, dict) else {}
-    w = (r.get("reviewers") or [None])[-1] if state == "review" else r.get("implementer")
-    if not isinstance(w, dict) or not w.get("provider"): return None
-    return {k: CS.cut(str(w.get(f) or ""), 20) for k, f in (("p", "provider"), ("m", "mode"), ("d", "model"), ("e", "effort"))}
+def who_of(w):
+    """#5061 {provider, mode, model, effort} as providers.who gives it (the panel shows the same) -> the push's short keys {p, m, d, e}; None = nothing is known, nothing is shown."""
+    return {k: w[f] for k, f in (("p", "provider"), ("m", "mode"), ("d", "model"), ("e", "effort"))} if w else None
 
 def provider_rows(view):
     """#5061 -> one row per enabled provider as providers.view() says it (the panel reads the same): name, mode (local / online), week % (None = unknown, never 0), state word."""
@@ -86,7 +82,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     running = [{"n": r["n"], "t": t(r), "step": CS.cut(("שלך · " if r.get("own") else "") + scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
-                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None, r.get("state"))} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
@@ -229,9 +225,9 @@ def pull(c, st, now, http, ctl):
     return failed
 
 def providers_now():
-    """#5061 -> (providers.view(), providers.record) for the payload; (None, None) when the router cannot be read (the rows are then left out, never invented). Never raises."""
+    """#5061 -> (providers.view(), providers.who) for the payload; (None, None) when the router cannot be read (the rows are then left out, never invented). Never raises."""
     try:
-        import providers; return providers.view(), providers.record
+        import providers; return providers.view(), providers.who
     except Exception as e:
         log(f"providers not read: {type(e).__name__}"); return None, None
 

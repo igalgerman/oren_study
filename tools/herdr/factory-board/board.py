@@ -598,25 +598,20 @@ def _own_rows(ow, seen, gh, base, proj=None):
                     "pr": {"n": int(pr[1]), "url": _url(None, base, "pull", int(pr[1]))} if pr else None, "lane": None, "own": True})
     return out
 
-PROV_READ_MAX_S = 1800     # #5061: a provider's week reading older than this is unknown, never a number that looks current
 
 def _providers(runs, now):
     """#5061 (minimal, no new tile): one row per ENABLED provider (mode, week %, one state word) and the one move / stuck line, from tools/runner/providers.view (a screen never starts a Codex read).
-    A reading older than PROV_READ_MAX_S is None = unknown. None = the provider table cannot be read (the panel shows no provider rows)."""
+    An old reading is None = unknown (providers.shown, the console's rule too). None = the provider table cannot be read (the panel shows no provider rows)."""
     try:
         _il(); import providers as P
-        c = P.cfg(); u = P.usage_now(runs, now, read=None)
-        u = {k: ({**v, "pct": None} if isinstance(v.get("at") or v.get("read"), (int, float)) and now - (v.get("at") or v.get("read")) > PROV_READ_MAX_S else v) for k, v in u.items()}
-        v = P.view(c, runs, now, u)
+        v = P.view(P.cfg(), runs, now)
         return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"]}
     except Exception: return None
 
 def _by(runs, n):
-    """#5061: who runs task n (provider, mode, model, effort) from its record; None = no record: nothing is invented."""
+    """#5061: who runs task n (provider, mode, model, effort): providers.who, the same rule as the console; None = no record: nothing is invented."""
     try:
-        _il(); import providers as P
-        w = P.record(n, runs).get("implementer") or {}
-        return {k: w[k] for k in ("provider", "mode", "model", "effort") if w.get(k)} or None
+        _il(); import providers as P; return P.who(n, runs)
     except Exception: return None
 
 def _later(runs, now):

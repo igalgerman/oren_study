@@ -27,4 +27,5 @@ ghcache.CACHE.parent.mkdir(parents=True, exist_ok=True); ghcache.CACHE.write_tex
 assert [q["key"] for q in CM.listed_snapshot(NOW + 10)] == ["old"], "the PR merged: its card is gone before it was ever mirrored"
 # an unreadable list reads nothing and breaks nothing
 OQ.open_list = lambda: None; CM.FRESH_FILE.unlink(); assert CM.fresh_pass(NOW + 400) is False
+CM.FRESH_FILE.write_text("null", encoding="utf-8"); assert CM.fresh_cards([], NOW) == [], "a file that is not a dict is no list"
 print("ok")

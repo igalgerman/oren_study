@@ -17,16 +17,20 @@ RUNS = Path(TMP)
 P.note_record(11, "worker", {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, RUNS, NOW)
 P.note_record(12, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "high"}, RUNS, NOW)
 P.note_record(12, "reviewer", {"provider": "codex", "mode": "local", "model": "astra", "effort": "high"}, RUNS, NOW)
-b = {"running": [{"n": 11, "title": "a", "state": "running"}, {"n": 12, "title": "b", "state": "review"}, {"n": 13, "title": "c", "state": "running", "own": True}],
+b = {"running": [{"n": 11, "title": "a", "state": "running"}, {"n": 12, "title": "b", "state": "review"}, {"n": 13, "title": "c", "state": "running", "own": True}, {"n": 14, "title": "d", "state": "running"}],
      "counts": {"working": 1, "allowed": 2, "can_start": 0, "extra": 2}, "work": None}
-rec = lambda n: P.record(n, RUNS)
+P.note_record(14, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": ""}, RUNS, NOW)      # a field is missing: the console would refuse the whole push over it
+rec = lambda n: P.who(n, RUNS)
 v = P.view(C, RUNS, NOW, {"claude": {"pct": 28}, "codex": {"pct": None}})
 s = CN.payload("o/x", b, "", False, "", prov=v, rec=rec)["state"]
 by = {r["n"]: r["who"] for r in s["running"]}
 check(by[11] == {"p": "codex", "m": "local", "d": "sol", "e": "low"}, f"a running row says provider, mode, model, effort: {by}")
-check(by[12]["p"] == "codex" and by[12]["d"] == "astra", f"a task in review shows its reviewer: {by[12]}")
+check(by[12]["p"] == "claude" and by[12]["d"] == "opus", f"a task in review still shows who built it, as on the panel: {by[12]}")
+check(by[14] is None, f"a record with a missing field is left out, the push stays valid: {by[14]}")
+age = lambda u: P.view(C, RUNS, NOW, {"claude": {"pct": 28, "at": NOW}, "codex": u})["rows"][1]["week"]
+check(age({"pct": 4, "at": NOW - 9000, "read": NOW - 60}) == 4 and age({"pct": 4, "at": NOW - 9000, "read": NOW - 3600}) is None, "Codex not used for hours but looked at a minute ago = its number; not looked at for an hour = unknown")
 check(by[13] is None, f"no record: nothing invented: {by[13]}")
-check(len(s["running"]) == 3, "the rows are all there (the count and the rows are one list)")
+check(len(s["running"]) == 4, "the rows are all there (the count and the rows are one list)")
 rows = {r["name"]: r for r in s["providers"]}
 check(set(rows) == {"claude", "codex"} and rows["claude"]["week"] == 28 and rows["claude"]["mode"] == "online" and rows["codex"]["mode"] == "local", f"one row per enabled provider with its mode: {rows}")
 check(rows["codex"]["week"] is None and rows["claude"]["state"] in ("working", "no new tasks", "blocked", "off"), f"an unknown week is None, never 0; a state word: {rows}")

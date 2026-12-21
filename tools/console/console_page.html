@@ -778,10 +778,10 @@ function projWork(d){const w=d.work;if(!projFilter||!w)return w;const bp=d.by_pr
  const parts={};let tot=0;for(const [k] of WP){const n=bp[k];parts[k]={n:n,reasons:[]};tot+=n||0;}return {total:tot,parts};}
 const rsnOf=rs=>{const m=new Map();rs.forEach(r=>m.set(r.w,(m.get(r.w)||0)+1));return [...m].map(([w,n])=>({w,n}));};
 /* #5061 the provider of a step and the provider rows: the same words and numbers as the panel (providers.view()); an unknown week says so, never 0; no record = nothing is shown */
-const PVM={local:'במחשב',online:'בענן','local/online':'במחשב ובענן','online/local':'במחשב ובענן'},PVS={working:['עובד','green'],'no new tasks':['בלי משימות חדשות','grey'],blocked:['חסום','red'],off:['כבוי','grey']};
+const PVM={local:'מקומי',online:'ענן','local/online':'מקומי+ענן','online/local':'ענן+מקומי'},PVS={working:['עובד','green'],'no new tasks':['בלי משימות חדשות','grey'],blocked:['חסום','red'],off:['כבוי','grey']};
 const pvWho=w=>w&&w.p?'<span class="sm pv"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><bdi>'+esc((PVN[w.p]||w.p)+' '+w.d+' '+w.e)+'</bdi></span>':'';
 function provRows(){const p=nowD&&nowD.providers;if(!p||!p.length)return '';
- return '<div class="provs" id="provs">'+p.map(r=>{const [w,c]=PVS[r.state]||[r.state,'grey'];return '<div class="pvr" data-k="'+esc(r.name)+'"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><span class="sp"><b>'+esc(PVN[r.name]||r.name)+'</b> <span class="sm">'+(PVM[r.mode]||esc(r.mode))+' · '+(r.week==null?'אחוז השבוע לא ידוע':'<bdi>'+r.week+'%</bdi> מהשבוע')+'</span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</div>';}
+ return '<div class="provs" id="provs">'+p.map(r=>{const [w,c]=PVS[r.state]||[r.state,'grey'];return '<div class="pvr" data-k="'+esc(r.name)+'"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><span class="sp"><b>'+esc(PVN[r.name]||r.name)+'</b> <span class="sm">'+(PVM[r.mode]||esc(r.mode))+' · '+(r.week==null?'שבוע לא ידוע':'שבוע <bdi>'+r.week+'%</bdi>')+'</span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</div>';}
 function workHead(){const t=tf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}

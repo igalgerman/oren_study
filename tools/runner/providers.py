@@ -5,7 +5,7 @@ old rules; on "router" pick() chooses: the lowest grade that is enough for the t
 A blocked provider (limit, error, outage, login, timeout) is noted for a while and the next pick goes past it: same need or stronger first, one tier
 weaker only for a task that is not strong, else wait + ONE alarm. State: .runs/providers.json (blocks, readings, last move), .runs/<n>/record.json.
 Usage: python3 tools/runner/providers.py [show] | grades [--approve]"""
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -231,10 +231,23 @@ def word(c, st, usage, name, now):
     if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
+SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current
+def shown(usage, now):
+    """The readings a screen may show. The age counts from when we last LOOKED (`read`; Claude's has only `at`): Codex's own `at` moves only while Codex is used."""
+    old = lambda v: isinstance(v.get("read") or v.get("at"), (int, float)) and now - (v.get("read") or v.get("at")) > SHOWN_MAX_S
+    return {k: ({**(v or {}), "pct": None} if old(v or {}) else v or {}) for k, v in usage.items()}
+
+def who(n, runs=None):
+    """Who runs task n, for every screen: {provider, mode, model, effort} of the implementer in its record, also while it is in review (a review is recorded when it ends, so the last
+    reviewer may be an old one). None = no record, or a field that is missing: nothing is invented."""
+    w = record(n, runs).get("implementer") or {}
+    out = {k: str(w.get(k) or "") for k in ("provider", "mode", "model", "effort")}
+    return out if all(re.fullmatch(r"[\w.-]{1,20}", v) for v in out.values()) else None
+
 def view(c=None, runs=None, now=None, usage=None):
     """What the panel and the console draw (a screen never starts a Codex read: the runner's pass keeps the reading fresh): one row per enabled provider, and the last move while its provider is still blocked."""
     c = c or cfg(); now = time.time() if now is None else now
-    usage = usage or usage_now(runs, now, read=None); st = state(runs)
+    usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
     rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now)}
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

@@ -219,7 +219,7 @@ def fresh_pass(now=None, st=None):
     now = time.time() if now is None else now
     try:
         f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
-        if now - f.get("read", 0) < FRESH_EVERY_S: return False
+        if isinstance(f, dict) and now - f.get("read", 0) < FRESH_EVERY_S: return False
     except (OSError, ValueError): pass
     try:
         st = _load() if st is None else st
@@ -237,7 +237,7 @@ def fresh_cards(have, now):
     """#5060: the merge-OK cards fresh_pass saw that the mirrored list `have` does not hold yet (kept FRESH_KEEP_S)."""
     try: f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return []
-    if not isinstance(f.get("cards"), list) or now - f.get("read", 0) > FRESH_KEEP_S: return []
+    if not isinstance(f, dict) or not isinstance(f.get("cards"), list) or now - f.get("read", 0) > FRESH_KEEP_S: return []
     keys = {q.get("key") for q in have}
     return [q for q in f["cards"] if isinstance(q, dict) and q.get("key") not in keys]
 
