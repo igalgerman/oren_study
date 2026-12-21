@@ -42,10 +42,11 @@ def queue_key(i, eff=None):
     return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, tier_of(l), "bug" not in l, p, i["createdAt"])
 
 def order_key(issues):
-    """#5068 (i): queue_key with the effective priority: a task that blocks others is as urgent as what it blocks (unblock_priority.py; never above P1). Unreadable = the plain order."""
+    """#5068 (i): queue_key with the effective priority: a task that blocks others is as urgent as what it blocks (unblock_priority.py; never above P1). Unreadable = the plain order, said in the log.
+    No owner cards are passed: a task that waits for an owner step carries `manual` (label_rules: manual = an open card), which is never raised and never picked."""
     try:
         import unblock_priority as UP; eff = UP.effective(issues)
-    except Exception: eff = {}
+    except Exception as e: eff = {}; __import__("sys").stderr.write(f"#5068 pick order: the priority raise failed ({e!r:.120}), plain order used\n")
     return lambda i: queue_key(i, eff)
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}

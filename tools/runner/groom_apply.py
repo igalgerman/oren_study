@@ -224,6 +224,7 @@ def _apply_first(p, cur, ctx, run, now, runs, gh, snap, head):
         return {"ok": False, "why": "editing failed", "children": [k]}
     for x in xs: _comment(gh, x, f"{head}: it now waits for the new first task #{k} (the piece of #{n} it needs) instead of #{n}. Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
     _log_blocked(p, n, cur, snap, [k], run, now, runs, f"{p.get('reason')}; PRs before 1, after 2")
+    __import__("loops").mark_decided(n, runs, now)
     return {"ok": True, "why": ""}
 
 def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
@@ -254,7 +255,7 @@ def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
         edits[t] = new
     for t, new in edits.items():
         if not _edit_body(gh, t, new): return fail(f"editing #{t} failed")
-        if G._prio_rank(G._prio_of(cur)) < G._prio_rank(G._prio_of(live_t[t])) and G._prio_of(cur) != "P0": _labels(gh, t, [G._prio_of(cur)], [l for l in live_t[t]["labels"] if l in G.PRIOS])      # the most urgent wins
+        if G._prio_rank(G._prio_of(cur)) < G._prio_rank(G._prio_of(live_t[t])) and G._prio_of(cur) != "P0" and not _labels(gh, t, [G._prio_of(cur)], [l for l in live_t[t]["labels"] if l in G.PRIOS]): return fail(f"the priority of #{t} could not be raised")      # the most urgent wins
         _comment(gh, t, f"{head}: a part of #{n} was moved here (blocked-task split). Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
     for i, d in enumerate(dest):
         if d["kind"] == "batch": _comment(gh, num[i], f"In batch #{d['n']} (split of #{n}, #5068): the batch worker does this one; ready-for-agent is off so it is not started alone.")
