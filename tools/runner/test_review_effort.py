@@ -24,6 +24,10 @@ for lab in ("core", "money", "security"):
     e, why = RE.pick([lab], ["tools/runner/eta.py"], CFG, RUNS); assert e == "high" and lab in why, (lab, e, why)
 for lab in ("no-automerge", "owner-merge"):
     e, why = RE.pick([lab], ["docs/a.md"], CFG, RUNS); assert e == "high" and "Tier R" in why, (lab, why)
+# money and security by file name (no such labels exist): approver.keep_word_path raises the review to high
+for f in ("tools/runner/credit_review.py", "tools/runner/auth_token.py"):
+    e, why = RE.pick(["pack"], [f], CFG, RUNS); assert e == "high" and "money or security file" in why and f in why, (f, e, why)
+assert R.review_plan(["pack"], "x", _d("tools/runner/auth_token.py"))["effort"] == "high"
 # an issue effort label or a high worker effort no longer raises the review (only the four reasons do)
 assert RE.pick(["effort:high"], ["tools/runner/eta.py"], CFG, RUNS, effort="xhigh")[0] == "medium"
 # never below medium
