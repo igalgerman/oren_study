@@ -10,7 +10,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -79,7 +79,7 @@ ACCEPT_EXEMPT = ("express", "bug", "P0")                      # #186: urgent wor
 def no_acceptance(issues):
     """#186: ready issues the runner would start but that have no '## Acceptance' section (P0, express and bug issues are exempt)."""
     return [i for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]
-            and "manual" not in i["labels"] and not any(l in ACCEPT_EXEMPT for l in i["labels"]) and not has_acceptance(i.get("body"))]
+            and not NL.no_lane(i["labels"]) and not any(l in ACCEPT_EXEMPT for l in i["labels"]) and not has_acceptance(i.get("body"))]
 
 def acceptance_line(issues):
     return "add Acceptance lists: " + " ".join(f"#{i['number']}" for i in issues)
@@ -223,7 +223,7 @@ def ready_issues(issues, open_nums=None, due=None):
     the fix / resolve run of an existing PR must not wait for the blocker's merge."""
     open_nums = pending_nums(issues) if open_nums is None else open_nums
     return [i for i in issues if "ready-for-agent" in i["labels"]
-            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
+            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and "later" not in i["labels"]
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):
@@ -295,7 +295,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
     every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot."""
     if open_nums is None: open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done; #2839: the caller may give the set from the FULL list (refused issues still block)
-    active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
+    active = [i for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"]) and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
     if canary_slot > 0:                                                 # #910: the canary has its own slot, it is not an express or a normal lane
         can_free = max(0, canary_slot - sum("canary" in i["labels"] for i in active))
@@ -3283,7 +3283,7 @@ def local_lane_free(n):
     if LOCAL_LANES <= 0: return False
     rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "5000", "--json", "number,labels")
     if rc: return False
-    try: busy = [i["number"] for i in json.loads(out) if i["number"] != n and "manual" not in [l["name"] for l in i["labels"]]]
+    try: busy = [i["number"] for i in json.loads(out) if i["number"] != n and not NL.no_lane([l["name"] for l in i["labels"]])]
     except (ValueError, KeyError, TypeError): return False
     return sum(where_of(b) == "local" for b in busy) < LOCAL_LANES
 
@@ -3440,8 +3440,8 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     for i in issues:
         n, L = i["number"], i["labels"]
         if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
-        cap = "manual" in L and run_cap.cap_hold(n)                # #3699: the run cap's own hold (blocked + manual from on_cap) may leave for its one free re-review
-        if "manual" in L and not cap: continue                     # a hand manual hold is never resumed
+        cap = NL.no_lane(L) and run_cap.cap_hold(n)                # #3699: the run cap's own hold (blocked + manual from on_cap) may leave for its one free re-review
+        if NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
         if not info or not info.get("pr"): continue
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
@@ -3459,7 +3459,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
         if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
-        hold = ["blocked", "needs-orchestrator"] + (["manual"] if cap else [])
+        hold = ["blocked", "needs-orchestrator"] + (sorted(NL.NO_LANE) if cap else [])
         set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=hold)
@@ -3482,7 +3482,7 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
     out, now_orph = [], set()
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "in-progress" not in L or "manual" in L or n in live or locked(n) or where(n) != "remote": continue
+        if "in-progress" not in L or NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
         info = lookup(n)
         if _resume_file(n, "merge_ok_hold").exists():
             try: h = json.loads(_resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
@@ -5506,7 +5506,7 @@ def resume_answered():
     if issues is None: return []
     done = []
     for i in issues:
-        if "manual" in [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]: continue   # #1259: parked by hand stays parked
+        if NL.no_lane([l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]): continue   # #1259: parked by hand stays parked
         if where_of(i["number"]) != "remote": continue
         a = remote.answer_after_question(i.get("comments") or [], i["number"])
         if a:
@@ -5544,8 +5544,8 @@ def post_polish(n, lane, pr, notes):
         if num:
             gh("issue", "comment", str(num), "--body", body)
         else:
-            gh("label", "create", creator.label("followup"), "--color", "ededed", "--force")
-            rc3, out3 = gh("issue", "create", "--title", title, "--label", lane + ",later," + creator.label("followup"), "--body",     # #3649: collecting = later
+            gh("label", "create", creator.label("followup"), "--color", "ededed", "--force"); gh("label", "create", NL.LIST, "--color", "ededed", "--force")
+            rc3, out3 = gh("issue", "create", "--title", title, "--label", lane + "," + NL.LIST + "," + creator.label("followup"), "--body",     # #3649: collecting = rolling-list (#5068: not `later`)
                            "Rolling list of BLUE review notes (polish only). When 8 notes are here, ONE worker does them in one PR.\n\n" + body)
             m = re.search(r"/issues/(\d+)", out3 or "")
             if rc3 == 0 and m:
@@ -5782,11 +5782,11 @@ def cap_adapters():
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
         return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
     def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
-        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", "manual", "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
+        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
-        wrote = set_labels(k, add=[*add, "manual"] if "blocked" in add and "parked-final" not in add else add, remove=remove)
+        wrote = set_labels(k, add=[*add, NL.HAND] if "blocked" in add and "parked-final" not in add else add, remove=remove)
         if "blocked" not in add: return None
         # #4236: the read-back is `--json labels` with NO --jq: the cache and the REST path (issue_rest) cannot honour a --jq, so such a read went to GraphQL
         # behind the budget guard and failed whenever that budget was low (#4128 and others), and the park looked like a label that never landed.
@@ -5827,7 +5827,7 @@ starts.ON_LIMIT = limit_park
 
 def day_park(n, limit):
     """#4957 (starts.ON_DAY): task n had `limit` real model starts (worker / fix) today and a next one was asked: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
-    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    set_labels(n, add=["blocked", NL.HAND], remove=["in-progress", "ready-for-agent"])
     gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task had {limit} model starts (worker or fix) today and a next one was asked: parked (blocked + manual). Look at why it keeps needing runs, then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
     tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_DAY = day_park

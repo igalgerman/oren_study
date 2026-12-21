@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 import stats, localcfg, pc_down as PD   # localcfg: #1837
 
@@ -153,7 +154,7 @@ def state_counts(cache, ready=()):
         l = labels(i)
         if "ready-for-human" in l: out["waiting-owner"] += 1
         elif "blocked" in l: out["blocked"] += 1
-        elif "in-progress" in l and "manual" not in l: out["running"] += 1
+        elif "in-progress" in l and not NL.no_lane(l): out["running"] += 1
     out["review"] = sum(1 for p in (cache or {}).get("prs") or [] if _open_pr(p) and not p.get("isDraft"))
     return out
 
@@ -470,7 +471,7 @@ def s1(c):
     if not ca or "open" not in ca: return None          # no list = no data (grey)
     for i in ca.get("open") or []:
         l = labels(i)
-        if "in-progress" not in l or "manual" in l: continue
+        if "in-progress" not in l or NL.no_lane(l): continue
         t = _issue_signs(i, ca.get("prs") or [])
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
@@ -732,7 +733,7 @@ def ready_numbers(cache, R=None):
         issues, _ = R.gate(open_)
         return [i["number"] for i in R.ready_issues(issues)]
     except Exception:
-        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
+        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"blocked", "in-progress", "ready-for-human"} | NL.NO_LANE)]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
 _FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression

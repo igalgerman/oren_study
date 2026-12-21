@@ -16,6 +16,7 @@ import json, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import hygiene_flags as HF
 import hygiene_log as HL
 import task_class as TC
@@ -39,7 +40,7 @@ SHELF = "someday"                            # rule 13: set aside without closin
 IMP = "importance:"                          # rule 17
 PRIOS = ("P0", "P1", "P2", "P3")
 MARK = "(groomer)"
-LEFT_ALONE = {"rolling-list", "standing", "retro-standing", "canary", "ai-observer", "health", "manual", "later", "run-cap", "ready-for-human"}   # their own scripts or the owner own them
+LEFT_ALONE = {"rolling-list", "standing", "retro-standing", "canary", "ai-observer", "health", *NL.NO_LANE, "later", "run-cap", "ready-for-human"}   # their own scripts or the owner own them
 GAME = TC.GAME_LABELS
 DAY, WEEK = 86400, 7 * 86400
 CEILING = 4_000_000                          # weighted tokens a day for every new model part together (skeptic, groomer, reviewer)

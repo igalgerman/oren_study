@@ -4,6 +4,7 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   core    - a core issue while the core limit is full (max_core, core_held),
   pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
+import no_lane as NL
 import re
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
@@ -147,7 +148,7 @@ def blocked(issues, runner=None):
     out = {}
     for i in sorted(issues, key=lambda i: i["number"]):
         L = set(i["labels"])
-        if "ready-for-agent" not in L or {"in-progress", "blocked", "manual", "later"} & L: continue
+        if "ready-for-agent" not in L or ({"in-progress", "blocked", "later"} | NL.NO_LANE) & L: continue
         bl = [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]
         if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
     return out
@@ -165,7 +166,8 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
         if "ready-for-agent" not in L: continue
         if "in-progress" in L: out[n] = "running now (in-progress)"
         elif "blocked" in L: out[n] = "blocked label (a worker or reviewer parked it)"
-        elif "manual" in L: out[n] = "manual label (a human step, no worker)"
+        elif NL.is_owner_step(L): out[n] = "manual label (a step only the owner can do: it has an owner card)"
+        elif NL.is_hand_work(L): out[n] = "hand label (an agent outside the lanes works on it)"
         elif "later" in L: out[n] = "later label (waits for a live check)"
         elif [b for b in R.blockers(i.get("body")) if b in pend and b != n]:
             out[n] = "waits for " + ", ".join(f"#{b}" for b in R.blockers(i.get("body")) if b in pend and b != n) + " (Blocked by, still open)"
