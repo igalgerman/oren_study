@@ -7,6 +7,7 @@ Fixes are only a label change + ONE short comment (marker `(#2783)`); the same i
 or granted. What needs a decision (duplicates to close, stale or overdue tickets) is only LISTED in the report line. The one report line goes to the orchestrator,
 never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic text when the daily run did not happen; since #5068 (b) the alarm is groom_health's GROOM-FAILED (one re-run first, then ONE alarm); a failed run writes {error: {at, why}} to the state.
 Pure: analyze(). Side effects: tick() through the injected gh / file_issue / tell."""
+import no_lane as NL
 import calendar, difflib, json, os, re, time
 from pathlib import Path
 
@@ -22,7 +23,7 @@ TOLD_S = 7 * 86400          # the same issue + kind gets a comment at most once 
 FAIL_S = 86400              # a failed run counts for 24 h
 FAIL_EVENTS = ("blocked", "red_escalated")
 LANES = ("core", "pack", "review")
-EXEMPT = {"ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
+EXEMPT = NL.NO_LANE | {"ready-for-human", "later", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
 BOOKKEEPING = ("Batch:", "Daily retro", "Polish backlog (", "Find work", "Health regression", "Owner questions", "Failure with no ticket")
 MARK = "(#2783)"
 OPEN_LIMIT, CLOSED_LIMIT = 5000, 1000   # #4897: every open issue; closed ones only for the recent window
@@ -76,7 +77,7 @@ def analyze(issues, events, now):
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
-        if missing and "followup" not in L and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
+        if missing and "followup" not in L and not ((NL.system_item(L) or "later" in L) and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []

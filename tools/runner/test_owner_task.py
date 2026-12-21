@@ -83,7 +83,7 @@ assert "\n" not in cmds[-1][-1]
 lab = []
 lb = lambda n, add: lab.append((n, add))
 O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
-assert lab == [(9001, ["manual"])], lab
+assert lab == [(9001, ["hand"])], lab
 lab.clear(); O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, "boom"), logpath=lg, label=lb)
 assert lab == [], lab
 lab.clear(); O.start("v", "go", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)

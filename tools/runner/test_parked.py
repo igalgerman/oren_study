@@ -146,7 +146,7 @@ def gh978(*a, **kw):
     return 0, ""
 P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, json.dumps(cms)))
 cr = [a for a in calls if a[:2] == ("issue", "create")]
-assert len(cr) == 1 and "- a8" in cr[0][-1] and "- a7" not in cr[0][-1] and "later" in cr[0], cr
+assert len(cr) == 1 and "- a8" in cr[0][-1] and "- a7" not in cr[0][-1] and "rolling-list" in cr[0] and "later" not in cr[0], cr
 ed = next(a for a in calls if a[:3] == ("issue", "edit", "247"))
 assert "ready-for-agent" in ed and "Exactly the 8 notes" in ed[ed.index("--body-file") + 1] and calls.index(cr[0]) < calls.index(ed)
 calls.clear()

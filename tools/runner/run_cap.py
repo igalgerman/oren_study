@@ -17,6 +17,7 @@
 State per task: .runs/<n>/model_starts.json (starts.py) with the keys stage ('' | replanned | parked-final), stage_at, rounds (runs of earlier rounds), tok_since, diag,
 cap_pending (#4411; a state file without it loads as before).
 Run: python3 tools/runner/test_run_cap.py"""
+import no_lane as NL
 import json, os, time
 from pathlib import Path
 import starts, localcfg
@@ -25,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = starts.RUNS
 DAY = 86400
 NOW = time.time            # tests swap it
-SKIP = {"manual", "later", "ready-for-human", "needs-triage", "owner-merge", "no-automerge"}   # a task waiting for a person is not stalled
+SKIP = NL.NO_LANE | {"later", "ready-for-human", "needs-triage", "owner-merge", "no-automerge"}   # a task waiting for a person is not stalled
 _cache = {}
 
 def cfg():
@@ -169,7 +170,7 @@ def refused(n, labels, runs=None, lim=None):
     if "blocked" in (labels or ()): return "blocked"
     d = starts._read(n, runs)
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
-    if d.get("rereview_grant") and "manual" not in (labels or ()) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
+    if d.get("rereview_grant") and not NL.no_lane(labels) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
     lim = starts.limit() if lim is None else lim
     if lim > 0 and int(d.get("count", 0) or 0) >= lim: return f"at the cap ({d.get('count')} runs, cap {lim})"
     if d.get("parked"): return "parked at the cap"
@@ -340,9 +341,9 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         if d.get("cap_pending"):                                                           # #4411: an on_cap killed mid-flow: finish it now (never left as a silent hold)
             on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status)
             done.append(n); continue
-        held = bool(labels & {"blocked", "manual"})
+        held = bool(labels & ({"blocked"} | NL.NO_LANE))
         if stage in ("replanned", "parked-final") and str(d.get("why", "")).startswith("token ceiling") and held and release_token(n, d, runs, lim):   # #3753
-            set_labels(n, add=["ready-for-agent"], remove=["blocked", "manual", "parked-final", "in-progress"])
+            set_labels(n, add=["ready-for-agent"], remove=["blocked", *sorted(NL.NO_LANE), "parked-final", "in-progress"])
             comment(n, "Runner (#3753): it was held only by the token ceiling and is now under the new one; released.")
             done.append(n); continue
         if stage == "replanned" and not d.get("released"):
