@@ -407,11 +407,12 @@ def _gate_read(n, secs):
 def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
-    if not ghcache.waiting_allowed(): tries = tries[:1]       # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
+    wait = ghcache.waiting_allowed() and not ghcache.tick_cap()     # #4745: a watchdog tick (answers_tick's retire pass) never sleeps either: it slept 5+15 s backoff and reset waits per unreadable card
+    if not wait: tries = tries[:1]                            # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
     for i, secs in enumerate(tries):
         ics, qcs = _gate_read(n, secs)
         if ics is not None and qcs is not None: break
-        for _ in range(RL_WAITS if ghcache.waiting_allowed() else 0):    # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
+        for _ in range(RL_WAITS if wait else 0):              # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
             w = ghcache.reset_wait()
             if not w: break
             sleep(min(w, RL_CAP))
