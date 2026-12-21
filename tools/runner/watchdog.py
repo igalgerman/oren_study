@@ -2433,7 +2433,8 @@ def owner_task_tick():
     for n in [k for k in idle if k not in live]: idle.pop(n)
     terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
-    ws = OT.workers_of(gh, R.RUNS) if gh else (OT._load(R.RUNS).get("workers") or [])
+    before = OT._load(R.RUNS).get("workers") or []
+    ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before
     try: OT.fill_usage(usage_entities.load())
     except Exception as e: log(f"owner_task usage: {e!r}")
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
@@ -2441,6 +2442,7 @@ def owner_task_tick():
     try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
     except Exception as e: log(f"owner_task asked: {e!r}")
     al = OT.reconcile(ws, terms, now) if gh else []
+    ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")
@@ -2550,6 +2552,12 @@ def lane_count_tick():
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), fast_limit=int(R.FAST_LANES), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
+
+_bchk = globals().get("_bchk") or {}      # survives reload_self
+def board_check_tick():
+    """#5068: every 10 min every number and row of the board against its source (board_check.py, local files only); ONE alarm to the inspector while a mismatch lasts."""
+    import board_check as BC; importlib.reload(BC)
+    BC.tick(R.RUNS, _bchk, alarm)
 
 _ta = globals().get("_ta") or {"keys": ""}   # survives reload_self (a reload must not tell the same stale tiles again)
 def tile_age_tick():
@@ -3388,7 +3396,7 @@ except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
 
-FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("console_views_kick", console_views_kick))   # #3747, #3748; #4980: needs_you before the board reads it
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
     main()
