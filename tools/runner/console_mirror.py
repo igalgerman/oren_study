@@ -210,26 +210,27 @@ def listed_snapshot(now, st=None):
     return [q for q in l if q.get("key") not in qk and q.get("key") not in moot and not OQ.answered_elsewhere(q.get("key"))]
 
 FRESH_FILE = R.RUNS / "console_fresh.json"
-FRESH_EVERY_S, FRESH_KEEP_S = 60, 300
+FRESH_EVERY_S, FRESH_KEEP_S, FRESH_FAIL_S = 60, 300, 300
 
 def fresh_pass(now=None, st=None):
     """#5060: a NEW merge-OK card shows on the needs-you list within 2 minutes of its record, not after the next full mirror pass (2-4 min, longer when it fails). At most once a minute (the watchdog's fast
-    pass calls it) the open cards are read and the merge-OK ones not yet in the mirrored list are kept in console_fresh.json (a file of its own: the mirror pass saves its state whole). listed_snapshot adds
+    pass starts it in the background) the open cards are read and the merge-OK ones not yet in the mirrored list are kept in console_fresh.json (a file of its own: the mirror pass saves its state whole). listed_snapshot adds
     them for FRESH_KEEP_S; the mirror pass lists them by itself after that. Never raises. -> True when it read."""
     now = time.time() if now is None else now
-    try:
-        f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
-        if isinstance(f, dict) and now - f.get("read", 0) < FRESH_EVERY_S: return False
-    except (OSError, ValueError): pass
+    try: f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): f = {}
+    f = f if isinstance(f, dict) else {}
+    if now - f.get("read", 0) < FRESH_EVERY_S or now - f.get("failed", 0) < FRESH_FAIL_S: return False
+    def keep(d): FRESH_FILE.parent.mkdir(parents=True, exist_ok=True); FRESH_FILE.write_text(json.dumps(d), encoding="utf-8")
     try:
         st = _load() if st is None else st
         qs = OQ.open_list()
-        if qs is None: return False
+        if qs is None: keep({**f, "failed": now}); return False      # GitHub did not answer: the next try is FRESH_FAIL_S later
         have = {q.get("key") for q in st.get("listed") or []}
         bad = unlisted(qs, declined_set(st)); held = set(st.get("held", []))
         new = [q for q in qs if q.get("key") and q["key"] not in have and q["key"] not in bad and q["key"] not in held and not QW.is_note(q) and merge_ref(q.get("text") or "")]
         import modcache
-        FRESH_FILE.parent.mkdir(parents=True, exist_ok=True); FRESH_FILE.write_text(json.dumps({"read": now, "cards": modcache.qs_of(new)}), encoding="utf-8")
+        keep({"read": now, "cards": modcache.qs_of(new)})
         return True
     except Exception: return False
 

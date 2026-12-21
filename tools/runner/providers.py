@@ -240,9 +240,10 @@ def shown(usage, now):
 def who(n, runs=None):
     """Who runs task n, for every screen: {provider, mode, model, effort} of the implementer in its record, also while it is in review (a review is recorded when it ends, so the last
     reviewer may be an old one). None = no record, or a field that is missing: nothing is invented."""
-    w = record(n, runs).get("implementer") or {}
+    w = record(n, runs).get("implementer")
+    if not isinstance(w, dict): return None
     out = {k: str(w.get(k) or "") for k in ("provider", "mode", "model", "effort")}
-    return out if all(re.fullmatch(r"[\w.-]{1,20}", v) for v in out.values()) else None
+    return out if all(re.fullmatch(r"[\w.-]{1,20}", v, re.ASCII) for v in out.values()) else None      # the console accepts exactly this
 
 def view(c=None, runs=None, now=None, usage=None):
     """What the panel and the console draw (a screen never starts a Codex read: the runner's pass keeps the reading fresh): one row per enabled provider, and the last move while its provider is still blocked."""

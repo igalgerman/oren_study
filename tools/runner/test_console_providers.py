@@ -21,6 +21,8 @@ b = {"running": [{"n": 11, "title": "a", "state": "running"}, {"n": 12, "title":
      "counts": {"working": 1, "allowed": 2, "can_start": 0, "extra": 2}, "work": None}
 P.note_record(14, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": ""}, RUNS, NOW)      # a field is missing: the console would refuse the whole push over it
 rec = lambda n: P.who(n, RUNS)
+(RUNS / "15").mkdir(); (RUNS / "15" / "record.json").write_text('{"implementer": "x"}', encoding="utf-8"); check(P.who(15, RUNS) is None, "a broken record is no name, never a crash")
+P.note_record(16, "worker", {"provider": "claude", "mode": "online", "model": "\u05d0", "effort": "low"}, RUNS, NOW); check(P.who(16, RUNS) is None, "a name the console would refuse is left out")
 v = P.view(C, RUNS, NOW, {"claude": {"pct": 28}, "codex": {"pct": None}})
 s = CN.payload("o/x", b, "", False, "", prov=v, rec=rec)["state"]
 by = {r["n"]: r["who"] for r in s["running"]}
