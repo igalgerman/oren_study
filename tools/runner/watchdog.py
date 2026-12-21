@@ -2553,6 +2553,12 @@ def lane_count_tick():
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
+_bchk = globals().get("_bchk") or {}      # survives reload_self
+def board_check_tick():
+    """#5068: every 10 min every number and row of the board against its source (board_check.py, local files only); ONE alarm to the inspector while a mismatch lasts."""
+    import board_check as BC; importlib.reload(BC)
+    BC.tick(R.RUNS, _bchk, alarm)
+
 _ta = globals().get("_ta") or {"keys": ""}   # survives reload_self (a reload must not tell the same stale tiles again)
 def tile_age_tick():
     """#3602: a panel tile whose source is older than its limit raises ONE alarm per change of the stale set (the tile itself keeps the last value and says its age)."""
@@ -3389,7 +3395,7 @@ except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
 
-FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("console_views_kick", console_views_kick))   # #3747, #3748; #4980: needs_you before the board reads it
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
     main()

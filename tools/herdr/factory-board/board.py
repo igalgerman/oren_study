@@ -1022,6 +1022,9 @@ LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than 
 LIVE_WAIT_S = 1200       # #3956: a new deploy is checked on the watchdog's next pass; still not checked after this long is a fault
 USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
 
+FOR_OWNER, FOR_AGENTS = "בשבילך: ", "לא בשבילך: "      # #5068: a health row that is not ok starts with whom it is for
+HEALTH_FOR_OWNER = ("this_pc",)      # only he can switch his PC on; everything else the agents repair
+
 def _num_of(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 def _health(runs, now, c, prev=None):
@@ -1037,6 +1040,7 @@ def _health(runs, now, c, prev=None):
     def put(key, state, text, begin=None):
         p = prev.get(key) or {}
         kept = p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else None   # the same condition went on since the previous snapshot
+        if state != "ok" and key != "no_worker": text = (FOR_OWNER if key in HEALTH_FOR_OWNER else FOR_AGENTS) + text
         since = now if begin is None and kept is None else min(x for x in (begin, kept) if x is not None)   # the OLDEST start wins: a newer failing commit or deploy never moves "since" forward
         rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _when(since, now)}   # #3725: a condition that began on an earlier day shows its date
     # main tests

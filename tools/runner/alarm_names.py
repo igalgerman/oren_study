@@ -26,6 +26,7 @@ RULE_HE = {
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס",
+    "BOARD-MISMATCH": "הלוח לא תואם למקור",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
 }
@@ -33,8 +34,11 @@ GENERIC = "התראה של סוכן"
 
 def name_he(key):
     """The alarm incident key `RULE|subject` (or a bare rule) -> the Hebrew name, plus ' #n' when the subject is a plain issue number."""
-    rule, _, subject = str(key or "").partition("|")
+    rule, bar, subject = str(key or "").partition("|")
     r = rule.strip().upper()
+    if not bar and r not in RULE_HE:      # #5068: the journal stores the key as `RULE-subject` (journal_events._key): the longest rule it starts with
+        k = next((k for k in sorted(RULE_HE, key=len, reverse=True) if not k.endswith("-") and r.startswith(k + "-")), None)
+        if k: r, subject = k, rule.strip()[len(k) + 1:]
     base = RULE_HE.get(r) or next((v for k, v in sorted(RULE_HE.items(), key=lambda kv: -len(kv[0])) if k.endswith("-") and r.startswith(k)), GENERIC)
     m = re.fullmatch(r"#?(\d{1,7})", subject.strip())
     return f"{base} #{m.group(1)}" if m else base
