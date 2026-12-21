@@ -2800,6 +2800,8 @@ def blockers_tick():
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
             alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
+        import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
