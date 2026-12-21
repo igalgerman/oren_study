@@ -8,7 +8,7 @@ Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the number
 GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
 voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.
 Usage: python3 tools/runner/health.py --text      (prints the latest value and colour of every metric)"""
-import calendar, json, os, re, statistics, subprocess, sys, time, urllib.request
+import calendar, json, os, re, statistics, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -676,6 +676,7 @@ def probe_site(st, now, url, http):
         if ok: break
     if not ok:   # #4766: no answer from the control host either = the probing PC is offline (sleep, wifi drop), not the site: not counted
         try: http(CONTROL_URL)
+        except urllib.error.HTTPError: pass   # an HTTP error status (403 rate limit, 5xx) is still an answer: the network is up, the failure counts
         except Exception: return None
     row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
