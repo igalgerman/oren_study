@@ -312,14 +312,20 @@ def _lock_since(runs, n):
     try: return float((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[2])
     except (OSError, ValueError, IndexError): return None
 
+def _closed(runs, now):
+    """The issue numbers closed in the cached GitHub list (cache younger than CLOSED_TRUST_S); else none."""
+    raw = _raw(runs, "gh_cache.json") or {}
+    ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
+    by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
+    return by_num("closed") - by_num("open") if now - ts <= CLOSED_TRUST_S else set()
+
 def _finished(runs, now):
     """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
     (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
     GitHub read made AFTER it still shows an open PR for the issue."""
     raw = _raw(runs, "gh_cache.json") or {}
     ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
-    by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
-    out = by_num("closed") - by_num("open") if now - ts <= CLOSED_TRUST_S else set()
+    out = _closed(runs, now)
     events = [e for e in _jsonl(Path(runs) / "stats.jsonl") if isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int)
               and e.get("event") in FINISH_EVENTS + RESTART_EVENTS and now - e["ts"] <= FINISH_KEEP_S]
     done = {}
@@ -456,10 +462,10 @@ def _names(item):
     return {(l.get("name") if isinstance(l, dict) else l) for l in (item or {}).get("labels") or []}
 
 def _issue_of(p):
-    """The issue a PR works on: its closing references, lane/<n>, or a `Fixes #n` line; else None."""
+    """The issue a PR works on: its closing references, lane/<n> or lane/<n>-<part> (#5068: one job, several PRs), or a `Fixes #n` line; else None."""
     for r in p.get("closingIssuesReferences") or []:
         if isinstance(r, dict) and isinstance(r.get("number"), int): return r["number"]
-    m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
+    m = re.fullmatch(r"lane/(\d+)(?:-[\w.-]+)?", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
     return int(m[1]) if m else None
 
 GAME_LABELS = {"core", "game"}         # #1228 split / repos.route: an item is game work only with one of these; everything else is infra (the default project)
@@ -1288,7 +1294,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
-    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg)    # #5068: the owner's workers are rows of the ONE working list
+    own = _own_rows(ow, {r["n"] for r in running or []} | (done & _closed(runs, now)), gh, base, reg)    # #5068: the owner's workers are rows of the ONE working list; #5068 board check
+    # 21 Dec: a worker is hidden only when its issue is closed. A merged "Part of" PR writes `merged` for the issue while the job (and its worker) goes on; owner_task's own state already ends a finished worker
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     agent_alarms = _agent_alarms(runs, now)    # #3401: the journal's open alarm incidents, one folded line; never in the health number

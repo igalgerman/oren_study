@@ -1827,6 +1827,17 @@ class Provider5061(unittest.TestCase):
         self.assertEqual([x["on"] for x in b["owner_later"]], ["PR 5059 (הבדיקות נכשלו)"]); self.assertFalse(any(r.get("text") == "צעד שלוש" for r in b["owner_qs"]), "waiting is not in the rows")
         OT.drop_open("s1")      # the owner script closed it
         b = board(); self.assertEqual(({x["key"]: x for x in b["tiles"]}["needs_you"]["value"], len(b["owner_qs"])), (2, 2), "a closed item leaves at once")
+    def test_5068_a_job_with_several_prs_keeps_its_owner_row(self):
+        """#5068 board check (21 Dec 23:20, "owner worker #5068 runs but has no row"): one job works on several PRs (lane/<n>-<part>, "Part of #n"). A merged part writes `merged`
+        for the issue; the worker still runs: its row stays. The open part PRs belong to the issue. Only a closed issue hides the row."""
+        self.assertEqual([B._issue_of({"headRefName": h}) for h in ("lane/5068", "lane/5068-prio", "lane/5068-v2.1", "lane/50689", "lane/x-1", "main")], [5068, 5068, 5068, 50689, None, None])
+        ow = {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9", "issue": 9, "where": "local", "pr": None, "state": "running", "title": "own"}]}
+        def rows(gh):
+            d = mk({"gh_cache.json": {"ts": NOW, "prs": [], **gh}, "owner_task.json": ow})
+            (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 600, "issue": 9, "event": "merged", "pr": 70}) + "\n", encoding="utf-8")
+            return {r["n"] for r in B.build(d, NOW)["running"] or []}
+        self.assertIn(9, rows({"open": [{"number": 9, "title": "job", "labels": []}]}), "a merged part PR does not hide a running worker")
+        self.assertNotIn(9, rows({"open": [], "closed": [{"number": 9}]}), "a closed issue does")
     def test_later_is_unknown_when_the_tick_list_is_old(self):
         d = mk({"owner_todo.json": {"later": [{"title": "x", "on": "y", "when": "z"}], "later_at": NOW - 5000}})
         self.assertIsNone(B.build(d, NOW)["owner_later"])
