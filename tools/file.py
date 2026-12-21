@@ -124,10 +124,10 @@ def open_issues(repo, run=None):
     except (ValueError, TypeError): return []
     return [i for i in got if isinstance(i, dict) and "pull_request" not in i]
 
-def add_blocked_by(repo, title, body, run=None):
+def add_blocked_by(repo, title, body, run=None, labels=()):
     """#2052: an issue that names the same files as an open issue gets `Blocked by: #n` (CLAUDE.md: one after the other). -> (body, blockers)"""
     import churn
-    return churn.with_blocked_by(title, body, open_issues(repo, run))
+    return churn.with_blocked_by(title, body, open_issues(repo, run), labels)
 
 def cached_duplicates(repo, title):
     """#2196: same match as duplicates(), read from the watchdog's gh cache (open + last closed issues) when it is fresh. None = cache stale, missing or without this repo."""
@@ -261,7 +261,7 @@ def main(argv=None):
             if "ready-for-agent" in pl["labels"] and groom_events.creator_paused(o.creator, labels=pl["labels"]):
                 pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
         except Exception: pass
-        o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
+        o.body, bl = add_blocked_by(pl["repo"], o.title, o.body, labels=pl["labels"])
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
