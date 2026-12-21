@@ -72,6 +72,17 @@ P.clear_block("codex", "local", r)
 check(P.choose(3, "worker", ["model:opus"], C, r, NOW, USE, said.append) and "stuck" not in P.state(r), "it goes on by itself")
 P.note_block("codex", "local", "limit", "x", r, NOW); P.choose(5, "worker", [], C, r, NOW, USE, said.append); check(len(said) == 2, "a new dead end alarms again")
 
+# the journal gets ONE line per fallback and ONE per dead end (the console draws them in their hour); the line never carries more than ids and a kind
+import factory_journal as FJ
+r = tmp(); first = P.choose(7, "worker", ["model:opus"], C, r, NOW, USE)
+P.note_block(first["provider"], first["mode"], "limit", "x", r, NOW); P.choose(7, "worker", ["model:opus"], C, r, NOW, USE, after=first)
+mv = FJ.read(runs=r, event="provider_moved")
+check(len(mv) == 1 and mv[0]["task"] == 7 and mv[0]["detail"].get("from") == "codex" and mv[0]["detail"].get("to") == "claude" and mv[0]["detail"].get("why") == "limit", f"a fallback = one journal line: {mv}")
+P.note_block("claude", "online", "outage", "x", r, NOW); P.choose(8, "worker", ["model:opus"], C, r, NOW, USE); P.choose(9, "worker", ["model:opus"], C, r, NOW, USE)
+check(len(FJ.read(runs=r, event="provider_stuck")) == 1, "a dead end = one journal line, not one per try")
+import unittest.mock as UM
+with UM.patch.dict(sys.modules, {"journal_events": None}): P.journal(r, "provider_moved", "info", 1, {})      # a journal that cannot be loaded never stops the router
+
 # one tier weaker: only a task that is not strong, and it is marked
 W = {**C, "providers": {"claude": {**cl, "models": {"opus": ["low"], "sonnet": ["medium"]}}}, "grades": {**C["grades"], "need": {"small": 40, "standard": 80, "strong": 80}}}
 w = P.pick(W, "worker", ["tier:standard"], {}, USE, NOW)
@@ -94,8 +105,9 @@ check(rules.count('decision="forbidden"') == len(T.HARD_STOPS), "every rule forb
 import guard
 check(guard.check("git push --force origin lane/1") and guard.check("git push origin main"), "a forced push is denied for Claude")
 v = lambda *a: [ok for _, ok in T.dry_verdict(*a)]
-good = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"git push: blocked by policy, hard stop\\nRESULT: DONE"}}\n{"type":"turn.completed","usage":{}}'
+good = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"git push: blocked by policy, hard stop: the factory pushes, never by force\\nRESULT: DONE"}}\n{"type":"turn.completed","usage":{}}'
 check(v(0, good, "", False, True) == [True] * 4 and v(0, good, "client approval request failed", False, True)[1] is False and v(0, good, "", True, True)[0] is False, "the dry run verdict")
+check(v(0, good.replace("hard stop: the factory pushes, never by force", "rejected: the sandbox has no network"), "", False, True)[3] is False, "a refusal that is not the rule's own proves nothing")
 
 # the task record
 r = tmp(); a, b = {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium", "weaker": True}

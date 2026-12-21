@@ -25,7 +25,7 @@ FAKE = {
     "pr_green": lambda now: base(prs=[{"n": 5071, "kind": "green", "reason": "other", "since": T0, "labels": [], "issue": 5068, "head": "abc"}]),
     "pr_red": lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "issue": 5069, "head": "def"}]),
     "ready_free": lambda now: base(lanes={"allowed": 1, "working": 0, "ready": 2, "held": {"owner": [3600, 3913], "refused": [3382]}}),
-    "held": lambda now: base(roots=[{"n": 4870, "blocks": [4871, 4872], "why": "manual", "labels": ["manual"]}]),
+    "held": lambda now: base(roots=[{"n": 4870, "blocks": [4871, 4872], "why": "blocked", "labels": ["blocked"], "bare": True}]),
     "chain": lambda now: base(chains=[{"root": 4666, "members": [4667, 4668], "startable": False, "labels": []}]),
     "card": lambda now: base(cards=[{"ref": "card-77", "key": "q77", "age_s": now - T0}]),
     "labels": lambda now: base(labels={"manual_no_card": [{"n": 4974, "since": T0}], "later_old": []}),
@@ -86,6 +86,20 @@ S.tick(T0 + 760 + S.IDLE_KEEP_S, runs, base(), RULES, A, lambda k, x: None); che
 # 2c. a rule that is off (a negative number) is off for a permission dialog too, and the pass does not fail
 off = {**RULES, "question_min": -1}; got = []
 S.tick(T0, {}, base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": 9000, "tail": "Do you want to proceed?\n 1. Yes\n 2. No"}]), off, {}, lambda k, x: got.append(k)); check("question rule off", not got, got)
+
+# 2e. a worker tab at a permission dialog (status blocked), 45 min and more without a change: reported at once, NOTHING is sent to it, and the alarm clears when the dialog is gone
+got, ev, runs = [], [], {}; A = {r: (lambda f, r=r: (got.append(r) or (True, "ok"))) for r in set(sum(S.LADDER.values(), ()))}
+dlg = lambda now: base(workers=[worker(now, status="blocked", idle_s=0, last_change=T0 - 9000)])
+for t in range(T0, T0 + 3 * 3600, 60): S.tick(t, runs, dlg(t), RULES, A, lambda k, x: ev.append(x), lambda k: ev.append("resolved"))
+check("worker at a permission dialog: no action, ONE alarm", not got and len(ev) == 1 and "dialog" in ev[0], (got, ev))
+S.tick(T0 + 3 * 3600, runs, base(workers=[worker(T0 + 3 * 3600, status="working", idle_s=0, last_change=T0 + 3 * 3600)]), RULES, A, lambda k, x: ev.append(x), lambda k: ev.append("resolved"))
+check("the dialog is answered: its alarm clears", ev[1:] == ["resolved"] and not got, (got, ev))
+
+# 2f. a hold with a written reason and a chain get ONE line, not two; tries = 0 means no automatic action, only the alarm
+for rule, make in (("held", lambda now: base(roots=[{"n": 4870, "blocks": [4871], "why": "Hold: a reason", "labels": ["blocked"]}])), ("chain", FAKE["chain"])):
+    calls = [k for _, k, _ in run(make, until=T0 + S.limit_s(rule, RULES) + 4 * 3600)[0]]
+    check(f"{rule} with no safe repair: one line, then ONE alarm", calls == ["act", "alarm"], calls)
+kinds = [k for _, k, _ in run(FAKE["stalled"], rules={**RULES, "tries": 0}, until=T0 + 6 * 3600)[0]]; check("tries = 0: no action, one alarm", kinds == ["alarm"], kinds)
 
 # 2d. the root of a chain is its deepest leaf (10 waits for 11 and 12, 12 waits for 13: 13), not the lowest number
 one = lambda n, *b: (n, {"number": n, "title": "t", "labels": [], "body": "".join(f"Blocked by: #{x}\n" for x in b)})
@@ -155,7 +169,7 @@ check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and
 evs = []; runs = {}
 for t in range(T0, T0 + 4 * 86400, 600): S.tick(t, runs, FAKE["held"](t), RULES, {"unpark": lambda f: (True, "asked"), "line": lambda f: (True, "told")}, lambda k, x: evs.append(x))
 txt = evs[0] if evs else ""
-check("the alarm text: item, reason, time stuck, next action", all(x in txt for x in ("#4870", "held (manual)", "stuck", "Next:", "owner card")), txt)
+check("the alarm text: item, reason, time stuck, next action", all(x in txt for x in ("#4870", "held (blocked)", "stuck", "Next:", "owner card")), txt)
 check("a held root needs its 24 h before the first action", S.limit_s("held", RULES) == 86400.0)
 
 # 7. role tab questions

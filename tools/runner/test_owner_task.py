@@ -365,3 +365,11 @@ assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] =
 _ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
 assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")
 print("ok 4964")
+
+# #5061: a start with a named model writes the task record (the board's running row says who runs it); a plain start writes none
+import providers as _PV
+_d1 = tempfile.mkdtemp(); _lg1 = os.path.join(_d1, "o.log")
+assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9301, lambda c: 0, logpath=_lg1, model="opus", effort="medium")[0]
+_who = _PV.record(9301, _d1)["implementer"]; assert (_who["provider"], _who["mode"], _who["model"], _who["effort"]) == ("claude", "local", "opus", "medium"), _who
+assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9302, lambda c: 0, logpath=_lg1)[0] and _PV.record(9302, _d1) == {}
+print("ok 5061")
