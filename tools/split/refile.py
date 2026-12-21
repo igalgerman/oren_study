@@ -13,7 +13,7 @@ The issues are POSTed directly, not through tools/file.py: this is a bulk move o
 The map and the list live OUTSIDE the repo (private data folder); the output holds counts only, never issue text or titles. Idempotent: a second --apply writes nothing.
 Need check (#5022, owner rule 29 of epic #4342): an open issue with the cleaner's shelf label (groom.SHELF) is `skip-need`, not copied; nothing else
 is judged here (an owner or game task with an open cleaner question moves: no answer = keep). --apply needs a weekly full cleaner pass that really
-ran (not skipped) in the last 7 days, else it refuses before any write; the dry run only warns; --reverse needs no pass and skips nothing for need.
+ran (not skipped, failed, cut or a --check dry run, #5024) in the last 7 days, else it refuses before any write; the dry run only warns; --reverse needs no pass and skips nothing for need.
 The list file is what the owner reads before the move: "moves" and "stays, with the reason", each row with the Hebrew title (the body's
 'שם בעברית:' line, else the title); a name or play-data skip shows only number and reason; a mover whose open blocker stays says "blocker stays behind"."""
 import argparse, json, re, sys, time
@@ -38,11 +38,12 @@ REF = re.compile(r"(?<![\w/&])#(\d+)\b")
 SHELF = groom.SHELF
 GROOM_LOG = None                      # the cleaner's run log; None = runner.RUNS / groom.RUNLOG (tests point it at a fake)
 FRESH_DAYS = 7
+NOT_RUN = ("failed:", "cut:", "proposer failed:", "check:")      # #5024: groom.run lines of a weekly run that refreshed no shelf decisions ("cut:" may follow "; ")
 HEB_NAME = re.compile(r"^\s*שם בעברית:\s*(.+?)\s*$", re.M)
 PRIVATE = ("skip-scrub", "skip-playdata")      # these rows show only number and reason (the text may hold a name or play data)
 
 def pass_problem(now=None):
-    """-> '' when the last weekly full cleaner pass really ran in the last 7 days, else why not (missing / skipped / too old)."""
+    """-> '' when the last weekly full cleaner pass really ran in the last 7 days, else why not (missing / skipped / did not really run / too old)."""
     now = time.time() if now is None else now
     f = Path(GROOM_LOG) if GROOM_LOG else runner.RUNS / groom.RUNLOG
     recs = []
@@ -54,7 +55,9 @@ def pass_problem(now=None):
     except OSError: pass
     if not recs: return "no weekly full cleaner pass found in the cleaner's run log"
     last = max(recs, key=lambda d: d.get("ts") or 0)
-    if str(last.get("line") or "").startswith("skipped") or last.get("line") == "off": return "the last weekly full cleaner pass was skipped"
+    line = str(last.get("line") or "")
+    if line.startswith("skipped") or line == "off": return "the last weekly full cleaner pass was skipped"
+    if any(line.startswith(p) or "; " + p in line for p in NOT_RUN): return "the last weekly full cleaner pass did not really run (" + line.split(":")[0] + ")"
     age = (now - (last.get("ts") or 0)) / 86400
     if age > FRESH_DAYS: return f"the last weekly full cleaner pass is older than {FRESH_DAYS} days ({age:.0f} days)"
     return ""

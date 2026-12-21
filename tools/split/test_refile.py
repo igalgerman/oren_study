@@ -210,7 +210,13 @@ print("ok need apply + second apply")
 # ---- #5022 --apply needs a weekly full pass that really ran in the last 7 days; the dry run only warns; --reverse needs none
 for recs, why in ((((("nightly", 1, ""),)), "no weekly full cleaner pass"),
                   ((("weekly", 1, "skipped: the week budget is tight (rule 24)"),), "was skipped"),
-                  ((("weekly", 9, ""), ("nightly", 1, "")), "older than 7 days")):
+                  ((("weekly", 9, ""), ("nightly", 1, "")), "older than 7 days"),
+                  # #5024: a weekly record whose run started no real pass (failed, cut, proposer failed, a --check dry run) is no pass
+                  ((("weekly", 1, "failed: RuntimeError('x')"),), "did not really run"),
+                  ((("weekly", 1, "cut: over the run's token limit; its decisions are dropped"),), "did not really run"),
+                  ((("weekly", 1, "proposer failed: timeout"),), "did not really run"),
+                  ((("weekly", 1, "check: 3 task(s) would go to the proposer (no model session started)"),), "did not really run"),
+                  ((("weekly", 1, "x; cut: over the run's token limit (reviewer included); its decisions are dropped"),), "did not really run")):
     groom_log(*recs)
     for f in ("map.json", "list.txt"): (tmp / f).unlink(missing_ok=True)
     w = need_world()
@@ -218,8 +224,10 @@ for recs, why in ((((("nightly", 1, ""),)), "no weekly full cleaner pass"),
     assert rc != 0 and w.writes == [] and why in out and "REFUSED" in out, (why, rc, out, w.writes)
     rc, out = out_of(lambda: run(w))
     assert rc == 0 and w.writes == [] and why in out and "WARNING" in out, (why, out)
-R.GROOM_LOG = tmp / "nope.jsonl"
-assert "no weekly full cleaner pass" in out_of(lambda: run(need_world(), "--apply"))[1]
+saved_log, R.GROOM_LOG = R.GROOM_LOG, tmp / "nope.jsonl"
+try: assert "no weekly full cleaner pass" in out_of(lambda: run(need_world(), "--apply"))[1]
+finally: R.GROOM_LOG = saved_log                                                             # #5024: later cases start from the log they set up
+assert R.GROOM_LOG == saved_log
 print("ok stale pass refused")
 groom_log(("weekly", 2, ""))
 for f in ("map.json", "list.txt"): (tmp / f).unlink(missing_ok=True)
