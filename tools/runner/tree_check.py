@@ -251,10 +251,10 @@ def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda
 
 # ---------- by hand and CI: read only ----------
 def _gh_json(args):
-    import subprocess
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-    if p.returncode: raise OSError((p.stderr or "gh failed").strip()[:200])
-    return json.loads(p.stdout)
+    import runner as R      # the one gh door (privacy scrub, hidden window); imported only here: the check itself stays pure
+    rc, out = R.gh(*args)
+    if rc: raise OSError((out or "gh failed").strip()[:200])
+    return json.loads(out)
 
 def _from_gh(limit=1000):
     """The open list, the last closed numbers and the open PRs from GitHub (read only). The list is complete only when it is shorter than the limit."""
@@ -265,11 +265,13 @@ def _from_gh(limit=1000):
 
 def _read_live(n):
     """'CLOSED' | 'OPEN' | 'MISSING' | None for one number, by the REST issues API (it answers for a PR number too)."""
-    import subprocess
-    p = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{n}", "--jq", ".state"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-    s = (p.stdout or "").strip().upper()
-    if p.returncode == 0 and s in ("OPEN", "CLOSED"): return s
-    return "MISSING" if "404" in (p.stderr or "") or "Not Found" in (p.stderr or "") else None
+    import runner as R
+    return read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
+
+def read_state(rc, out):
+    """Pure: the answer of one REST state read. MISSING only when GitHub itself said 404; any other failure says nothing."""
+    s = (out or "").strip().upper()
+    return s if rc == 0 and s in ("OPEN", "CLOSED") else "MISSING" if rc != 0 and ("404" in s or "NOT FOUND" in s) else None
 
 def main(argv=None):
     import argparse
