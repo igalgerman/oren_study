@@ -60,3 +60,22 @@ print("test_usage_roles OK")
 # #4829: approver estimate rows are ONE role
 assert UR.role_of("PR7 approver") == "approver" and UR.role_of("#7 worker") == "worker" and UR.role_of("owner-session") == "owner-session"
 print("usage_roles 4829 ok")
+
+# #4965: the usage tick reads the last 24 h; a day's row holds only that day's rows (a window that ran on day 1 only shows nothing on day 2)
+d1 = time.mktime(time.strptime("2026-12-19 10:00", "%Y-%m-%d %H:%M")); d2 = time.mktime(time.strptime("2026-12-20 09:00", "%Y-%m-%d %H:%M"))
+win = [{"entity": "owner-task-1", "model": "opus", "tokens": 900, "ts": d1}, {"entity": "owner-task-2", "model": "opus", "tokens": 50, "ts": d2},
+       {"entity": "owner-task-3", "model": "opus", "tokens": 5}]       # no time = kept
+assert [r["entity"] for r in UR.of_day(win, "2026-12-20")] == ["owner-task-2", "owner-task-3"]
+assert [r["entity"] for r in UR.of_day(win, "2026-12-19")] == ["owner-task-1", "owner-task-3"]
+assert "owner-task-1" not in UR.by_role(UR.of_day(win, "2026-12-20")) and UR.of_day(win, "bad") == win and UR.of_day(None, "2026-12-20") == []
+# the real compute(): a transcript row of day 1 at 10:00 is in day 1's roles, not in day 2's (now = day 2 at 09:30, window crosses midnight)
+with tempfile.TemporaryDirectory() as d:
+    f = Path(d) / "proj" / "s9.jsonl"; f.parent.mkdir()
+    f.write_text("".join(json.dumps({"type": "assistant", "timestamp": t, "message": {"id": "m%d" % i, "model": "opus", "usage": {"input_tokens": n, "output_tokens": 0}}}) + "\n"
+                         for i, (t, n) in enumerate([(d1, 900), (d2, 50)])), encoding="utf-8")
+    now = d2 + 1800
+    for day_now, want in ((now, 50), (d1 + 3600, 900)):
+        t = U.compute(day_now, root=Path(d))
+        got = sum(m["tokens"] for ms in t["roles"].values() for m in ms.values())
+        assert got == want, (t["day"], got, want, t["roles"])
+print("usage_roles 4965 ok")

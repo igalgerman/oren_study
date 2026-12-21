@@ -501,8 +501,23 @@ def _save(c):
     RUNS.mkdir(parents=True, exist_ok=True)
     AW.write_text(CACHE, json.dumps(c, ensure_ascii=False), retries=4)   # #726: Windows WinError 5 while a reader holds the file
 
+_SHARED, _SHARED_LOCK = {"key": None, "c": None}, threading.Lock()
+
+def _load_shared():
+    """#4587: the parsed cache for the READ-ONLY readers here (answer, pr_rollup, ...): parsed once per file version (path, mtime, size, inode),
+    not once per gh call (every gh call of every watchdog step asks answer() first: hundreds of multi-MB json.loads per loop, each holding the GIL).
+    A refresh writes a new file (atomic replace), so the next call parses it again. Callers must not change it; load() still gives a private copy."""
+    try: s = CACHE.stat()
+    except OSError: return None
+    key = (str(CACHE), s.st_mtime_ns, s.st_size, s.st_ino)
+    with _SHARED_LOCK:
+        if _SHARED["key"] == key: return _SHARED["c"]
+        c = load()
+        _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
+        return c
+
 def _usable(now, max_age=None):
-    c = load()
+    c = _load_shared()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 
 def freshness(now=None, max_age=None):
@@ -1271,13 +1286,32 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     finally: _SUB.on = False; cmd[:] = orig
 
 # #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
-# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; ANY write clears it; a step that
+# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; a write drops the reads it can change (memo_drop_for, #4587); a step that
 # sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
 MEMO_S = 90
+MEMO_MAX = 5000     # #4587: a pass reads hundreds of items; the old 500 cap wiped the fresh reads of the same pass
 _MEMO, _MEMO_LOCK = {}, threading.Lock()
 
 def memo_clear():
     with _MEMO_LOCK: _MEMO.clear()
+
+def _memo_item(cmd):
+    """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
+    if len(cmd) > 3 and cmd[1] in ("issue", "pr") and cmd[2] in ("view", "checks", "diff"): t = write_target(cmd)
+    elif len(cmd) > 2 and cmd[1] == "api" and "graphql" not in cmd and re.search(r"/(?:issues|pulls)/\d+(?:/|$)", str(cmd[2])): t = write_target(cmd)
+    else: return None
+    t = t.removeprefix("g:")
+    return t if t.isdigit() else None
+
+def memo_drop_for(cmd):
+    """#4587: a write drops only the memo reads it can change (as the disk cache's dirty keys do, #1246): the reads of its own number and every
+    non-item read (lists, search, graphql). A write with no single known number, or a merge (it also closes the issues it fixes), drops all.
+    Before, ANY write of any thread wiped every step's reads, so one pass re-read the same PRs again and again (conflicts_tick: 89 calls, 0 memo hits)."""
+    wt = write_target(cmd).removeprefix("g:")
+    merge = (len(cmd) > 2 and cmd[1] == "pr" and cmd[2] == "merge") or any(re.search(r"/pulls/\d+/merge$", str(a)) for a in cmd)
+    if merge or not (wt.isdigit() or wt == "new"): return memo_clear()
+    with _MEMO_LOCK:
+        for key in [k for k in _MEMO if _memo_item(k[0]) in (None, wt)]: _MEMO.pop(key, None)
 
 def _tick_count(kind):
     c = getattr(_TICK, "count", None)
@@ -1288,7 +1322,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
-        finally: memo_clear()
+        finally: memo_drop_for(cmd)      # #4587: only what this write can change
     if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
     t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
     with _MEMO_LOCK: hit = _MEMO.get(key)
@@ -1297,7 +1331,9 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     res = _call(cmd, raw, now, sleep, alt, who)
     if res[0] == 0:
         with _MEMO_LOCK:
-            if len(_MEMO) > 500: _MEMO.clear()
+            if len(_MEMO) > 500:                 # #4587: prune answers too old to use; a full clear only past MEMO_MAX
+                for k in [k for k, v in _MEMO.items() if not (0 <= t - v[0] < MEMO_S)]: _MEMO.pop(k, None)
+                if len(_MEMO) > MEMO_MAX: _MEMO.clear()
             _MEMO[key] = (t, res)
     return res
 

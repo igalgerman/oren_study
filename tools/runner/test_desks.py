@@ -21,7 +21,7 @@ a = D.prompt("ask", 777)
 for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "On EVERY new task also check whether a new project or sub-project is needed", "propose it to him",
              "never create a project, sub-project or area:/sub: label yourself before his OK"):     # #3957
     assert need in p, need
-for need in ("effort:", "split", "500 lines"):   # #718: the inbox sets model + effort and splits big tasks
+for need in ("effort:", "split", "200 lines"):   # #718: the inbox sets model + effort and splits big tasks
     assert need in p, need
 assert "#777" in a and "READ-ONLY" in a and "Hebrew" in a and "PING" in a, a
 assert "do not use it for status" in a and "issue and PR lists" in a   # #785: no pinned-body status source

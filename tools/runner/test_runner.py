@@ -2066,12 +2066,12 @@ try:                                                                            
     assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
     assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
-    assert _calls[1][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
+    assert _calls[2][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
     # closed + True proof -> the LIVE line is posted as a comment (no reopen, no close); closed + exempt or an existing LIVE line -> nothing to do
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "comment", "7", "--body", "Merged.\nLIVE: smoke ok") in _calls and not any(a[1] in ("reopen", "close") for a in _calls), _calls
-    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and _calls == [_calls[0]], _calls
-    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 1, _calls
+    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and len(_calls) == 2 and _calls[1][0] == "api", _calls   # #4416: view + the fresh state read
+    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 2, _calls
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
@@ -2125,6 +2125,46 @@ try:                                                                            
         assert not any(a[:2] == ("issue", "comment") for a in _calls), _calls
         r.gh = _lab_c(["pack"], _own); assert r.finish_issue(7, "Merged.") is False and not closes(), _calls
         r.reopened_at = lambda n: ""; r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True       # never reopened: no CAUSES needed
+        # #4416: the state is read fresh (REST, no memo): a cached OPEN with GitHub CLOSED still reopens; a failed reopen is logged and never claimed open
+        def _stale(names, live_state="closed", reopen_rc=0):
+            _calls.clear()
+            def g(*a, **k):
+                _calls.append(a)
+                if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [], "state": "OPEN"})   # the snapshot's stale OPEN
+                if a[:1] == ("api",) and str(a[1]).endswith("/issues/7"): return 0, live_state
+                if a[:2] == ("issue", "reopen"): return reopen_rc, "" if not reopen_rc else "HTTP 502"
+                return 0, ""
+            return g
+        _logged = []; _ll = r.log_line; r.log_line = _logged.append
+        try:
+            r.merged_is_game = lambda n: False; _pc = r.pr_live_check; r.pr_live_check = lambda n: (None, "no LIVE-CHECK line")
+            r.gh = _stale(["pack"]); assert r.finish_issue(7, "Merged.") is False
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls                            # non-game, no LIVE line: reopened
+            assert any(a[:1] == ("api",) for a in _calls), _calls
+            r.gh = _stale(["pack"], reopen_rc=1); assert r.finish_issue(7, "Merged.") is False
+            _body = " ".join(" ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment"))
+            assert "stays open" not in _body and "reopen failed" in _body, _body                             # the comment does not claim it is open
+            assert any("#7" in l and "reopen failed" in l for l in _logged), _logged
+            r.merged_is_game = lambda n: True                                                                  # the failed live check branch uses the same fresh value
+            r.gh = _stale(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls
+            r.gh = _stale(["pack"], reopen_rc=1); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            _body = " ".join(" ".join(map(str, a)) for a in _calls if a[:2] == ("issue", "comment"))
+            assert "stays open" not in _body and "reopen failed" in _body, _body
+            r.gh = _stale(["pack", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False   # the CAUSES gate too
+            assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls
+            r.gh = _stale(["pack"], live_state="open"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+            assert not any(a[1] == "reopen" for a in _calls), _calls                                          # really open: no reopen
+            r.gh = _stale(["pack"], live_state=""); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True   # live read failed: the view state (OPEN) is used
+            # the fresh read goes to the INFRA issue repo (REPO), never the PR repo, also inside a GAME PR thread (#792)
+            _seen = []; _g0 = r.gh
+            r.gh = lambda *a, **k: (_seen.append(a), (0, "closed") if a[:1] == ("api",) else _g0(*a, **k))[1]
+            repos.set_pr_repo("someowner/game-repo")
+            try: assert r.issue_closed_live(7, False) is True
+            finally: repos.set_pr_repo(None); r.gh = _g0
+            assert _seen and _seen[0][1] == f"repos/{r.REPO}/issues/7" and "game-repo" not in _seen[0][1], _seen
+        finally:
+            r.log_line = _ll; r.pr_live_check = _pc
         # reopened_at: a reopen counts only when the issue stayed closed for an hour (the runner's own reopen right after the merge is not one)
         def _ev(evs): return lambda *a, **k: (0, json.dumps([{"event": e, "created_at": t} for e, t in evs]))
         r.reopened_at = _ra
@@ -2873,7 +2913,9 @@ assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "op
 assert _pl(["canary"], _code)["model"] == "opus" and _pl(["canary"], _code)["effort"] in ("medium", "high", "xhigh", "max")
 assert _pl(["pack"], _docs)["model"] == "opus" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter checklist, Opus (#4397)
 assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
-assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+_plain = _d("tools/runner/eta.py")
+assert r.review_plan(["effort:high"], "x", _plain, None)["effort"] == "medium" and r.review_plan([], "x", _plain, "xhigh")["effort"] == "medium"   # #4339: the issue effort no longer raises the review
+assert r.review_plan(["core"], "x", _plain)["effort"] == "high" and r.review_plan([], "x", _code)["effort"] == "high" and r.review_plan([], "x", _d(".github/workflows/a.yml"))["effort"] == "high"   # #4339: core label, Tier R file
 assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
 assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
 assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged

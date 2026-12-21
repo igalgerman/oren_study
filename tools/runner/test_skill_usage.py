@@ -221,4 +221,28 @@ R.remote_worker(7, "pack", False, _fs, _done, lambda s: None, lambda: 0, 60, 30,
 R.note_skills = _orig
 assert _seen == [False, True], _seen
 print("OK skill usage #4630 round 2")
+
+# #4630 round 3 (20 Dec 22:10 alarm): a cloud worker ended by the quiet-PR rule (remote.BY_PR: its PR is quiet, no RESULT comment yet) was
+# recorded BEFORE the grace wait for its last comment, so its row said 'used nothing' (tdd and pr missing) although the RESULT comment
+# that came a minute later says SKILLS-USED: tdd, pr. Now the row is taken after the grace; when no comment came, nothing is recorded (no evidence).
+_seen = []; R.note_skills = lambda task, bodies, session, new_pr=None: _seen.append(list(bodies))
+_polls = [0]; _clk = [0]
+def _byp():
+    _polls[0] += 1
+    if _polls[0] == 1: return {"state": "done", "line": f"RESULT: DONE https://github.com/o/r/pull/9 ({R.remote.BY_PR})", "pr": {"number": 9}, "comments": []}
+    return {"state": "done", "line": "RESULT: DONE https://github.com/o/r/pull/9", "pr": {"number": 9},
+            "comments": ["SKILLS-USED: tdd, pr\nRESULT: DONE https://github.com/o/r/pull/9\nTOKENS: input=1 output=1 cache_read=1"]}
+_sl = lambda s: _clk.__setitem__(0, _clk[0] + s); _ck = lambda: _clk[0]
+R.remote_worker(8, "pack", False, _fs, _byp, _sl, _ck, 10**6, 30, has_draft=lambda: None, pr_open=lambda: None)
+assert len(_seen) == 1 and any("SKILLS-USED: tdd, pr" in b for b in _seen[0]), _seen
+_row = S.row_from_comments("worker", _seen[0], "c8", 10**7, new_pr=True); assert _row["missing"] == [], _row
+_seen.clear(); _clk[0] = 0
+_quiet = lambda: {"state": "done", "line": f"RESULT: DONE https://github.com/o/r/pull/9 ({R.remote.BY_PR})", "pr": {"number": 9}, "comments": []}
+R.remote_worker(8, "pack", False, _fs, _quiet, _sl, _ck, 10**6, 30, has_draft=lambda: None, pr_open=lambda: None)
+assert _seen == [], "a quiet-PR end with no comment at all records no row (no evidence either way)"
+_seen.clear()
+R.remote_worker(8, "pack", False, _fs, _done, lambda s: None, lambda: 0, 60, 30, has_draft=lambda: None, pr_open=lambda: None)
+assert _seen == [["RESULT: DONE"]], "a normal RESULT end is still recorded (a missing SKILLS-USED line still counts as used nothing)"
+R.note_skills = _orig
+print("OK skill usage #4630 round 3")
 print("OK skill usage")

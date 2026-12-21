@@ -73,14 +73,24 @@ def drain_holder(runs, alive, now):
     return (f"the lanes poller drain holds {len(waits)} queued cloud pick(s) ({', '.join(waits)}): poller pid {info[0]} was asked to restart "
             f"{int((now - info[1]) / 60)} min ago and still runs {busy} lane(s); it takes no new pick until they end (#2878)")
 
+START_SLACK_S = 60          # #4667: a ps-derived start time (now - elapsed) jitters by seconds; a reused pid starts minutes or hours later
+
+def same_killed(st, poller):
+    """#4667: True when poller is the very process the watchdog killed: the same pid AND the same start time (a reused pid is a new process).
+    A record without a start time (older code) cannot prove it, so it does not match."""
+    ks = st.get("killed_started")
+    return bool(poller and st.get("killed_pid") == poller[0] and ks is not None and abs(float(ks) - float(poller[1])) <= START_SLACK_S)
+
 def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="", drain=None, disk=None):
     """-> the text of the FIRST blocker, or None. st is the state dict (idle_since, killed_pid, killed_at are kept in it).
     poller = (pid, started epoch[, running lanes]) or None. A stale poller is a blocker only when the watchdog's kill did not take
-    (the same pid still up KILL_GRACE_MIN after it was killed); before that the watchdog fixes it by itself (tick)."""
+    (the same process, pid AND start time (#4667), still up KILL_GRACE_MIN after it was killed); before that the watchdog fixes it by itself (tick)."""
     raw = max(ready, raw or 0)     # #2740: ready work the runner itself refuses (cloud pause, PC load, disk stop) is still waiting work; owner merge-OK holds are not in it
     if lanes > 0 or raw <= 0: st["idle_since"] = None
     elif st.get("idle_since") is None: st["idle_since"] = now
-    if stale(poller, code_mtime) and st.get("killed_pid") == poller[0] and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
+    if st.get("killed_pid") is not None and not same_killed(st, poller) and now - st.get("killed_at", now) >= 2 * KILL_GRACE_MIN * 60:
+        for k in ("killed_pid", "killed_at", "killed_started"): st.pop(k, None)     # #4667: an old record for another process (a reused pid) is dropped
+    if stale(poller, code_mtime) and same_killed(st, poller) and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
         return f"the lanes poller (pid {poller[0]}) is older than the code it runs and is still up {int((now - st['killed_at']) / 60)} min after the watchdog killed it"
     if drain: return drain
     if disk: return disk       # #3038: a disk stop is a blocker at once (evidence in disk_stops.jsonl)
@@ -147,8 +157,8 @@ def tick(now, io, state_file):
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)
                 except Exception as e: io.log(f"sos: restart request for the poller failed: {e!r}")
-        elif errs or st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
-            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "killed, idle and older than the code")      # #2895
+        elif errs or not same_killed(st, io.poller) or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
+            st["killed_pid"], st["killed_at"], st["killed_started"] = pid, now, io.poller[1]; acts.append("poller_killed"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "killed, idle and older than the code")      # #2895
             io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
             try: io.kill(pid)
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")

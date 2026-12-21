@@ -23,7 +23,7 @@ The four plugin skills used in prompts also exist as project skills `.claude/ski
 | `groom` | project skill `.claude/skills/groom` | the inbox role's groom runs, started by the watchdog (`groom.py` proposer and `groom_review.py` reviewer prompts name it; schedule D3, #4345) | - |
 
 ## Load failure is visible
-Order for every worker/reviewer (the `SKILL_NOTE` in the runner prompts): plugin skill, then the project copy `mp-<name>`, then by hand with the line `SKILL-LOAD-FAILED: <name>` in the comment. Every comment also carries `SKILLS-USED: <names>`; a cloud comment without it counts as "used nothing", so a required skill shows up as `missing` in `.runs/skill_usage.jsonl` and the alarm.
+Order for every worker/reviewer (the `SKILL_NOTE` in the runner prompts): plugin skill, then the project copy `mp-<name>`, then by hand with the line `SKILL-LOAD-FAILED: <name>` in the comment. Every comment also carries `SKILLS-USED: <names>`; a cloud comment without it counts as "used nothing" (a worker ended by the quiet-PR rule is read after the grace for its last comment, and with no comment at all it gets no row, #4630), so a required skill shows up as `missing` in `.runs/skill_usage.jsonl` and the alarm.
 Roles: `worker`, `worker-bug`, `reviewer` have required skills; `worker-review` (read-only review issue) and `reviewer-light` (docs-only review, #1478) have none.
 
 ## Removed / not used

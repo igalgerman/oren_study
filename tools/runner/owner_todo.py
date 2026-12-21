@@ -27,11 +27,12 @@ Every item has a done check or `none` + a `no_check_why` (build refuses anything
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
+     python tools/runner/owner_todo.py notice --issue N --text "<one Hebrew line>"   (#4074 a decision notice for the weekly round; no console = queued in owner_notice_seed.json)
      python tools/runner/owner_todo.py check   (#4562 dry run: every open card with its check result true / false / could not tell (and why); sends nothing)
      python tools/runner/owner_todo.py close <key> --status done|dropped --evidence "<what you saw>"   (#4562 an agent closes ONE open card, done_by agent)
   pages-secret:<NAME> reads the console's own Pages project (config `pages_project`, default sw-factory); pages-secret:<project>/<NAME> another project's secret (the game site).
 #2968: each new open item is also posted once to the dot (one line, no link or path), by the watchdog's todo_tick."""
-import argparse, hashlib, json, os, re, sys, time
+import argparse, datetime, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
@@ -42,6 +43,7 @@ import console_mirror as CM
 
 DAY = 86400
 SEED = HERE / "owner_todo_seed.json"
+NOTICE_SEED = HERE / "owner_notice_seed.json"     # #4074: decision notices a cloud session queued (no console there); the tick posts each once
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
@@ -486,6 +488,48 @@ def seed(c, ctx, cfg=None):
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
+# ---------- #4074 decision notices (CLAUDE.md 'Owner load': a reversible choice the agents took, listed in the weekly round for override) ----------
+NOTICE_SEED_DAYS = 14     # an older queued entry is never posted (a wiped PC state must not re-post old notices)
+
+def notice_payload(project, repo, issue, text):
+    """The console notice row: ONE Hebrew line + its issue number. ValueError on a bad one."""
+    text = (text or "").strip()
+    if not isinstance(issue, int) or issue <= 0: raise ValueError("needs an issue number")
+    if not text or "\n" in text or "\r" in text or len(text) > 200: raise ValueError("needs ONE line of at most 200 characters")
+    if not re.search(r"[\u05d0-\u05ea]", text): raise ValueError("the notice is in Hebrew")
+    return {"repo": repo, "project": project, "issue": issue, "text_he": f"{text} (#{issue})"}
+
+def _notice_key(e): return hashlib.sha1(f"{e['issue']}|{e['text_he'].strip()}".encode("utf-8")).hexdigest()[:12]
+
+def post_notice(c, payload):
+    code = CM.http("POST", _u(c, "/api/console/notice"), c["push_key"], payload)[0]
+    if code != 200: _note("notice", code)
+    return code == 200
+
+def queue_notice(project, issue, text, today):
+    """No console here (a cloud session): the notice goes into NOTICE_SEED (commit it in the PR). -> 'queued' or 'exists'."""
+    rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8")) if NOTICE_SEED.exists() else []
+    e = {"project": project, "issue": issue, "text_he": text.strip(), "date": today}
+    if any(_notice_key(r) == _notice_key(e) for r in rows): return "exists"
+    NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
+
+def post_notice_seed(c, st, now, cfg=None):
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only. -> True when one failed."""
+    try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
+    for e in rows:
+        k = _notice_key(e)
+        if k in sent: continue
+        try:
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS: continue
+            p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
+        except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
+        if post_notice(c, p): sent.add(k)
+        else: failed = True; break
+    st["notice_sent"] = sorted(sent)[-500:]
+    return failed
+
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
 SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
@@ -675,7 +719,9 @@ def waits_pass(c, items, now, st, ctx=None):
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
         if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
-            if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+            code = CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0]
+            if code == 200: st["waits_sent"] = {"rows": body, "at": now}
+            else: log(f"waits not taken: HTTP {code}, {len(body)} rows")   # #5017 tried again next tick; a lasting refusal (a list over the console's 400 cap) shows in the log
     except Exception as e: log(f"waits not sent: {type(e).__name__}")
     return rows
 
@@ -715,7 +761,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
         if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
             at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
-            todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
+            fresh = lambda it: (it.get("tap_at") or 0) / 1000 > at.get(it["key"], 0)     # #3897: tapped 'done' after its last check: checked in this pass, not after the rotation
+            todo = sorted(todo, key=lambda it: (not fresh(it), at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
             st["chk_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in items}}, **{it["key"]: now for it in todo}}
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
@@ -754,12 +801,14 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
-        st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
+        st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
         if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
         merge_ok_batch(now, send, st)                                  # #2469
+        try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
+        except Exception as e: log(f"notice seed failed: {type(e).__name__}: {e}"); failed = True
         w = israel_now(now)
         week = w.strftime("%G-%V")
         if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
@@ -778,7 +827,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         log(f"tick failed: {type(e).__name__}: {e}"); _FAILS.append(f"tick: {type(e).__name__}"); return True
 
 # ---------- CLI ----------
-def main(argv=None):
+def main(argv=None, conf=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
@@ -788,6 +837,8 @@ def main(argv=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    nt = sub.add_parser("notice", help="#4074 record a decision notice (ONE Hebrew line + issue) for the weekly owner round; no console here = queued in owner_notice_seed.json (commit it)")
+    nt.add_argument("--issue", type=int, required=True); nt.add_argument("--text", required=True); nt.add_argument("--project", default="infra"); nt.add_argument("--repo", default="")
     sub.add_parser("check", help="#4562 dry run: every open card with its check result (true / false / could not tell); sends nothing")
     cl = sub.add_parser("close", help="#4562 an agent closes ONE open card that is done or dropped (done_by agent), with the evidence")
     cl.add_argument("key"); cl.add_argument("--status", default=""); cl.add_argument("--evidence", default="")
@@ -798,7 +849,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "close" and (args.status not in ("done", "dropped") or not args.evidence.strip()):
         print("close needs --status done|dropped and --evidence <what you saw>; nothing closed", file=sys.stderr); return 2
-    c = CM.conf()
+    c = CM.conf() if conf is None else conf
+    if args.cmd == "notice":
+        try: p = notice_payload(args.project, args.repo or repo_of(args.project), args.issue, args.text)
+        except (ValueError, KeyError) as e: print(f"not recorded: {e}", file=sys.stderr); return 2
+        if not c:
+            r = queue_notice(args.project, args.issue, args.text, israel_now(time.time()).strftime("%Y-%m-%d"))
+            print(f"{r} in {NOTICE_SEED.name}: commit it in your PR; the watchdog posts it once"); return 0
+        if not post_notice(c, p): print("the console did not take it: " + (fail_reason() or "?"), file=sys.stderr); return 1
+        print("recorded: the next weekly round lists it"); return 0
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
     if args.cmd == "list":
         code, d = CM.http("GET", _u(c, "/api/console/todos?state=open"), c.get("read_key") or "")   # #1308: an error is never an empty list

@@ -25,7 +25,8 @@ def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md
 def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
-            "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles).")
+            "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
+            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -362,7 +363,7 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
-KEEP_S = 3600       # #4821: a tab with ANY activity in the last 60 min (herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
+KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
@@ -396,6 +397,34 @@ def orphan_tabs(workers, terminals, seen):
         out.append(f"owner-task tab {name} is finished (idle {int(float(terminals[name].get('idle_s') or 0) // 60)} min) but #{m.group(1)} is not an owner worker "
                    f"(no owner-worker label), so the watchdog does not close it and it counts as PC load: close it (hc kill {name}; hc rm {name}) or label the issue owner-worker")
     return out, keep
+
+def _flag(argv, name):
+    """The value after `--name` in an argv list, '' when there is none."""
+    return next((argv[i + 1] for i, x in enumerate(argv[:-1]) if x == name), "")
+
+def resume_cmd(hc, issue, row, cwd):
+    """#4964: the herdr command of the fresh worker that replaces the tab of `issue` at ~120k context: the same tab name, space, model and effort as the old terminal `row` (hc get),
+    first message = resume from the progress file. A plain start (claude with no --model, the default spawn) resumes plain too, exactly like its start (review of PR 4979).
+    None when the old argv is missing or holds no claude start (a restart never changes the model or effort silently)."""
+    import recover
+    argv = recover._argv(row or {})
+    if "claude" not in argv: return None
+    model, effort = _flag(argv, "--model"), _flag(argv, "--effort")
+    cmd = spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
+                    "local", cwd, recover._labels(row).get("herdr.space", ""))
+    i = cmd.index("claude")
+    if model: cmd[i + 1:i + 1] = ["--model", model, *(["--effort", effort] if effort else [])]
+    return cmd
+
+def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
+    """#4964: close the worker's tab and start the fresh one under the same name (run(cmd)->rc). -> (ok, why). Not started when the new command cannot be built
+    (the old window stays). The log line says `restarted`."""
+    cmd = resume_cmd(hc, issue, row, cwd or HERE.parent.parent)
+    if not cmd: return False, "model of the old terminal unknown"
+    for c in close_cmds(hc, issue): run(c)
+    rc = run(cmd)
+    write_log(log_line("-", now or time.strftime("%Y-%m-%d %H:%M"), "owner worker", "local", issue, None, "restarted" if rc == 0 else f"restart-failed rc={rc}", rule="restart:120k"), logpath)
+    return rc == 0, "" if rc == 0 else f"start rc={rc}"
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""

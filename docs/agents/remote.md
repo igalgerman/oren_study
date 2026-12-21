@@ -59,6 +59,7 @@ An issue whose worker ran in the cloud is also reviewed in the cloud: the runner
 No verdict within 60 min (or a refused start) -> the issue is blocked for the orchestrator.
 RED (`VERDICT: FIX`) goes back to the worker's session (`remote.py send`, id kept in `.runs/<n>/remote.json`); if there is no
 session or the send fails, a new cloud fix session checks out `lane/<n>`. The fix reports `RESULT: DONE` on the issue as before.
+Narrow fix rounds (#4338, config `fix_narrow`, default on): the fix run is a NEW session whose prompt holds only the review points and the PR diff (`narrow_fix.prompt`; no issue body, no Acceptance, no history), on the same model and effort as before (`fix_rung` unchanged). Points a script can fix (`WORDING <path>: "old" -> "new"`, the two built copies, the missing `Fixes #n` line) are fixed first in a temp worktree with no model (`fix_session = script`). Measure: `python3 tools/runner/narrow_fix.py measure --days 3` (before and after the switch); the guard (`narrow_fix.py guard`, also after every fix round) switches it off when the second-FIX share rises more than 5 points over 30 rounds (`.runs/fix_narrow_guard.json`).
 Same limits as local: 2 fix rounds, then blocked. The local worktree is made only after the last round (for merge/resolve).
 
 ## Questions from a cloud session (#135)

@@ -17,8 +17,8 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level=""):
-    """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why=""):
+    """Append one line. #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
     #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
     try:
@@ -26,6 +26,7 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         row = {"ts": int(now or time.time()), "pr": int(pr), "head": head, "kind": kind, "model": model, "effort": effort, "verdict": verdict}
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if level: row["level"] = str(level).upper()
+        if why: row["why"] = str(why)[:200]
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         try:
@@ -130,6 +131,14 @@ def approver_carry(pr, old, new, runs=None):
     try:
         d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_carry", "carried_from": old}) + "\n")
+        return True
+    except (OSError, ValueError, TypeError): return False
+
+def approver_reject_carry(pr, old, new, runs=None):
+    """#4962: one `approver_reject_carry` row: the OWNER-ONLY approver REJECT of head `old` also stands for `new` (only main moved; no model run). Never raises."""
+    try:
+        d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
+        with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_reject_carry", "carried_from": old}) + "\n")
         return True
     except (OSError, ValueError, TypeError): return False
 

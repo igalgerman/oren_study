@@ -232,9 +232,14 @@ def scenario(text="כן או לא? 1) כן 2) לא"):
     opened[:] = [{"key": key, "window": "#61", "source": "issue-61", "text": text, "gates": [62], "url": "u"}]
     QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
 conf = lambda: [p for p in sent() if "נרשמה תשובה מהצ'אט" in p["text"]]
+def ca(*a):
+    """#4959: chat-answer, then the next watchdog loop (qwin tick: the queued GitHub posts and the relay) when it was recorded"""
+    r = QW.chat_answer(*a)
+    if r[0] == 0: QW.tick(h7.ts(), now=time.time())
+    return r
 # a refused chat-answer (another session): no gh call, non-zero, one log line, one owner push
 key, t0 = scenario(); chain[0] = [5, 20, 1]
-rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+rc, msg = ca(key, "כן", "הוא אמר כן")
 assert rc != 0 and not g3.calls, g3.calls
 assert len([l for l in chat_log if "REFUSED" in l]) == 1 and len([p for p in sent() if "נדחתה" in p["text"]]) == 1, (chat_log, sent())
 chain[0] = [10]
@@ -249,12 +254,12 @@ for ch, want in (([(5, {"ppid": 10, "name": "python.exe"}), (10, {"ppid": 1, "na
 assert "(exited)" in out and not g3.calls and not sent() and not chat_log, (g3.calls, sent(), chat_log)
 QW._chain_info = real_ci
 # a missing / empty / too long --quote is refused (no gh call)
-for q in (None, "", "  ", "x" * 501): assert QW.chat_answer(key, "כן", q)[0] != 0 and not g3.calls
+for q in (None, "", "  ", "x" * 501): assert ca(key, "כן", q)[0] != 0 and not g3.calls
 assert QW.main(["chat-answer", key, "כן"]) != 0 and QW.main(["answer", key, "כן"]) == 2     # no --quote; the old `answer` CLI refuses
 assert not marked and not g3.calls
 # accepted: exactly one bot record + final marker per issue (asking issue + the gated one), redacted quote
 QW.R.SECRETS.append("SeCrEtToKeN")
-assert QW.chat_answer(key, "כן", "הוא אמר כן SeCrEtToKeN")[0] == 0
+assert ca(key, "כן", "הוא אמר כן SeCrEtToKeN")[0] == 0
 for i in (61, 62):
     assert len(BODY(i)) == 2 and "via=inspector-chat" in BODY(i)[0] and "הוא אמר כן ***" in BODY(i)[0] and "SeCrEtToKeN" not in BODY(i)[0], BODY(i)   # record + final marker (#1360)
     assert OQ.record_answer(BODY(i)[0]) is None                                              # never an old-style answer record
@@ -270,18 +275,20 @@ QW.tick(h7.ts(), now=t0 + 1000)
 assert not any("undo" in b for i in (61, 62) for b in BODY(i)) and marked == [(key, "כן")]
 # a recorded chat answer whose final marker could not be written is finished by the tick (retry)
 key, t0 = scenario(); _real_fin = QW.finalize; QW.finalize = lambda *a, **k: None
-QW.chat_answer(key, "כן", "כן"); QW.finalize = _real_fin
+QW.chat_answer(key, "כן", "כן"); QW.finalize = _real_fin; OQ.flush_answers(g3, [key])      # flush_pending posted the record; its final marker never got queued
 assert not marked and not any("final" in b for b in BODY(61)); QW.tick(h7.ts(), now=t0 + 5)
 assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b in BODY(61))
 # a console answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
 key, t0 = scenario(); QW.answer(key, "לא", via="console"); assert marked == [(key, "לא")], marked
-opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+opened.clear(); assert ca(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
 # note of PR #2099: the open list unreadable and no watchdog entry -> exit 2 "unreadable, retry", never "no open question"
 key, t0 = scenario(); QW.STATE.unlink(missing_ok=True); _ol2 = OQ.open_list; OQ.open_list = lambda gh=None: None    # no watchdog entry either
-try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+try: rc, msg = ca(key, "כן", "הוא אמר כן")
 finally: OQ.open_list = _ol2
 assert rc == 2 and msg.startswith("unreadable, retry"), (rc, msg)
-# #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
+# #2229 / #4959: GitHub slow (every call waits until the budget ends, then fails). chat-answer reads the open list once within FG_BUDGET_S (a cached list
+# needs no call; unreadable -> the watchdog's own entry), posts nothing itself, and returns with the answer in force (the local record opens the gate);
+# the next watchdog loop (flush_pending, then qwin.tick -> chat_flush) posts and relays.
 import ghcache as GC
 class Slow:
     """a fake GitHub that, like ghcache.call, waits 60 s per call but never past the active quick() deadline; every call fails (rc 1)"""
@@ -289,19 +296,53 @@ class Slow:
     def wait(self):
         left = GC.quick_left(); self.now += 60 if left is None else min(60, left); return False
 _real_clock, _real_pa, _real_ol, _real_mk = GC._clock, OQ.post_app, OQ.open_list, OQ.mark_answered
-for read_ok in (True, False):                       # the open-list read works / is refused by the guard too
-    key, t0 = scenario(); sl = Slow(); GC._clock = lambda: sl.now
+def slow_on(sl, ol_calls, read_ok=True):
+    GC._clock = lambda: sl.now
     OQ.post_app = lambda n, text, gh=None: sl.wait()
     OQ.mark_answered = lambda *a, **k: (sl.wait(), False)[1]
-    OQ.open_list = (lambda gh=None: (sl.wait(), [dict(q) for q in opened])[1]) if read_ok else (lambda gh=None: (sl.wait(), None)[1])
-    st = QW.load(); st[key] = {"name": "question-61", "issue": 61, "gates": [62], "text": "כן או לא?"}; QW.save(st)
+    OQ.open_list = lambda gh=None: (ol_calls.append(1), sl.wait(), [dict(q) for q in opened] if read_ok else None)[2]
+def slow_off(): GC._clock, OQ.post_app, OQ.open_list, OQ.mark_answered = _real_clock, _real_pa, _real_ol, _real_mk
+qcard = lambda k, n=61, gates=(62,): {"body": OQ.body(k, f"#{n}", "כן או לא?", gates=gates, he="כן או לא?"), "author": {"login": "igalgerman"}, "reactionGroups": []}
+for read_ok in (True, False):                       # the open-list read works (slowly) / is refused: then the watchdog's entry says where the record goes
+    key, t0 = scenario(); sl, ol_calls = Slow(), []
+    slow_on(sl, ol_calls, read_ok); wall = time.time()
     try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
-    finally: GC._clock, OQ.post_app, OQ.open_list, OQ.mark_answered = _real_clock, _real_pa, _real_ol, _real_mk
-    assert sl.now <= 30, f"chat_answer waited {sl.now} s on a slow GitHub (read_ok={read_ok})"
-    assert rc == 0 and "queued" in msg, (rc, msg, read_ok)
-    q = OQ._state().get("pending_answers", [])
-    assert any(f"owner-answer:{key}" in p["text"] for p in q), (read_ok, q)
-    assert {p["n"] for p in q if f"owner-answer:{key}" in p["text"]} == {61, 62}, (read_ok, q)     # the record waits in the queue for flush_pending
+    finally: slow_off()
+    assert time.time() - wall < 5 and sl.now <= QW.FG_BUDGET_S, f"chat_answer waited {sl.now} s on a slow GitHub (read_ok={read_ok})"
+    assert rc == 0 and "queued" in msg and len(ol_calls) == 1, (rc, msg, ol_calls, sl.now)              # one read in the foreground, no post
+    assert not marked and not g3.calls and not [s for s in h7.sent if "OWNER ANSWERED" in s[1]], (marked, g3.calls)   # no post, no relay here: the watchdog does them
+    q = [p for p in OQ._state().get("pending_answers", []) if key in p["text"]]
+    assert {p["n"] for p in q if f"owner-answer:{key}" in p["text"]} == {61, 62} and {p["n"] for p in q if QW.FINAL(key) in p["text"]} == {61, 62}, q
+    lc = OQ.local_chat()[key]; assert lc["final"] and lc["relay"] == "due", lc
+    assert OQ.gate(61, [], [qcard(key)], OQ.local_chat()) and OQ.gate(62, [], [qcard(key)], OQ.local_chat()), "the local record opens the gate at once (#2634)"
+# the tick never drops the local record while its GitHub posts wait in the queue (a queued key is not in the open list); App down: nothing posted
+_ok_app = [False]; OQ.post_app = lambda n, text, gh=None: _ok_app[0] and _real_pa(n, text, gh)
+saved = opened[:]; opened.clear(); QW.tick(h7.ts(), now=t0 + 60)
+assert key in OQ.local_chat() and OQ.gate(61, [], [qcard(key)], OQ.local_chat()) and key in OQ.queued_keys(), "kept while queued"
+assert marked == [(key, "כן")] and OQ.local_chat()[key]["relay"] == "done", (marked, OQ.local_chat()[key])   # the tick does the relay (ANSWERED, orchestrator) even while the App cannot post
+assert (QW.load().get(key) or {}).get("answered") and OQ.answered_elsewhere(key), QW.load()                # #4973: the tick's own save never drops the answered entry the relay wrote
+# the next loop (flush_pending, then the qwin tick) posts the records then the final markers, oldest first, as the App
+_ok_app[0] = True; QW.chat_flush([key]); OQ.post_app = _real_pa
+for i in (61, 62): assert [("via=inspector-chat" in b, QW.FINAL(key) in b) for b in BODY(i)] == [(True, False), (False, True)], BODY(i)
+assert key not in OQ.queued_keys() and marked == [(key, "כן")], marked                                    # relayed once
+QW.tick(h7.ts(), now=t0 + 120); assert key not in OQ.local_chat(), "posted, relayed, no longer open: the local record is dropped (the GitHub record keeps the gate)"
+opened[:] = saved
+# #4959: six answers in ONE call with GitHub slow: one inspector check, one open-list read, well under 15 s; then the tick posts and relays all six
+N[0] += 1; t0 = 300000 + N[0] * 10000; keys6 = [f"{0xfeed00000000 + N[0] * 16 + i:012x}" for i in range(6)]
+QW.STATE, QW.CHAT_STATE = tmp / f"qw-six{N[0]}.json", tmp / f"six{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
+g3.c.clear(); marked.clear(); h7.sent.clear()
+opened[:] = [{"key": k, "window": f"#{71 + i}", "source": f"issue-{71 + i}", "text": "כן או לא? 1) כן 2) לא", "url": "u"} for i, k in enumerate(keys6)]
+QW.tick(h7.ts(), now=t0); g3.calls.clear()
+checks = []; _lt = QW.live_terminals; QW.live_terminals = lambda: (checks.append(1), [INS, other])[1]
+sl, ol_calls = Slow(), []; slow_on(sl, ol_calls); wall = time.time()
+try: rc, msg = QW.chat_answer(",".join(keys6), "כן", "כן לכולן")
+finally: slow_off(); QW.live_terminals = _lt
+assert rc == 0 and msg.count("recorded") == 6 and time.time() - wall < 15 and sl.now <= QW.FG_BUDGET_S, (rc, msg, sl.now)
+assert checks == [1] and len(ol_calls) == 1 and not g3.calls and not marked, (checks, ol_calls, g3.calls)     # one check, one read, nothing posted
+QW.tick(h7.ts(), now=t0 + 60)
+assert all(any(f"owner-answer:{k}" in b for b in BODY(71 + i)) and any(QW.FINAL(k) in b for b in BODY(71 + i)) for i, k in enumerate(keys6)), g3.c
+assert sorted(marked) == sorted((k, "כן") for k in keys6), marked
+assert QW.main(["chat-answer", "", "כן", "--quote", "q"]) == 2                                           # no key
 OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 print("ok qwin #803 inspector chat channel")
 
@@ -394,7 +435,7 @@ assert not sent(), sent()
 # b) #1360: a chat answer is in force at once whatever console_answers says (no card, no console.json, no waiting period)
 R.CFG["console_answers"] = True
 _conf_json = CM.CONF.read_text(); CM.CONF.unlink()
-key, t0 = scenario(); QW.chat_answer(key, "כן", "הוא אמר כן")
+key, t0 = scenario(); ca(key, "כן", "הוא אמר כן")
 assert marked == [(key, "כן")] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
 assert not [s for s in h7.sent if "console.json" in s[1] or "not shown on the card" in s[1]], h7.sent
 CM.CONF.write_text(_conf_json)
@@ -409,7 +450,7 @@ class FakeNet2:
         return 200, {"ok": True}
     posts = lambda self, path: [c for c in self.calls if c[0] == "POST" and c[1] == path]
 net2 = FakeNet2(); CM.http = net2; CM.STATE = tmp / "cm971.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
-key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן")
+key, t0 = scenario(); ca(key, "כן", "Zorvak אמר כן")
 opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); _ae, OQ.answered_elsewhere = OQ.answered_elsewhere, lambda k: False   # #4083: an answered card is not mirrored; this part is about the scrubbed text of a card that is
 assert CM.tick(now=t0 + 110, answers=True) is False
 assert not net2.posts("/api/console/pending") and not [c for c in net2.calls if "/pending" in c[1]], net2.calls
@@ -469,17 +510,17 @@ for cr in (False, True):                                  # #1360: in force at o
     # 1) a chat OK opens the gate for exactly that head at once (no card, no waiting), not for another
     key, t0 = mo_scenario()
     assert mo_gate(HEAD1) == "closed", "before the answer: closed"
-    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
+    assert ca(key, MOK.OK, "כן, תמזג")[0] == 0
     assert marked == [(key, MOK.OK)] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
     assert mo_gate(HEAD1) == "open", "a chat OK in force at once opens the gate for every issue of the PR head"
     assert mo_gate(HEAD2) == "closed", "an older/newer head is a different question: closed"
     assert OQ.main(["gate", "61"]) in (0, 1)              # CLI path still runs
 # 2) the 'not now' option is recorded but never opens the gate
-key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "לא עכשיו")[0] == 0
+key, t0 = mo_scenario(); assert ca(key, MOK.LATER, "לא עכשיו")[0] == 0
 assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
 assert f"7:{HEAD1}" in MOK.noted_refusals(), "#3935: a chat 'not now' is noted like a console answer: no reminder, no new card for this head"
 # 3) a record not written by the App bot never opens it (the same comments, authored by the owner login)
-key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
+key, t0 = mo_scenario(); ca(key, MOK.OK, "כן")
 forged = {n: [{**c, "author": {"login": "igalgerman"}} for c in g3.c[n]] for n in (61, 62)}
 OQ.CHAT_STATE.write_text("{}", encoding="utf-8")   # #2780: the local chat record is the real answer (#2634), not a forgery: leave it out here
 assert mo_gate(HEAD1, comments=forged) == "closed", "records not written by the App bot"
@@ -489,26 +530,38 @@ assert mo_gate(HEAD1, comments=plain) == "closed", "free comment text never coun
 # 4) chat-answer for a merge-ok question accepts only the two option strings; anything else is refused naming both, nothing is written
 key, t0 = mo_scenario()
 for bad in ("כן", "מאשר", "approved", MOK.OK + " ", "1", "מאשר מיזוג, אבל רק אחרי X"):
-    g3.calls.clear(); rc, msg = QW.chat_answer(key, bad, "הוא אמר כן")
+    g3.calls.clear(); rc, msg = ca(key, bad, "הוא אמר כן")
     if bad == MOK.OK + " ": assert rc == 0, "surrounding whitespace is trimmed to the exact option"; g3.c.clear(); continue
     assert rc != 0 and MOK.OK in msg and MOK.LATER in msg and not g3.calls and not g3.c, (bad, rc, msg)
-key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "q")[0] == 0 and any("owner-answer:" in b and f"{MOK.LATER}" in b for b in BODY(61))
+key, t0 = mo_scenario(); assert ca(key, MOK.LATER, "q")[0] == 0 and any("owner-answer:" in b and f"{MOK.LATER}" in b for b in BODY(61))
 # a normal (non merge-ok) question still takes free text
-key, t0 = scenario(); assert QW.chat_answer(key, "בכל זאת כך", "q")[0] == 0
+key, t0 = scenario(); assert ca(key, "בכל זאת כך", "q")[0] == 0
 # 5) a chat answer for a question that is not open (another head's, or one answered elsewhere) is refused: exact question only
 key, t0 = mo_scenario(); opened.clear(); g3.calls.clear()
-assert QW.chat_answer(key, MOK.OK, "כן")[0] != 0 and not g3.calls and mo_gate(HEAD1) == "closed"
+assert ca(key, MOK.OK, "כן")[0] != 0 and not g3.calls and mo_gate(HEAD1) == "closed"
 # 5b) #3358: a merge-OK card that is moot (PR merged, closed, or head moved) is refused with a plain line; nothing is written
 for live, word in ((("MERGED", HEAD1), "merged"), (("CLOSED", HEAD1), "closed"), (("OPEN", HEAD2), HEAD2[:7])):
     for ans in (MOK.OK, MOK.LATER):
         key, t0 = mo_scenario(); g3.calls.clear(); calls = []
         MOK.pr_live = lambda pr, repo=None, live=live: (calls.append(pr), live)[1]
-        rc, msg = QW.chat_answer(key, ans, "כן")
+        rc, msg = ca(key, ans, "כן")
         assert rc != 0 and word in msg and not g3.calls and not marked and len(calls) == 1 and mo_gate(HEAD1) == "closed", (live, ans, rc, msg, calls)
 MOK.pr_live = lambda pr, repo=None: ("OPEN", HEAD1)       # live and same head: recorded as before
-key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0 and mo_gate(HEAD1) == "open"
+key, t0 = mo_scenario(); assert ca(key, MOK.OK, "כן")[0] == 0 and mo_gate(HEAD1) == "open"
 MOK.pr_live = lambda pr, repo=None: None                  # unreadable: never a guess, recorded (the merge gate checks the head)
-key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0
+key, t0 = mo_scenario(); assert ca(key, MOK.OK, "כן")[0] == 0
+# 5c) #4959: the moot check takes the PR state from the shared status cache first (no live read, no wait); a cache miss falls back to merge_ok.pr_live
+_gca = R.ghcache.answer
+for live, word in ((("MERGED", HEAD1), "merged"), (("OPEN", HEAD2), HEAD2[:7])):
+    key, t0 = mo_scenario(); calls, asked = [], []
+    MOK.pr_live = lambda pr, repo=None: (calls.append(pr), None)[1]
+    R.ghcache.answer = lambda cmd, now=None, max_age=None, live=live: (asked.append((cmd, max_age)), (0, json.dumps({"state": live[0], "headRefOid": live[1]})) if cmd[1:3] == ["pr", "view"] else None)[1]
+    try: rc, msg = ca(key, MOK.OK, "כן")
+    finally: R.ghcache.answer = _gca
+    assert rc != 0 and word in msg and not calls and not marked and asked[0][1] == QW.CACHE_OK_S and "7" in asked[0][0], (live, rc, msg, calls, asked)
+R.ghcache.answer = lambda cmd, now=None, max_age=None: (0, json.dumps({"state": "OPEN", "headRefOid": HEAD1})) if cmd[1:3] == ["pr", "view"] else None
+try: key, t0 = mo_scenario(); assert ca(key, MOK.OK, "כן")[0] == 0 and mo_gate(HEAD1) == "open"     # cached, live, same head: recorded, the gate opens
+finally: R.ghcache.answer = _gca
 # 6) #1360 review: an answer the owner undid before #1360 stays undone; a new chat answer after it relays its own words
 bot = lambda b: {"body": b, "author": {"login": "oren-study-bot"}, "reactionGroups": []}
 for legacy in ("marker", "local"):                        # the undo on the issues (bot marker), or only in the local qwin_chat.json entry
@@ -520,7 +573,7 @@ for legacy in ("marker", "local"):                        # the undo on the issu
     if legacy == "local": QW.save_chat({key: {"answer": MOK.LATER, "quote": "לא עכשיו", "seen": t0, "name": "question-61", "issue": 61, "gates": [61, 62], "merge_ok": True, "undo": True}})
     QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 900)
     assert not marked and not any("owner-answer-final" in b for i in (61, 62) for b in BODY(i)) and mo_gate(HEAD1) == "closed", (legacy, marked, BODY(61))
-    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
+    assert ca(key, MOK.OK, "כן, תמזג")[0] == 0
     assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and QW.load_chat()[key]["answer"] == MOK.OK, (legacy, marked)
 R.CFG["console_answers"] = False
 print("ok qwin #1299 merge-ok chat answer")
@@ -553,12 +606,12 @@ for name, down in (("no console.json", down_noconf), ("answers off", down_off), 
     nothing_opened(key)
     assert mo_gate(HEAD1) == "closed", "an open question alone opens nothing"
     # the chat with the inspector is the way: exactly one of the two options, in force at once, for exactly that head
-    for bad in ("כן", "approved", "מאשר מיזוג, אבל רק אחרי X"): assert QW.chat_answer(key, bad, "q")[0] != 0 and not marked, (name, bad)
-    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0 and marked == [(key, MOK.OK)], (name, marked)
+    for bad in ("כן", "approved", "מאשר מיזוג, אבל רק אחרי X"): assert ca(key, bad, "q")[0] != 0 and not marked, (name, bad)
+    assert ca(key, MOK.OK, "כן, תמזג")[0] == 0 and marked == [(key, MOK.OK)], (name, marked)
     assert mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed", name
     nothing_opened(key)
 # "not now" in the chat: recorded, the gate stays closed
-key, t0 = mo4(); down_noconf(key, t0); assert QW.chat_answer(key, MOK.LATER, "לא עכשיו")[0] == 0
+key, t0 = mo4(); down_noconf(key, t0); assert ca(key, MOK.LATER, "לא עכשיו")[0] == 0
 assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
 # the console is available: card only, nothing opened however long it waits
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
@@ -567,16 +620,16 @@ nothing_opened(key); R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_O
 # #4488: the console is UP (conf ok, answers on, the mirror reaches the card): a chat OK from the live inspector terminal still counts, for exactly that head
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False and R.CFG["console_answers"] and CM.CONF.exists()
 assert mo_gate(HEAD1) == "closed"
-assert QW.chat_answer(key, MOK.OK, "אני מאשר את המיזוג")[0] == 0 and marked == [(key, MOK.OK)], marked
+assert ca(key, MOK.OK, "אני מאשר את המיזוג")[0] == 0 and marked == [(key, MOK.OK)], marked
 assert mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed", "#4488: a chat OK with the console up opens the gate for its head only"
 # ... but a record from any session that is not the inspector is refused, console up or down: nothing is written, the gate stays closed
 for ch in ([99], []):
     key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False; chain[0] = ch; g3.calls.clear()
-    rc, msg = QW.chat_answer(key, MOK.OK, "כן"); assert rc == 1 and "not the inspector" in msg and not marked and not g3.calls and mo_gate(HEAD1) == "closed", (ch, rc, msg)
+    rc, msg = ca(key, MOK.OK, "כן"); assert rc == 1 and "not the inspector" in msg and not marked and not g3.calls and mo_gate(HEAD1) == "closed", (ch, rc, msg)
 chain[0] = [10]
 # a question back is still no answer, console up too
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
-assert QW.chat_answer(key, "מאשר מיזוג?", "q")[0] != 0 and not marked and mo_gate(HEAD1) == "closed"
+assert ca(key, "מאשר מיזוג?", "q")[0] != 0 and not marked and mo_gate(HEAD1) == "closed"
 # #4488: a standing approval for NAMED tasks (`chat-standing`): the live inspector only, his exact words, the issue numbers; opens only the cards of those tasks
 OQ.STANDING_STATE = QW.STANDING_STATE = tmp / "standing.json"
 for ch in ([99], []):
