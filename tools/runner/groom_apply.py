@@ -112,8 +112,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         elif a == "SPLIT":
             keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
                    [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
-            bs = p.get("kind") == "blocked-split"                  # #5068 (g): a blocked task split by its files: both parts keep the model and effort labels, the free part is ready at once
-            if bs: keep = keep + [l for l in cur["labels"] if l.startswith(("model:", "effort:"))]
+            if p.get("kind") == "blocked-split": return _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint)      # #5068 (g): its own function: parts, targets, rollback
             asks = p.get("group") in ("owner", "owner-game", "game")      # D4: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
             def failed(why):                                                # #4520: the parts already filed are logged, so an undo closes them
                 if children: _log(why)
@@ -124,10 +123,7 @@ def apply(p, ctx, run, now, runs, gh=None):
                 cb = f"Split from #{n}\n\n" + str(c.get("body") or "")
                 if p.get("group") == "owner": cb = owner_words(cur.get("body"), cb)          # class (b): his words stay in full in every part
                 k = _file(c["title"], cb, keep + (["ready-for-agent"] if c.get("ready") else []), p.get("group") == "owner")
-                if not k:
-                    if bs:                                                      # a half split would leave the same work twice: the parts already filed are closed again
-                        for q in children: _close(gh, q, f"{head}: the split of #{n} failed (a part could not be filed); this part is closed again.")
-                    return failed("filing a part failed")
+                if not k: return failed("filing a part failed")
                 children.append(k)
             if asks:
                 import owner_classes as OC
@@ -136,10 +132,6 @@ def apply(p, ctx, run, now, runs, gh=None):
                                      "reason": f"it was split into {parts}; every point is there"}], now, runs)
                 _comment(gh, n, f"{head}: split into {parts}; every point is in one of them. This task is NOT closed: closing it is the owner's decision (asked in the daily summary; no answer = it stays open). {undo_hint}")
             elif not _close(gh, n, f"{head}: split into " + ", ".join(f"#{k}" for k in children) + f"; every point is in one of them. {undo_hint}"): return failed("close failed")
-            elif bs:                                                            # intake may have blocked a part on the parent (it named the same files): the parent is closed now, so its number goes
-                for k in children:
-                    ck = live(k, gh)
-                    if ck and release_text(ck.get("body"), n) != (ck.get("body") or ""): _edit_body(gh, k, release_text(ck.get("body"), n))
         elif a == "PRIORITY":
             if not _labels(gh, n, [p["priority"]], [l for l in cur["labels"] if l in G.PRIOS and l != p["priority"]]): return {"ok": False, "why": "label failed"}
         elif a == "IMPORTANCE":
@@ -162,6 +154,61 @@ def apply(p, ctx, run, now, runs, gh=None):
         if a in ("REWRITE", "REPAIR", "SPLIT"): __import__("loops").mark_decided(n, runs, now)      # rule 11/31: the failed-attempt count starts again on the new text
         return {"ok": True, "why": ""}
     except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
+
+def _restore(gh, snap, children, n):
+    """Close the parts and put every snapshotted issue back exactly (state, body, labels). -> (ok, why)."""
+    for k in children:
+        if gh(["issue", "close", str(k), "--reason", "not planned", "--comment", f"{G.MARK} undo: the split of #{n} was undone."])[0] != 0: return False, f"closing the part #{k} failed"
+    for k, s in (snap or {}).items():
+        cur = live(int(k), gh)
+        if cur is None: return False, f"cannot read #{k}"
+        if s.get("state") == "OPEN" and cur.get("state") != "OPEN" and gh(["issue", "reopen", str(k)])[0] != 0: return False, f"reopen #{k} failed"
+        if (cur.get("body") or "") != s.get("body", "") and not _edit_body(gh, int(k), s.get("body", "")): return False, f"restoring the body of #{k} failed"
+        old, now_l = set(s.get("labels") or []), set(cur.get("labels") or [])
+        if not _labels(gh, int(k), sorted(old - now_l), sorted(now_l - old)): return False, f"restoring the labels of #{k} failed"
+    return True, ""
+
+def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
+    """#5068 (g) a blocked task split: the targets are read LIVE first (open, not started, ours, room), then the parts are filed, the targets edited, the parent closed. Every step is in the
+    snapshot; a failure rolls back (parts closed, targets restored) and the log keeps what could not be rolled back for `undo`."""
+    import split_blocked as SB
+    n, children, ch, dest, live_t, num, edits = p["issue"], [], p["children"], p["dest"], {}, {}, {}
+    keep = [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:", "model:", "effort:")) or l in ("pack", "core", "review")]
+    def log(why): HL.log_action("split", n, "groomer", f"split: {why}"[:300], undo={"run": run, "action": "SPLIT", "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()}, "children": children, "target": None},
+                                now=now, path=Path(runs) / HL.NAME, owner_task=False, title=cur.get("title") or "")
+    def fail(why):
+        ok, _ = _restore(gh, {k: v for k, v in snap.items() if k != n}, children, n)
+        if not ok: log("only partly rolled back: " + why)
+        return {"ok": False, "why": why, "children": children}
+    for t in sorted({d["n"] for d in dest if d.get("n")}):
+        tc = live(t, gh); why = (skip_reason({"issue": t}, tc, ctx, now) if tc else "cannot read it live") or SB.target_live(t, tc, ctx, sum(1 for d in dest if d.get("n") == t))
+        if why: return {"ok": False, "why": f"the target #{t}: {why}"}
+        live_t[t] = tc; snap[t] = _snap(tc)
+    for i, (c, d) in enumerate(zip(ch, dest)):
+        if d["kind"] == "blocker": continue
+        k = _file(c["title"], f"Split from #{n}\n\n" + str(c.get("body") or ""), keep + (["ready-for-agent"] if c.get("ready") else []), False)
+        if not k: return fail("filing a part failed")
+        children.append(k); num[i] = k
+    for i, (c, d) in enumerate(zip(ch, dest)):
+        if d["kind"] not in ("batch", "blocker"): continue
+        t = d["n"]; old = edits.get(t, live_t[t].get("body") or "")
+        new = SB.fold_in(old, SB.pts_of(c["body"]), n, SB.files(c["body"])) if d["kind"] == "blocker" else SB.add_member(old, num[i], c["title"])
+        if new is None or G.lost_points(G.points(old) + (G.points(c["body"]) if d["kind"] == "blocker" else []), new): return fail(f"a line would be lost in #{t}")
+        edits[t] = new
+    for t, new in edits.items():
+        if not _edit_body(gh, t, new): return fail(f"editing #{t} failed")
+        if G._prio_rank(G._prio_of(cur)) < G._prio_rank(G._prio_of(live_t[t])) and G._prio_of(cur) != "P0": _labels(gh, t, [G._prio_of(cur)], [l for l in live_t[t]["labels"] if l in G.PRIOS])      # the most urgent wins
+        _comment(gh, t, f"{head}: a part of #{n} was moved here (blocked-task split). Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
+    for i, d in enumerate(dest):
+        if d["kind"] == "batch": _comment(gh, num[i], f"In batch #{d['n']} (split of #{n}, #5068): the batch worker does this one; ready-for-agent is off so it is not started alone.")
+    where = ", ".join(f"#{num[i]}" if i in num else f"added to #{d['n']}" for i, d in enumerate(dest))
+    if not _close(gh, n, f"{head}: split; the parts are: {where}; every point is in one of them. {undo_hint}"): return fail("close failed")
+    for k in children:                                              # intake may have blocked a part on the parent (it named the same files): the parent is closed now, so its number goes
+        ck = live(k, gh)
+        if ck and release_text(ck.get("body"), n) != (ck.get("body") or ""): _edit_body(gh, k, release_text(ck.get("body"), n))
+    log(f"{p.get('reason')}; PRs before {p['count']['before']}, after {p['count']['after']}")
+    __import__("loops").mark_decided(n, runs, now)
+    return {"ok": True, "why": ""}
 
 def _release(gh, n, ctx):
     """Rule 23: every open issue that waited on #n is released, except the ones the groomer only looks at (#4520: protected, running, shelf, left alone, owner, owner-game:
@@ -219,15 +266,8 @@ def undo_entry(entry, gh=None, runs=None, now=None):
     gh = gh or _gh(); runs = Path(runs) if runs else G._runs()
     u = entry.get("undo") or {}; n = int(entry["issue"])
     try:
-        for k in u.get("children") or []:
-            if gh(["issue", "close", str(k), "--reason", "not planned", "--comment", f"{G.MARK} undo: the split of #{n} was undone."])[0] != 0: return False, f"closing the part #{k} failed"
-        for k, s in (u.get("snap") or {}).items():
-            cur = live(int(k), gh)
-            if cur is None: return False, f"cannot read #{k}"
-            if s.get("state") == "OPEN" and cur.get("state") != "OPEN" and gh(["issue", "reopen", str(k)])[0] != 0: return False, f"reopen #{k} failed"
-            if (cur.get("body") or "") != s.get("body", "") and not _edit_body(gh, int(k), s.get("body", "")): return False, f"restoring the body of #{k} failed"
-            old, now_l = set(s.get("labels") or []), set(cur.get("labels") or [])
-            if not _labels(gh, int(k), sorted(old - now_l), sorted(now_l - old)): return False, f"restoring the labels of #{k} failed"
+        ok, why = _restore(gh, u.get("snap"), u.get("children") or [], n)
+        if not ok: return False, why
         _comment(gh, n, f"{G.MARK} undo: the {u.get('action', entry.get('kind'))} of this task was undone; it is not acted on again without new evidence.")
         HL.mark({"undone": entry.get("id"), "issue": n}, now, runs / HL.NAME); HL.mark({"immune": n}, now, runs / HL.NAME)
         return True, f"undone {u.get('action', entry.get('kind'))} of #{n}; immune"

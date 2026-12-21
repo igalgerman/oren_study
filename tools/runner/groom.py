@@ -714,7 +714,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         if HF.on("split-blocked") and stage in ("nightly", "weekly"):          # #5068 (g): blocked tasks whose files differ from the blocker's (script only; the same two keys)
             try:
                 import split_blocked as SB
-                sbprops, sbi = SB.proposals(ctx); rec["sb"] = {"candidates": sbi["candidates"], "proposed": len(sbprops), "refused": len(sbi["refused"]), "applied": 0, "would": 0}
+                sbprops, sbi = SB.proposals(ctx); rec["sb"] = {"candidates": sbi["candidates"], "proposed": len(sbprops), "refused": len(sbi["refused"]), "applied": 0, "would": 0, "log": [{**x, "state": "refused"} for x in sbi["costs"]]}
                 for n_, why_ in sbi["refused"]: rec["dropped"].append({"issue": n_, "action": "SPLIT", "why": "split-blocked: " + why_})
             except Exception as e: rec["dropped"].append({"why": f"split-blocked failed: {e!r}"[:120]})
         if not scope and not stuck and not bprops and not moved and not sbprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
@@ -815,7 +815,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             res = GA.apply(p, ctx, rec["run"], now, runs)
             if res.get("ok"):
                 rec["applied"] += 1
-                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1
+                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["log"].append({"issue": p["issue"], **p["count"], "state": "applied"})
             else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
         if rec.get("sb"): rec["sb"]["refused"] += max(0, rec["sb"]["proposed"] - rec["sb"]["applied"] - rec["sb"]["would"])      # proposed but not done: the evidence check, the reviewer, a cap or a failed apply said no
         waiting = {p["issue"] for p in pend} | (set(rest) if rec.get("failed") else set())      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
@@ -1044,7 +1044,9 @@ def _sb_line(recs):
     """#5068 (g): the blocked-task splitter's part of the daily line: candidates, split, refused ('' when it never ran)."""
     s = [r["sb"] for r in recs if isinstance(r.get("sb"), dict)]
     if not s: return ""
-    return f"; split-blocked: candidates {sum(x.get('candidates', 0) for x in s)}, split {sum(x.get('applied', 0) for x in s)}, refused {sum(x.get('refused', 0) for x in s)}"
+    import split_blocked as SB; t = SB._totals(recs)
+    return (f"; split-blocked: candidates {sum(x.get('candidates', 0) for x in s)}, split {sum(x.get('applied', 0) for x in s)}, refused {sum(x.get('refused', 0) for x in s)}, "
+            f"PRs saved {t['prs_saved']}, added {t['prs_added']}, refused for would-add {t['refused_cost']}")
 
 def note(now=None, runs=None):
     """The groomer part of the nightly HYGIENE line ('' while off and never run)."""
