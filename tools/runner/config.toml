@@ -150,6 +150,7 @@ review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true 
 ci_timeout_minutes = 60
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
+fix_narrow = true                # #4338: true = a fix round gets ONLY the review points and the PR diff (narrow_fix.py), and wording / CI-rule points a script can fix get no model; same model and effort as before. The quality guard (.runs/fix_narrow_guard.json) switches it off when the second-FIX share rises > 5 points over 30 rounds. false = the #3349 brief
 
 # #363 step A: the bots' gh calls use a GitHub App installation token (own rate limits); Claude sessions keep the owner login.
 # Not secret: the ids. The key file stays OUTSIDE the repo (never commit, print or copy it). Remove/0 the id = owner login again.
