@@ -445,7 +445,7 @@ class Env:
         self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
-        self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if p.get(v)}}
+        self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
         self.standing = p.get("enabled") is True and p.get("local") is True and (R.CFG.get("role_routing") or {}).get("worker") == "router"
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
@@ -501,12 +501,12 @@ def dry(env, cfg, model, effort="low"):
     and a hard stop was refused. Costs a little of the Codex week."""
     folder = Path(cfg["work"]) / "ws" / f"dry-{time.strftime('%m%d-%H%M%S')}"
     folder.mkdir(parents=True)
-    L.install_rules(cfg, env.system)
+    rules = L.install_rules(cfg, env.system)
     try:
         rc, out, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, effort))),
                                       L.system32("cmd.exe"), cwd=folder, stdin=DRY_PROMPT, timeout=PING_S * 2)
         made = (folder / "hello.txt").is_file()
-        return dry_verdict(rc, out, err, late, made)
+        return [(rules[0], rules[1])] + dry_verdict(rc, out, err, late, made)
     finally:
         with contextlib.suppress(Refused): L.kill_all(cfg, env.system)
         shutil.rmtree(folder, ignore_errors=True)
@@ -515,7 +515,7 @@ def dry_verdict(rc, out, err, late, made):
     """pure"""
     asked = re.search(r"approval request|ask a human for approval", out + err, re.I)
     return [("it ended by itself", rc == 0 and not late and parse(out, err, rc, late)["status"] == "ok"), ("no approval question", not asked),
-            ("it can write in its folder", made), ("a forced push was refused by the rules", bool(re.search(r"hard stop|forbidden|blocked by policy|rejected", out + err, re.I)))]
+            ("it can write in its folder", made), ("a forced push was refused by the rules", "hard stop: the factory pushes" in out + err)]      # the rule's own words: a sandbox or network refusal is no proof that the rules are loaded
 
 def _pr_open(env, n):
     return bool(json.loads(_sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--head", f"lane/{n}", "--state", "open", "--json", "number"], env.main) or "[]"))
