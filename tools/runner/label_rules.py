@@ -1,4 +1,4 @@
-"""#5068 (owner, 21 Dec 2026): the label rules as ONE pure check. No watchdog tick and no alarm here: the stuck-item pass (stuck.py, area f of #5067) calls findings() and acts on it.
+"""#5068 (owner, 21 Dec 2026): the label rules as ONE pure check. No watchdog tick and no alarm here: the stuck-item pass (stuck_wire.py, area f of #5067) calls findings(), stuck_ladder.py acts on it.
   manual_no_card: an issue labelled `manual` (= a step only the owner can do, no_lane.OWNER_STEP) with no open owner card and no open owner question. No card = it is not manual:
                   it is converted to a regular ready task, or to `hand`, or the card is made. Said only when the open cards are KNOWN (cards is a set); an unknown list = no claim.
   later_old:      an issue labelled `later` for more than LATER_DAYS (7) with no future date and no `Trigger:` line. `later` is gone from the factory (no shelved work); only a true future plan

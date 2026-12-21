@@ -23,11 +23,14 @@ def term_name(issue): return f"owner-task-{issue}"
 PROGRESS_DIR = "C:/work/Oren_study/reports"
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
+KEEP_GOING = ("Do not stop until the goal is met: every Acceptance line done and the PR merged or handed to the merge gate. A progress summary or a Next list is not a stopping point. "
+              "End your turn only when that is done, for the fresh restart at a context notice, or for a real owner question asked through owner_q.")      # #5069 (owner): in the start message and in every follow-up; CONTINUE below re-sends the short form to an idle worker
+
 def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
-            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
+            + KEEP_GOING + " When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -266,6 +269,7 @@ def workers_of(gh, runs=None):
         if "owner-worker" not in ls: continue
         n = i.get("number")
         prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        prs = [p for p in prs if str(p.get("state", "")).upper() == "OPEN" or not re.search(rf"(?i)\bpart of\s+(\S*#)?{n}\b", str(p.get("body") or ""))]      # #5068: a job in several PRs: a merged "Part of" PR does not finish the worker, its last PR says Fixes
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
@@ -394,26 +398,7 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
-NUDGE_S = 600
-CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."
-def nudges(workers, terminals, st, progress=_progress_text):
-    """#5067: a live local worker that stopped in the middle (tab idle for NUDGE_S, no PR of its own, open items in its progress file): the first time it is told to go on, and when it is still
-    (or again) idle for another NUDGE_S the second time ONE alarm; never a third. st = {issue: {"n": times, "idle": in a stretch, "at": its idle seconds when told}}, the caller's (a tab that works again
-    starts a new idle stretch). -> [(issue, "continue" | "alarm")]."""
-    out = []
-    for w in workers:
-        t = (terminals or {}).get(term_name(w["issue"]))
-        if t is None or w.get("where") != "local" or w["state"] != "running": continue
-        s = st.setdefault(w["issue"], {"n": 0, "idle": False, "at": 0})
-        if not tab_idle(t, 0): s["idle"] = False; continue
-        ids = float(t.get("idle_s") or 0)
-        if s["idle"] and ids < s["at"]: s["idle"] = False      # its idle time started over: it worked in between, this is a new stretch
-        if w.get("pr") or not tab_idle(t, NUDGE_S) or not open_items(progress(w["issue"])): continue
-        if s["idle"] and (s["n"] != 1 or ids < s["at"] + NUDGE_S): continue      # told once: the alarm comes after another NUDGE_S
-        s["idle"] = True; s["at"] = ids; s["n"] += 1
-        if s["n"] <= 2: out.append((w["issue"], "continue" if s["n"] == 1 else "alarm"))
-    return out
-
+CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."      # sent by stuck_wire (the stuck ladder)
 KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
@@ -595,6 +580,7 @@ def main(argv=None):
             print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        text += " " + KEEP_GOING
         if dry: print("would send:", text); return 0
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
