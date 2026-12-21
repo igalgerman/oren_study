@@ -383,6 +383,7 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     last = last_pass_start()
@@ -2818,6 +2819,21 @@ def stuck_ladder_tick():
     SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
             SW.note_on_item(W), lambda f, text: _send_orch(text), log)
 
+_stuckl = {"last": 0.0, "idle": {}}
+def stuck_ladder_tick():
+    """#5068 area f: every minute ONE deterministic check of the [stuck] table of config.toml (stuck_ladder.py): an item stuck longer than its limit is unblocked by an automatic action first (at most
+    2 per item, one line on the item), and only when that did not help ONE alarm STUCK-ITEM to the inspector. Facts from the gh cache and state files (stuck_wire.py), no model call. Own step (#445)."""
+    now = time.time()
+    if R.DRY or now - _stuckl["last"] < 60: return
+    _stuckl["last"] = now
+    import types, stuck_ladder as SL, stuck_wire as SW; importlib.reload(SL); importlib.reload(SW)
+    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues)
+    def resolve(key):
+        try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
+        except Exception: pass
+    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
+            SW.note_on_item(W), lambda f, text: _send_orch(text), log)
+
 _fwatch = {"last": 0.0}
 def findwork_tick():
     """#2005: every 5 min: UNDERUSE / IDLE / BEHIND with fewer ready issues than free lanes, or credit spend under 70% of the needed daily spend -> ONE grooming issue
@@ -3130,7 +3146,8 @@ def sos_tick(rts, now=None):
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now
     import sos; importlib.reload(sos)
-    tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass")]
+    ex = {f"run-{n}" for n in __import__("provider_run").extras(R.RUNS)}      # #5098: a run of another provider does not hide an idle Claude lane
+    tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass") and t["name"] not in ex]
     import lane_count; wk = lane_count.read_working(R.RUNS, now)       # #2750: the one working count (None = stale / unknown)
     lanes, _ids = sos.lane_view(tabs, wk, lambda n: lane_count.finished(R.RUNS, n))
     mt = sos.mismatch(_sos.setdefault("mm", {}), len([t for t in tabs if not re.match(r"run-(\d+)", t) or not lane_count.finished(R.RUNS, int(re.match(r"run-(\d+)", t).group(1)))]), wk["n"] if wk else None, now)
