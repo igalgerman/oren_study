@@ -2454,6 +2454,18 @@ def owner_task_tick():
             for t in texts: alarm("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
             if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
         except Exception as e: log(f"owner_task orphans: {e!r}")
+        try:      # #5069: an idle running worker whose progress file still lists open items gets the keep-going rule re-sent ONCE per idle episode
+            nf = R.RUNS / "owner_task_nudged.json"
+            try: sent = json.loads(nf.read_text(encoding="utf-8"))
+            except (OSError, ValueError): sent = []
+            sent = sent if isinstance(sent, list) else []
+            todo, sent2 = OT.idle_nudges(ws, terms, sent=sent)
+            for n in todo:
+                rc = R.run(OT.nudge_cmd(os.environ.get("HC", "hc"), n), timeout=30)[0]
+                log(f"owner_task: #{n} idle with open items: keep-going rule re-sent (rc={rc})")
+                if rc != 0: sent2.remove(n)      # not delivered: the next pass tries again
+            if sent2 != sent: nf.write_text(json.dumps(sent2), encoding="utf-8")
+        except Exception as e: log(f"owner_task nudge: {e!r}")
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
     OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
     for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])

@@ -28,6 +28,9 @@ def progress_note(issue):
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
             "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
+KEEP_GOING = (" Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate (review PASS, CI green, card_now.py run). "
+              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue) or RESULT: DONE.")      # #5069
+
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
     return "Owner task: " + " ".join(str(task or "").split())
@@ -49,7 +52,7 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="", effort=""):
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
-    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + progress_note(issue)
+    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
             *(["--label", f"herdr.space={space}"] if space else []), "claude", *(["--model", model, "--effort", effort] if model and effort else []), first]      # #4513: the exact model + effort of the request
 
@@ -458,7 +461,27 @@ def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
-    return [hc, "send", term_name(issue), text]
+    return [hc, "send", term_name(issue), str(text).rstrip() + KEEP_GOING]      # #5069: every follow-up repeats the keep-going rule
+
+def nudge_cmd(hc, issue):
+    """#5069: the one re-send of the keep-going rule to an idle worker that still has open items."""
+    return follow_up_cmd(hc, issue, f"You stopped, but your progress file {progress_path(issue)} still lists open items.")
+
+def idle_nudges(workers, terminals, progress=None, sent=(), idle_s=None):
+    """#5069 pure: the running LOCAL workers whose tab has been idle/done for idle_s (default IDLE_S) and whose progress file (progress(issue)->text or None) still lists
+    open items: they ended their turn before the goal. Each gets the rule re-sent ONCE per idle episode (sent = issues already nudged; one that moved again is forgotten,
+    so a new stop nudges again). Waiting for the owner, ended, cloud: never. terminals None (herdr unknown) = nothing, sent kept. -> (issues to nudge now, new sent)."""
+    if terminals is None: return [], list(sent or [])
+    progress, limit = progress or _progress_text, IDLE_S if idle_s is None else idle_s
+    now, keep = [], []
+    for w in workers or []:
+        n = w["issue"]
+        if w.get("where") != "local" or w["state"] != "running": continue
+        t = terminals.get(term_name(n))
+        if not tab_idle(t, limit) or not open_items(progress(n)): continue
+        keep.append(n)
+        if n not in (sent or ()): now.append(n)
+    return now, keep
 
 def move(running, new, hc, run, comment):
     """#2916: a part of the running worker's task moved to a new issue: tell the worker to drop it, link both issues.

@@ -176,7 +176,8 @@ assert O.end(9003, "PARKED", None, "local", "d", "t", ["owner-now"], ".", close=
 assert len(open(lg2).read().splitlines()) == n0
 # follow-up: the dummy worker gets a message by hc send and the tab is in `hc ls` within TAB_SECONDS
 sent = []
-assert O.follow_up_cmd("hc", 9001, "and add a bye file") == ["hc", "send", "owner-task-9001", "and add a bye file"]
+_fu = O.follow_up_cmd("hc", 9001, "and add a bye file")      # #5069: a follow-up carries the keep-going rule too
+assert _fu[:3] == ["hc", "send", "owner-task-9001"] and _fu[3].startswith("and add a bye file") and "Keep going until every Acceptance line is done" in _fu[3], _fu
 ticks = iter([0, 3, 7])
 seen = O.wait_visible(9001, lambda: "owner-task-9001 running" if next(ticks) >= 3 else "", clock=lambda: 0, sleep=lambda s: sent.append(s))
 assert seen is True and O.TAB_SECONDS == 10
@@ -350,3 +351,24 @@ assert [(r["outcome"], r.get("rule")) for r in O.parse_log(open(_lg9).read())] =
 _ran.clear(); assert O.restart_tab("hc", 9201, {"name": "x"}, lambda c: _ran.append(c) or 0, ".", "t", _lg9)[0] is False and not _ran, "nothing closed when no fresh worker can be built"
 assert O.restart_tab("hc", 9201, _ro, lambda c: 1 if c[1] == "run" else 0, ".", "t", _lg9) == (False, "start rc=1")
 print("ok 4964")
+
+# #5069: the keep-going rule: in the start prompt, in a follow-up, and re-sent ONCE to an idle running worker whose progress file still lists open items
+RULE = "Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate"
+assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
+assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
+assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
+_w = lambda n, st="running", where="local": {"issue": n, "state": st, "where": where}
+_open, _done = "## Next\n- write the test\n", "## Next\n- none\n"
+_prog = {9301: _open, 9302: _done, 9303: _open, 9304: _open, 9305: _open, 9306: _open}
+_terms = {"owner-task-9301": {"status": "idle", "idle_s": 1000}, "owner-task-9302": {"status": "idle", "idle_s": 1000},
+          "owner-task-9303": {"status": "working", "idle_s": 0}, "owner-task-9304": {"status": "idle", "idle_s": 1000},
+          "owner-task-9305": {"status": "done", "idle_s": 1000}, "owner-task-9306": {"status": "idle", "idle_s": 30}}
+_ws = [_w(9301), _w(9302), _w(9303), _w(9304, "waiting"), _w(9305, "merged"), _w(9306), _w(9307, where="cloud")]
+nudge, seen = O.idle_nudges(_ws, _terms, _prog.get, [])
+assert nudge == [9301] and seen == [9301], ("only the idle running worker with open items (not done items, busy, waiting on the owner, ended, recently active, cloud)", nudge)
+assert O.idle_nudges(_ws, _terms, _prog.get, seen) == ([], [9301]), "re-sent once per idle episode, never twice"
+_terms["owner-task-9301"] = {"status": "working", "idle_s": 0}
+assert O.idle_nudges(_ws, _terms, _prog.get, seen) == ([], []), "it moved again: the episode is over, re-armed"
+assert O.idle_nudges(_ws, None, _prog.get, [9301]) == ([], [9301]), "herdr unknown: nothing sent, memory kept"
+assert RULE in O.nudge_cmd("hc", 9301)[3] and O.nudge_cmd("hc", 9301)[:3] == ["hc", "send", "owner-task-9301"]
+print("ok 5069")
