@@ -17,11 +17,11 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   tree        30   an issue left OUT of the task tree (tree_check.py): no state, closed or missing blocker, ready but unpickable, batch orphan or duplicate, Blocked-by cycle. ONE item per fault class (tree:<fault>), its issues listed:
                    tree_fix (closed / missing number off its line: blocker_hygiene.clean; a missing lane or model label: the filing rule's defaults; no state: needs-triage) -> ONE line to the orchestrator; a cycle and a batch fault
                    get only the line (which edge or member is wrong is a judgement). dead-root, manual-no-card and later-old are only COUNTED by the tree: `held`, `chain` and `labels` alarm them. Never an issue guarded here, running or an owner order.
-  question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: the standing rule if the asked action is on `allow`, else 'decide by the written rules') -> alarm
+  question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: 'decide by the written rules or ask the role that decides'; it NEVER approves an action) -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
-A real permission dialog of the harness is never answered: only reported. Pure: candidates(), findings(), ask_of(), allowed_action(), tick() with every effect passed in.
+A real permission dialog of the harness is never answered: only reported. Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
 import json, re, time
 from pathlib import Path
@@ -30,7 +30,7 @@ import tree_check as TC
 STATE = "stuck_ladder.json"
 IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
-            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True, "allow": ["starts.py reset <n>"]}
+            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
          "card": "card_min", "labels": "labels_min", "tree": "tree_min", "question": "question_min"}
 SOURCES = {"idle": ("terms", "gh"), "stalled": ("terms", "gh"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
@@ -58,7 +58,6 @@ def rules_of(cfg):
         if k not in DEFAULTS: continue
         d = DEFAULTS[k]
         if isinstance(d, bool): out[k] = v if isinstance(v, bool) else d
-        elif isinstance(d, list): out[k] = [str(x) for x in v] if isinstance(v, list) else d
         elif isinstance(v, (int, float)) and not isinstance(v, bool): out[k] = v
     return out
 
@@ -75,15 +74,6 @@ def guard_of(labels, n):
     hit = sorted(set(labels or ()) & NEVER_LABELS)
     if hit: return "label " + ", ".join(hit)
     if n in NEVER_NUMBERS: return f"#{n} is a future plan or the cutover"
-    return ""
-
-def allowed_action(text, allow):
-    """The one action of `allow` (patterns like 'starts.py reset <n>') the asked text names, or ''. Never when the text names a hard stop; <n> = digits."""
-    if HARD_STOP.search(text or ""): return ""
-    for a in allow or ():
-        if HARD_STOP.search(a): continue                  # a hard stop never stands on the list
-        m = re.search(re.escape(a).replace(r"\<n\>", r"(\d+)").replace("<n>", r"(\d+)").replace(r"\ ", r"\s+"), text or "", re.I)
-        if m: return m.group(0)
     return ""
 
 def ask_of(tail):
@@ -165,7 +155,7 @@ def candidates(facts, rules, now):
             if kind == "question" and r.get("status") not in ("idle", "done"): continue
             hard = kind == "dialog" or bool(HARD_STOP.search(text))      # never answered by the watchdog: no action, straight to the alarm (a dialog at once)
             out.append(_item("question", r["name"], "a permission dialog of the harness is open (only a person answers it)" if kind == "dialog" else "idle, its last output asks a question" + (" that names a hard stop" if hard else ""),
-                             now - idle, (), None, ask=kind, text=text, tab=r.get("addr") or r["name"], action="" if hard else allowed_action(text, rules.get("allow")), no_act=hard, immediate=kind == "dialog"))
+                             now - idle, (), None, ask=kind, text=text, tab=r.get("addr") or r["name"], no_act=hard, immediate=kind == "dialog"))
     return out
 
 def findings(facts, rules, now, first=None):
@@ -240,13 +230,10 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
 
 def one_line(text, n=160): return " ".join(str(text or "").split())[:n]
 
-def reply_text(f, allow):
-    """The ONE message to a role that asked its question in its own tab."""
-    base = "[watchdog] No one reads your tab: roles ask through msg.py (to the role that decides) or owner_q.py, never in their own tab. "
-    if f.get("action"):
-        how = (" A hand reset frees a task the day rule capped: then remove its blocked + hand labels (docs/agents/flow-runner.md, day rule #4957)." if f["action"].startswith("starts.py reset") else "")
-        return base + f"The action you ask for ('{f['action']}') is on the standing allow list.{how} Do it and go on. Any other action is not approved by this message."
-    return base + "Nothing in your question was approved: decide by the written rules (CLAUDE.md, FLOW.md), or ask the role that decides through msg.py / owner_q.py. An action that is not on the standing allow list is never approved by the watchdog."
+def reply_text(f):
+    """The ONE message to a role that asked its question in its own tab. It approves nothing: every action the role asks for stays with the role or person that decides it."""
+    return ("[watchdog] No one reads your tab: roles ask through msg.py (to the role that decides) or owner_q.py, never in their own tab. Nothing in your question was approved: "
+            "decide by the written rules (CLAUDE.md, FLOW.md), or ask the role that decides. The watchdog never approves an action.")
 
 # ---------- facts: raw sources -> the one facts dict (pure; a source that is None was not read) ----------
 def _iso(s):

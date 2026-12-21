@@ -209,8 +209,8 @@ def acts(W, now):
         return bool(ok), "reminder through owner_push (console notice)"
     def reply(f):
         import msg
-        r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f, R.CFG.get("stuck", {}).get("allow") or SL.DEFAULTS["allow"]))
-        return r.get("rc") == 0, f"one message to {f['item']} ({'allow list: ' + f['action'] if f.get('action') else 'nothing approved'})"
+        r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f))
+        return r.get("rc") == 0, f"one message to {f['item']} (nothing approved)"
     def tree_fix(f):
         """The automatic part of the tree rule: a closed / missing blocker number off its line (blocker_hygiene.clean, its live read of every number), a missing lane or model label (the filing rule's defaults), `needs-triage` on an issue with no state."""
         import blocker_hygiene as BH, tree_check as TC
