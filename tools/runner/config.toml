@@ -73,6 +73,7 @@ stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no
 long_run_warn_min = 45            # #1339: a cloud review / resolve run older than this gets ONE warning in the runner log (warn only, nothing stopped; 0 = off)
 nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
 nudge_grace_minutes = 15
+token_grace_min = 5             # #4884, #4976: a cloud worker ended by the quiet-PR rule gets this long to post its TOKENS line; capped at 5 min (runner.TOKEN_GRACE_CAP_S) so it never blocks the worker thread longer; 0 = off
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
 hc = "C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe"   # herdr CLI; if missing the runner falls back to hidden `claude -p`
 parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"); empty = the terminal that started run.cmd
