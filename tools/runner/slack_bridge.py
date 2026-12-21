@@ -888,7 +888,7 @@ class Bridge:
         for rid, r in list(self.roy.items()):                                   # #1867 Roy: nothing lost (retry), one alarm when no answer
             if not r["sent"]: self._send_roy(rid)
             if r.get("answer") and not r["answered"]: self._post_answer(rid)
-            if not r["answered"] and not r["alarmed"] and self.clock() - r["at"] > ROY_ANSWER_S:
+            if not r["answered"] and not r["alarmed"] and not r.get("slow_alarmed") and not _L.is_answered(r) and self.clock() - r["at"] > ROY_ANSWER_S:      # #4380 one wake per request: the #2739 slow alarm already woke the inspector, or a real answer is waiting to be posted (retried above)
                 r["alarmed"] = True; self.send("inspector", f"ROY NO ANSWER (#1867): request {rid} has no FACTORY OK/NO after {ROY_ANSWER_S // 60} min")
         try: _L.daily(self)      # #3355 one line a day: requests, share answered without the inspector, median time (counts only)
         except Exception: self.flag("latency:daily-failed")

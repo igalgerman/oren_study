@@ -48,6 +48,7 @@ max_core_max = 8                # #903: also the number of core slots; no rule s
 core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged core PR (24 h) are at or below this; above it -1
 canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 6           # #1259/#3674: agent runs per task (every path counts before it runs, kept on disk); at the cap: blocked + diagnosis issue + one planner re-spec, a second failure parks for good; 0 = off. The governor tightens it when over pace
+day_start_limit = 5            # #4957: more than this many real model starts (worker / fix, not refunded) of one task in one Israel day = no start, blocked + manual, one alarm line; 0 = off
 run_cap_min = 3                 # #3674: the tightest cap the governor sets when over pace
 token_ceiling_mult = 3          # #3674, #3754: per-task token ceiling = max(this x p50, p95, this x p50 of all) of the tasks merged in the last 7 days with the same (effort, model, area) (group of 20+, else (effort, model), (effort), all); 0 = off; x0.75 on the result when over pace
 stall_park_hours = 6            # #3674: the watchdog parks an in-progress task with no state change for this long
@@ -72,6 +73,7 @@ stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no
 long_run_warn_min = 45            # #1339: a cloud review / resolve run older than this gets ONE warning in the runner log (warn only, nothing stopped; 0 = off)
 nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
 nudge_grace_minutes = 15
+token_grace_min = 5             # #4884, #4976: a cloud worker ended by the quiet-PR rule gets this long to post its TOKENS line; capped at 5 min (runner.TOKEN_GRACE_CAP_S) so it never blocks the worker thread longer; 0 = off
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
 hc = "C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe"   # herdr CLI; if missing the runner falls back to hidden `claude -p`
 parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"); empty = the terminal that started run.cmd
@@ -100,7 +102,7 @@ polish_list_days = 7            # #4344, task-hygiene row 11: at most one polish
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
 status_minutes = 10             # #306: cloud desks (desks.py): pinned links + live status every N min; keep-alive of the two cloud sessions; 0 = off
 desk_probe_hours = 24           # #306: a PING to each cloud desk this often (#1218: 12 -> 24); no answer -> a new session
-ticket_groom_hour = 5            # #2783: daily ticket cleanup (ticket_groom.py, no model) at this local hour; 0 = off; not run by hand, alarm TICKET-GROOM-MISSED if it did not run
+ticket_groom_hour = 5            # #2783: daily ticket cleanup (ticket_groom.py, no model) at this local hour; 0 = off; not run by hand, alarm GROOM-FAILED (#5068 b) if it did not run
 retro_hour = 23                 # #219: nightly retro + handoff (nightly.py, headless Sonnet, read-only) at this local hour; 0 = off
 retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task opens 'Daily retro <date>'; the watchdog only writes the handoffs; "local" = headless run here
 executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md
@@ -114,7 +116,8 @@ handoff_auto = true             # #924: the watchdog refreshes a control session
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_restart_tokens = 90000   # #4839 (was 120000): all four roles are on the one-call restart (handoff_skip_save_roles default), so a restart is cheap and smaller sessions cost less per turn; switch back = 120000 here and in the four role values below (and handoff_skip_save_roles = ["orchestrator"]). #4353: ONE number, ONE rule: every control session restarts from its written state packet (handoff.py save) at about this many tokens in context, at the usual quiet moment; no model or effort change
 handoff_context_tokens_role = { orchestrator = 90000, inspector = 90000, executor = 90000, inbox = 90000 }   # #4839: 90k (was 120k). #4353: all four = handoff_restart_tokens (test_4353 checks they agree). History: #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
-handoff_owner_task_tokens = 120000   # #4839: an owner-task-<issue> worker gets ONE context notice at this size to update its progress file (never restarted: the owner may be chatting); 0 = off
+handoff_owner_task_tokens = 120000   # #4839: an owner-task-<issue> worker gets ONE context notice at this size to update its progress file; 0 = off. #4964 (owner 20 Dec): once the file is saved and its turn ends it is restarted fresh from it (same tab); handoff_owner_task_restart = false keeps the notice only
+handoff_owner_task_restart = true   # #4964: see the line above
 handoff_subagent_max_min = 60    # #3961: a restart held by a running sub-agent for this long raises ONE alarm (the restart keeps waiting; it never kills a sub-agent)
 handoff_screen_max_min = 10     # #3350: "screen changed lately" holds a refresh at most this long after the session went over its limit
 handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be read: transcript file size / this = the estimated tokens (the alarm line names "transcript size")
@@ -148,6 +151,7 @@ review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true 
 ci_timeout_minutes = 60
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
+fix_narrow = true                # #4338: true = a fix round gets ONLY the review points and the PR diff (narrow_fix.py), and wording / CI-rule points a script can fix get no model; same model and effort as before. The quality guard (.runs/fix_narrow_guard.json) switches it off when the second-FIX share rises > 5 points over 30 rounds. false = the #3349 brief
 
 # #363 step A: the bots' gh calls use a GitHub App installation token (own rate limits); Claude sessions keep the owner login.
 # Not secret: the ids. The key file stays OUTSIDE the repo (never commit, print or copy it). Remove/0 the id = owner login again.
@@ -215,6 +219,14 @@ health_control_roles = 4
 health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
+
+# #4339 (owner order 15 Dec, factory 10x change 7): the ONE place of the review effort rule (review_effort.py). Reviews are Opus medium; Opus high only for
+# Tier R files (and the no-automerge / owner-merge labels) and these labels; never below medium. tiered = false = the previous rule (the issue's effort,
+# effort:high -> high). The quality guard (.runs/review_effort_guard.json) switches the previous rule back by itself when the fix-verdict rate falls by more
+# than 5 points over 50 reviews or the escape rate rises. Measure: `python3 tools/runner/review_effort.py measure` (3 days before / after).
+[review_effort]
+tiered = true
+high_labels = ["core", "money", "security"]
 
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
@@ -417,10 +429,91 @@ issues = [1963, 1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
 
 
-# #4152 Codex plan week limits (owner, 14 Dec 2026): no new Codex task at start_pct or more; a task in the middle (fix runs too) goes on up to max_pct and is stopped there.
-# A missing reading or one older than max_age_min refuses a run. poll_s = how often a running task's plan percent is read.
+# #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off);
+# week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch;
+# permissions = the unattended setup per mode (providers.PERMISSIONS says what the launcher really uses); a mode without the right one is refused, one alarm;
+# roles = the steps it can do today; models = its efforts; ids = the real model names. Fable is the owner's only: it is not listed and never picked.
+[providers.claude]
+enabled = true
+local = false
+online = true
+five_hour_limit = 0
+week_aim = 100
+stop_pct = 0
+limit_pct = 0                   # the governor's own week rules stay (governor_stop)
+roles = ["worker", "reviewer", "tester"]
+review_models = ["opus"]        # a review on Claude is always Opus (#714)
+models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
+permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
+
+[providers.codex]
+enabled = true
+local = true
+online = false                  # the online way: #5064
+five_hour_limit = 0
+week_aim = 50
+stop_pct = 50                   # was 75 (#4152)
+limit_pct = 60                  # was 80 (#4152)
+roles = ["worker"]              # its Windows user has no git, no Node and no browser: no reviews and no tester runs yet
+models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }
+ids = { astra = "gpt-6.3-astra", sol = "gpt-6.2-sol" }
+permissions = { local = "never/workspace-write" }      # asks nothing, sandbox on, hard stops denied by a rules file; online = not set up (#5064): refused
+
+[providers.agy]
+enabled = false
+
+[providers.opencode]
+enabled = false
+
+# #5061 who does each step: "claude" = the old rules, "router" = the provider table and the grades. The owner's switch: tools/owner_scripts/5061_role_routing.py
+[role_routing]
+worker = "claude"
+reviewer = "claude"
+tester = "claude"
+
+# #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
+# frozen = models whose grade never moves. Weekly proposal and the owner's OK: providers.py grades [--approve].
+[grades]
+frozen = []
+need = { small = 40, standard = 60, strong = 80 }
+
+[grades.start]
+"astra.high" = 92.9
+"astra.medium" = 92.1
+"astra.low" = 89.0
+"fable.medium" = 89.6
+"sol.high" = 88.5
+"sol.medium" = 87.7
+"sol.low" = 86.0
+"opus.high" = 85.0
+"opus.medium" = 83.1
+"opus.low" = 76.5
+"sonnet.high" = 84.0
+"sonnet.medium" = 77.6
+"haiku.high" = 74.2
+"haiku.medium" = 74.2
+
+# #4152 Codex plan reading (the week lines themselves are [providers.codex] stop_pct / limit_pct, #5061): a missing reading or one older than max_age_min
+# refuses a run. poll_s = how often a running task's plan percent is read.
 [codex_limits]
-start_pct = 75
-max_pct = 80
 max_age_min = 180
 poll_s = 60
+
+[stuck]
+# #5068 area f (owner 21 Dec 2026, 18:20/18:25): any item stuck longer than its limit is unblocked by an automatic action first (stuck_ladder.py: at most `tries` per item, the second only after the limit passed again, at most `retry_min` apart),
+# one line on the item per action, and ONE alarm to the inspector only when the actions did not help. Minutes per rule (a negative number = rule off; your override goes in config.local.toml):
+idle_min = 10              # a worker tab idle with open items in its progress file: keep-going follow-up, then restart from the file
+stalled_min = 45           # a running task with no commit, PR or progress-file change: status request, then restart (never a tab with background work)
+pr_green_min = 120         # a PR green and reviewed, not merged: settle the review log, then the merge gate (card_now / the merge function for an approver-approved head), twice
+pr_red_min = 60            # a PR with a red review, or a review start that was refused / failed, and no fix run: start the fix round / the review again through its existing start
+ready_free_min = 15        # a lane is allowed, a ready free issue is not started: run a pass (every gate stays)
+held_min = 1440            # a held root blocker with no fix path: a bare `blocked` label is taken off; a hold with a written reason gets ONE line to the orchestrator
+chain_min = 60             # a Blocked-by chain with no startable root: ONE line to the orchestrator that names the deepest root
+card_min = 1440            # an owner card unanswered: ONE reminder through the existing reminder path (never a block, never an alarm)
+# the groomer (failed run / missed hour) is not in this table: groom_health.py re-runs it once and raises GROOM-FAILED (#5068 b)
+labels_min = 60             # `manual` with no owner card, `later` over 7 days: one line to the orchestrator (area c)
+question_min = 10          # a control role tab idle with a question in its own tab: ONE msg.py message, then the alarm
+tries = 2                  # automatic actions per item before the alarm
+retry_min = 60             # the second try comes after min(the rule's limit, this) minutes
+max_actions = 2            # automatic actions in ONE watchdog pass, all rules together
+act = true                 # false = only record what it would do

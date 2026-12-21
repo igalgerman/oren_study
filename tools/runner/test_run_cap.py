@@ -8,6 +8,7 @@ RUNS = Path(tempfile.mkdtemp(prefix="runs-runcap-")); os.environ["RUNNER_RUNS"] 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 time.sleep = lambda s_: None   # #4758: no real waits (this file took 186 s in CI, F7); nothing here needs a real pause
 import starts, run_cap, remote
+starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 
 HERE = Path(__file__).resolve().parent
 NOW = 1_800_000_000
@@ -634,10 +635,6 @@ starts._write(4413, {"count": 1}, RUNS)
 check(not run_cap.cap_hold(4413, RUNS) and run_cap.watchdog_tick([{"number": 4413, "labels": ["manual", "blocked"], "updatedAt": ""}], **K.kw(), lim=6) == [],
       "#4411: an old state without cap_pending: a plain hand hold, untouched")
 
-if fails:
-    print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
-print("ok: test_run_cap")
-
 # 1b. a PR stacked on another unmerged PR waits for it without a start (#4032 Acceptance 1, "or for another PR")
 starts._write(4120, {"count": 2, "log": []}, RUNS)
 R4032._resume_file(4120, "stacked_on").write_text(json.dumps({"4121": {"pr": 9, "sha": "a" * 40}}), encoding="utf-8")
@@ -645,3 +642,7 @@ before_ = starts.count(4120, RUNS)
 check("stacked on #4121" in R4032.stack_refusal([4120], state=lambda b: "OPEN", labels=lambda b: []), "#4032: a PR stacked on an open blocker waits")
 check(starts.count(4120, RUNS) == before_ and len(starts._read(4120, RUNS).get("log", [])) == 0, "#4032: the stacked wait takes no start and logs none")
 check(R4032.stack_refusal([4120], state=lambda b: "CLOSED", labels=lambda b: []) == "", "#4032: it is free once the blocker is merged")
+
+if fails:
+    print("FAIL test_run_cap:"); [print(" -", f) for f in fails]; sys.exit(1)
+print("ok: test_run_cap")

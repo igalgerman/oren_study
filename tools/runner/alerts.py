@@ -110,13 +110,13 @@ def instant(rule, text):
 # #3374 (alarm diet, 7 days of the factory journal): these rules had no recorded action and every incident closed only as quiet_24h, so they only cost messages.
 # The check behind each one still runs and keeps its own log line / state; only the alarm is gone. Rule -> why. An alarm names its action and owner (FLOW.md).
 REMOVED_RULES = {
-    "REVIEW-GAP": "the watchdog already starts the cloud review itself; the alarm only repeated that",
+    "REVIEW-GAP": "the watchdog already starts the cloud review itself; the alarm only repeated that (#3513: a failed start keeps one journal event, review_start_failed)",
     "startup-over-cap": "a file over its cap is trimmed by the next worker that edits it; no one acted on the alarm",
     "CONTEXT-OVER": "the handoff / restart (#1087, #3350) acts on its own; the line goes to the handoff log",
     "lane-cap-old": "the lane cap is read in the panel and the lane-count line; no one acted on the alarm",
     "PANEL-VIEW-OLD": "the watchdog copies a changed panel view into the mod folder itself and logs one line (#3398)",
     "MERGE-ACTIONS": "merge-in-Actions problems show in the merge checks; the alarm had no owner step",
-    "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step",
+    "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step (#3513: a mismatch keeps one journal event, live_build_mismatch)",
     "REPORT-UNREAD": "the report is on the reports page; an unread mark is not an incident",
     "REPORT-MISSING": "a missing report is caught by the next scheduled run; the alarm had no owner step",
     "graphql-calls": "the GitHub budget governor (ghcache) already limits the calls; the alarm had no owner step",
@@ -148,7 +148,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "BLOCKED-SHARE", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def flush_digest(tell, now=None, path=None, digest_h=None):
     """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
@@ -253,7 +253,7 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_ru
 ACTED = ("told", "fallback", "inspector", "notice")      # #3374: outcomes that really reached someone (a held repeat and the digest copy are not "acted on")
 
 def _count_acted(rule, path=None):
-    """#3374: per rule, how many raises were really sent; the nightly line prints opened/acted on. Never raises."""
+    """#3374: per rule, how many raises were really sent; the nightly line prints opened/sent. Never raises."""
     try: st = load(path); a = st.setdefault("acted", {}); a[rule] = a.get(rule, 0) + 1; _save(st, path)
     except Exception: pass
 
@@ -405,11 +405,11 @@ def sent_resolved_line(hours=24, now=None, runs=None):
     return " · ".join(f"{r} {s}/{x}" for r, (s, x) in sorted(c.items()))
 
 def night_line(path=None, reset=True, now=None, runs=None, hours=24):
-    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone).
+    """#3374: one line for the night report: per rule `opened/sent` since the last report (opened = raised, sent = really reached someone; #3513: a send is not 'handled').
     #3584: then, from the journal incidents of the last 24 h, per rule `sent/resolved`, separately (a rule with sends and no close shows resolved 0)."""
     st = load(path); c = st.get("counts") or {}; a = st.get("acted") or {}
     if reset and c: st["counts"] = {}; st["acted"] = {}; _save(st, path)
-    line = "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    line = "ALARMS (since last report, opened/sent): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
     sr = sent_resolved_line(hours, now, runs)
     return line + (f" | last {hours} h sent/resolved: " + sr if sr else "")
 

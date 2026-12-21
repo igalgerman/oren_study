@@ -262,6 +262,13 @@ assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_
 assert all(set(x) == {"key", "kind", "title", "issue", "at"} and x["kind"] == "step" for x in snap), snap
 assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
 _st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
+# #4992: a step that waits on other work (#3954 waits_pass) is not in the needs-you list: the tile, the console count and the chat card count what the board counts (9, not 12)
+_wp = T.waits_pass; _wk = next(r["key"] for r in fk.rows.values() if r["status"] == "open")
+T.waits_pass = lambda c, items, now, st, ctx=None: {_wk: {"repo": "o/i", "on": "#9", "when": "x"}}
+T.tick(now=NOW + 260, send=lambda *_: None, ctx=ctx(G), c=C)   # a tick reads the console at most once a minute (POLL_MIN_S)
+_s2 = T.open_snapshot(NOW + 260); T.waits_pass = _wp
+assert _s2 is not None and _wk not in {x["key"] for x in _s2} and len(_s2) == len(snap) - 1, (_wk, _s2)
+T.tick(now=NOW + 330, send=lambda *_: None, ctx=ctx(G), c=C); assert len(T.open_snapshot(NOW + 330)) == len(snap), "no longer waiting: back in the list"
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
@@ -791,3 +798,21 @@ for _s in ("dot-do-on", "dot-powers-on"):
     assert _seed[_s]["steps_he"][0] == "ONE_COMMAND:3321" and T.expand_steps(_seed[_s]["steps_he"])[0] == _cmd, (_s, _seed[_s]["steps_he"][0])
     assert not any("מדפיס ON" in x for x in _seed[_s]["steps_he"]), _s
     assert len(_seed[_s]["steps_he"]) <= 3
+
+# ---- #3897: with more than CHECKS_PER_TICK open cards, a card the owner just tapped 'done' is checked in the next pass (not after the rotation) ----
+_sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed3897-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8")
+fk.rows.clear(); CM.http = fk.http
+for _i in range(T.CHECKS_PER_TICK + 3): T.push(C, _B("infra", "o/i", 3897, f"סוד {_i}", "x", f"secret:S{_i}", "step", f"s3897-{_i:02d}"))
+_keys = sorted(fk.rows); _tapped = _keys[-1]
+T._save({"chk_at": {k: (NOW - 10 if k == _tapped else 0) for k in _keys}})     # the tapped card was checked last pass, every other card never: by age alone it would wait
+fk.rows[_tapped]["tap_at"] = (NOW - 5) * 1000                                    # tapped after its last check
+_seen = []; _ri = T.run_item; T.run_item = lambda it, ctx: _seen.append(it["key"]) or False
+try: T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C)
+finally: T.run_item = _ri
+assert _tapped in _seen and len(_seen) == T.CHECKS_PER_TICK, ("the just-tapped card is in this pass's batch", _seen)
+_seen.clear(); T.run_item = lambda it, ctx: _seen.append(it["key"]) or False      # answered (still missing): an old tap no longer jumps the queue, the rotation goes on
+try: T.tick(now=NOW + 60, send=lambda m: None, ctx=ctx(), c=C)
+finally: T.run_item = _ri
+assert _tapped not in _seen and len(_seen) == T.CHECKS_PER_TICK, ("an answered tap waits its turn", _seen)
+T.SEED = _sd; fk.rows.clear(); T._save({})
+print("ok 3897 a just-tapped card is checked first")

@@ -154,6 +154,23 @@ def note(runs, source, event, severity="info", task=None, worker=None, detail=No
                      ts=time.time() if ts is None else ts)
     except Exception: return None
 
+ONCE_KEEP_S = 7 * 86400      # #3513: how long a note_once key is remembered (a failure still there a week later is written again)
+
+def note_once(runs, source, event, key, detail=None, severity="info", ts=None):
+    """#3513: ONE neutral event per `key` (a failure seen again on later loops adds nothing; state `once` in journal_state.json, kept ONCE_KEEP_S).
+    For the removed alarms whose history is kept (REVIEW-GAP, LIVE-BUILD): nothing is sent, only this record. -> the event, or None (a repeat, or an error; never raises)."""
+    try:
+        now = time.time() if ts is None else ts
+        def fn(st):
+            once = {k: t for k, t in (st.get("once") or {}).items() if now - (_num(t) or 0) < ONCE_KEEP_S}
+            new = str(key) not in once
+            if new: once[str(key)] = now
+            st["once"] = once
+            return new
+        if not _update(runs, fn): return None
+        return note(runs, source, event, severity, detail=detail, ts=now)
+    except Exception: return None
+
 def on_review(runs, pr, head, model, effort, kind, verdict, now=None, task=None):
     """review_log.record -> a review (or re-review, or approver run) finished. verdict pass|notes|purple|fix|approve|reject|''."""
     sev = "warn" if verdict in ("fix", "reject") else "info"
@@ -417,12 +434,35 @@ def incidents_view(runs, now=None):
 SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
 
+WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero", "pc load", "disk", "dead sessions", "pass stale")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
+
 def why_kind(why):
-    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown."""
+    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown.
+    #5068: a free lane says WHICH cause its blocker names: a GitHub read that was refused is a GitHub read gap ("poller"), not "nothing started"."""
     w = str(why or "")
+    if w.startswith("governor: budget zero"): return "budget zero"
+    if w.startswith("lanes free"):
+        if "GitHub read refused" in w: return "poller"
+        if "hand-started worker" in w: return "hand workers"
+        if " refused: " in w: return "start refused"
     for k, v in SAMPLE_WHY.items():
         if w.startswith(k): return v
     return "unknown"
+
+PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
+            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
+
+def why_of_pass(kind, runs, now):
+    """#5061 a missing-worker sample whose lane factor names no cause ('governor', 'unknown') takes the reason the last runner pass saved (.runs/pass.json, reason.saved);
+    no fresh pass at all is itself the cause ('pass stale'). Any other kind stays. Never raises."""
+    if kind not in ("governor", "unknown"): return kind
+    try:
+        import reason
+        code = reason.saved(runs, now)[0]
+        if code in PASS_WHY: return PASS_WHY[code]
+        age = reason.age_s(runs, now)
+        return "pass stale" if age is None or age > reason.MAX_AGE_S else kind
+    except Exception: return kind
 
 def record_sample(runs, now, why="unknown", **vals):
     """#3402: ONE `sample` event: workers, allowed, can_start, waits_you, blocked, prs, merged (since the last sample), problems, why. A count that is not known is the word

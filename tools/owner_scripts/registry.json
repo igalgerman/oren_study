@@ -577,6 +577,15 @@
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
   },
   {
+   "id": "3317",
+   "file": "3317_inspector_slim.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T08:30:00Z",
+   "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+  },
+  {
    "id": "3381",
    "file": "3381_delete_trigger_secrets.py",
    "status": "pending",
@@ -584,6 +593,33 @@
    "reason": "delete",
    "added": "2026-12-19T08:40:00Z",
    "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
+  },
+  {
+   "id": "4788",
+   "file": "4788_keep_line.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T20:35:00Z",
+   "note": "done: the owner ran owner_run.py --only 4788 on 20 Dec 20:13 Israel (ALL PASSED); PR 4977 brings the line to main. owner 19 Dec (#4788): drops the merge-system merge OK from the CLAUDE.md KEEP line (the Opus approver decides); edits CLAUDE.md, so his command: python tools/owner_run.py --cmd 4788"
+  },
+  {
+   "id": "5044",
+   "file": "install_tokens_stop_hook.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T14:00:00Z",
+   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
+  },
+  {
+   "id": "5061",
+   "file": "5061_role_routing.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T16:15:00Z",
+   "note": "DO NOT RUN until the PR for 5098 is merged (Codex could replace a Claude lane). #5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   }
  ]
 }

@@ -74,18 +74,18 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### CAPACITY
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
-| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation; its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
+| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
 | C2 | idle minutes | usage_hist + ghcache | minutes per 24 h with busy < allowed and ready > 0 | <= 60 | <= 180 | > 180 | E (cause list) |
 | C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
 | C5 | usage vs pace | `usage_alarms` output | rules UNDERUSE, IDLE, BEHIND, OVERUSE, STALE (#710) | none | UNDERUSE, BEHIND, PLAN CHANGED | OVERUSE, STALE > 1 h | exists (#710 alarms); A: none needed (governor re-plans every pass); E for UNDERUSE "add ready issues" |
-| C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |
+| C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h (distinct PRs, not issues: `stats.merged_count`, #3557) | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |
 
 ### STUCK
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
-| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
+| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
 | S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human` | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 
@@ -93,7 +93,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365) |
-| I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1 and no rate-limit skip | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill); E |
+| I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1, no rate-limit skip and no governor 0 held on purpose (budget 0, pace brake, night 0; #3534) | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill), recorded in pass_start.json (#3534); E |
 | I3 | control sessions | `control_health` state, `handoff.log` | alive count; context tokens / `handoff_context_tokens` | 4 alive, < 80% | < 100% | any dead, or over the limit | A: exists (`control_health.restart_gate`, `handoff_auto`) |
 | I4 | PC RAM / CPU | `pcload` sample | RAM %, CPU % (and top 3 owners) | < 75 / < 80 | < 90 / < 95 | >= 90 or >= 95 for 10 min | no safe fix (never kill by pattern): E with the top-3 causes from `pcload.causes` |
 | I5 | health job | `health.beat` | now - beat | < 10 min | < 15 | >= 15 | dead-man (section 5) |

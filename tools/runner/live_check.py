@@ -53,8 +53,9 @@ def fetch_live(url=LIVE_URL):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": "live-check"}), timeout=30) as r: return r.read().decode("utf-8", "replace")
     except Exception: return None
 
-def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
-    """One pass. -> the problems [(key, text)] (all repos), or None when gated (GAP_S) / no deploy data."""
+def tick(cache, fetch, alarm, path, now=None, log=print, repo=None, note=None):
+    """One pass. -> the problems [(key, text)] (all repos), or None when gated (GAP_S) / no deploy data.
+    #3513: note(event, key, detail) keeps ONE neutral journal record per mismatch (the LIVE-BUILD alarm itself is removed and sends nothing)."""
     now = time.time() if now is None else now
     if not cache or not isinstance(cache.get("deploys"), dict): return None
     st = _load(path)
@@ -68,6 +69,9 @@ def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
             sha = next((c["oid"][:7] for c in cache["deploys"][r] if _ok(c, "deploy")), "")
             found.append((key, text, f"{key}:{sha}"))
     for key, text, subject in found:
+        if note:
+            try: note("live_build_mismatch", f"live-build|{subject}", {"kind": key, "sha": subject.split(":")[-1]})
+            except Exception: pass
         if subject not in told: alarm("LIVE-BUILD", subject, "WATCHDOG (#1827): " + text); told[subject] = now
     for s in [s for s in told if s not in {f[2] for f in found}]: told.pop(s)       # fixed: a later return is alarmed again
     if not found and html is not None:

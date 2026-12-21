@@ -1,6 +1,6 @@
 # Codex tasks (#4087)
 
-The owner manages Codex by hand for now (owner, 14 Dec 2026): no automatic Codex work. The owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. The automatic mode is #3711 and is not built.
+By hand: the owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. Automatic starts come only from the provider router, once the owner switches it on (#5061, `providers.md`; `codex_task.py run --standing`, refused while the switch is off).
 
 This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user, and its PR gets the same review and merge.
 
@@ -14,12 +14,15 @@ This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/E
 
 Model and effort are chosen for every run; there is no default. Models: what the owner's Codex offers (`codex` model picker). Efforts: low, medium, high, xhigh, max. One run at a time. A busy PC, a missing setup or a failed check = refused, nothing started. A run uses the owner's Codex plan: never start one without their words.
 
-## Plan limits (#4152, owner 14 Dec 2026; `config.toml` `[codex_limits]`)
+## Plan limits (#4152; the numbers: owner, 21 Dec 2026, #5061, `config.toml` `[providers.codex]`; readings: `[codex_limits]`)
 1. **Approved once, fixes need no new OK.** The owner's words on `run` are recorded for the issue (a hash, in `.runs/codex/`); `fix` of that task needs no `--quote`. A new task still needs the owner's words.
-2. **Hard stop for new tasks.** `run` is refused when the plan week is at `start_pct` (75) or more, and says why.
-3. **A task in the middle goes on to `max_pct` (80), never above.** A run (fix runs too) is checked every `poll_s`; at 80% every process of the Codex user is ended, nothing is pushed, and `RESULT: LIMIT` is reported. A `fix` is refused at 80% or more.
+2. **Hard stop for new tasks.** `run` is refused when the plan week is at `stop_pct` (50) or more, and says why.
+3. **A task in the middle goes on to `limit_pct` (60), never above.** A run (fix runs too) is checked every `poll_s`; at 60% every process of the Codex user is ended, its unfinished work goes through the same checks to a draft PR (a fix run: to the branch `lane/<n>-saved`), and `RESULT: LIMIT` is reported. A `fix` is refused at 60% or more.
+4. **A reading that stops updating stops the run (#4160).** During a run the poll also needs a fresh reading: a missing one, or one older than `max_age_min`, on two polls in a row ends every process of the Codex user as the 60% stop does, nothing is pushed, and `RESULT: FAILED stopped: ...` names the reason. One bad poll is no stop (a single failed read, or the run's first model call not written yet); Codex writes a new reading after every model call, so a working run keeps it fresh.
 
 A missing usage reading, or one older than `max_age_min` (180), is first refreshed by one tiny Codex ping (low effort, an empty folder, no repo; logged with the plan percent before and after, stat `ping`, #4613); if the ping fails or the reading stays old or unknown, the run is refused and says why.
+
+**How to get a fresh reading (#4160).** The reading is the plan percent Codex itself writes into its session files after each model call (`token_count` lines): the owner's `~/.codex/sessions` (last 8 days) and the Codex user's own sessions; the newest one counts. `usage` only reads these files and never makes a reading. So after 3 h with no Codex use, and the ping failed: use Codex once (any small prompt, in the owner's Codex or `codex exec "say ok"`), then `python tools/runner/codex_task.py usage` shows the new percent and its time; then start the run again.
 
 ## Same rules as Claude
 | Claude | Codex |
@@ -35,9 +38,9 @@ A missing usage reading, or one older than `max_age_min` (180), is first refresh
 ## How one run goes
 The factory makes its own worktree for `lane/<n>`, copies the tracked files (no `.git`) into a new folder that only the Codex user works in, and starts `codex exec` there as that Windows user (#3742, `codex_launch.py`). Success needs a completed turn, `RESULT: DONE` and a real change (a zero exit code is not enough). A plan limit is read from Codex's error events only (`RESULT: LIMIT`). Then: end every process of the Codex user, copy back, refuse protected files, links and `.git`, the name guard, known secrets, commit, push (never forced), PR, review. Codex's own words (summary, question, reason) never go to GitHub: they are shown on the PC. On any refusal nothing is pushed and Codex's files stay in the run's folder. Run records (prompt, events, result) are private: `tools/runner/.runs/codex/`.
 
-A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word. A `fix` resumes the Codex session of the issue's last run (#4151, like a Claude FIX goes back to the worker session): `run` stores the thread id and folder path in `tools/runner/.runs/codex/sessions/<n>.json` (private), `fix` hands the updated branch files into the same folder path and starts `codex exec resume <thread>` with the same switches, model and effort. If there is no record or the resume fails, it says so and starts a new session with the current prompt; the stat and `result.json` say `resumed session`, `new session` or `new session (resume failed)`. The session files stay in the Codex user's profile; the factory only reads the thread id (a plain token) and never executes anything from them.
+A review `FIX` does not start Codex by itself: the orchestrator says so to the owner, or runs `fix` on their word. A `fix` resumes the Codex session of the issue's last run (#4151, like a Claude FIX goes back to the worker session): `run` stores the thread id and folder path in `tools/runner/.runs/codex/sessions/<n>.json` (private), `fix` hands the updated branch files into the same folder path and starts `codex exec resume <thread>` with the same switches, model and effort. If there is no record, or the resume ends with a non-zero exit and no completed turn **and never emitted `thread.started`** (the session is gone), it says so and starts a new session with the current prompt; the stat and `result.json` say `resumed session`, `new session` or `new session (resume failed)`. A resume that emitted `thread.started` and then crashed is a failed run (`RESULT: FAILED`), never started a second time (#4158). Before every hand-in (the first one and the one before that new session) the run folder is deleted; **if it is still there after the delete, the run is refused**: no further Codex start, nothing copied or pushed, the message names the folder (old files of an earlier run would otherwise come back with the fix). That refusal counts as a fix round, so the automatic fix stops after `FIX_ROUNDS` (#4158). The session files stay in the Codex user's profile; the factory only reads the thread id (a plain token) and never executes anything from them.
 
-A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 80%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the issue gets `blocked` + `needs-orchestrator` so the orchestrator takes it (#4183). A fix refused before it starts (plan at 80%, failed user check, no points) counts no round and waits 60 min (`REFUSE_WAIT_S`) or a new PR head before the next try (#4183). Only a task the owner approved is ever touched.
+A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 60%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the issue gets `blocked` + `needs-orchestrator` so the orchestrator takes it (#4183). A fix refused before it starts (plan at 60%, failed user check, no points) counts no round and waits 60 min (`REFUSE_WAIT_S`) or a new PR head before the next try (#4183). Only a task the owner approved is ever touched.
 
 ## Claude task vs Codex task, step by step (#4156)
 Only the start rules (the owner's word per task, for now) and the plan limits (#4152) may differ; both will change later.
@@ -58,7 +61,7 @@ Only the start rules (the owner's word per task, for now) and the plan limits (#
 | usage and stats | `TOKENS:` line, `stat` worker_done / fix_done | `stat` worker_done / fix_done with harness codex, model, effort, plan percent before / after (#4086) | same |
 | Python for the worker | the cloud image | the Codex user's runtime: #4149 | #4149 |
 | start rule | the runner's queue | the owner's word per task | allowed |
-| usage limits | the Claude plan governor | 75% no new task, 80% stop (#4152) | allowed |
+| usage limits | the Claude plan governor | 50% no new task, 60% stop (#5061) | allowed |
 
 ## Success and limit detection (#3709)
 Read only from Codex's `--json` events and stderr, never from the agent's text.
@@ -68,6 +71,16 @@ Read only from Codex's `--json` events and stderr, never from the agent's text.
 | `turn.completed`, exit 0, `RESULT: DONE`, a changed file | done | seen on the PC (#3709) |
 | `turn.failed` or `error` event, or a non-zero exit, or no completed turn | failed | Codex docs |
 | in those: `usage limit`, `rate limit` (also `usage_limit_exceeded`, `rate_limit_exceeded`), `out of credits`, `credits_depleted`, `429`, `try again at/later` | plan limit | strings in codex-cli 0.163.0; **not yet seen in a real limit** |
+
+## Runs without questions (#5061)
+`approval_policy=never` with the sandbox `workspace-write`: a refused command goes back to the model, nobody is asked. `windows.sandbox` stands before `exec` on the command line: codex 0.177 ignores it after it, and the whole run is then read-only. The check before every run starts Codex once without a login (no model call) and reads in its log that the sandbox is on; it also writes the hard-stop rules again. Proof with one tiny real call: `codex_task.py dry`.
+
+What the hard-stop rules (`HARD_STOPS` in `codex_task.py`) deny (#5087): the delete commands whole (a patch deletes a file), the web commands, the secret tools, a `git` push, in their POSIX, Windows and PowerShell names, short names and `.exe` names. A rule compares only the first words of a command, letter for letter, so it cannot see:
+- a command inside another shell's quotes (`cmd /c "..."`, `powershell -Command "..."`, `bash -c "..."`) when Codex does not take the quotes apart itself, or one started by a script or by Python;
+- a name with a full path before it, or in odd letter case (the usual, small and capital spellings are listed);
+- a git option with its value glued on (`--git-dir=x`) or more than two options before the push word. The options that take a value are denied before any git subcommand, because the value cannot be listed.
+
+There the sandbox holds: a run writes only in its own folder, and it has no GitHub login and no `.git`. Its limits, the network too, are under "Limits to know". Test: `test_codex_rules.py`; with `--codex <path>` it runs the same cases through the real `codex execpolicy check` (offline, free).
 
 ## Limits to know
 - The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.

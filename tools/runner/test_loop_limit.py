@@ -20,6 +20,7 @@ starts.ON_LIMIT = lambda n, c, what: fired.append((n, c, what))
 for k in range(LIM): starts.take(901, "worker", lim=LIM)
 assert starts.count(901) == LIM
 importlib.reload(starts)                                   # a runner restart: only the file is left
+starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 assert starts.count(901) == LIM, "the count must survive a restart"
 starts.ON_LIMIT = lambda n, c, what: fired.append((n, c, what))
 for _ in range(3):
@@ -63,7 +64,7 @@ except starts.LimitHit: pass
 try: r.agent("issue-903-fix", "p", ".", [], RUNS / "x.log", "RESULT:", 903, "worker"); raise SystemExit("agent past the limit")
 except starts.LimitHit: pass
 assert len(ran) == n_ran
-assert labels == [(903, ("blocked", "manual"), ("in-progress", "ready-for-agent"))], labels
+assert labels == [(903, ("blocked", "hand"), ("in-progress", "ready-for-agent"))], labels
 assert len(told) == 1 and "#903" in told[0] and "starts.py reset 903" in told[0], told
 assert len(comments) == 1
 print("ok limit park")
@@ -141,10 +142,10 @@ seq = [L, L, S,                 # 05:51 unpark -> review, fix
        S, L, L]                 # 08:11 auto-resume at the top rung: fix, review, test
 ok = []
 for i, step in enumerate(seq):
-    if i == 7: importlib.reload(starts); starts.limit = lambda: LIM; starts.ON_LIMIT = r.limit_park; remote.starts = starts   # runner restart
+    if i == 7: importlib.reload(starts); starts.limit = lambda: LIM; starts.ON_LIMIT = r.limit_park; remote.starts = starts; starts.day_limit = lambda: 0   # runner restart
     ok.append(step(f"step{i}"))
 assert len(started) == LIM and ok == [True] * LIM + [False] * (len(seq) - LIM), (len(started), ok)
-assert len(told) == 1 and labels == [(791, ("blocked", "manual"), ("in-progress", "ready-for-agent"))], (told, labels)
+assert len(told) == 1 and labels == [(791, ("blocked", "hand"), ("in-progress", "ready-for-agent"))], (told, labels)
 print("ok replay #791 stops at", LIM)
 starts.limit = real_limit
 print("ALL OK")

@@ -4,7 +4,8 @@ Deterministic, no model call. Two inputs, one row shape (ts, session, role, used
    with `is_error`) -> row_for(); written by the Stop hook (.claude/hooks/usage_record.py).
  - CLOUD session (its transcript never reaches this machine): the `SKILLS-USED:` / `SKILL-LOAD-FAILED:` lines the prompts make it write in its
    comment -> row_from_comments(); the runner calls note_comments() when it reads that session's RESULT / VERDICT comment. A cloud comment
-   with no SKILLS-USED line counts as 'used nothing' (so a required skill is missing).
+   with no SKILLS-USED line counts as 'used nothing' (so a required skill is missing). #4630: a worker ended by the quiet-PR rule is read after
+   the grace for its last comment; with no comment at all no row is written (no evidence either way).
 One row per (session, role): a later row replaces the earlier one (the last Stop of a session wins, no double counting).
 Pure: scan(), role_of(), check(). tick() raises ONE alarm per 3 h when a row has a missing skill (watchdog -> alerts).
 Usage: python3 skill_usage.py <transcript.jsonl>   (prints the row; exit 1 when a required skill is missing)"""

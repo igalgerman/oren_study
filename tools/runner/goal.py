@@ -1,9 +1,9 @@
 """#2601 Owner goals: the owner says ONE goal in a plain sentence; the system splits it between the roles and works on it until done. A plain script, NO model.
-  python3 tools/runner/goal.py new "<the owner's sentence>" [--done "<done test>"] [--dry-run]   -> ONE parent issue (labels goal + manual: the runner never starts it; the orchestrator owns it)
+  python3 tools/runner/goal.py new "<the owner's sentence>" [--done "<done test>"] [--dry-run]   -> ONE parent issue (labels goal + hand: the runner never starts it; the orchestrator owns it)
   python3 tools/runner/goal.py split <goal#> <spec.json> [--dry-run]                          -> the orchestrator's split: child issues linked to the goal (spec: [{title, role, acceptance[], lane?}])
   python3 tools/runner/goal.py lines                                                           -> progress lines (what startup.py state and the panel show)
 A goal issue made by hand with just the label `goal` works too (its title or first line is the sentence; the done test is then: all children done).
-Roles of a child: worker (code: ready-for-agent + a lane label, default pack), executor (non-code checks) and inspector (asks to Dot or Roy): both with label manual, the runner ignores them.
+Roles of a child: worker (code: ready-for-agent + a lane label, default pack), executor (non-code checks) and inspector (asks to Dot or Roy): both with label hand (#5068), the runner ignores them.
 Every child body has `Goal: #n`, `Role: <role>` and a `## Acceptance` list; the goal body keeps one line `Children: #a #b ...`.
 Progress = children closed of the `Children:` line, `Goal #n: N of M children done, last move X min ago`, saved by the watchdog (goal_tick, every 5 min) to .runs/goals.json.
 Stalled: no child moved (closed, or updated) for 60 min -> ONE alarm to the orchestrator per last move (a new move re-arms it); a goal with no children yet is told once ('split it') and alarms the same way.
@@ -15,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import no_lane as NL
 
 LABEL = "goal"
 STALL_MIN = 60
@@ -36,7 +37,7 @@ def new_issue(text, done_test=""):
     if not text: raise ValueError("a goal needs a sentence")
     body = (f"## Goal (the owner's words)\n{text}\n\n## Done test\n{(done_test or '').strip() or NO_TEST}\n\n"
             "## Owner of the goal\norchestrator\n\n## Children\nChildren: (not split yet)\n")
-    return {"title": f"Goal: {text[:90]}", "body": body, "labels": [LABEL, "manual"]}
+    return {"title": f"Goal: {text[:90]}", "body": body, "labels": [LABEL, NL.HAND]}
 
 def _section(body, name):
     m = re.search(rf"^##\s*{re.escape(name)}[^\n]*\n(.*?)(?=^##\s|\Z)", body or "", re.M | re.S)
@@ -67,7 +68,7 @@ def split_plan(goal_n, items):
         if role not in ROLES: raise ValueError(f"role must be one of {ROLES}, got {role!r}")
         if not acc: raise ValueError(f"child {title!r} needs an Acceptance list")
         body = (it.get("body", "").strip() + "\n\n" if it.get("body") else "") + f"Goal: #{goal_n}\nRole: {role}\n\n## Acceptance\n" + "\n".join(f"{k}. {a}" for k, a in enumerate(acc, 1)) + "\n"
-        out.append({"title": title, "body": body, "role": role, "labels": ["ready-for-agent", it.get("lane") or "pack"] if role == "worker" else ["manual"]})
+        out.append({"title": title, "body": body, "role": role, "labels": ["ready-for-agent", it.get("lane") or "pack"] if role == "worker" else [NL.HAND]})
     return out
 
 # ---------- the done test ----------

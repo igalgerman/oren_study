@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """#3364 (part of #3315): the GO line before the deploy flip. Read-only: nothing here writes to GitHub or flips anything.
   python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
-Preconditions (the existing functions of deploy_flip.py, #1372, plus two): mirror lag 0; `tests` green on main in both repos; the last preview
-comparison green for GAME's main; no deploy running; no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
+Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
+comparison green for GAME's main; no deploy running; DEPLOY_ENABLED readable and writable in both repos with the login the flip uses (#5128);
+no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
 (the `merges` item is left out: GAME has no merges before the flip).
 The watchdog step tick() records since when GO / NO-GO holds (.runs/deploy_go.json; `three_repos.py line` shows it) and, when GO has held
 8 h with at least 3 mirrored merges (the owner's proof rule of 4 Dec), asks ONE owner question (Hebrew, one recommended slot) through owner_q.
-No question while NO-GO, never a second one in the same GO period or while one is open. Running the flip and picking a date stay with the owner."""
+No question while NO-GO, never a second one in the same GO period or while one is open. Running the flip and picking a date stay with the owner.
+#4984: a NO-GO made only of passing states (deploy_flip.is_wait: tests still running for a new head, a deploy running, a mirror PR in flight,
+one unreadable read) does not reset the GO clock for up to WAIT_MAX_S in a row (no question meanwhile); with merges every ~10 min and tests of
+~9 min an hourly look almost always saw one, so the 8 h never filled. A real failure, or waiting longer than that, resets it as before."""
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -14,6 +18,7 @@ import guards as G
 
 STATE = "deploy_go.json"
 GO_HOLD_S, MIN_MERGES, DAY = 8 * 3600, 3, 24 * 3600
+WAIT_MAX_S = 3 * 3600      # #4984: passing states longer than this in a row are a real NO-GO (each has its own shorter alarm: mirror lag 30 min, deploy 35 min)
 WINDOW = "deploy-go"
 
 def state_path(runs=None): return Path(runs or G.runs_dir()) / STATE
@@ -27,6 +32,7 @@ def record(go, now, runs=None):
     """Write the state: `since` moves only when GO / NO-GO changes. -> the state."""
     st = load(runs)
     if st.get("go") is not go or not st.get("since"): st = {"go": go, "since": now, "asked": st.get("asked", 0) if go is st.get("go") else 0}
+    st.pop("wait_since", None); st.pop("wait", None)
     p = state_path(runs); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st), encoding="utf-8")
     return st
 
@@ -53,6 +59,7 @@ def check(infra, game, lag0, run, watch, now=None):
             (f"tests green on main ({infra})", F.tests_green(infra, run)), (f"tests green on main ({game})", F.tests_green(game, run)),
             ("last preview comparison green", F.preview_green(game, run)),
             ("no deploy running", F.deploy_running(infra, run) or F.deploy_running(game, run)),
+            ("deploy switch readable and writable in both repos", "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),
             ("no open P0 issue", open_p0(infra, run)),
             ("cutover watch, last 24 h", watch_fails(watch, now))]
     bad = [w for _, w in rows if w]
@@ -80,7 +87,14 @@ def tick(infra, game, lag0, run, watch, ask, open_q, now=None):
     """Watchdog step. Records GO / NO-GO and asks the ONE owner question (see the module doc). Never raises. -> the state."""
     now = now or time.time()
     try:
-        go = check(infra, game, lag0, run, watch, now)[0]
+        go, bad, _ = check(infra, game, lag0, run, watch, now)
+        import deploy_flip as F
+        st = load()
+        if not go and st.get("go") and st.get("since") and all(F.is_wait(w) for w in bad):     # #4984: passing states keep the clock
+            ws = st.get("wait_since") or now
+            if now - ws < WAIT_MAX_S:
+                st.update(wait_since=ws, wait="; ".join(bad)[:300]); state_path().write_text(json.dumps(st), encoding="utf-8")
+                return st
         st = record(go, now)
         if not go or now - st["since"] < GO_HOLD_S or st.get("asked") == st["since"]: return st
         n = mirrored_since(game, st["since"], run)

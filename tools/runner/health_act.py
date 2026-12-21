@@ -12,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import console_mirror as CM
 import console_state as CS
 import health as H
@@ -86,10 +87,10 @@ def reopen_rule(closed_at, since, reopened):
     return "reopen"
 
 def rolling_line(gh, repo, id, n, text):
-    """One dated line on the ONE rolling health list (created `later`, never worked). -> its number or 0."""
+    """One dated line on the ONE rolling health list (created `rolling-list`, never worked). -> its number or 0."""
     q = urllib.parse.quote(f'repo:{repo} is:issue is:open in:title "{ROLL_TITLE}"')
     f = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if i.get("title") == ROLL_TITLE]
-    num = f[0]["number"] if f else (gh(f"repos/{repo}/issues", "POST", {"title": ROLL_TITLE, "labels[]": ["later", "creator:health"],
+    num = f[0]["number"] if f else (gh(f"repos/{repo}/issues", "POST", {"title": ROLL_TITLE, "labels[]": [NL.LIST, "creator:health"],
             "body": "Rolling list of health readings that were answered and came back (#4343): one line each, no reopen. Not a task."}) or {}).get("number", 0)
     if num: gh(f"repos/{repo}/issues/{num}/comments", "POST", {"body": f"- {IT.day()} {id}: red again after #{n} was answered ({str(text)[:120]})"})
     return num
@@ -260,9 +261,17 @@ def a_start_pass(env):
     """I2: no runner pass for too long while work is ready -> start ONE pass through the normal entry (it takes the pass lock; never kills)."""
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())
 
-def _start_pass():
-    __import__("testguard").popen("health_act._start_pass")   # #2802
-    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
+def _start_pass(runs=None, now=None, popen=None):
+    """#3534: the start is recorded in pass_start.json (by 'health', no ready key), like the watchdog's own start: the pass it started counts for I2
+    (before, only check_lanes wrote the record, so a fix that worked left I2 red). key [] = the watchdog's same-issues backoff never holds its next start."""
+    if popen is None:
+        __import__("testguard").popen("health_act._start_pass")   # #2802
+        popen = subprocess.Popen
+    popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
+    try:
+        d = Path(runs) if runs else _runner().RUNS; d.mkdir(parents=True, exist_ok=True)
+        (d / "pass_start.json").write_text(json.dumps({"ts": time.time() if now is None else now, "key": [], "by": "health"}), encoding="utf-8")
+    except OSError: pass
     return "started"
 
 def _observe(name):

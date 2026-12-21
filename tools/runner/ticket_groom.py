@@ -5,8 +5,9 @@ blockers are all closed, missing Acceptance / lane label, an overdue live proof 
 run (last stats event `blocked` / `red_escalated`) with no open ticket naming it.
 Fixes are only a label change + ONE short comment (marker `(#2783)`); the same issue + kind is not commented again for 7 days. Nothing is merged, closed, deleted
 or granted. What needs a decision (duplicates to close, stale or overdue tickets) is only LISTED in the report line. The one report line goes to the orchestrator,
-never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic alarm when the daily run did not happen.
+never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic text when the daily run did not happen; since #5068 (b) the alarm is groom_health's GROOM-FAILED (one re-run first, then ONE alarm); a failed run writes {error: {at, why}} to the state.
 Pure: analyze(). Side effects: tick() through the injected gh / file_issue / tell."""
+import no_lane as NL
 import calendar, difflib, json, os, re, time
 from pathlib import Path
 
@@ -22,7 +23,7 @@ TOLD_S = 7 * 86400          # the same issue + kind gets a comment at most once 
 FAIL_S = 86400              # a failed run counts for 24 h
 FAIL_EVENTS = ("blocked", "red_escalated")
 LANES = ("core", "pack", "review")
-EXEMPT = {"ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
+EXEMPT = NL.NO_LANE | {"ready-for-human", "later", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
 BOOKKEEPING = ("Batch:", "Daily retro", "Polish backlog (", "Find work", "Health regression", "Owner questions", "Failure with no ticket")
 MARK = "(#2783)"
 OPEN_LIMIT, CLOSED_LIMIT = 5000, 1000   # #4897: every open issue; closed ones only for the recent window
@@ -76,7 +77,7 @@ def analyze(issues, events, now):
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
-        if missing and "followup" not in L and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
+        if missing and "followup" not in L and not ((NL.system_item(L) or "later" in L) and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
@@ -114,13 +115,29 @@ def analyze(issues, events, now):
                           "- It is fixed, or an open ticket owns the fix.\n\nPrivacy: no play data, never the kid's name."))
     return {"fixes": fixes, "left": left, "file": file_}
 
+def hygiene_facts(issues, review=None):
+    """#5068 (b): the blocker facts for the daily list, from blocker_hygiene.review (its logic is not copied here; the every-pass checks and alarms are stuck.py's / blocker_hygiene's). `review` = None -> import it;
+    a module that cannot be imported = no facts. -> [(n, text)]: held root blockers, partly stale 'Blocked by' lines (some blockers closed, some still open), holds with no written reason, chains."""
+    try:
+        if review is None: import blocker_hygiene; review = blocker_hygiene.review
+        rows = [i for i in issues if i["state"] == "OPEN" and not i.get("lookup")]
+        r = review(rows, closed={i["number"] for i in issues if i["state"] == "CLOSED"})
+    except Exception: return []
+    body = {i["number"]: i.get("body") for i in rows}
+    out = [(x["n"], f"held root blocker ({x['why']}) holds {len(x['blocks'])}: " + ", ".join(f"#{b}" for b in x["blocks"][:5])) for x in r.get("roots", [])]
+    out += [(n, f"partly stale 'Blocked by' line: closed {', '.join(f'#{b}' for b in bs)} still named next to open ones") for n, bs in sorted((r.get("stale") or {}).items()) if set(blockers(body.get(n))) - set(bs)]
+    out += [(n, "held with no written reason") for n in r.get("no_reason", [])] + [(n, "a blocker that is itself blocked (chain)") for n in r.get("chains", [])]
+    return out
+
 def report_line(r):
     """One plain-words line a day: what was fixed, what was filed, what is left."""
     if not r.get("ok"): return "TICKET CLEANUP (#2783): could not read GitHub, tried again later"
     fixed = r.get("fixed") or {}; total = sum(fixed.values()); left = r.get("left") or []
     how = " (" + ", ".join(f"{k} {v}" for k, v in sorted(fixed.items())) + ")" if fixed else ""
     nums = " (" + ", ".join(f"#{n}" for n, _ in left[:8]) + (", ..." if len(left) > 8 else "") + ")" if left else ""
-    return f"TICKET CLEANUP (#2783): fixed {total}{how}, filed {r.get('filed', 0)}, left {len(left)}{nums}"
+    hy = r.get("hygiene") or []
+    hyl = f"; blockers: {sum('held root' in t for _, t in hy)} held roots, {sum('partly stale' in t for _, t in hy)} partly stale lines, {sum('no written reason' in t for _, t in hy)} holds with no reason, {sum('chain' in t for _, t in hy)} chained" if hy else ""
+    return f"TICKET CLEANUP (#2783): fixed {total}{how}, filed {r.get('filed', 0)}, left {len(left)}{nums}{hyl}"
 
 def _load(runs):
     try: d = json.loads((Path(runs or RUNS) / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -135,19 +152,23 @@ def last_report(runs=None): return _load(runs).get("report") or ""
 
 def _day(t): return time.strftime("%Y-%m-%d", time.localtime(t))
 
-def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
+def _fail(runs, st, now, why, log):
+    """#5068 (b): a run that did not finish is written to the state, so groom_health can re-run it once and then alarm (it used to be only a log line)."""
+    log(f"ticket_groom: {why}"[:200]); st["error"] = {"at": now, "why": str(why)[:160]}; _save(runs, st)
+
+def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print, force=False):
     """Watchdog hook, every pass: once a day at/after `hour` (local). gh(*args) -> (rc, out); file_issue(title, body) -> (rc, out); tell(text) -> report line to the orchestrator.
-    -> the result dict {ok, fixed, filed, left} after a run, else None (too early, done today, retry wait, GitHub unreadable). Never raises."""
+    -> the result dict {ok, fixed, filed, left} after a run, else None (too early, done today, retry wait, GitHub unreadable). Never raises. force: skip the retry wait (groom_health's one re-run)."""
     if not hour or time.localtime(now).tm_hour < hour: return None
     st = _load(runs)
-    if st.get("day") == _day(now) or now - float(st.get("tried_at", 0)) < RETRY_S: return None
+    if st.get("day") == _day(now) or (now - float(st.get("tried_at", 0)) < RETRY_S and not force): return None
     st["tried_at"] = now; _save(runs, st)
     try:
         # #4897: every OPEN issue (its own call, the watchdog's 5000) + the newest CLOSED ones; one list call of `all` saw only the newest 1000
         rows = {}
         for st_, lim in (("open", OPEN_LIMIT), ("closed", CLOSED_LIMIT)):
             rc, out = gh("issue", "list", "--state", st_, "--limit", str(lim), "--json", FIELDS)
-            if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
+            if rc: _fail(runs, st, now, f"GitHub unreadable (rc {rc})", log); return None
             for i in json.loads(out or "[]"): rows.setdefault(i["number"], i)
         if events is None:
             import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
@@ -177,13 +198,14 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
             key = "file:" + title
             if key in told: continue
             if file_issue(title, body)[0] == 0: told[key] = now; filed += 1
-        r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"]}
+        hy = hygiene_facts(issues)
+        r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"] + [h for h in hy if h[0] not in {n for n, _ in res["left"]}], "hygiene": hy}
         line = report_line(r)
-        st.update(day=_day(now), at=now, report=line, told=told, nothing=not fixed and not filed and not res['left']); _save(runs, st)   # #4314: nothing = a run that found nothing (find-work groom is skipped 24 h)
+        st.pop("error", None); st.update(day=_day(now), at=now, report=line, told=told, nothing=not fixed and not filed and not r["left"]); _save(runs, st)   # #4314: nothing = a run that found nothing (find-work groom is skipped 24 h)
         tell(line); log(line)
         return r
     except Exception as e:
-        log(f"ticket_groom: failed {e!r}"[:200]); return None
+        _fail(runs, st, now, f"failed {e!r}", log); return None
 
 def missed(now, runs=None, hour=HOUR, after_h=ALARM_AFTER_H):
     """Deterministic alarm text when the daily check did not run today (state file only), else None. hour 0 = off."""

@@ -329,7 +329,7 @@ assert H.flaky_text({"flaky": {"x": T0}}) == "Q6 flaky causes: 1 commit, cause n
 assert H.flaky_text({}) == ""
 pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
 H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
-H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
+H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down")) if u == "http://x/" else 200); assert st5["probes"][-1]["ok"] is False
 # G1 (#4766): one transient blip (timeout / reset) must not count as a down site: the probe retries once at once
 _calls = []
 def _blip(u):
@@ -338,6 +338,18 @@ def _blip(u):
     return 200
 st6 = {}; H.probe_site(st6, T0, "http://x/", _blip); assert st6["probes"][-1]["ok"] is True and len(_calls) == 2, "retry once after a failure"
 st7 = {}; H.probe_site(st7, T0, "http://x/", lambda u: 503); assert st7["probes"][-1]["ok"] is False, "a real outage still fails"
+# G1 (#4766, 2nd red): the probing PC's own network down (after sleep, wifi drop) is not a site outage: when the site fails AND the
+# control host (another provider) gives no answer at all, the probe is not counted; a control answer (any status) = network up, the failure counts
+st8 = {}; H.probe_site(st8, T0, "http://x/", lambda u: (_ for _ in ()).throw(OSError("no network"))); assert not st8.get("probes"), "local network down: not counted"
+assert not st8.get("site_hist") and st8["probe_at"] == T0, "nothing recorded; the next probe waits its 5 min"
+st9 = {}; H.probe_site(st9, T0, "http://x/", lambda u: 503 if u == H.CONTROL_URL else (_ for _ in ()).throw(OSError("x"))); assert st9["probes"][-1]["ok"] is False, "control answered: site down counts"
+# G1 (#4766, 3rd path): the real _http (urllib) RAISES HTTPError on a 4xx/5xx answer; a control host answering 403/503 is still an answer
+# (network up), so the site failure must count, not be dropped as "PC offline"
+import urllib.error
+def _real_shape(u):
+    if u == H.CONTROL_URL: raise urllib.error.HTTPError(u, 403, "rate limited", {}, None)
+    raise urllib.error.HTTPError(u, 503, "down", {}, None)
+st10 = {}; H.probe_site(st10, T0, "http://x/", _real_shape); assert st10.get("probes") and st10["probes"][-1]["ok"] is False, "control 403 (HTTPError) = network up: site down counts"
 for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
 assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
 
@@ -348,7 +360,10 @@ assert val("C1", cb(5, {"active": [], "state": {}})) == (1.0, "g")
 assert val("C1", cb(1, {"active": [], "state": {}})) == (0.2, "g"), "low use alone is not red: IDLE has not fired"
 assert val("C1", cb(1, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (0.2, "y"), "the IDLE clock runs = yellow"
 assert val("C1", cb(1, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (0.2, "r"), "IDLE active = red"
-assert val("C1", cb(5, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "the decision wins over the shown value"
+assert val("C1", cb(4, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "a free lane: the decision wins over the shown value"
+# #3574 (2nd red, shown 1.0): the stored decision is older than the live count (usage_alarm_tick runs in a tail group); IDLE needs a free lane, so full lanes are never red/yellow
+assert val("C1", cb(5, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (1.0, "g"), "lanes full now = the old IDLE decision has ended"
+assert val("C1", cb(6, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (1.2, "g"), "over the cap is not idle either"
 assert val("C1", cb(1, None)) == (0.2, "n") and val("C1", cb(None, None, allowed=None)) == (None, "n"), "no decision file = grey"
 assert val("C1", cb(None, {"active": ["IDLE"]}, allowed=None)) == (0.0, "r")
 assert "total_lanes" not in __import__("inspect").getsource(H.c1), "C1 never recomputes IDLE"
@@ -385,6 +400,13 @@ assert val("C6", wk())[1] == "g", "no baseline yet: shown only"
 assert val("C6", {**wk(), "baseline": {"C6": 2.4}})[1] == "g"            # 24 pts / 10 merges = 2.4 = baseline
 assert val("C6", {**wk(rate=1.6), "baseline": {"C6": 2.4}})[1] == "r" and val("C6", {**wk(rate=1.3), "baseline": {"C6": 2.4}})[1] == "y"
 assert val("C6", {**wk(), "events": mer(3), "baseline": {"C6": 2.4}})[1] == "n"
+# #3557: C6 is per merged PR, not per issue: a long task (one issue, many PRs) counted once made the same usage look dearer per merge
+own = [ev(T0 - 5 * HR + i * 60, 900, "merged", pr=5000 + i, by="hand") for i in range(8)]      # one owner task, 8 PRs
+assert val("C6", {**wk(), "events": mer(8) + own, "baseline": {"C6": 1.2}}) == (1.5, "g"), "24 points over 8 + 8 PRs"
+twice = own + [ev(T0 - 5 * HR + 90, 900, "merged", pr=5000, by="auto")]                        # the watchdog and the runner both recorded PR 5000
+assert val("C6", {**wk(), "events": mer(8) + twice, "baseline": {"C6": 1.2}}) == (1.5, "g"), "one PR recorded twice is one merge"
+old = [ev(T0 - 5 * HR + 300, 900, "merged")] + own                                             # an old runner line has no PR number: it is one of these PRs
+assert val("C6", {**wk(), "events": mer(8) + old, "baseline": {"C6": 1.2}}) == (1.5, "g"), "a line without a PR number is not a 17th merge"
 # S1 silent cloud runs (minutes since the last comment/commit of an in-progress issue)
 sc = lambda quiet: {"open": [{"number": 7, "labels": lab("in-progress"), "comments": [{"createdAt": iso(T0 - quiet * M), "body": "x"}]}], "prs": []}
 assert val("S1", {**base, "cache": sc(10)})[1] == "g" and val("S1", {**base, "cache": sc(30)})[1] == "y" and val("S1", {**base, "cache": sc(50)})[1] == "r"
@@ -402,6 +424,12 @@ lkc = {"open": [{"number": 3, "labels": lab("owner-merge")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkc}) == (0.0, "g") and val("S3", {**base, "cache": lkc, "dirty_seen": {9: T0 - 90 * M}}) == (0.0, "g"), "owner label only on the issue"
 lkn = {"open": [{"number": 3, "labels": lab("P1")}], "prs": [lk]}
 assert val("S2", {**base, "cache": lkn})[1] == "r" and val("S3", {**base, "cache": lkn, "dirty_seen": {9: T0 - 90 * M}})[1] == "r", "no owner label anywhere: still counted"
+# #5028: a PR whose issue is STACKED (#3047) on a still-open blocker whose PR waits for the owner waits for the owner too: S2 skips it
+sk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/31", "labels": []}
+(Path(os.environ["RUNNER_RUNS"]) / "31").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "31" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [sk]}}) == (0.0, "g"), "stacked on an open owner-held blocker"
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}], "prs": [sk]}})[1] == "r", "blocker closed (merged): the stacked PR counts again"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"

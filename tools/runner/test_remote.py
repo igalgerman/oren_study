@@ -6,6 +6,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
 import remote as r
+import starts; starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 import repos, restfake
 _GAME = repos.GAME; repos.GAME = ""   # #792: the older sections below run in one-repo mode (game_repo unset); the two-repo cases are in test_repos.py
 import owner_q as OQ   # #608: the owner answer record

@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
 
@@ -36,7 +37,7 @@ def prompt(role, issue):
                 "a short title, what and why, an ## Acceptance section (3-7 checkable points + the tests that prove them, and Out of scope); labels: one priority "
                 "(P0 urgent, P1, P2 normal, P3 low; a feature issue is P1 by default; P0 only for a broken live game, a leak or a safety issue), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or the kid's play today, "
                 "no label needed; tier-2 = new features and improvements the owner adds; tier-3 = nice-to-have, polish, later ideas; unsure -> tier-2), a lane (pack for tooling and pack files; core only for the game core files in FLOW.md Lanes), "
-                "both the model: and the effort: label from the table in docs/agents/models.md (you decide, the owner can override; effort is medium, high or xhigh, never low; split a task estimated above ~500 lines or a batch of 8+ items before labelling), ready-for-agent, and bug for a bug; exactly one project tag label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game) and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one label sub:<slug> from that table; add a line Blocked by: #n when it overlaps an open issue. On EVERY new task also check whether a new project or sub-project is needed: if so, propose it to him in your reply (one question, with your recommendation), use the closest existing one meanwhile, and never create a project, sub-project or area:/sub: label yourself before his OK. The issue body also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to him). "
+                "both the model: and the effort: label from the table in docs/agents/models.md (you decide, the owner can override; effort is medium, high or xhigh, never low; split a task estimated above ~200 lines (tools/runner/split_plan.py, #4340; one that cannot be split gets one line Cannot split: <why>) or a batch of 8+ items before labelling), ready-for-agent, and bug for a bug; exactly one project tag label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game) and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one label sub:<slug> from that table; add a line Blocked by: #n when it overlaps an open issue. On EVERY new task also check whether a new project or sub-project is needed: if so, propose it to him in your reply (one question, with your recommendation), use the closest existing one meanwhile, and never create a project, sub-project or area:/sub: label yourself before his OK. The issue body also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to him). "
                 "Kid-facing text in Hebrew with correct nikud. 3) Reply to him in short Hebrew: the issue number, one line of what you wrote, and the tier with a one-line reason. "
                 f"A status question: answer it briefly from GitHub, or point him to '{ASK_TITLE}' (pinned issue #{issue}). "
                 "Privacy: write 'the kid' / 'הילד', never his real name, in titles, bodies and comments. "
@@ -130,16 +131,20 @@ def pick_issue(issues, number=0):
     return 0
 
 def find_issue():
-    """The open pinned issue, found by MARK; created (label manual, pinned, assigned to the owner) when missing. 0 when gh fails."""
-    rc, out = R.gh("issue", "list", "--state", "open", "--label", "manual", "--limit", "100", "--json", "number,body")
-    if rc: return 0
-    try: n = pick_issue(json.loads(out or "[]"), int(R.CFG.get("desks_issue", 0) or 0))
+    """The open pinned issue, found by MARK; created (label standing, pinned, assigned to the owner) when missing. 0 when gh fails."""
+    found = []
+    for lab in (NL.MAILBOX, NL.OWNER_STEP):      # #5068: the pinned issue carries `standing` after the change-over, `manual` before it: both are looked at
+        rc, out = R.gh("issue", "list", "--state", "open", "--label", lab, "--limit", "100", "--json", "number,body")
+        if rc: return 0
+        try: found += json.loads(out or "[]")
+        except ValueError: return 0
+    try: n = pick_issue(found, int(R.CFG.get("desks_issue", 0) or 0))
     except ValueError: return 0
     if n:
         R.gh("issue", "edit", str(n), "--title", TITLE)   # idempotent rename of the old title
         return n
     R.gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", "manual," + creator.label("owner"), "--body", MARK)
+    rc, out = R.gh("issue", "create", "--title", TITLE, "--assignee", R.REPO.split("/")[0], "--label", NL.MAILBOX + "," + creator.label("owner"), "--body", MARK)
     m = re.search(r"/issues/(\d+)", out or "")
     if rc or not m: return 0
     R.gh("issue", "pin", m[1])
@@ -152,10 +157,11 @@ def edit_open(n, body):
     return R.gh("issue", "edit", str(n), "--body", body)[0]
 
 def run_once(log=print):
-    import remote as RM
+    import recover, remote as RM
+    model, effort = recover.inbox_pick(R)                # #5108: a desk start names its model
     cwd = R.CFG.get("main_checkout", str(R.ROOT))
     tick(dict(now=time.time(), state=_load(), save=_save, log=log,
-              start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}"),
+              start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}", model=model, effort=effort),
               probe=lambda sess: RM.send(sess, PING)["ok"], find_issue=find_issue,
               edit=edit_open,
               status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=probe_hours(R.CFG)))
