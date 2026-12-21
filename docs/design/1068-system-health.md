@@ -79,7 +79,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
 | C5 | usage vs pace | `usage_alarms` output | rules UNDERUSE, IDLE, BEHIND, OVERUSE, STALE (#710) | none | UNDERUSE, BEHIND, PLAN CHANGED | OVERUSE, STALE > 1 h | exists (#710 alarms); A: none needed (governor re-plans every pass); E for UNDERUSE "add ready issues" |
-| C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |
+| C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h (distinct PRs, not issues: `stats.merged_count`, #3557) | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |
 
 ### STUCK
 | ID | Metric | Source | Formula | G | Y | R | Action |
