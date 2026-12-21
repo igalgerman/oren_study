@@ -325,6 +325,7 @@ OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm"
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
+OTHER["console_fresh.json"] = "#5060: {read, cards} the merge-OK cards the fast pass saw that the mirror list did not hold yet; a missing, old or bad file means no extra cards (the mirror pass lists them by itself)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
 OTHER["next_try.json"] = "#4957: {fp, until} read with a {} default; a missing or bad file means no throttle: the issue may be entered at once"
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
