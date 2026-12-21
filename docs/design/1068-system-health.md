@@ -93,7 +93,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365) |
-| I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1 and no rate-limit skip | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill); E |
+| I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1, no rate-limit skip and no governor 0 held on purpose (budget 0, pace brake, night 0; #3534) | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill), recorded in pass_start.json (#3534); E |
 | I3 | control sessions | `control_health` state, `handoff.log` | alive count; context tokens / `handoff_context_tokens` | 4 alive, < 80% | < 100% | any dead, or over the limit | A: exists (`control_health.restart_gate`, `handoff_auto`) |
 | I4 | PC RAM / CPU | `pcload` sample | RAM %, CPU % (and top 3 owners) | < 75 / < 80 | < 90 / < 95 | >= 90 or >= 95 for 10 min | no safe fix (never kill by pattern): E with the top-3 causes from `pcload.causes` |
 | I5 | health job | `health.beat` | now - beat | < 10 min | < 15 | >= 15 | dead-man (section 5) |
