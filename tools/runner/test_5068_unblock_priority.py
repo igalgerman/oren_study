@@ -44,7 +44,7 @@ assert json.dumps(q) == before
 os.environ["HYGIENE_UNBLOCK_PRIORITY"] = "off"; assert order(q, pool) == [50, 1] and UP.effective(q) == {}, "undo: the flag restores the old order"
 del os.environ["HYGIENE_UNBLOCK_PRIORITY"]
 src = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
-assert "order=order_key(full)" in src and "key=queue_key)" not in src, "the runner orders every queue by the effective priority, from the full list"
+assert "pick_order = order_key(full)" in src and "order=pick_order)" in src and "key=queue_key)" not in src, "the runner orders every queue by the effective priority, from the full list"
 
 # the log: one line per change, none while nothing changes, one when the blocked task is gone
 runs = Path(tempfile.mkdtemp()); logs = []
