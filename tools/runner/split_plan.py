@@ -7,14 +7,15 @@ Pure code, no AI. Measure (after 14 days): `python3 tools/runner/split_plan.py m
 worker PRs above 200 lines, read from the journal (work_merged `lines` = the size field; the first review verdict of the task). The quality guard (weighted M per
 merged feature must not rise) is the KPI of step 1, not repeated here.
 Plan: `python3 tools/runner/split_plan.py plan --title T --est 450 --point "..." [--point ...] [--cannot-split "why"] [--file]` prints the parts; --file files them
-in order through tools/file.py (each one's number goes into the next one's Blocked by line)."""
+in order through tools/file.py (each one's number goes into the next one's Blocked by line); if file.py refuses a later part, it prints the numbers already filed
+(#4950) so they are not orphaned, and exits 1."""
 import argparse, json, math, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 MAX_LINES = 200
 BUCKETS = ((50, "<50"), (150, "50-150"), (300, "150-300"), (600, "300-600"), (None, ">600"))
-FIRST_PASS = {"pass", "notes", "approve"}
+FIRST_PASS = {"pass", "notes", "purple", "approve"}   # #4950: PURPLE = an owner question, nothing wrong in the code
 
 def split(title, points, est_lines, cannot_split=None, max_lines=MAX_LINES):
     """-> [{title, acceptance, est_lines, blocked_by (index of the part before, 1-based; None for the first)}, ...]. cannot_split = the one-line reason to keep it whole."""
@@ -47,12 +48,21 @@ def body_of(part, k, total, blocked_num=None, intro=""):
     if blocked_num: b += f"\nBlocked by: #{blocked_num}\n"
     return b
 
+class PartialFiling(Exception):
+    """#4950: a later part was refused; .filed = the numbers already filed, .part = the 1-based part that failed."""
+    def __init__(self, filed, part, total, cause):
+        self.filed, self.part = filed, part
+        done = " ".join(f"#{n}" for n in filed) or "none"
+        super().__init__(f"filing stopped at part {part} of {total} ({cause}); already filed: {done}")
+
 def file_parts(parts, file_fn, intro=""):
-    """File the parts in order with file_fn(title, body) -> issue number; each part's Blocked by line names the number filed before it. -> the numbers."""
+    """File the parts in order with file_fn(title, body) -> issue number; each part's Blocked by line names the number filed before it. -> the numbers.
+    A part that fails raises PartialFiling naming the numbers filed before it."""
     nums = []
     for k, p in enumerate(parts, 1):
         prev = nums[p["blocked_by"] - 1] if p.get("blocked_by") else None
-        nums.append(file_fn(p["title"], body_of(p, k, len(parts), prev, intro)))
+        try: nums.append(file_fn(p["title"], body_of(p, k, len(parts), prev, intro)))
+        except (Exception, SystemExit) as e: raise PartialFiling(list(nums), k, len(parts), str(e).strip()[-300:]) from e
     return nums
 
 # ---------- the measure ----------
@@ -66,7 +76,8 @@ def _task(e):
     except (TypeError, ValueError): return None
 
 def measure(events):
-    """events: journal events (oldest first). -> {prs, above, share_above, buckets: {name: {n, first_pass}}}. A task without a size, or without a first review, is left out of that count."""
+    """events: journal events (oldest first). -> {prs, above, share_above, buckets: {name: {n, first_pass}}}. A task without a size, or without a first review, is left out of that count.
+    Backfilled review_done events (journal_merges.backfill_reviews: review_log rows have a pr, no task) carry no task, so they are left out too (#4950)."""
     size, first = {}, {}
     for e in events:
         n, d = _task(e), e.get("detail") or {}
@@ -89,7 +100,7 @@ def _file_via_tool(title, body):
     r = subprocess.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body], capture_output=True, text=True, encoding="utf-8",
                        creationflags=0x08000000 if os.name == "nt" else 0)   # #1861: no console window
     m = re.search(r"/issues/(\d+)", r.stdout or "")
-    if r.returncode or not m: raise SystemExit(f"filing failed: {(r.stderr or r.stdout)[-300:]}")
+    if r.returncode or not m: raise RuntimeError(f"filing failed: {(r.stderr or r.stdout)[-300:]}")
     return int(m.group(1))
 
 def main(argv=None):
@@ -103,7 +114,9 @@ def main(argv=None):
         try: parts = split(a.title, a.point, a.est, a.cannot_split)
         except ValueError as e: print(e, file=sys.stderr); return 2
         if not a.file: print(json.dumps(parts, ensure_ascii=False, indent=1)); return 0
-        print(" ".join(f"#{n}" for n in file_parts(parts, _file_via_tool, a.intro))); return 0
+        try: nums = file_parts(parts, _file_via_tool, a.intro)
+        except PartialFiling as e: print(e, file=sys.stderr); return 1
+        print(" ".join(f"#{n}" for n in nums)); return 0
     import factory_journal as J
     since = time.time() - a.days * 86400
     ev = [e for e in J.read(since=since) if e.get("event") in ("work_merged", "review_done")]

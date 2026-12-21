@@ -71,6 +71,27 @@ assert m["buckets"]["300-600"] == {"n": 1, "first_pass": 0}, m["buckets"]
 line = SP.measure_line(m)
 assert "150-300 50%" in line and "300-600 0%" in line and "above 200: 75%" in line, line
 
+# ---- 5b. (#4950) a PURPLE first review (an owner question, nothing wrong in the code) counts as first-pass; backfilled review_done events
+# carry no task (journal_merges.backfill_reviews -> on_review without task), so they are left out, and the doc says so
+m2 = SP.measure([{"event": "work_merged", "task": 7, "detail": {"lines": 30}}, {"event": "review_done", "task": 7, "detail": {"verdict": "purple", "kind": "review"}},
+                 {"event": "work_merged", "task": 8, "detail": {"lines": 30}}, {"event": "review_done", "detail": {"verdict": "fix", "kind": "review", "pr": 1}}])
+assert m2["buckets"]["<50"] == {"n": 1, "first_pass": 1}, m2
+assert "backfill" in SP.measure.__doc__ and "no task" in SP.measure.__doc__, SP.measure.__doc__
+
+# ---- 5c. (#4950) --file: a refusal on a later part names the numbers already filed (so they are not orphaned)
+filed2 = []
+def flaky_file(title, body):
+    if len(filed2) == 2: raise RuntimeError("file.py refused: duplicate")
+    filed2.append(title); return 700 + len(filed2)
+try: SP.file_parts(parts, flaky_file); raise SystemExit("expected PartialFiling")
+except SP.PartialFiling as e:
+    assert e.filed == [701, 702] and e.part == 3, (e.filed, e.part)
+    assert "#701 #702" in str(e) and "part 3 of 3" in str(e) and "duplicate" in str(e), str(e)
+import io, contextlib
+SP._file_via_tool = flaky_file; filed2.clear(); err = io.StringIO()
+with contextlib.redirect_stderr(err): rc = SP.main(["plan", "--title", "Big task", "--est", "450", "--file"] + sum((["--point", p] for p in PTS), []))
+assert rc == 1 and "#701 #702" in err.getvalue(), (rc, err.getvalue())
+
 # ---- 6. the rule is written in the places the planner and the inbox read
 root = Path(__file__).resolve().parents[2]
 models = (root / "docs/agents/models.md").read_text(encoding="utf-8")
