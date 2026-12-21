@@ -1329,26 +1329,46 @@ def local_modules(here=None):
         except OSError: pass
     return sorted(out)
 
+_IMPORTS = {}      # #5068: path -> ((mtime, size), answer): only a changed file is parsed again (all 229 took about 8 s at every reload)
+
 def _imports(path):
-    """Local-looking module names a file imports (top level and inside functions)."""
+    """-> (top, late): the module names a file imports at its top level, and only inside functions. #5068: only the first kind must be loaded before the file itself."""
     import ast
-    try: tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
-    except (OSError, SyntaxError, ValueError): return set()
-    out = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import): out |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: out.add(node.module.split(".")[0])
-    return out
+    try:
+        st = Path(path).stat(); key = (st.st_mtime_ns, st.st_size); old = _IMPORTS.get(str(path))
+        if old and old[0] == key: return old[1]
+        tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError): return set(), set()
+    def names(node): return ({x.name.split(".")[0] for x in node.names} if isinstance(node, ast.Import) else
+                             {node.module.split(".")[0]} if isinstance(node, ast.ImportFrom) and node.module and not node.level else set())
+    top, every, todo = set(), set(), [(tree, True)]
+    while todo:
+        node, outer = todo.pop(); found = names(node); every |= found
+        if outer: top |= found
+        outer = outer and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+        todo += [(c, outer) for c in ast.iter_child_nodes(node)]
+    _IMPORTS[str(path)] = (key, (top, every - top))
+    return top, every - top
 
 def dep_order(names, here=None):
-    """#300: names sorted so a module comes after the local modules it imports (cycles: file order)."""
-    here, names, done, seen = Path(here or HERE), list(names), [], set()
+    """#300: names sorted so a module comes after the local modules it imports. #5068: a top-level import always comes first; an import inside a function comes first too, unless that module itself
+    needs one that is still waiting (a cycle). Before, both kinds counted the same: a new runner.py ran about 45 s with the old ghcache.py while the other modules were reloaded."""
+    here, names, done, seen, open_ = Path(here or HERE), list(names), [], set(), set()
+    known = set(names); deps = {n: [sorted((k & known) - {n}) for k in _imports(here / f"{n}.py")] for n in names}
+    def needs(n):
+        out, todo = set(), [n]
+        while todo:
+            for d in deps[todo.pop()][0]:
+                if d not in out: out.add(d); todo.append(d)
+        return out
+    need = {n: needs(n) for n in names}
     def visit(n):
         if n in seen: return
-        seen.add(n)
-        for d in sorted(_imports(here / f"{n}.py")):
-            if d in names and d != n: visit(d)
-        done.append(n)
+        seen.add(n); open_.add(n)
+        for d in deps[n][0]: visit(d)
+        for d in deps[n][1]:
+            if not need[d] & open_: visit(d)
+        open_.discard(n); done.append(n)
     for n in names: visit(n)
     return done
 
@@ -2783,7 +2803,8 @@ def blockers_tick():
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
-        import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+        try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+        except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
