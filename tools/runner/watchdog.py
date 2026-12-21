@@ -2325,17 +2325,11 @@ def main_only_carry_tick(seen_path=None):
     path = seen_path or MAIN_ONLY_CARRY_SEEN
     rc, out = _pl_read("number,isDraft,headRefName,headRefOid,body")
     if rc: return
-    seen = read_state(path)
-    for p in json.loads(out):
-        sha = p.get("headRefOid") or ""
-        if p.get("isDraft") or not sha or seen.get(str(p["number"])) == sha: continue
-        seen[str(p["number"])] = sha
-        if (why := R.skip_model_run(p["number"], sha)):
-            log(f"#4633 main-only carry: PR #{p['number']} head {sha[:7]}: {why}: no model run, the Opus PASS carries")
-    open_nums = {str(p["number"]) for p in json.loads(out)}
-    seen = {k: v for k, v in seen.items() if k in open_nums}
-    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
-    except OSError: pass
+    def save(seen):
+        try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+        except OSError: pass
+    import review_cut
+    review_cut.carry_new_heads(json.loads(out), read_state(path), R.skip_model_run, save, R.step_cancelled, log)
 
 def merge_gap_note(rule, subject, text, *a, **k):
     """#5068 (owner: one alarm for one fault): MERGE-GAP no longer alarms. A green, reviewed, unmerged PR has ONE alarm, the stuck ladder's STUCK-ITEM; this keeps the line in the log and the text of the
