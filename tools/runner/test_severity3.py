@@ -77,7 +77,7 @@ import runner as R, prfake
 slept, orig_gh = [], R.gh
 started = []
 try:
-    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="")))
+    R.gh = prfake.gh(roll(tools="SUCCESS", tests=""))      # #5019: the wait reads the named checks by REST
     try: R.tests_gate(7, 5, sleep=slept.append, max_wait_s=180); started.append("review")
     except R.Blocked as e: check("no review is started" in str(e), f"blocked text: {e}")
     check(not started and len(slept) == 3, f"tests still pending after the wait: Blocked, no reviewer, waited {len(slept)} steps")
