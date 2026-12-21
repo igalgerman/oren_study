@@ -2724,8 +2724,7 @@ def ticket_groom_tick():
     if text: alarm("TICKET-GROOM-MISSED", "daily", text)
 
 def blockers_tick():
-    """#5067: every pass: closed blockers leave their lines, held root blockers get a fix path (orchestrator at once, inspector after 24 h), 0 workers with ready work for 15 min and a
-    blocked share over the line = one alarm each (blocker_hygiene.py; the list comes from the shared gh cache, live reads only for an edit)."""
+    """#5067: every pass: closed blockers leave their lines, and a blocked share over the line = one alarm (blocker_hygiene.py; the list comes from the shared gh cache, live reads only for an edit)."""
     import blocker_hygiene as BH, startup, tempfile; importlib.reload(BH)
     c = startup._cache(); full = bool(c and c.get("open_complete"))
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
@@ -2738,8 +2737,8 @@ def blockers_tick():
         f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
         return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
-    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w, R.governor_now(time.time())["lanes"],
-            lambda t: _send_orch(t) in (0, None), alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+            alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
 
 _fwatch = {"last": 0.0}
 def findwork_tick():

@@ -1,20 +1,16 @@
 """#5067 (owner, 21 Dec 2026: "it big bug.. need to fix so we wont have it anymore"): the backlog may never look full while nothing can start.
 Every watchdog pass, from the shared gh cache (no model, no read of its own except for an edit):
   a. a closed issue leaves the 'Blocked by' line it stands in (the body is read live just before the edit, one short note, EDITS_MAX per pass);
-  b. a ROOT blocker (it blocks others, nothing open blocks it) that is held raises one list to the orchestrator the moment it appears, and ONE alarm to the inspector when it is
-     still held after ROOT_S: start it, unhold it, close it with evidence, or make ONE owner card. Never silent;
-  c. a blocker that is itself blocked is listed (a chain);
-  d. a hold (later / manual / blocked) with no written reason is listed with b. A bare `blocked` label holds nothing by the daily rule (ticket_groom removes it); a `later` or `manual`
-     issue is never started because its reason is missing: that could run work somebody stopped on purpose;
-  e. lanes allowed, nobody works, and issues are marked ready (startable, or ready but held) for ZERO_S: ONE alarm to the inspector;
-  f. more than SHARE_PCT of the open issues blocked: ONE alarm per episode.
+  b. review() lists the held ROOT blockers (they block others, nothing open blocks them), the chains (a blocker that is itself blocked) and the holds with no written reason: the
+     clocks, the actions and the alarms for them are stuck.py's (#5067 area f), not this module's;
+  c. more than SHARE_PCT of the open issues blocked: ONE alarm per episode.
 never_blocks() is the ONE rule for what can block at all: a rolling list never closes and a `later` issue is put aside, so neither may hold other work (runner.pending_nums, the board, the filing check).
-Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {roots: {n: first seen}, told, zero, share, alarmed}: a missing or bad file starts the clocks again."""
+Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, share_told}: a missing or bad file starts again (at worst one more share alarm)."""
 import json, re, time
 from pathlib import Path
 
 STATE = "blocker_hygiene.json"
-EVERY_S, ROOT_S, ZERO_S, SHARE_PCT, EDITS_MAX = 60, 24 * 3600, 15 * 60, 30, 5
+EVERY_S, SHARE_PCT, EDITS_MAX = 60, 30, 5
 ROLLING = ("Polish backlog (", "Follow-up (")
 HOLDS = ("later", "manual", "blocked", "ready-for-human", "needs-info")
 RUNS_NOW = ("in-progress", "owner-worker")      # work that goes on, or an owner task with its own checks (owner_task.py)
@@ -72,7 +68,7 @@ def _load(p):
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     d = d if isinstance(d, dict) else {}
-    return {"last": d.get("last") or 0, "roots": d.get("roots") if isinstance(d.get("roots"), dict) else {}, "told": d.get("told") or [], "alarmed": d.get("alarmed") or [], "zero": d.get("zero"), "zero_told": bool(d.get("zero_told")), "share_told": bool(d.get("share_told"))}
+    return {"last": d.get("last") or 0, "share_told": bool(d.get("share_told"))}
 
 def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_MAX):
     """a. read_issue(n) -> {state, body, labels} read LIVE or None; write_body(n, text) -> True when written. An issue with the `blocked` label is left to ticket_groom (it needs the line to give ready-for-agent back).
@@ -89,8 +85,8 @@ def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_M
         if write_body(n, body): note(n, f"Runner: {', '.join(f'#{b}' for b in gone)} closed, so removed from the 'Blocked by' line (#5067)."); done.append(n); log(f"blockers: #{n} no longer names closed {', '.join(f'#{b}' for b in gone)}")
     return done
 
-def tick(now, runs, open_issues, closed, working, allowed, tell, alarm, read_issue, write_body, note, log=lambda t: None):
-    """One pass. open_issues None = GitHub not read: nothing is judged. working = working.json (None or `unknown` = the count is not known: no idle claim). -> the review, or None."""
+def tick(now, runs, open_issues, closed, working, alarm, read_issue, write_body, note, log=lambda t: None):
+    """One pass. open_issues None = GitHub not read: nothing is judged. working = working.json (its `held` names the picker's holds in review; None or `unknown` = not known). -> the review, or None."""
     p = Path(runs) / STATE; st = _load(p)
     if open_issues is None or now - st["last"] < EVERY_S: return None
     st["last"] = now
@@ -98,22 +94,6 @@ def tick(now, runs, open_issues, closed, working, allowed, tell, alarm, read_iss
     r = review(open_issues, (w or {}).get("held"), closed)
     try: r["cleaned"] = clean(r["stale"], read_issue, write_body, note, log)
     except Exception as e: r["cleaned"] = []; log(f"blockers: clean failed: {type(e).__name__}: {e}")
-    if w is not None or not st["roots"]:      # the picker's holds are unknown: the known roots keep their clocks
-        st["roots"] = {str(x["n"]): st["roots"].get(str(x["n"]), now) for x in r["roots"]}
-        ROOT = lambda x: f"#{x['n']} ({x['why']}) blocks {len(x['blocks'])}"
-        new = [x for x in r["roots"] if x["n"] not in st["told"]]
-        if new and tell("BLOCKERS (#5067): held issues that hold other work: " + "; ".join(ROOT(x) for x in new[:10]) + ". For each, now: start it, unhold it, close it with evidence, or make ONE owner card with a recommendation, and write 'Hold: <reason>' in its body when it stays held."
-                        + (f" Held with no written reason: {', '.join(f'#{n}' for n in r['no_reason'][:15])}." if r["no_reason"] else "")): st["told"] += [x["n"] for x in new]
-        late = [x for x in r["roots"] if now - st["roots"][str(x["n"])] >= ROOT_S and x["n"] not in st["alarmed"]]
-        if late: alarm("BLOCKER-HELD", "roots", "BLOCKERS (#5067): held for over 24 h while other work waits for them, no fix path: " + "; ".join(ROOT(x) for x in late[:10])); st["alarmed"] += [x["n"] for x in late]
-        live = {x["n"] for x in r["roots"]}; st["told"] = [n for n in st["told"] if n in live]; st["alarmed"] = [n for n in st["alarmed"] if n in live]
-    ready = max(len(r["ready"]), (w or {}).get("ready") or 0)
-    if w is not None and allowed and not w.get("n") and ready:
-        st["zero"] = st["zero"] or now
-        if now - st["zero"] >= ZERO_S and not st["zero_told"]:
-            held = ", ".join(f"{len(v)} {k}" for k, v in (w.get("held") or {}).items() if v)
-            alarm("LANES-ZERO", "lanes", f"LANES ZERO (#5067): {allowed} allowed, 0 working for {int((now - st['zero']) // 60)} min, {w.get('ready') or 0} startable, {len(r['ready'])} marked ready with no open blocker" + (f"; the picker holds {held}" if held else "")); st["zero_told"] = True
-    elif w is not None: st["zero"], st["zero_told"] = None, False
     if r["share"] > SHARE_PCT and not st["share_told"]: alarm("BLOCKED-SHARE", "backlog", f"BLOCKED SHARE (#5067): {len(r['blocked'])} of {r['total']} open issues are blocked ({r['share']}%, line {SHARE_PCT}%), {r['free']} are free"); st["share_told"] = True
     elif r["share"] <= SHARE_PCT: st["share_told"] = False
     try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st), encoding="utf-8")
