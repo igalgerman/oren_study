@@ -942,6 +942,17 @@ function conNowClean(o){
  if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
   for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
+ /* #3735 the Projects screen: the open PRs (title, one word why, project), the total, the usage numbers with their reset times and age, the credit pace numbers and the owner's topic rows. All optional (an older push has none), null = unknown; an amount is a plain number, never a key or a free text. */
+ const num=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e7,nl=(x,f)=>x==null||f(x);
+ if(o.prs!=null){if(!Array.isArray(o.prs)||o.prs.length>10)return null;out.prs=[];
+  for(const x of o.prs){if(!x||!Number.isInteger(x.n)||x.n<0||!sx(x.t||'',120)||!sx(x.w||'',20)||!pj(x.project))return null;out.prs.push({n:x.n,t:x.t||'',w:x.w||'',project:x.project||''});}}
+ if(o.open_prs!=null){if(!nn(o.open_prs))return null;out.open_prs=o.open_prs;}
+ if(o.usage!=null){const u=o.usage;if(typeof u!=='object'||Array.isArray(u)||!nl(u.five_h,num)||!nl(u.week,num)||!nl(u.five_h_reset,x=>sx(x,20))||!nl(u.week_reset,x=>sx(x,20))||!nl(u.age_min,nn))return null;
+  out.usage={five_h:u.five_h==null?null:u.five_h,week:u.week==null?null:u.week,five_h_reset:u.five_h_reset||null,week_reset:u.week_reset||null,age_min:u.age_min==null?null:u.age_min};}
+ if(o.credit!=null){const c=o.credit;if(typeof c!=='object'||Array.isArray(c)||!sx(c.status,20)||!['left','per_day','need_per_day','days'].every(k=>num(c[k]))||!nl(c.unused,num)||!nl(c.runs_out_days,num)||!sx(c.ends||'',20))return null;
+  out.credit={status:c.status,left:c.left,per_day:c.per_day,need_per_day:c.need_per_day,days:c.days,ends:c.ends||'',unused:c.unused==null?null:c.unused,runs_out_days:c.runs_out_days==null?null:c.runs_out_days};}
+ if(o.topics!=null){if(!Array.isArray(o.topics)||o.topics.length>8)return null;out.topics=[];
+  for(const x of o.topics){if(!x||!sx(x.title||'',40)||!sx(x.status||'',100)||!sx(x.tone||'plain',10)||typeof x.stale!=='boolean'||typeof x.needs_owner!=='boolean')return null;out.topics.push({title:x.title||'',status:x.status||'',tone:x.tone||'plain',stale:x.stale,needs_owner:x.needs_owner});}}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
 const conApproveOk=o=>o.cmd==='approve'&&typeof o.arg==='string'&&o.arg.length<=700&&(()=>{try{const a=JSON.parse(o.arg);return a&&typeof a.ref==='string'&&a.ref.length>0&&a.ref.length<=80&&typeof a.quote==='string'&&a.quote.trim().length>0&&a.quote.length<=500&&(a.channel==='app'||a.channel==='console');}catch(e){return false;}})();
