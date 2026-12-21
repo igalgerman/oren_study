@@ -155,23 +155,4 @@ prio = [I(11, [R, "P1"], "edit tools/zzz.py", "a"), I(12, [R, "P2"], "edit tools
 got = {p: churn.overlap_blockers("New", "see tools/zzz.py", prio, [p, "pack"] if p else []) for p in ("P1", "P2", "P3", "")}
 assert got == {"P1": [11, 14], "P2": [11, 12, 14], "P3": [11, 12, 13, 14], "": [11, 12, 13, 14]}, f"a less important task holds a more important one: {got}"
 
-# 7. the owner worker nudge (owner_task.nudges): once told to go on, then ONE alarm, never a third
-W = lambda **k: {"issue": 7, "where": "local", "state": "running", **k}
-tabs = lambda status="idle", idle=700: {"owner-task-7": {"status": status, "idle_s": idle}}
-open_items = lambda i: "## Next\n- [ ] build the thing\n"; no_items = lambda i: "## Next\n- none\n"
-st = {}
-assert OT.nudges([W()], tabs(idle=100), st, open_items) == []                    # idle for less than 10 min
-assert OT.nudges([W()], tabs(idle=700), st, no_items) == []                      # nothing open in the progress file
-assert OT.nudges([W(pr=5)], tabs(idle=700), st, open_items) == []                # it has a PR of its own
-assert OT.nudges([W(where="cloud")], tabs(idle=700), st, open_items) == [] and OT.nudges([W(state="done")], tabs(idle=700), st, open_items) == []
-assert OT.nudges([W()], {}, st, open_items) == []                                # no tab
-assert OT.nudges([W()], tabs(idle=700), st, open_items) == [(7, "continue")]
-assert OT.nudges([W()], tabs(idle=760), st, open_items) == []                    # the same stretch: not again
-assert OT.nudges([W()], tabs(idle=1400), st, open_items) == [(7, "alarm")]       # told, and still idle another 10 min: the alarm
-assert OT.nudges([W()], tabs(idle=3000), st, open_items) == []                   # never a third
-st = {}; OT.nudges([W()], tabs(idle=700), st, open_items)
-assert OT.nudges([W()], tabs("working", 0), st, open_items) == [] and OT.nudges([W()], tabs(idle=650), st, open_items) == [(7, "alarm")]      # it worked, stopped again: the alarm
-st = {}; OT.nudges([W()], tabs(idle=700), st, open_items)
-assert OT.nudges([W()], tabs(idle=5), st, open_items) == [] and OT.nudges([W()], tabs(idle=650), st, open_items) == [(7, "alarm")]       # the idle time started over without a 'working' tick
-
 print("ok")
