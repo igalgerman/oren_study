@@ -60,6 +60,7 @@ INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONT
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
+NEVER_HELD = ("WAITS-NO-CARD",)    # #5056: sent on every raise (the board raises it only while an issue waits with no card for 15+ min)
 NO_PUSH = ("WAITS-NO-CARD",)        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner
 NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
 COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
@@ -199,21 +200,6 @@ def board_only(rule, text):
     if r.startswith("OWNER-WORKER") and "BURN" not in r.upper(): return bool(re.search(r"stale", r + " " + t, re.I))
     return r == "MERGE-GAP" and "no owner merge-OK (the card is on the owner's list)" in t
 
-WAITS_ISSUE_HOLD_H = 24
-WAITS_NO_CARD_RE = re.compile(r"WAITS-NO-CARD \(board\): (\d+) issue\(s\)(.*?): ((?:#\d+(?:, )?)+)\.")
-
-def waits_new(st, text, now, hold_h=WAITS_ISSUE_HOLD_H):
-    """#4805: WAITS-NO-CARD per issue. -> text naming only the issues not alarmed in the last `hold_h` h (they are marked now), or '' when every issue was alarmed lately.
-    A text that is not the board's list is returned unchanged. State: st['waits_issue'] = {issue: epoch of its last alarm}."""
-    m = WAITS_NO_CARD_RE.search(text or "")
-    if not m: return text
-    seen = st.setdefault("waits_issue", {})
-    for k in [k for k, v in seen.items() if now - v > 7 * 86400]: seen.pop(k)
-    nums = re.findall(r"#(\d+)", m.group(3)); new = [n for n in nums if now - seen.get(n, 0) >= hold_h * 3600]
-    if not new: return ""
-    for n in new: seen[n] = now
-    return text[:m.start(1)] + str(len(new)) + text[m.end(1):m.start(3)] + ", ".join(f"#{n}" for n in new) + text[m.end(3):]
-
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
     every = every_min() if every is None else every
@@ -269,13 +255,10 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     items = st.setdefault("items", {})
     if board_only(rule, text):      # #4805: the card is already on the owner's list: counted on the board, nobody is messaged
         b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
-    waits_before = None
-    if rule == "WAITS-NO-CARD":      # #4805: each issue is alarmed at most once per 24 h; a new list alarms only for its new issues
-        waits_before = dict(st.get("waits_issue") or {})
-        text = waits_new(st, text, now)
-        if not text: _save(st, path); return "suppressed"
     prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
     send, count, since, e = decide(items, key, now, every)
+    if rule in NEVER_HELD:      # #5056: never held back while the issue still waits (the 24 h per-issue hold of #4805 hid 4 waits for hours); the watchdog made the cards first
+        prev, send, count, since, e = None, True, 1, now, {"last": now, "n": 0}
     reach = True
     if prev and hold > 0 and prev.get("fp") == fp:      # the hold is for a reachable orchestrator only: the owner push fallback keeps its repeats
         if orch_state is None: orch_state = state_of("orchestrator")
@@ -333,7 +316,6 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if out == "fallback" and refreshing("orchestrator", now, refresh_runs):      # #3695: the send failed because the refresh began meanwhile: keep it for the fresh session
         if prev is None: items.pop(key, None)
         else: items[key] = prev
-        if waits_before is not None: st["waits_issue"] = waits_before      # #4805: not sent: its issues are not marked as alarmed
         _save(st, path); return "deferred"
     if out == "fallback":
         items[key]["attention"] = rule

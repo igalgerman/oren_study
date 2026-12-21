@@ -18,17 +18,21 @@ def outcome(pr, sha, asked, approver, recorded):
     if recorded: return f"PR #{pr} head {h}: its merge-OK card was already asked"
     return f"PR #{pr} head {h}: nothing to ask now (not final yet, or no owner card needed: review + CI merge it)"
 
-def main(argv):
-    if len(argv) != 1 or not argv[0].isdigit(): print("usage: card_now.py <pr>"); return 2
+def ask(pr):
+    """The card (or approver run) of PR `pr` now -> (rc, the one line). #5056: also the WAITS-NO-CARD fixer's merge-card step (nocard_fix)."""
     import runner as R, merge_ok
-    rc, out = R.gh("pr", "view", argv[0], "--json", FIELDS)
+    rc, out = R.gh("pr", "view", str(pr), "--json", FIELDS)
     try: p = json.loads(out) if rc == 0 else None
     except ValueError: p = None
-    if not isinstance(p, dict): print(f"PR #{argv[0]}: could not be read now (gh exit {rc}); run it again"); return 1
+    if not isinstance(p, dict): return 1, f"PR #{pr}: could not be read now (gh exit {rc}); run it again"
     asked = R.merge_ok_sweep([p], limit=None)
     sha, issues = p.get("headRefOid") or "", R.pr_issues(p.get("body"))
-    print(outcome(p["number"], sha, bool(asked), bool(R._approver_code(p["number"], sha, issues)), merge_ok.recorded(p["number"], sha) if not asked else False))
-    return 0
+    return 0, outcome(p["number"], sha, bool(asked), bool(R._approver_code(p["number"], sha, issues)), merge_ok.recorded(p["number"], sha) if not asked else False)
+
+def main(argv):
+    if len(argv) != 1 or not argv[0].isdigit(): print("usage: card_now.py <pr>"); return 2
+    rc, line = ask(argv[0]); print(line)
+    return rc
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

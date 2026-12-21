@@ -1207,6 +1207,10 @@ def gh_stale_tick(now=None):
 
 def idle_tick(now=None):
     """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    try:      # #5056: every pick refused for 30+ min: name the rule per pick (deduped by the alarm path; its own step, before the counts can return)
+        t = __import__("reason").refused_alarm(R.RUNS, now)
+        if t: alarm("ALL-PICKS-REFUSED", "runner", t)
+    except Exception as e: log(f"all-refused check failed: {e!r}")
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
@@ -3255,7 +3259,8 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only (no Slack/Dot copy)
+    if text.startswith("WAITS-NO-CARD"):      # #3727: for the orchestrator only (no Slack/Dot copy); #5056: the cards are made first, the alarm says what was done per issue
+        import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text)); return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:

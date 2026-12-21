@@ -1360,7 +1360,7 @@ def names_alarm(b, now=None):
         return f"NAMES MISSING (board): {n['missing']} listed issue/PR rows have had no cached title for {round((now - n['since']) / 60)} min, so Dot shows 'name not cached'"
     return ""
 
-NOCARD_ALARM_S = 30 * 60   # #3727: an issue that would say "waits for you" with no open card this long raises an alarm (to the orchestrator, never the owner)
+NOCARD_ALARM_S = 15 * 60   # #3727: an issue that would say "waits for you" with no open card this long raises an alarm (to the orchestrator, never the owner); #5056: 15 min (was 30)
 
 def _nocard_gap(out, b):
     """#3727: b["no_card"] = {issues: the issues that are marked as waiting for the owner but have no open card, since: epoch the gap began (kept from the last board.json while it lasts, else None)}."""
@@ -1374,7 +1374,7 @@ def _nocard_gap(out, b):
     return b
 
 def nocard_alarm(b, now=None):
-    """#3727: the alarm text when an item said "waits for you" with no card for over 30 min, else ''. The watchdog sends it to the orchestrator."""
+    """#3727: the alarm text when an item said "waits for you" with no card for over 15 min (#5056), else ''. The watchdog makes the cards (nocard_fix) and sends it to the orchestrator."""
     n = b.get("no_card") or {}
     now = b["at"] if now is None else now
     if n.get("issues") and isinstance(n.get("since"), (int, float)) and now - n["since"] >= NOCARD_ALARM_S:

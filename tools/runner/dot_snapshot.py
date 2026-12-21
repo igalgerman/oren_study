@@ -99,13 +99,21 @@ def snapshot(now=None):
         age, st = _part(k, km, now, LIMITS["card"]); out.append(f"health card: {_text(k.get('word') or k.get('status') or 'present', 40)} ({_age(age, st)})")
     return "\n".join(out)
 
-def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=None, dropped=None, free=None, step=""):
-    """the runner pass: ready count + why nothing started -> .runs/pass.json (board.py puts it in board.json). #2747: + the reason code and the issues it names. Never raises."""
+def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=None, dropped=None, free=None, step="", refused=None):
+    """the runner pass: ready count + why nothing started -> .runs/pass.json (board.py puts it in board.json). #2747: + the reason code and the issues it names. Never raises.
+    #5056: refused = {issue: rule} when every pick was refused; refused_since = the first pass of that unbroken run (kept from the last pass.json), else None."""
     try:
         p = Path(runs) / "pass.json"
+        now = time.time() if now is None else now
+        since = None
+        if refused and not started:
+            try: old = json.loads(p.read_text(encoding="utf-8")).get("refused_since")
+            except (OSError, ValueError, AttributeError): old = None
+            since = old if isinstance(old, (int, float)) and old <= now else int(now)
         AW.write_text(p, json.dumps({"at": int(time.time() if now is None else now), "ready": int(ready), "idle_cause": "" if started else _text(why, 120),
                                   "code": "" if started else _text(code, 20), "issues": [] if started else [int(n) for n in list(issues)[:20]],
-                                  "picked": [int(n) for n in picked or []], "dropped": {str(n): _text(w, 80) for n, w in (dropped or {}).items()}, "free": free, "step": "" if started else _text(step, 200)}))     # #3643: what the pass picked, dropped (reason), free slots; #4098: the named step that emptied the picks, for the alarms)
+                                  "picked": [int(n) for n in picked or []], "dropped": {str(n): _text(w, 80) for n, w in (dropped or {}).items()}, "free": free, "step": "" if started else _text(step, 200),
+                                  "refused": {str(n): _text(w, 120) for n, w in (refused or {}).items()} if since else {}, "refused_since": since}))     # #3643: what the pass picked, dropped (reason), free slots; #4098: the named step that emptied the picks, for the alarms)
     except Exception: pass
 
 if __name__ == "__main__": print(snapshot())

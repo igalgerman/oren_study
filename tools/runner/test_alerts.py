@@ -351,11 +351,7 @@ assert A.board_only("OWNER-WORKER-STALE", "x") and not A.board_only("OWNER-WORKE
 NC = lambda *n: f"WAITS-NO-CARD (board): {len(n)} issue(s) wait for the owner but have no open question or merge card for 40 min: " + ", ".join(f"#{x}" for x in n) + ". Action: create the card or correct the label/reason."
 f = Fake()
 assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0) == "told" and "2 issue(s)" in f.told[-1]
-assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0 + 5 * 60 * M) == "suppressed"
-assert go7(f, "WAITS-NO-CARD", "board", NC(12, 11), T0 + 7 * 60 * M) == "suppressed"                  # same issues, other order
-assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12, 13), T0 + 8 * 60 * M) == "told" and "1 issue(s)" in f.told[-1] and "#13" in f.told[-1] and "#11" not in f.told[-1], f.told[-1]      # only the new issue
-assert go7(f, "WAITS-NO-CARD", "board", NC(13), T0 + 9 * 60 * M) == "suppressed"
-assert go7(f, "WAITS-NO-CARD", "board", NC(11), T0 + 25 * 60 * M) == "told" and len(f.told) == 3             # after 24 h each issue may alarm again
+assert go7(f, "WAITS-NO-CARD", "board", NC(11, 12), T0 + 5 * 60 * M) == "told"                       # #5056: never held back while the issues still wait (was: once per issue per 24 h)
 # a send that is deferred (refresh began during the send) does not mark the issues: the next tick alarms them again
 P8 = Path(tempfile.mkdtemp()) / "alerts.json"; RUNS8 = Path(tempfile.mkdtemp())
 def go8(f, now): return A.raise_alarm("WAITS-NO-CARD", "board", NC(21), False, now=now, path=P8, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0, refresh_runs=RUNS8)
@@ -364,5 +360,4 @@ class Racing(Fake):
 f = Racing(); assert go8(f, T0 + 10) == "deferred", "deferred"
 A.clear_refreshing("orchestrator", RUNS8)
 f2 = Fake(); assert go8(f2, T0 + 20) == "told" and "#21" in f2.told[-1], f2.told      # the next tick alarms the same issue
-assert go8(f2, T0 + 30) == "suppressed"
-print("OK #4805 board-only owner waits, WAITS-NO-CARD per issue")
+print("OK #4805 board-only owner waits; #5056 WAITS-NO-CARD never held")

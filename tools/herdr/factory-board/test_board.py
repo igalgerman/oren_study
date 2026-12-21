@@ -1318,7 +1318,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(len(got), 1); self.assertIn("WAITS-NO-CARD", got[0])
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
-        self.assertIn('alarm("WAITS-NO-CARD", "board", text); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
+        self.assertIn('alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text)); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
