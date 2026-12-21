@@ -23,7 +23,7 @@ owner said 'not now' to: those get ONE line (never an action, never an alarm); `
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
-import hashlib, json, re, time
+import json, re, time
 from pathlib import Path
 import tree_check as TC
 
@@ -155,9 +155,8 @@ def candidates(facts, rules, now):
             ents = [e for e in ents if not tree_skip(e)]      # guarded, running or owner-order issues are only counted by the tree: never an action, never in the alarm
             if not ents: continue
             nums = [e["n"] for e in ents]
-            key = f"tree:{fault}:" + hashlib.sha1(",".join(map(str, sorted(nums))).encode()).hexdigest()[:8]      # review of 5089: tries go with the issues; after a repair the rest is a new item with its own tries, a set nothing changes ends in ONE alarm
             out.append(_item("tree", fault, f"{len(ents)} open issue(s) where the tree says: {TC.TEXT[fault]}: " + ", ".join(f"#{n}" for n in nums[:8]) + (f" (+{len(nums) - 8} more)" if len(nums) > 8 else ""), None, (), None,
-                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault], key=key))
+                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault]))      # one item per fault class (a stable key: ONE alarm); the repair keeps its tries per issue (stuck_wire.tree_fix)
     if "question" in ok:
         for r in f.get("roles") or []:
             kind, text = ask_of(r.get("tail"))
@@ -229,7 +228,8 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
-            spent += 1; e["tries"] += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
+            spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
+            if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)

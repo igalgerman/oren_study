@@ -164,6 +164,12 @@ check("flag on: the run record counts script, proposer and applied", rec.get("gf
 check("flag on: one comment per issue, one log line each, kind rewrite, 'guessed files'", len([e for e in HL.read(0, Path(r) / HL.NAME) if str(e.get("why")).startswith("rewrite: guessed files")]) == 5, HL.read(0, Path(r) / HL.NAME))
 res = GA.undo(run=rec["run"], gh=gh, runs=r)
 check("undo (whole run): every issue has its exact old text", all(gh.issues[n]["body"] == orig[n] for n in orig) and all(ok for _, ok, _ in res), res)
+# review of 5093: a quiet night (no task in scope) still asks the proposer for the file lists the script could not fill
+asked.clear(); gh, rec, r = run_with("on", propose=lambda t: (asked.append(t), (True, "", 10))[1], review=K.confirm_all)
+real_scope = G.scope_for; G.scope_for = lambda *a, **k: []
+try: asked.clear(); rec = G.run("nightly", NOW + 7200, r)
+finally: G.scope_for = real_scope
+check("a quiet night still asks the file lists", rec.get("line") != "nothing in scope" and any("FILE LISTS WANTED" in t for t in asked), (rec.get("line"), len(asked)))
 # the second key says no
 gh, rec, r = run_with("on", propose=lambda t: (True, "", 10), review=K.reject_all)
 check("the second Opus check rejects: nothing changes", not gh.writes(), rec)

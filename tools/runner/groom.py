@@ -734,16 +734,17 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 import guess_files as GF
                 gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
             except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
-        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
+        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"      # review of 5093: a quiet night still asks the file lists; return end(rec, runs, st, True, base, ctx=ctx)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
-        proven = {p["issue"] for p in props}
+        gids = {id(p) for p in gprops}
+        proven = {p["issue"] for p in props if id(p) not in gids}      # review of 5093: a guessed file line never skips the normal judging of its task
         rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
-        if rest and check: rec["line"] = f"check: {len(rest)} task(s) would go to the proposer (no model session started)"
-        elif rest:
+        if (rest or gask) and check: rec["line"] = f"check: {len(rest)} task(s) and {len(gask)} file list(s) would go to the proposer (no model session started)"
+        elif rest or gask:      # review of 5093: the file lists are asked even when no other task is in scope
             pk = packet(ctx, rest, stage, st)
             if bst is not None:
                 import board_rules as BR
