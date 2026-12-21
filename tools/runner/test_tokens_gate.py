@@ -58,6 +58,28 @@ rc, out = run({"transcript_path": transcript("git push", "gh issue comment 5 --b
 check("passes with no result posted yet", rc == 0 and out is None)
 rc, out = run({"transcript_path": transcript(POST), "stop_hook_active": True})
 check("passes with stop_hook_active (never loops)", rc == 0 and out is None)
+# #5054: a comment posted from a file made with the Write tool (--body-file / -F / body=@file) counts as posted text
+def write(path, content): return {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": path, "content": content}}]}}
+def mixed(*entries):
+    return transcript(raw="\n".join(json.dumps(e if isinstance(e, dict) else bash(e)) for e in entries) + "\n")
+for flag in ("--body-file /tmp/s/r.md", "-F /tmp/s/r.md", "--body-file=/tmp/s/r.md"):
+    rc, out = run({"transcript_path": mixed(write("/tmp/s/r.md", "RESULT: DONE https://x/pull/1\n"), f"gh issue comment 5 --repo o/r {flag}")})
+    check(f"blocks a result posted with {flag.split()[0].split('=')[0]} from a Written file", out is not None and out.get("decision") == "block")
+rc, out = run({"transcript_path": mixed(write("/tmp/s/v.md", "VERDICT: PASS\n"), "gh api repos/o/r/issues/5/comments -F body=@/tmp/s/v.md")})
+check("blocks a gh api body=@file verdict", out is not None and out.get("decision") == "block")
+rc, out = run({"transcript_path": mixed(write("/home/u/repo/r.md", "RESULT: DONE x\n"), "gh pr comment 7 --body-file r.md")})
+check("blocks: relative --body-file matches the Written absolute path", out is not None and out.get("decision") == "block")
+rc, out = run({"transcript_path": mixed(write("/tmp/s/r.md", "RESULT: DONE x\nTOKENS: input=1 output=2 cache_read=3\n"), "gh issue comment 5 --body-file /tmp/s/r.md")})
+check("passes: the Written body file has the TOKENS line", rc == 0 and out is None)
+rc, out = run({"transcript_path": mixed(write("/tmp/s/s.md", "STATUS: working\n"), "gh issue comment 5 --body-file /tmp/s/s.md")})
+check("passes: a body file with no result", rc == 0 and out is None)
+rc, out = run({"transcript_path": mixed(write("/tmp/s/r.md", "RESULT: DONE x\n"))})
+check("passes: a result only written, never posted", rc == 0 and out is None)
+# #5054: a read of the comments (gh api with no body / POST) is not a post
+rc, out = run({"transcript_path": transcript("gh api repos/o/r/issues/5/comments --jq '.[].body | test(\"VERDICT:\")'")})
+check("passes: a gh api comments READ that mentions VERDICT:", rc == 0 and out is None)
+rc, out = run({"transcript_path": transcript("gh api -X POST repos/o/r/issues/5/comments --input body.json # RESULT: DONE")})
+check("blocks: gh api -X POST comments", out is not None and out.get("decision") == "block")
 for name, ev in (("missing transcript", {"transcript_path": "/nonexistent/x.jsonl"}), ("no transcript path", {}), ("bad stdin", "not json{"),
                  ("bad transcript lines", {"transcript_path": transcript(raw="{oops\n[1,2]\n\"s\"\n" + json.dumps({"type": "assistant", "message": {"content": "text"}}) + "\n")})):
     rc, out = run(ev)
