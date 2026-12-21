@@ -94,7 +94,7 @@ def acts(W, now):
     R = W.R; hc = os.environ.get("HC", "hc")
     def say(f, text):
         import owner_task as OT
-        rc = R.run(OT.follow_up_cmd(hc, f["issue"], text), timeout=30)[0]; return rc == 0, f"hc send to the tab rc={rc}"
+        rc = R.hc(*OT.follow_up_cmd("hc", f["issue"], text)[1:], timeout=30)[0]; return rc == 0, f"hc send to the tab rc={rc}"      # the terminal seam, like every other send
     def cont(f):
         import owner_task as OT
         return say(f, OT.CONTINUE)

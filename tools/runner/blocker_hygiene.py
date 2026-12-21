@@ -15,7 +15,7 @@ ROLLING = ("Polish backlog (", "Follow-up (")
 HOLDS = ("later", "manual", "blocked", "ready-for-human", "needs-info")
 RUNS_NOW = ("in-progress", "owner-worker")      # work that goes on, or an owner task with its own checks (owner_task.py)
 REASON = re.compile(r"^[\s>*-]*(?:Hold:|Parked\b|Blocked by\b|Due:|Waits for\b|OWNER-ACTION:)\s*\S*", re.I | re.M)
-LINE = re.compile(r"^[ \t>*-]*blocked by\b", re.I)
+LINE = re.compile(r"^[ \t>*-]*blocked by", re.I)      # exactly runner.blockers: line.lstrip(" \t-*>").lower().startswith("blocked by")
 
 def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 def rolling(i): return "followup" in names(i) or str(i.get("title") or "").startswith(ROLLING)
@@ -24,16 +24,22 @@ def in_line(body): return [int(x) for ln in (body or "").splitlines() if LINE.ma
 def has_reason(i): return bool(REASON.search(str(i.get("body") or "")) or any(re.search(r"^\s*(?:Hold:|Parked\b)", str((c or {}).get("body") or ""), re.I | re.M) for c in i.get("comments") or []))
 
 def strip_closed(body, closed):
-    """The body without the `closed` numbers in its 'Blocked by' lines; a line that names nothing any more goes. Text after the numbers stays. -> (new body, removed numbers)."""
+    """The body without the `closed` numbers in its 'Blocked by' lines (other lines are never touched). A line that names nothing else goes; text after the numbers stays, in front of it
+    a note with the removed numbers written WITHOUT the hash, so the line no longer reads as a blocker line. A number not in `closed` is never removed. -> (new body, removed numbers)."""
     out, gone = [], []
     for ln in (body or "").split("\n"):
+        cr = "\r" if ln.endswith("\r") else ""; ln = ln.rstrip("\r")
         nums = [int(x) for x in re.findall(r"#(\d+)", ln)] if LINE.match(ln) else []
-        hit = [n for n in nums if n in closed]
-        if not hit: out.append(ln); continue
+        hit = [n for n in dict.fromkeys(nums) if n in closed]
+        if not hit: out.append(ln + cr); continue
         gone += [n for n in hit if n not in gone]
-        if set(nums) <= set(closed) and not re.sub(r"(?i)blocked by|#\d+|[\s,.:;*>-]|\band\b", "", ln): continue
-        for n in hit: ln = re.sub(rf"#{n}\b(?:\s*,\s*|\s+and\s+)?", "", ln, count=1) if len(nums) > 1 else re.sub(rf"(?i)blocked by:?\s*#{n}\b", f"(was blocked by {n}, closed)", ln, count=1)
-        out.append(re.sub(r",\s*$", "", ln.rstrip()))
+        for n in hit: ln = re.sub(rf"#{n}\b(?:\s*,\s*|\s+and\s+)?", "", ln)
+        if set(nums) <= set(hit):      # nothing open is left on the line
+            rest = re.sub(r"(?i)^[ \t>*-]*blocked by\b", "", ln).strip(" \t,.;:*-")
+            rest = re.sub(r"(?i)^and\b|\band$", "", rest).strip(" \t,.;:*-")
+            if rest: out.append(f"(was blocked by {', '.join(map(str, hit))}, closed) {rest}" + cr)
+            continue
+        out.append(re.sub(r"(?i)(?:\s*,|\s+and)\s*$", "", re.sub(r"(?i)\s+and(?=\s+[(\[\u2014\u2013-])", "", re.sub(r"[ \t]{2,}", " ", ln)).rstrip()) + cr)
     return "\n".join(out), gone
 
 def review(open_issues, held=None, closed=()):
