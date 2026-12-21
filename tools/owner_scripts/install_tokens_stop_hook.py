@@ -21,7 +21,7 @@ ENTRY = {"hooks": [{"type": "command", "command": 'for P in python3 python "$HOM
 TITLE = "Tokens Stop hook for cloud sessions (#5044)"
 BODY = ("Owner script `tools/owner_scripts/install_tokens_stop_hook.py`: adds .claude/hooks/tokens_gate.py and its Stop entry in .claude/settings.json. "
         "A cloud session that posts RESULT:/VERDICT:/TEST: without a TOKENS line is asked once to run run_tokens.py and post again (#2051). "
-        "Test: tools/runner/test_tokens_gate.py. Undo: close this PR, or revert it after the merge.\n\nRefs igalgerman/oren_study#5044")
+        "Test: tools/runner/test_tokens_gate.py. Undo: close this PR, or revert it after the merge.\n\nRefs #5044")
 
 HOOK = r'''#!/usr/bin/env python3
 """#5044 (#2051) Stop hook, installed by tools/owner_scripts/install_tokens_stop_hook.py (edit the copy there, the test is tools/runner/test_tokens_gate.py).
