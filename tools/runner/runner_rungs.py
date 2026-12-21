@@ -1,12 +1,12 @@
 """Runner rungs (#4912 split, move 1 #5050): models, effort, fix rungs, red escalation, review plan. Moved unchanged from runner.py;
 runner.py re-exports every name here (`from runner_rungs import *`). Names the tests patch on runner (and runner's own config) are read
 through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
-import re, sys
+import json, re, sys
 import causes, fast_path, owner_order, tester
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick']
+__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'hand_fix_pick']
 
 def lane_a_cli(tools):
     """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
@@ -95,6 +95,16 @@ def floors(role, model, effort=None, labels=()):
 def resolver_pick(k):
     """#714: (model, effort) of resolve round k: sonnet medium; opus medium from the 2nd failure of the same conflict. #5108: one place for the run, the watchdog and the hand start."""
     return _R().floors("resolver", "opus" if k >= 2 else "sonnet")
+
+def hand_fix_pick(n):
+    """#5108: (model, effort) of a fix round started by hand: the issue's labels (what the inbox chose), through the floors. Unreadable labels = the config default."""
+    labels = []
+    try:
+        rc, out = _R().gh("issue", "view", str(n), "--json", "labels")
+        if rc == 0: labels = [l["name"] for l in json.loads(out).get("labels", [])]
+        else: _R().log_line(f"{_R().now()} #{n}: labels unreadable: the fix round starts on the default model")
+    except Exception as e: _R().log_line(f"{_R().now()} #{n}: labels unreadable ({e!r}): the fix round starts on the default model")
+    return _R().floors("worker", _R().model_of(labels), _R().effort_of(labels))
 
 # #716: each failed review/test moves the next fix run one rung up; max/fable stay owner-only. #4806: Sonnet high is no rung: Sonnet medium climbs straight to Opus medium.
 LADDER = [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]

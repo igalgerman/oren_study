@@ -5090,9 +5090,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    rv_ = hand_review_plan(pr, hv, pr_view) if kind == "review" else {}      # #3647: a hand review starts with the model + effort it will be logged with
-    dm, de = floors("reviewer", None) if kind == "review" else hand_fix_pick(n)      # #5108: a start always names its model
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_.get("model") or dm, effort=rv_.get("effort") or de)
+    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else hand_fix_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"])
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -5102,16 +5101,6 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     if lk: lk[2]()
     if rv_.get("head"): hand_review_note(pr, rv_["head"], n, rv_, "hand")
     return f"started {s.get('url') or '(no url)'}"
-
-def hand_fix_pick(n):
-    """#5108: (model, effort) of a fix round started by hand: the issue's labels (what the inbox chose), through the floors. Unreadable labels = the config default."""
-    labels = []
-    try:
-        rc, out = gh("issue", "view", str(n), "--json", "labels")
-        if rc == 0: labels = [l["name"] for l in json.loads(out).get("labels", [])]
-        else: log_line(f"{now()} #{n}: labels unreadable: the fix round starts on the default model")
-    except Exception as e: log_line(f"{now()} #{n}: labels unreadable ({e!r}): the fix round starts on the default model")
-    return floors("worker", model_of(labels), effort_of(labels))
 
 def hand_review_plan(pr, view=None, pr_view=None):
     """#3647: {model, effort, head} of a review started by hand for PR `pr`: the reviewer floors (floors) for the PR's labels, and its current head. {} when the head cannot be read (the start then runs as before, nothing is logged). Never raises."""
@@ -5792,8 +5781,7 @@ def cap_adapters():
     """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
     def planner(diag, task, prompt):
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
-        pm, pe = floors("planner", "opus")                                         # #5108: docs/agents/models.md: a plan = Opus medium
-        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}", model=pm, effort=pe).get("ok"))   # counted on the diagnosis issue
+        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}", model=floors("planner", "opus")[0], effort=floors("planner", "opus")[1]).get("ok"))   # counted on the diagnosis issue; #5108: a plan = Opus medium (docs/agents/models.md)
     def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
         rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
@@ -7195,9 +7183,8 @@ def resolve_pr(n, k):
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
-    rm, re_ = resolver_pick(k)
-    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote", model=rm, effort=re_)
-    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}", model=rm, effort=re_)
+    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])
+    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])      # #5108
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
 # ---------- main ----------
