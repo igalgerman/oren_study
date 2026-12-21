@@ -52,6 +52,7 @@ def run_tick(prs, calls, fresh=True):
     W._pr_snap_reset()
     if fresh: pr_list._heavy.clear(); pr_list._small["until"] = 0.0
     W._orch.update(nudged=0.0, first=0.0, escalated=0.0); nudges.clear()
+    W.NUDGED_HEADS.unlink(missing_ok=True)      # each run is a first nudge (#2885: a head is nudged once)
     try:
         with pr_list.reusing(W.PR_HEAVY_REUSE_S): W.orch_idle_tick(now=NOW, ts=[])      # what step() sets for a tail step
     finally: W.R.gh = sv
