@@ -100,7 +100,7 @@ for bad in ({**cx, "permissions": {}}, {**cx, "permissions": {"local": "on-reque
     check(all(e["provider"] == "claude" for e in got) and len(said) == 1 and "codex/" in said[0] and P.word(X, {}, USE, "codex", NOW) == "blocked", f"refused, one alarm: {said}")
 # the hard stops, for every provider: Codex by the rules file of its user (codex_launch.install_rules, before every run), Claude by the guard hook
 rules = T.RULES
-for w in ('"rm", ["-rf"', '["git", "push"]', '"gh", "curl", "wget"', '"cmdkey"'): check(w in rules, f"denied for Codex: {w}")
+for w in ('"rm"', '"git"', '"push"', '"gh"', '"curl"', '"wget"', '"cmdkey"'): check(w in rules, f"denied for Codex: {w}")      # each form: test_codex_rules.py (#5087)
 check(rules.count('decision="forbidden"') == len(T.HARD_STOPS), "every rule forbids")
 import guard
 check(guard.check("git push --force origin lane/1") and guard.check("git push origin main"), "a forced push is denied for Claude")
