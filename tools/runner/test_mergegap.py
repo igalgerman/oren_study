@@ -359,3 +359,41 @@ MG.tick(lambda *a: (0, json.dumps([p_dec])) if a[:2] == ("pr", "list") else (0, 
 assert json.loads(pth.read_text())["7"]["declined"] == HA
 assert [r["reason"] for r in json.loads((pth.parent / MG.SNAP).read_text())["rows"] if r["pr"] == 7] == ["held by owner: not now"]
 print("ok #3451 mergegap: 'not now' for this head is no alarm and no card")
+# ---- #3897: over the per-pass cap, EVERY Tier R head waiting for the owner gets its #2855 'owner' mark this pass (not only the ones looked at live) ----
+_cap = MG.TIER_R_PER_TICK; MG.TIER_R_PER_TICK = 1
+_prs = [dict(pr(n, labels=["owner-merge"], head=f"{n:040d}"), body=f"Fixes #{n}") for n in (21, 22, 23)]
+_pth = Path(tempfile.mkdtemp(prefix="mg3897-")) / "mergegap.json"; _cards = []
+try:
+    MG.tick(lambda *a, **k: (0, json.dumps(_prs)) if a[:2] == ("pr", "list") else (0, "[]"), lambda p_, **k: (1, ""), lambda *a, **k: None, _pth, now=NOW,
+            card=lambda r: _cards.append(r["pr"]), gate=lambda r: "closed")
+finally: MG.TIER_R_PER_TICK = _cap
+_st = json.loads(_pth.read_text())
+assert len(_cards) == 1, ("the live work stays capped", _cards)
+assert all(_st.get(str(n), {}).get("owner") == f"{n:040d}" for n in (21, 22, 23)), ("every head over the cap is marked at once", _st)
+print("ok #3897 mergegap: every Tier R head gets the owner mark in the same pass")
+R = MG.R
+# ---- #4983: an approver-approved Tier R head is tried EVERY pass on top of the per-pass limit; an unreadable approver check is no refusal (no alarm) ----
+_rows = [{"pr": n, "n": n, "sha": f"{n:040d}", "held": "tier-r", "untested": False, "since": NOW, "body": f"Fixes #{n}", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False} for n in (21, 22, 23, 24, 25)]
+_st, _al, _seen = {}, [], []
+_line = {"v": "REFUSED: PR #21: " + R.APPROVER_UNREADABLE % 21}
+def _merge(k): _seen.append(int(k)); return 1, _line["v"]
+def _pass(now):
+    MG.tier_r_step(_rows, _st, _merge, lambda *a: _al.append(a), now, card=lambda r: "", gate=lambda r: "closed", first=lambda r: "merge-system", stuck=lambda r: "running",
+                   approved=lambda r: r["pr"] == 21, rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", declined=lambda r: False, limit=2)
+for i in range(4): _pass(NOW + i * 300)
+assert _seen == [21, 21, 21, 21], ("the approved head is merged on every pass", _seen)
+assert not _al, ("an unreadable approver check is no refusal: no alarm", _al)
+assert _st["21"]["appr"] == "0" * 38 + "21"
+assert {k for k, v in _st.items() if v.get("chk")} == {"21", "22", "23", "24", "25"}, ("the others still rotate within the limit", _st)
+_line["v"] = "REFUSED: PR #21: PR has label owner-merge"; _pass(NOW + 1500); _pass(NOW + 1800)
+assert len(_al) == 1 and "refused" in _al[0][2], ("a real refusal still alarms once per head", _al)
+_rows[0]["sha"] = "f" * 40; _seen.clear(); _pass(NOW + 2100); _pass(NOW + 2400)
+assert _seen == [21], ("a moved head is no longer pinned: visited by rotation once its turn comes", _seen)
+# the tick: a non-Tier-R merge refused only because the approver check could not read GitHub is not named as a blocker
+_al2 = []
+_pth = Path(tempfile.mkdtemp(prefix="mg4983-")) / "mergegap.json"
+MG.tick(lambda *a, **k: (0, json.dumps([pr(31, ago=45)])) if a[:2] == ("pr", "list") else (0, "[]"), lambda k, **kw: (1, "REFUSED: PR #31: " + R.APPROVER_UNREADABLE % 31), lambda *a, **k: _al2.append(a), _pth, now=NOW,
+        card=lambda r: "", gate=lambda r: "closed")
+assert not _al2, _al2
+assert MG.retry_later("REFUSED: PR #3: cannot read the owner gate of PR #3 (merge-OK)") and not MG.retry_later("REFUSED: PR #3: PR has label owner-merge")
+print("ok #4983 mergegap: approved head every pass, unreadable approver check is no refusal")

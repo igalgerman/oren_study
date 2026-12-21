@@ -223,6 +223,13 @@ PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([q1], "open",
 stand(S([5])); both([q1], "closed", "#6 not named: refused", issues=(5, 6))
 PR["body"] = "Fixes #5"; real([q1], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
+# #4901: sibling PR 9 (Part of #5) approved; a merge-OK card of PR 8 gates #5: PR 9 is not refused with the CLOSED gate, PR 8's own card still refuses PR 8
+_h9 = "c" * 40; _h8 = "d" * 40
+_sib = {"body": OQ.body("7" * 12, "remote-5", "merge-ok card", gates=[5]) + f"\nmerge-ok PR #8 head {_h8}", "reactionGroups": []}
+_cm = M.carry_map; M.carry_map = lambda: {}
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 9, _h9) is None, "#4901: sibling card is no gate for an approved PR"
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 8, _h8) == (5, "closed"), "#4901: own card still refuses"
+M.carry_map = _cm
 R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
 
@@ -558,6 +565,23 @@ try:
 finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")
+
+# ---- #4963: the 20 Dec loop (35 posts for one head): the card is retired as rerouted, the approver still works on the head, the next sweep must NOT post again ----
+H4963 = "9" * 40
+k4963, q4963 = qcomment(13, H4963)
+posted4963 = []
+def fp4963(window, text, gates=(), **kw): posted4963.append(text); return "card-4963"
+OK4963 = lambda: ("OPEN", H4963)
+for _ in range(5):      # five sweeps with the first card retired and the approver working (or carrying its approval): none is posted
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: True) == "" and not posted4963
+assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: False) == "card-4963" and len(posted4963) == 1, "the approver went silent / was refused: the one new card (#4004) stays"
+_aw = M.approver_working
+try:        # production default (post=None): the live read is approver_working; an unreadable read is False (decide nothing)
+    seen4963 = []
+    M.approver_working = lambda pr, head, issues=None, repo=None: seen4963.append((pr, head)) or True
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False) == "" and seen4963 == [(13, H4963)]
+finally: M.approver_working = _aw
+print("ok #4963 a head whose cards were retired as rerouted is not re-posted while the approver works on it")
 
 # ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
 kq, qq = qcomment(12, "3" * 40)

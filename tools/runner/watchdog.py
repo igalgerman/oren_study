@@ -728,9 +728,19 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
-    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k, never a restart
+    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k; #4964: then the restart fresh from the progress file
+    import owner_task as OT
+    def ot_restart(name, addr, issue):
+        row = R.hc_json("get", addr, "--json") or {}
+        row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
+        return OT.restart_tab(os.environ.get("HC", "hc"), issue, row, lambda c: R.run(c, timeout=60)[0])
+    def ot_saved(issue):
+        try: return os.path.getmtime(OT.progress_path(issue))
+        except OSError: return None
+    status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
     handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
-        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify)))
+        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify),
+        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name)))
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
@@ -809,8 +819,20 @@ def console_now_tick():
     (BO.failed if console_now.tick() else BO.ok)("console_now", alert=tell)
 
 def console_views_tick():
-    """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step."""
-    console_now_tick(); journal_view_tick()
+    """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step.
+    #4980: first the cards answered on this PC leave the console at once (console_mirror.close_answered: one POST per answered card, no read)."""
+    console_close_tick(); console_now_tick(); journal_view_tick()
+
+def console_close_tick():
+    """#4980: push on answer (see console_mirror.close_answered); a failure is logged there and close_gone closes it on the next mirror pass."""
+    try:
+        import console_mirror; console_mirror.close_answered()
+    except Exception as e: log(f"console close_answered: {type(e).__name__}: {e}")
+
+def console_views_kick():
+    """#4980: the fast pass (every 20 s) starts console_views_tick when it is not running (the main loop's bg_step uses the same guard: never two at once), so the
+    console's now/tasks json follows board.json within a minute (console_now: MIN_GAP_S) and a tap on the console is pulled within ~20 s, not once per main loop (2-4 min)."""
+    fast_bg("console_views_tick", console_views_tick)
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
@@ -1472,7 +1494,7 @@ def _between_steps():
 def _on_main_loop():
     """#3949: True when the calling thread is the main loop (tail groups and bg steps run on tick-bg-*, the fast pass on FAST_THREAD)."""
     n = threading.current_thread().name
-    return n != FAST_THREAD and not n.startswith(("tick-bg-", "tick-step-"))
+    return not n.startswith((FAST_THREAD, "tick-bg-", "tick-step-"))   # #4980: FAST_THREAD prefix = the fast pass and the steps it starts (fast_bg)
 
 _times_at = {}
 def _record_time(name, secs):
@@ -1484,7 +1506,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
-    fast = threading.current_thread().name == FAST_THREAD   # #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
+    fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
     beat = (lambda *_: None) if fast else _beat_write
     now = now or time.time()
     old, started = _abandoned.get(name) or (None, None)
@@ -1584,6 +1606,13 @@ def _bg_alive(name):
 def bg_step(name, fn, *a, **k):
     """#2803: start step(name, fn) in its own thread and return at once; a run still going is not started again."""
     return bg_run(name, step, name, fn, *a, **k)
+
+def fast_bg(name, fn):
+    """#4980: like bg_step, from the fast pass: the thread is named after the fast thread, so its step never moves the loop's beat (#3747: a stuck main loop must still show)."""
+    if _bg_alive(name): return None
+    t = threading.Thread(target=step, args=(name, fn), name=f"{FAST_THREAD}-bg-{name}", daemon=True)
+    _bg[name] = t; t.start()
+    return None
 
 def bg_run(name, fn, *a, **k):
     """#2803: start fn in a plain daemon thread (no step() wrapper: no step limit, no hung exit) guarded by _bg."""
@@ -2211,6 +2240,8 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
+        if review_log.pass_on_head(pr, sha, R.RUNS):                          # #3902: this head's latest logged review verdict is a PASS (#3494): no second review
+            log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
         if not __import__("review_claim").claim(R.RUNS, pr, sha, "gap"):          # #3494: another start (the issue's own review run) holds this head: one review per head
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
@@ -2787,7 +2818,12 @@ def stall_alarm_tick():
     if not c: return
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
     except Exception: cards = []
-    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS))
+    held = []                                  # #3991: the owner answered 'no' / 'not now' for this head (local record, no gh call): nothing to unblock
+    for p in c.get("prs") or []:
+        try:
+            if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.append(p["number"])
+        except Exception: pass
+    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=held)
 
 _wfill = {"last": 0.0}
 def week_fill_tick():
@@ -3181,6 +3217,14 @@ def owner_auto_digest_tick():
     import owner_auto, dot_digest
     owner_auto.digest_tick(lambda t: bool(dot_digest.slack_post(R.run, t)))
 
+_imod_lock = globals().get("_imod_lock") or threading.Lock()   # #4980: the slow write and the fast needs-you refresh never overwrite each other's fields
+
+def needs_you_tick():
+    """#4980: every fast pass, the needs-you part of inspector_mod.json (the console's listed cards + the open to-do steps) is rewritten from local files, so an answered
+    or merged card leaves the needs-you tile and the console within a minute. The slow tail pass (inspector_mod_tick, 12-14 min) still writes the rest."""
+    import modcache
+    with _imod_lock: modcache.refresh(R.RUNS / "inspector_mod.json", time.time(), _console_listed(), modcache.todos_of(_open_todos()))
+
 def inspector_mod_tick():
     """#948: every 2 min write .runs/inspector_mod.json (open owner questions, PRs waiting for the owner's OK) from the gh cache for the
     inspector's status line; the mod itself never calls gh (#911)."""
@@ -3193,7 +3237,8 @@ def inspector_mod_tick():
     except Exception: qs = None
     prs = c.get("prs") or []
     nums = {n for n in (modcache._issue(p) for p in prs) if n}
-    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)), qs=modcache.qs_of(qs), todos=modcache.todos_of(_open_todos()), console_qs=_console_listed())   # #1233: the board's questions; #3726: + the open to-do steps (one needs-you list)
+    waiting = modcache.waiting_for_owner(prs, review_passed(nums))
+    with _imod_lock: modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), waiting, qs=modcache.qs_of(qs), todos=modcache.todos_of(_open_todos()), console_qs=_console_listed())   # #1233: the board's questions; #3726: + the open to-do steps (one needs-you list)
 
 def _windows_or_none():
     try: return windows()
@@ -3342,7 +3387,7 @@ except Exception: _BUDGET = {"default_s": 20, "steps": {}}
 def budget_of(name): return _BUDGET.get("steps", {}).get(name, _BUDGET["default_s"])
 def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budget_of(n)), key=lambda kv: -kv[1])
 
-FAST_STEPS = (("lane_count_tick", lane_count_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick))   # #3747, #3748
+FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("console_views_kick", console_views_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
     main()

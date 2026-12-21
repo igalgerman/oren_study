@@ -122,7 +122,7 @@ def real_pass_cases():
     cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
     def stk():
         stuck._st.clear(); stuck.STATE.unlink(missing_ok=True)
-        owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
+        owner_q.open_list = lambda: []; W.issues_stuck_tick()
     cases["issues_stuck_tick (40 stuck issues)"] = (stk, 14)
     return cases, gate_reads
 try:

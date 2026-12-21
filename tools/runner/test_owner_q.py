@@ -249,7 +249,10 @@ _MO = __import__("merge_ok"); _carry = _MO.carry_map; _MO.carry_map = lambda: {}
 assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "none", "#3520: older head of the same PR, unanswered: no gate"
 assert OQ.merge_state(64, [], [_mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an unanswered card of the CURRENT head still blocks"
 assert OQ.merge_state(64, [], [_mold], approver_ok=True) == "closed", "#3520: no pr/head given: nothing is ignored"
-assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of ANOTHER PR is never ignored"
+assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "none", "#4901: a merge-OK card of ANOTHER PR is no gate for this approved PR"
+assert OQ.merge_state(64, [], [_mother], approver_ok=False, pr=9, head=_H) == "closed", "#4901: no approver approval: the sibling card still closes the gate"
+assert OQ.merge_state(64, [], [_mother, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#4901: an open non-merge question still closes it"
+assert OQ.merge_state(64, [], [_mother, _mok], approver_ok=True, pr=9, head=_H) == "closed", "#4901: the same PR and head card still closes it"
 assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an owner no on the old card still refuses"
 assert OQ.merge_state(64, [], [_mold, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an open non-merge owner question still refuses"
 _MO.carry_map = lambda: {f"9:{_H}": _OLD}
@@ -1471,3 +1474,36 @@ finally: OQ.ghcache.tick_cap, OQ.ghcache.reset_wait = _tc, _rw2; OQ._PASS.s, OQ.
 assert not [c for c in _calls if c[:2] == ("issue", "list")], ("no GraphQL search while it is limited", _calls)
 OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck = _orig4745
 print("ok owner_q #4745 answers_tick shared reads")
+
+# ---- #4745 fix round 3: a WHOLE answers_tick pass (retire, repost_lost, the archive issues, the new-answer read) shares ONE pass context:
+# nothing changed = the pinned questions issue is the only comment read (archives and gated issues come from the cache), one updated-issues search ----
+_calls, _reads_graphql = [], []
+def _g4745c(*a, **k):
+    _calls.append(a)
+    if a[:2] == ("pr", "list"): return 0, json.dumps([_pr_json(n) for n in range(100, 106)])
+    if a[:2] == ("pr", "view"): return 0, json.dumps(_pr_json(int(a[2])))
+    return 0, "[]"                                           # issue list --search updated: nothing changed
+_orig4745c = (OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, OQ._state())
+R.gh = _g4745c; R.APPROVER_FIRST = lambda pr, labels: False; R.approver_first_stuck = lambda pr, head, issues: ""
+OQ.CACHE_TTL = 60; OQ.CACHE = tmp / 'c4745c.json'
+OQ._read_retry = lambda call, args, tries=None: (_reads_graphql.append(args), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}, "rateLimit": {"cost": 1}}})))[1]
+OQ.open_list = lambda gh_=None: [_mk(n) for n in range(100, 106)]; OQ.mark_answered = lambda *a, **k: True; OQ.all_repos = lambda: [R.REPO]; OQ.find_issue = lambda gh=None: 7
+OQ._save({"issue": 7, "archives": [8, 9], "posted": [], "seen": 0})
+try:
+    for _ in OQ.comments(8, _g4745c), OQ.comments(9, _g4745c): pass
+    OQ.answers_tick(lambda m: None, _g4745c)                # pass 1 fills the cache
+    _c = json.loads(OQ.CACHE.read_text(encoding="utf-8"))
+    for _e in _c.values(): _e["ts"] -= 600                  # pass 2 runs 10 min later (the watchdog loop is longer than every short cache age)
+    OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
+    _calls.clear(); _reads_graphql.clear()
+    OQ.answers_tick(lambda m: None, _g4745c)
+    _ns = [a[a.index("-F") + 1] for a in _reads_graphql]
+    _il = [c for c in _calls if c[:2] == ("issue", "list")]
+    assert _ns == ["n=7"], ("nothing changed: only the pinned questions issue is read live, once (archives 8, 9 come from the cache)", _ns)
+    assert len(_il) == 1, ("one shared updated-issues search per answers_tick pass", _il)
+    assert len(_calls) + len(_reads_graphql) <= 10, ("at most 10 GitHub calls when no owner answer arrived", _calls, _ns)
+    assert OQ._PASS.__dict__.get("upd") in (None, {}), "the pass memo is cleared after the tick (no stale updated-issues list outside a pass)"
+finally:
+    OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, _st = _orig4745c
+    OQ._save(_st)
+print("ok owner_q #4745 whole answers_tick pass shares one context")
