@@ -764,6 +764,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import stats; text += "\n" + starts_line(stats.read_events(R.RUNS / "stats.jsonl"), now)      # #3766: game vs factory starts, the weekly check of the 40% cap
     except Exception as e: text += f"\nSTARTS: unavailable ({e!r})"
     try:
+        import providers; gr = providers.weekly(runs=R.RUNS, now=now); text += "\n" + gr if gr else ""      # #5061: once a week, the proposed model grades
+    except Exception as e: text += f"\nMODEL GRADES: unavailable ({e!r})"
+    try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
     try:
