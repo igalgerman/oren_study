@@ -97,6 +97,7 @@ def apply(p, ctx, run, now, runs, gh=None):
             if not _close(gh, n, f"{head}: folded into #{t} (every point kept there). {undo_hint}"): return {"ok": False, "why": "close failed"}
             snap.update(_release(gh, n, ctx))
         elif a == "REWRITE" and p.get("first"): return _apply_first(p, cur, ctx, run, now, runs, gh, snap, head)
+        elif a == "REWRITE" and p.get("kind") == "guess-files": return _apply_guess(p, cur, ctx, run, now, runs, gh, snap, head)      # #5068 (g4): one guessed Files line
         elif a == "REWRITE" and p.get("kind") == "blocked-move": return _apply_move(p, cur, ctx, run, now, runs, gh, snap, head)      # #5068 (g): the reverse move
         elif a == "REWRITE":
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
@@ -173,6 +174,18 @@ def _restore(gh, snap, children, n):
 def _log_blocked(p, n, cur, snap, children, run, now, runs, why):
     HL.log_action("split" if p["action"] == "SPLIT" else "rewrite", n, "groomer", f"{p['action'].lower()}: {why}"[:300], undo={"run": run, "action": p["action"], "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()},
                   "children": children, "target": None}, now=now, path=Path(runs) / HL.NAME, owner_task=False, title=cur.get("title") or "")
+
+def _apply_guess(p, cur, ctx, run, now, runs, gh, snap, head):
+    """#5068 (g4): the guessed Files line goes into the LIVE body as the only change (the live text is read first: a Files line that appeared meanwhile, or any other change, stops it). Undo = the snapshot."""
+    import guess_files as GF
+    n = p["issue"]; why = GF.verify_live(p, cur, ctx)
+    if why: return {"ok": False, "why": why}
+    if not _edit_body(gh, n, p["new_text"]): return {"ok": False, "why": "edit failed"}
+    _comment(gh, n, f"{head}: one line was added: `{GF.line_of(p['files'])}`. It is a guess (made from {'the text and the code' if p.get('source') == 'script' else 'the proposer'}, checked by the reviewer), so the split can read the task's files; no other word changed and no Blocked-by line was touched. "
+                    f"Undo: `python3 tools/runner/groom_apply.py undo {n}`.")
+    HL.log_action("rewrite", n, "groomer", f"rewrite: guessed files {', '.join(p['files'])}"[:300], undo={"run": run, "action": "REWRITE", "group": p.get("group"), "rule": None, "snap": {str(k): v for k, v in snap.items()}, "children": [], "target": None},
+                  now=now, path=Path(runs) / HL.NAME, owner_task=False, title=cur.get("title") or "")
+    return {"ok": True, "why": ""}
 
 def _apply_move(p, cur, ctx, run, now, runs, gh, snap, head):
     """#5068 (g) the reverse move: the blocker's lines that name the shared files go into the task, which loses its Blocked-by line. Both issues are read live, the move is computed again on the

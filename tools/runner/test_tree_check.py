@@ -57,7 +57,7 @@ check("every open issue is in exactly ONE class: the counts add up to the open c
 check("class: wrong decisions", all(R["class_of"].get(n) == c for n, c in want_class.items()), {n: (R["class_of"].get(n), c) for n, c in want_class.items() if R["class_of"].get(n) != c})
 
 want_fault = {"no-state": {102}, "blocker-closed": {64}, "cycle": {70, 71, 72, 73, 74, 75}, "dead-root": {80}, "ready-unpickable": {91, 92, 93}, "batch-orphan": {53, 55}, "batch-duplicate": {54},
-              "manual-no-card": {32}}
+              "manual-no-card": {32}, "no-files": {60, 61, 62, 63, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85}}      # every blocked task with a live blocker, and every blocker: this backlog names no file anywhere
 got_fault = {f: {e["n"] for e in v} for f, v in R["faults"].items()}
 check("fault: wrong decisions", got_fault == want_fault, {f: (got_fault.get(f), want_fault.get(f)) for f in set(got_fault) | set(want_fault) if got_fault.get(f) != want_fault.get(f)})
 check("every fault of the table has an example below or is blocker-missing / later-old (tested separately)", set(TC.FAULTS) - set(want_fault) == {"blocker-missing", "later-old"})
@@ -94,7 +94,17 @@ check("split_line prints nothing while split_blocked is not there", TC.split_lin
 # a clean tree = zero findings; an incomplete or unreadable list = unknown, no fault, no action
 CLEAN = [iss(1, ["ready-for-agent", *LM]), iss(2, ["blocked"], body="Blocked by: #1"), iss(3, ["later"], body="Parked until 2099-01-01"), iss(4, [], body="Blocked by: #1\nBlocked by: #2")]
 c = TC.check(CLEAN, now=NOW, cards=set(), raises={})
-check("a clean tree gives zero findings", not c["faults"] and not c["outside"] and sum(c["counts"].values()) == 4, c["faults"])
+check("a clean tree gives zero findings (no-files is only counted: it never puts an issue outside the tree)", set(c["faults"]) <= {"no-files"} and not c["outside"] and sum(c["counts"].values()) == 4, c["faults"])
+# #5068 g4: the class no-files
+F1 = "Files: tools/a.py\n"
+FILES = [iss(1, ["ready-for-agent", *LM], body=F1), iss(2, ["blocked"], body="Blocked by: #1\n" + F1), iss(3, ["ready-for-agent", *LM]), iss(4, [], body="Blocked by: #3\nFiles (groomer-guessed): tools/b.py\n"), iss(5, [], body="Blocked by: #3\n")]
+cf = TC.check(FILES, now=NOW, cards=set(), raises={})
+nf = {e["n"]: e for e in cf["faults"].get("no-files", [])}
+check("no-files: a blocked task with no file and its blocker with none; files named (a person's or the groomer's guess) clear it", set(nf) == {3, 5} and "blocker" in nf[3]["roles"] and "blocked task" in nf[5]["roles"], nf)
+check("no-files: counted only, no ladder item, never outside the tree", "no-files" in TC.COUNT_ONLY and "no-files" not in TC.LADDER and cf["outside"] == [], (cf["outside"], TC.COUNT_ONLY))
+check("no-files: the printed tree gives the numbers, with the guessed ones", re.search(r"Fault no-files \(2, counted only\)", TC.render(cf)) and "Names no file (counted only): 1 blocked task(s), 1 open blocker(s); 1 of the tasks in a block chain hold a groomer-guessed" in TC.render(cf), TC.render(cf))
+check("no-files: the state file carries the counts", TC.state_of(cf, NOW)["files"] == {"blocked": 1, "blockers": 1, "guessed": 1}, TC.state_of(cf, NOW))
+check("no-files: the outside number is the same with and without the class", TC.check(FILES, now=NOW, cards=set(), raises={})["outside"] == [] and len(R["outside"]) == len({n for f, v in got_fault.items() if f != "no-files" for n in v}), R["outside"])
 for name, args in (("incomplete", dict(open_issues=CLEAN, complete=False)), ("unreadable", dict(open_issues=None))):
     u = TC.check(now=NOW, raises={}, **args)
     check(f"{name} input = unknown, no fault, no count", u.get("unknown") is True and "faults" not in u and "counts" not in u, u)

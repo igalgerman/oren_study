@@ -9,7 +9,7 @@ Classes per open, not running task with an open `Blocked by` (unknown files on e
   leave  a blocker that shares no file with the task (intake blocks only on shared files, so somebody wrote that block on purpose), a shared built output, the text names the blocker, others wait on the task, or the task is not ours to touch.
 Never: owner, game, protected (money, privacy, secrets, kid safety), running, in-progress, no-automerge, owner-merge, owner-worker, owner-order, held or parked tasks, a task with an open PR,
 a batch or polish list, a groomer hold. At most 2 splits or moves a run, one action per task. Smart (owner, 21 Dec): a split never adds a PR (route()); the reverse move and the new first task are plan_reverse() and plan_first(). Test: test_5068_split_blocked.py."""
-import re, sys
+import json, re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
