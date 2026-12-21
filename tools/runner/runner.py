@@ -37,6 +37,7 @@ READ_TOOLS = COMMON_TOOLS + ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git sh
 REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
+from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -137,40 +138,6 @@ def _unchained(waiting):
     """#3264: the owner-waiting issues a child may stack on. One that is itself stacked on a still-open issue (its own parent PR is unmerged)
     is left out: a worker stacked on it finds an unmerged chain and blocks at once, so the child waits like for a plain open blocker."""
     return {b: v for b, v in waiting.items() if not any(g != b and blocker_open(g) for g in stacked_on(b))}
-
-def note_stack(issue, waiting=None):
-    """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
-    ({blocker: {pr, sha}}; the worker prompt and the merge guard read it). -> that dict ({} = nothing to stack, no file)."""
-    waiting = owner_waiting() if waiting is None else waiting
-    st = {b: waiting[b] for b in blockers(issue.get("body")) if b in waiting}
-    if st:
-        n = issue["number"]; (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
-        _resume_file(n, "stacked_on").write_text(json.dumps({str(b): v for b, v in st.items()}), encoding="utf-8")
-    return st
-
-def stacked_on(n):
-    try: d = json.loads(_resume_file(n, "stacked_on").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-    return {int(b): v for b, v in d.items()} if isinstance(d, dict) else {}
-
-def stack_note(n):
-    """#3047: the prompt part for a stacked worker ('' for any other issue)."""
-    st = stacked_on(n)
-    if not st: return ""
-    cmds = " ".join(f"`git fetch {REMOTE} pull/{v['pr']}/head:stack-{b}` (#{b})" for b, v in sorted(st.items()))
-    first = sorted(st)[0]
-    return (f"STACKED (#3047): this issue is blocked by {', '.join('#%d' % b for b in sorted(st))}, whose PR only waits for the owner's merge-OK. Build on that code: {cmds}, then create "
-            f"lane/{n} from `stack-{first}` instead of {BRANCH} (merge the other stack branch(es) in when there are several). The PR still targets {BRANCH}; the runner "
-            f"does not merge it before the blocker has merged, and then updates it from {BRANCH}. Do not change the blocker's files beyond what the issue needs.\n")
-
-def stack_refusal(issue_nums, state=None, labels=None):
-    """#3047 merge guard: '' or the reason a PR stacked on an unmerged blocker may not merge yet (state(b) OPEN/CLOSED, labels(b); a 'later' blocker is done)."""
-    state = state or issue_state_live
-    labels = labels or (lambda b: ISSUE_LABELS(b))
-    for n in issue_nums:
-        for b in stacked_on(n):
-            if state(b) == "OPEN" and "later" not in (labels(b) or []): return f"stacked on #{b} (its PR is not merged yet); the merge waits (#3047)"
-    return ""
 
 def fix_due(info):
     """#3492: True when the open PR described by `info` (resume_lookup / pr_resume_info) needs a fix or resolve run now: a failed check on its head or a conflict.
@@ -3448,6 +3415,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
+        if stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
         granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
         if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
@@ -3681,6 +3649,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
+        if stacked_on(n) and stack_waits(n, lookup(n)): continue         # #5066: only the merge is left and its parent PR is unmerged
         if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
         info = lookup(n)
@@ -3703,10 +3672,11 @@ def held_refuse(gate=None, lookup=None):
 
 def pr_waits(n, lookup=None, gate=None):
     """#2001: True when a pass can start nothing for issue n because its PR waits: the head is held for the owner's merge-OK, or an open PR has no step to
-    resume (open_pr_resumes drops it). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
+    resume (open_pr_resumes drops it), or only its merge is left and the PR it is stacked on is unmerged (#5066). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
     if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
+    if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
@@ -7125,6 +7095,12 @@ def process_locked(issue, where="local"):
             stat(n, lane, "waiting", why="owner gate")
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
+            return f"WAITING: {e}"
+        if stack_wait(str(e)):                  # #5066: the parent PR is not merged yet: a wait, no label, no relay; pr_waits holds the issue until the parent merged
+            settle_waiting(n, base0, resumed[0], fixed[0], "stacked")
+            stat(n, lane, "waiting", why="stacked")
+            set_labels(n, remove=["in-progress"])
+            log_to(log, f"[runner] {e}: waiting for the parent PR (#5066), no STUCK")
             return f"WAITING: {e}"
         why_ = block_reason(str(e), log_tail(log))   # #2859: the stats never get an empty reason
         stat(n, lane, "blocked", why=why_[:200])
