@@ -2,9 +2,10 @@
 """#5087 the hard-stop rules of a Codex run (codex_task.RULES): the POSIX, Windows and PowerShell forms are denied, normal work is not.
 Run: python3 tools/runner/test_codex_rules.py                  (a small matcher of the rule format: no Codex needed, this is what CI runs)
      python3 tools/runner/test_codex_rules.py --codex <path>   (the same cases through the real `codex execpolicy check`: offline, free)"""
-import argparse, json, re, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
+os.environ["OREN_TEST"] = "1"
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codex_task as T
