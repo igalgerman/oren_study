@@ -7512,6 +7512,7 @@ def run_pass():
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
+    early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
     pairs = pass_now(issues, gv, _rf := held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
@@ -7549,12 +7550,11 @@ def run_pass():
     ensure_labels()
     for s in stuck:
         block_stuck(s["number"], CFG["stuck_hours"])
-    results = []
-    import lanes
+    results = list(early)
     if lanes.queued(RUNS) and not any(wmap.get(c["number"]) == "remote" for c in chosen):
         spawn_lanes()                                         # #289: cloud picks still queued (the poller had just exited): start it again
     if chosen and USE_HERDR and TERM:
-        results = start_chosen(chosen, wmap)
+        results += start_chosen(chosen, wmap)
     elif chosen:
         with ThreadPoolExecutor(max_workers=len(chosen)) as ex:
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
