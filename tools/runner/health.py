@@ -481,8 +481,17 @@ def _owner_waiting(ca, p):
         import mergegap
         n = mergegap.conflicts.issue_of(p)
         il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
-        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p))
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p)) or _stacked_owner(ca, n)
     except Exception: return False
+
+def _stacked_owner(ca, n):
+    """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    if not n: return False
+    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    open_ = {i.get("number") for i in ca.get("open") or []}
+    return isinstance(st, dict) and any(int(b) in open_ for b in st)
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
