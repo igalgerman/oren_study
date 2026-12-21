@@ -1,13 +1,14 @@
-"""#5068: the watchdog step orch_idle_tick made one gh call per open PR several times over (a refused heavy PR list = one `gh pr view` per PR on every run, one `gh issue view` per issue
-of every PASSed PR, one `gh pr view --json comments` per approver-marked PR): 68-83 calls, 100-120 s, the step was abandoned at its 120 s limit three runs in a row.
-Now the PR list is the loop's snapshot (or the 90 s reuse), the issue labels come from the ONE open-issue list, the approver's comments from the snapshot.
-This test counts the gh calls with a fake gh and fails when the count grows with the number of PRs. It sends nothing (alarm, tell, hc are fakes).
+"""#5068: tail steps of the watchdog made one gh call per open PR several times over: a refused heavy PR list = one `gh pr view` per PR (~5 REST calls each) on EVERY step that reads the list
+(orch_idle, main_only_carry, mergegap, red_stale, automerge_check, name_redo: abandoned at their 120 s limit), plus orch_idle_tick's own `gh issue view` per issue of every PASSed PR and
+`gh pr view --json comments` per approver-marked PR. Now step() reads the list with the heavy-field reuse (all steps but LIVE_PR_STEPS), one reader refills for all, the issue labels
+come from the ONE open-issue list and the approver's comments from the PR list.
+This test counts the gh calls with a fake gh and fails with the list of steps whose calls grow with the number of PRs. It sends nothing (alarm, tell, hc are fakes).
 Run: python3 tools/runner/test_5068_orch_idle_calls.py"""
 import os, tempfile, sys, json, threading
 os.environ["RUNNER_RUNS"] = RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.argv.append("--dry-run")
-import runner as R, watchdog as W, pr_list, review_log as RL
+import runner as R, watchdog as W, pr_list, review_log as RL, mergegap, red_stale, name_redo
 
 NOW = 1_800_000_000.0
 OLD = "2026-11-26T09:00:00Z"
@@ -31,7 +32,7 @@ def make_prs(n):
         RL.record(pr, sha, "opus", "medium", "approver", "", RUNS)                                                                                 # ... that started
     return out
 
-def run_tick(prs, snapshot, calls, fresh=True):
+def run_tick(prs, calls, fresh=True):
     """One orch_idle_tick over `prs` with a fake gh; the heavy PR list is refused as too large (the real failure), `pr view` answers per PR.
     fresh=False keeps the 90 s reuse of unchanged PRs a run before made."""
     by = {p["number"]: p for p in prs}
@@ -50,28 +51,63 @@ def run_tick(prs, snapshot, calls, fresh=True):
     W.R.gh = gh
     W._pr_snap_reset()
     if fresh: pr_list._heavy.clear(); pr_list._small["until"] = 0.0
-    if snapshot:
-        ev = threading.Event(); ev.set(); W._pr_snap_box[""] = {"ev": ev, "prs": prs}
     W._orch.update(nudged=0.0, first=0.0, escalated=0.0); nudges.clear()
-    try: W.orch_idle_tick(now=NOW, ts=[])
+    try:
+        with pr_list.reusing(W.PR_HEAVY_REUSE_S): W.orch_idle_tick(now=NOW, ts=[])      # what step() sets for a tail step
     finally: W.R.gh = sv
 
-def count(n, snapshot, warm=False):
+def count(n, warm=True):
     prs = make_prs(n); calls = []
-    if warm: run_tick(prs, snapshot, [])         # a first run fills the 90 s reuse of unchanged PRs (the loop's own earlier read does the same in production)
-    run_tick(prs, snapshot, calls, fresh=not warm)
+    if warm: run_tick(prs, [])                   # an earlier read (the loop's own, or another step's) filled the reuse of unchanged PRs
+    run_tick(prs, calls, fresh=not warm)
     assert len(nudges) == 1 and all(f"#{1000 + i}" in nudges[0] for i in range(n)), (n, nudges)     # same meaning: every green PASSed PR waits for a review
     return calls
 
-# 1. the loop's snapshot is there: the count is the same for 3 and for 20 PRs, and no per-PR read is made
-a, b = count(3, True), count(20, True)
+# 1. orch_idle_tick after another reader filled the reuse: the count is the same for 3 and for 20 PRs, and no per-PR read is made
+a, b = count(3), count(20)
 assert len(a) == len(b), (len(a), len(b), a, b)
 assert not [c for c in b if c[:2] in (("pr", "view"), ("issue", "view"))], [c for c in b if c[:2] in (("pr", "view"), ("issue", "view"))]
-# 2. no snapshot (the step ran before the loop made one), a first run read the PRs a moment ago: the heavy fields are reused, the count does not grow with the PRs
-a, b = count(3, False, warm=True), count(20, False, warm=True)
-assert len(a) == len(b), (len(a), len(b), a, b)
-assert not [c for c in b if c[:2] in (("pr", "view"), ("issue", "view"))], [c for c in b if c[:2] in (("pr", "view"), ("issue", "view"))]
-print("ok #5068 gh calls per run:", len(a), "(3 PRs) =", len(b), "(20 PRs)")
+print("ok #5068 orch_idle_tick gh calls per run:", len(a), "(3 PRs) =", len(b), "(20 PRs)")
+
+# 2. every tail step that reads the open-PR list: ONE step fills the reuse (that costs per PR), the others after it make no per-PR call, for 3 and for 20 PRs.
+#    The steps run through W.step (the real context). The list of steps whose calls grow with the PRs is the failure text.
+def step_reads(n):
+    prs = make_prs(n); views = []
+    def gh(*a, **k):
+        if a[:2] == ("pr", "list"):
+            fields = a[a.index("--json") + 1].split(",")
+            if "comments" in fields: return 1, "GraphQL: This query exceeds the maximum limit of 500,000 nodes"
+            return 0, json.dumps([{f: p.get(f, []) for f in fields} for p in prs])
+        if a[:2] == ("pr", "view"): views.append((cur[0], int(a[2]))); return 0, json.dumps({f: next(p for p in prs if p["number"] == int(a[2])).get(f, []) for f in a[a.index("--json") + 1].split(",")})
+        return 0, "[]"
+    reads = {"orch_idle_tick": lambda: W._pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files"),
+             "main_only_carry_tick": lambda: W._pl_read("number,isDraft,headRefName,headRefOid,body"),
+             "mergegap_tick": lambda: W._pl_read(mergegap.FIELDS),
+             "red_stale_tick": lambda: pr_list.read(W.R.gh, red_stale.FIELDS),
+             "automerge_check_tick": lambda: pr_list.read(W.R.gh, mergegap.FIELDS),
+             "name_redo_tick": lambda: name_redo.list_prs(W.R.gh)}
+    live = {"review_gap_tick": lambda: W._pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits"),
+            "merge_ok_sweep_tick": lambda: W._pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")}
+    cur = [""]; sv = W.R.gh; W.R.gh = gh; pr_list._heavy.clear(); pr_list._small["until"] = 0.0
+    try:
+        for name, fn in {**reads, **live}.items():
+            cur[0] = name; W.step(name, fn, limit=60)
+    finally: W.R.gh = sv
+    per = {}
+    for who, _ in views: per[who] = per.get(who, 0) + 1
+    return per
+p3, p20 = step_reads(3), step_reads(20)
+first = next(iter(p20))
+grown = sorted(k for k in set(p3) | set(p20) if p3.get(k, 0) != p20.get(k, 0) and k != first and k not in ("review_gap_tick", "merge_ok_sweep_tick"))
+assert not grown, f"steps whose per-PR calls grow with the PRs: {grown} (3 PRs {p3}, 20 PRs {p20})"
+assert p20.get("review_gap_tick") == 20 and p20.get("merge_ok_sweep_tick") == 20, ("the live steps (a head decision) still read every PR", p20)
+print("ok #5068 per-step PR reads: 3 PRs", p3, "20 PRs", p20)
+
+# 2b. step() gives the reuse to every step but the live ones
+seen = {}
+for nm in ("orch_idle_tick", "mergegap_tick", "red_stale_tick", "review_gap_tick", "merge_ok_sweep_tick", "ci_gate_tick"):
+    W.step(nm, lambda nm=nm: seen.__setitem__(nm, getattr(pr_list._ctx, "s", 0)), limit=30)
+assert {k for k, v in seen.items() if v} == {"orch_idle_tick", "mergegap_tick", "red_stale_tick"} and all(seen[k] == 0 for k in W.LIVE_PR_STEPS), seen
 
 # 3. issue labels: a closed issue (not in the open list) is read live, at most the cap per run; the rest is unknown (None), never 'no labels'; an unreadable list never means 'no labels'
 one = []

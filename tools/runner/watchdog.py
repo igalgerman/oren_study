@@ -56,6 +56,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
 PR_SNAP_FIELDS = "number,title,labels,state,isDraft,mergeable,mergeStateStatus,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files"
@@ -64,7 +65,8 @@ _pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a n
 _pr_snap_last = {}     # #4172: repo key -> (epoch, prs) of the newest GOOD read (kept across loops): the stall alarm's tail thread takes it instead of its own heavy read
 SNAP_KEEP_S = 240      # #4172: how old that kept snapshot may be for the stall alarm (it runs every 2 min; branch heads are kept 5 min)
 SNAP_WAIT_S = 30
-PR_HEAVY_REUSE_S = 90   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change)
+PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s)
+LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these decide on a head (a merge-OK card, a review start, the CI merge) and read it live
 NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
 def _pr_snap_reset():
@@ -105,18 +107,12 @@ def _pr_snap_done(key):
     with _pr_snap_lock: e = _pr_snap_box.get(key)
     return e["prs"] if e and e["ev"].is_set() else None
 
-def _pl_read(fields, reuse=False):
+def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
-    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields.
-    #5068: reuse=True (a tail step that needs no live read, orch_idle_tick): outside the main loop take the loop's finished snapshot (_pr_snap_done), else read with the PR_HEAVY_REUSE_S reuse of unchanged
-    PRs. Without it a refused (too large) list cost one `gh pr view` per open PR on every run of the step (22 PRs = 22 calls, ~45 s)."""
+    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields. Outside it (a tail step) the read reuses the heavy fields of unchanged PRs (step() sets pr_list.reusing, #5068)."""
     import pr_list
     if not _in_tick["on"]:
-        snap = _pr_snap_done("") if reuse else None
-        if snap is not None:
-            want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
-            prs = [{k: p[k] for k in want if k in p} for p in snap]
-        else: prs = pr_list.read(_gh_read, fields, reuse_s=PR_HEAVY_REUSE_S if reuse else 0)
+        prs = pr_list.read(_gh_read, fields)
     else:
         snap = _pr_snap("", _gh_read)
         want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
@@ -1539,7 +1535,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         R.ghcache._TICK.cancel = cancel
         R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo
         R.ghcache._TICK.soft = bool(soft)     # #3632: only these steps get the quiet quick-budget skip in runner.run
-        with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap):
+        with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap), (contextlib.nullcontext() if name in LIVE_PR_STEPS else pr_list.reusing(PR_HEAVY_REUSE_S)):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
             try: box["v"] = fn(*a, **k)
             except BaseException as e: box["e"] = e
@@ -2152,7 +2148,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files", reuse=True)   # #5068
+    rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it

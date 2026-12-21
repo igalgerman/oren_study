@@ -2,7 +2,7 @@
 read(gh, fields) asks for the full list first; a refusal is retried ONCE on the small form (list: light fields only; then one `gh pr view` per PR
 for the heavy ones, which go over REST, #2274). Still failing = None (unreadable), NEVER [] (no PRs). After a refusal the small form is used
 directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, automerge_check, conflicts, name_redo, watchdog (red_stale)."""
-import json, re, time
+import contextlib, json, re, threading, time
 
 HEAVY = ("comments", "commits", "files", "statusCheckRollup")      # connections that carry author / check nodes
 SMALL_FOR_S = 1800
@@ -20,12 +20,26 @@ def _list(gh, fields, limit, repo=""):
     rc, out = gh("pr", "list", *(["--repo", repo] if repo else []), "--state", "open", "--limit", str(limit), "--json", ",".join(fields))
     return (None, bool(TOO_LARGE.search(out or ""))) if rc else (_load(out), False)
 
-_heavy = {}    # #3949: (repo, number) -> (updatedAt, head, read at, heavy fields dict)
+_flight = threading.Lock()   # #5068: one heavy refill at a time
+FLIGHT_WAIT_S = 60
+_heavy = {}    # #3949: (repo, number) -> (updatedAt, head, mergeStateStatus (#5068), read at, heavy fields dict)
 
-def read(gh, fields, limit=100, now=None, repo="", reuse_s=0):
+_ctx = threading.local()   # #5068: .s = the reuse_s a read of THIS thread takes when it passes none
+
+@contextlib.contextmanager
+def reusing(s):
+    """#5068: inside this block (this thread only) every read() that passes no reuse_s keeps the heavy fields of unchanged PRs for s seconds. The watchdog's step() sets it for its steps, so
+    each step takes the loop's reads instead of its own (merge / runner processes never set it: they read live)."""
+    prev = getattr(_ctx, "s", 0); _ctx.s = s
+    try: yield
+    finally: _ctx.s = prev
+
+def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     """-> list of PR dicts with every asked field, or None (unreadable). repo = exactly one `--repo` for the list and the per-PR views.
     #3949: reuse_s > 0 (the watchdog only, never the merge path): a PR whose updatedAt and head are unchanged keeps its heavy fields read at most reuse_s seconds ago,
     so a loop makes ONE list call plus a view only for the PRs that changed (it was one `gh pr view` per open PR, one after the other, every loop)."""
+    if reuse_s is None: reuse_s = getattr(_ctx, "s", 0)
+    own_clock = now is None
     now = time.time() if now is None else now
     fields = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
     heavy = [f for f in fields if f in HEAVY]
@@ -35,18 +49,34 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=0):
         prs, big = _list(gh, fields, limit, repo)
         if prs is not None: return prs
         if big: _small["until"] = now + SMALL_FOR_S                  # refused as too large: the small form from now on
-    prs = _list(gh, light or ["number"], limit, repo)[0]                   # the retry, once
+    ask = (light or ["number"]) + (["mergeStateStatus"] if reuse_s > 0 and "mergeStateStatus" not in light else [])   # #5068: the reuse also needs it (below)
+    prs = _list(gh, ask, limit, repo)[0]                                   # the retry, once
     if prs is None: return None
+    # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
+    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S reads on its own (a stuck reader never blocks a step for good).
+    held = _flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
+    if held and own_clock: now = time.time()                       # the wait may have been long: judge the other reader's fresh entries by the clock now
+    try: prs = _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock)
+    finally:
+        if held: _flight.release()
+    if prs is not None and "mergeStateStatus" in ask and "mergeStateStatus" not in light:
+        for p in prs: p.pop("mergeStateStatus", None)                       # added for the reuse only: the caller did not ask for it
+    return prs
+
+def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
+    """The per-PR heavy reads of read() (see there); -> prs, or None when one PR cannot be read.
+    #5068: an entry is stamped with the time its OWN read ended (own clock), not the start of the whole refill: a refill of 22 PRs takes ~100 s, so the first PRs' entries were already older than reuse_s (90 s) when it ended."""
     for p in prs:
-        k = (repo, p["number"]); sig = (p.get("updatedAt"), p.get("headRefOid"))
+        if own_clock: now = time.time()
+        k = (repo, p["number"]); sig = (p.get("updatedAt"), p.get("headRefOid"), p.get("mergeStateStatus"))   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
         old = _heavy.get(k)
-        if reuse_s > 0 and sig[0] and sig[1] and old and old[:2] == sig and 0 <= now - old[2] < reuse_s and all(f in old[3] for f in heavy):
-            p.update({f: old[3][f] for f in heavy}); continue
+        if reuse_s > 0 and sig[0] and sig[1] and old and old[:3] == sig and 0 <= now - old[3] < reuse_s and all(f in old[4] for f in heavy):
+            p.update({f: old[4][f] for f in heavy}); continue
         rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(heavy))
         try: more = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): more = None
         if not isinstance(more, dict): return None                   # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
         p.update(more)
-        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = (*sig, now, {f: more[f] for f in heavy if f in more})
+        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = (*sig, time.time() if own_clock else now, {f: more[f] for f in heavy if f in more})
     if len(_heavy) > 300: _heavy.clear()
     return prs
