@@ -12,6 +12,7 @@ after the note date (never a stale number: an older cycle's note is ignored); wi
 Balance = the cycle's credit - the ledger's cost_usd since the cycle start (the lane's own spend log: .runs/credit_review_ledger.jsonl). State: .runs/credit_pace.json
 (lanes, floor, the cycle start and the last cycle's spend).
 """
+import atomic_io as AW
 import calendar, json, math, os, re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -90,7 +91,7 @@ def _state(runs):
 def _save(runs, st):
     try:
         p = Path(runs) / "credit_pace.json"; p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+        AW.write_text(p, json.dumps(st))
     except OSError: pass
 
 def compute(cfg, runs, now, today=None):
@@ -128,7 +129,23 @@ def _rollover(s, st, info, rows, today):
         st["floor"] = 2 if pct < 80 else 1
     st["cycle_start"] = new; st["cycle_amount"] = info["grant"]; st.setdefault("floor", 1)
 
-def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
+def low_use_cause(cfg, runs, now, today, prs_waiting):
+    """#3968 the likely cause of a quiet credit lane, with the action: lane paused / plan first / daily cap / no work to review. No amounts."""
+    import credit_review as CR, credit_cap as CC
+    try:
+        if CR.limit_active(cfg, now, runs) or CR.stop_open(runs):
+            return "the lane is paused or stopped (usage limit, key or credit stop)", "check .runs/credit_review.json and the stop alarm; reviews run on the plan meanwhile"
+    except Exception: pass
+    c = CC.settings(cfg, today)
+    if c.get("enabled") and c.get("plan_first"):
+        return "plan first: credit runs wait while the plan is under its pace", "set plan_first = false in [credit_cap_normal] of tools/runner/config.toml (an owner answer, #3968)"
+    if prs_waiting is not None and prs_waiting <= 0:
+        return "no work: no PRs are waiting for review and no credit job is due", "file small background jobs for the credit lane, or accept the unused credit"
+    if c.get("enabled"):
+        return "daily cap: the cap leaves no room to make up quiet days", "raise daily_mult in [credit_cap] / [credit_cap_normal] (an owner answer: it is a paid limit)"
+    return "unknown: no cap, no pause and PRs are waiting", "check .runs/credit_errors.log and that the lane runs"
+
+def tick(cfg, runs, now, today=None, send=None, prs_waiting=None, alarm=None):
     """One governor pass -> compute() + {'lanes': n}. Lane count: +1 per pass while behind (cap credit_lanes_max), -1 per pass otherwise (min 1).
     Alerts (via send, to the orchestrator, never the owner): one per day when behind; one when 3 days (or less) to expiry with >20% unspent."""
     today = today or date.today(); s = settings(cfg, today); send = send or (lambda t: None)
@@ -146,9 +163,19 @@ def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
             if info["spent_24h"] < 0.7 * info["need_per_day"] and _outage_end(runs, now) is None and not ((cfg or {}).get('credit_cap') or {}).get('enabled', False):      # #2053: not on an outage day; #2478 the cap holds the lane back on purpose, so no stall text while it is on; #2053 / #2021 stall alarm: in the same daily line (behind always holds when spend is under 70 percent)
                 msg += (f" Credit stall: spend is under 70 percent of the pace. Check .runs/credit_errors.log, the usage limit and the key: the lane or its jobs may not be running.")
             if prs_waiting is not None and prs_waiting < extra: msg += f" not enough PRs to review ({prs_waiting} waiting): the lane cannot use it all; consider read-only Opus work (a proposal only)."
-            diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 and not info["from_console"] else 0
+            try: fresh = info["start"] <= date.fromisoformat(str(s["console_note_date"])) <= info["expires"]        # #3968: a note of an older period is not compared
+            except ValueError: fresh = not str(s["console_note_date"]).strip()                                                 # no date at all: the old way
+            diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 and not info["from_console"] and fresh else 0
             if diff > 5: msg += f" Our balance differs from the owner's console note by {diff:.2f} USD (more than 5)."
             send(msg)
+    # #3968: under half of two days of the needed pace at ANY point of the period: ONE alarm per period + cause (not only 3 days before expiry)
+    if info["start"] and info["need_per_day"] > 0 and st.get("low_use_cycle") != str(info["start"]) and sum(c for ts, c in _rows(runs) if ts >= now - 2 * DAY) < info["need_per_day"]:
+        why, act = low_use_cause(cfg, runs, now, today, prs_waiting)
+        try:
+            import alerts; alarm = alarm or alerts.raise_alarm
+            alarm("CREDIT-LOW", str(info["start"]), f"API credit lane: the credit is used far slower than needed for 2 days. Cause: {why}. Action: {act}.", now=now, every=1440)
+            st["low_use_cycle"] = str(info["start"])
+        except Exception: pass
     if info["expires"] and 0 < (info["expires"] - today).days <= 3 and info["grant"] > 0 and info["balance"] > 0.2 * info["grant"] and st.get("expiry_alarm") != str(info["expires"]):
         st["expiry_alarm"] = str(info["expires"]); n = max(1, math.ceil(info["balance"] / max(info["avg_cost"], 0.01)))
         send(f"Credit expires in {(info['expires'] - today).days} days with {info['balance']:.2f} USD ({info['balance'] / info['grant'] * 100:.0f}%) unspent: about {n} reviews would use it up.")

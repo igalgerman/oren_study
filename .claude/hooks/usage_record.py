@@ -61,9 +61,12 @@ def record(ev, now=None):
     first, rows, meta = UE.parse_meta(tp) if tp else ("", [], {"title": "", "cwd": ""})
     cwd = ev.get("cwd") or meta.get("cwd") or ""
     role = UE.classify_session(first, UE.known_prompts(), meta.get("title", ""), cwd, None, sid, UE.control_session_map(RUNS))
+    if role == "other" and os.environ.get("OREN_ROLE") in UE.CONTROL: role = os.environ["OREN_ROLE"]      # #4337: a control session started with OREN_ROLE (recover.start_control) is never 'other'
     last = rows[-1] if rows else {}
     line = {"ts": int(now or time.time()), "event": ev.get("hook_event_name") or "", "session": sid, "role": role,
             "model": last.get("model", ""), "effort": last.get("effort", ""), "tokens": int(sum(r["tokens"] for r in rows)),
+            "units": int(sum(r["tokens"] * UE.weight(r["model"]) for r in rows)),      # #4337: the same weighted unit as the pipeline runs (tokens x model weight)
+           
             "context": context_size(tp) if tp else 0, "first_ctx": start_ctx(tp) if tp else 0, "origin": origin(), "source": str(ev.get("source") or "")[:20]}
     RUNS.mkdir(parents=True, exist_ok=True)
     with open(RUNS / "usage_sessions.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(line) + "\n")

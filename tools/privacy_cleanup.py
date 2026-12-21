@@ -24,7 +24,12 @@ PLAY = {"first_comment": 7237624010, "issues": {670: "all", 734: "all", 205: "co
 WRITE_GAP = 1.0                  # at most 1 write per second
 GH = lambda *a: R.run(["gh", *a])
 GATE = lambda: owner_q.yes_gate(ISSUE)         # #1381: a real yes (same rule as move_to_data), not any answer
-def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הניקוי מוחק לצמיתות טקסט מ-GitHub ואי אפשר להחזיר אותו", "--keep", "delete"])   # #3399
+def ASK(text):
+    """#3737: the whole Hebrew card (title, reco, yes, no) and the exit code is checked: a refused card prints why and returns False (never silent)."""
+    r = subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הניקוי מוחק לצמיתות טקסט מ-GitHub ואי אפשר להחזיר אותו", "--keep", "delete",
+                        "--title", "ניקוי פרטיות חד-פעמי ב-GitHub", "--reco", "כן, להריץ", "--yes", "טקסטים וגרסאות עריכה נמחקים לצמיתות מ-GitHub, וכותרת ששונתה נשארת גלויה בציר הזמן", "--no", "שום דבר לא נמחק"])
+    if r.returncode: print(f"owner question refused (exit {r.returncode}): the card is not complete")
+    return r.returncode == 0   # #3399
 
 def plan_path(): return scrub.HOME / "privacy_cleanup_plan.txt"
 def plan_json_path(): return scrub.HOME / "privacy_cleanup_plan.json"
@@ -124,8 +129,7 @@ def dry_run():
     home = str(Path.home()); shown = str(plan_path()).replace(home, "~")
     print(f"plan: {shown}\n{t} titles, {c} comments, {b} bodies, {h} histories")
     if items:
-        ASK(f"ניקוי פרטיות חד-פעמי: {t} כותרות, {c} תגובות, {b} גופי הודעה, {h} היסטוריות עריכה. הרשימה המלאה בקובץ {shown} (לא ב-GitHub). "
-            "מחיקת היסטוריית עריכה היא לצמיתות, וכותרת ששונתה נשארת גלויה בציר הזמן. האם להריץ? אפשרויות: 1. כן, להריץ (מומלץ) 2. לא")
+        if ASK(f"להריץ ניקוי פרטיות ב-GitHub ({t} כותרות, {c} תגובות, {b} הודעות, {h} גרסאות עריכה)? הרשימה בקובץ {shown}. 1. כן, להריץ (מומלץ) 2. לא") is False: return 5      # #3737 a refused card is an error, never "asked"
     return 0
 
 # ---------- apply ----------
@@ -174,7 +178,7 @@ def apply(recreate=(), skip_deletes=False):
     for n in recreate:
         i = _get(f"issues/{n}")
         if not i or "pull_request" in i: res.append(f"#{n} recreate: skipped (not an issue)"); continue
-        rc, out = _w("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={scrub.scrub(i['title'])}", "-f", f"body={scrub.scrub(i.get('body') or '')}")
+        rc, out = _w("api", "-X", "POST", f"repos/{R.REPO}/issues", "-f", f"title={scrub.scrub(i['title'])}", "-f", f"body={scrub.scrub(i.get('body') or '')}", "-f", "labels[]=creator:agent")   # #4315
         try: new = json.loads(out)["number"]
         except (ValueError, KeyError): new = 0
         if rc or not new: tally["failed"] += 1; res.append(f"#{n} recreate: failed"); continue

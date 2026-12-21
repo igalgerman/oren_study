@@ -1,0 +1,56 @@
+// clock-ok: the month/day compared are read from the same real clock the tool under test reads
+// #3903: a pregen run that stops on the monthly voice cap is not silently green: ONE alarm per month.
+// The site is a stub (local http server); upload() runs in a child with HOME = a temp dir, so the real ~/.cache is never touched.
+const path = require('path'), fs = require('fs'), os = require('os'), http = require('http'), cp = require('child_process');
+const L = require('./lib');
+const out = []; const ok = (c, m, extra) => out.push((c ? 'PASS ' : 'FAIL ') + m + (c || extra == null ? '' : '  ' + extra));
+const PRE = path.join(L.ROOT, 'cf', 'tools', 'pregen.js'), VM = path.join(L.ROOT, 'cf', 'tools', 'voicemissing.js');
+const month = new Date().toISOString().slice(0, 7), day = new Date().toISOString().slice(0, 10);
+const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.');
+(async () => {
+  let mode = 'ok', n = 0;
+  const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
+    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
+    r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
+  await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
+  const run = (home, m, state) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
+    if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
+    const sum = path.join(home, 'sum.md'); fs.writeFileSync(sum, '');
+    return new Promise(res => cp.execFile(process.execPath, ['-e', `require(${JSON.stringify(PRE)}).upload(${JSON.stringify(LIST)}).then(()=>{})`],
+      { env: { ...process.env, HOME: home, SITE: site, GITHUB_STEP_SUMMARY: sum, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } },
+      (e, so, se) => res({ code: e ? e.code : 0, log: so + se, sum: fs.readFileSync(sum, 'utf8'), state: JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')), dir }))); };
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pcap-'));
+  // 1. first stop on the cap this month: alarm (red step + error annotation + job summary), month remembered
+  const h = tmp(); const a = await run(h, 'cap');
+  ok(a.code === 0, '#3903 first cap stop: the step stays green (a red pregen check would start a main-red P0 worker for an owner-only cap)', 'exit ' + a.code);
+  ok(/^::error/m.test(a.log) && /cap/i.test(a.log), '#3903 an ::error annotation names the cap', a.log.slice(0, 300));
+  ok(/cap/i.test(a.sum), '#3903 the job summary says the cap was reached', a.sum);
+  ok(a.state.capMonth === month, '#3903 the state remembers the month (saved on the run)', JSON.stringify(a.state));
+  // 2. later run, same month, cap again: no second alarm (green, plain line)
+  const b = await run(h, 'cap');
+  ok(b.code === 0 && !/^::error/m.test(b.log) && /monthly cap reached/.test(b.log), '#3903 same month, cap again: no new alarm', b.code + ' ' + b.log.slice(0, 200));
+  // 3. a new month raises again
+  const c = await run(tmp(), 'cap', { capMonth: '2020-01', day, newToday: 0, done: {} });
+  ok(c.code === 0 && /^::error/m.test(c.log) && c.state.capMonth === month, '#3903 a stale capMonth (another month) alarms again', c.log.slice(0, 200));
+  // 4. no cap: as before, green, no alarm, no capMonth
+  const d = await run(tmp(), 'ok');
+  ok(d.code === 0 && !/::error/.test(d.log) && !d.state.capMonth && /done: all 3 sentences exist/.test(d.log), '#3903 no cap: unchanged, green', d.code + ' ' + d.log.slice(0, 200));
+  // 5. daily-limit stop: as before (queue, green, no cap alarm)
+  const e = await run(tmp(), 'ok', { day, newToday: 400, done: {} });
+  ok(e.code === 0 && /daily limit reached/.test(e.log) && !/::error/.test(e.log) && !e.state.capMonth, '#3903 daily-limit stop unchanged', e.code + ' ' + e.log.slice(0, 200));
+  // 6. the reader: voicemissing.js (the existing report step -> 'voice-missing' status -> dashboard + night report) says CAP while the month is flagged
+  { const sumF = path.join(h, 'sum2.md'), outF = path.join(h, 'out2.txt'); fs.writeFileSync(sumF, ''); fs.writeFileSync(outF, ''); fs.writeFileSync(path.join(a.dir, 'said.json'), JSON.stringify(LIST));
+    const r = cp.spawnSync(process.execPath, [VM], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: a.dir, GITHUB_STEP_SUMMARY: sumF, GITHUB_OUTPUT: outF } });
+    const o = fs.readFileSync(outF, 'utf8');
+    ok(r.status === 0 && /^text=.*monthly voice cap reached/m.test(o) && /made \d+/.test(o), '#3903 voice-missing status text carries the cap flag (dashboard + night report read it)', o); }
+  // 7. #4295 Google answers 403 (API switched off by the budget block): same as the cap: stop at once (one call, no sleeping loop), ONE alarm a month
+  { n = 0; const h2 = tmp(); const f = await run(h2, '403');
+    ok(f.code === 0 && /^::error/m.test(f.log) && /403/.test(f.log) && /403/.test(f.sum) && f.state.capMonth === month, '#4295 google 403: stops with an ::error annotation + summary, month remembered', f.code + ' ' + f.log.slice(0, 300));
+    ok(!/waiting a minute/.test(f.log) && n <= 3, '#4295 google 403: no sleep loop (few calls)', 'calls ' + n);
+    const g = await run(h2, '403');
+    ok(g.code === 0 && !/^::error/m.test(g.log) && !g.sum.trim() && /stopping/.test(g.log), '#4295 google 403 again the same month: no second alarm', g.log.slice(0, 200)); }
+  // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): the unanswered texts are not marked done, so a later run tries them again
+  { const h3 = tmp(); const r = await run(h3, 'partial'); const ids = Object.keys(r.state.done || {});
+    ok(ids.length === 1 && ids[0].includes(LIST[0]), '#4077 only the answered text is done; the unanswered ones stay for the next run', JSON.stringify(r.state.done)); }
+  srv.close(); L.finish('pregen-cap', out);
+})().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });

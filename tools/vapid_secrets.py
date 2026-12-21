@@ -72,7 +72,9 @@ def main(argv=None, call=None, gen=None, backup=None):
     except ImportError: print("vapid_secrets: the python package 'cryptography' is missing (pip install cryptography); nothing changed"); return 1
     bk.parent.mkdir(parents=True, exist_ok=True)
     bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have)}), encoding="utf-8")
-    if not patch({n: {"type": "secret_text", "value": k[n]} for n in NAMES}): print("vapid_secrets: set failed; nothing changed"); return 1
+    if not patch({n: {"type": "secret_text", "value": k[n]} for n in NAMES}):
+        bk.unlink(missing_ok=True)       # nothing was set, so no backup stays behind
+        print("vapid_secrets: set failed; nothing changed"); return 1
     print(f"vapid_secrets: both secrets set (values not shown); backup of names: {bk}; undo: python3 tools/vapid_secrets.py --undo"); return 0
 
 if __name__ == "__main__":

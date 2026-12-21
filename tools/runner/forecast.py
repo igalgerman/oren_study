@@ -21,6 +21,8 @@ MIN_HOURS, MIN_POINTS = 12.0, 3.0      # the meter reads whole points: under thi
 MIN_BUSY = 0.25                        # average busy lanes under this: a lane cost cannot be told apart
 COST_MIN, COST_MAX = 0.02, 2.0
 KEEP_S = 7 * 86400
+CARRIED_S = 24 * 3600                  # #4036: a carried lane cost is trusted this long; then the stated safe default replaces it
+DEFAULT_COST = 0.7                     # #4036: %/h per busy lane, the safe default (measured 12-13 Dec: 0.58-0.68); also the cap of a carried cost
 TABLE_MAX_AGE = 2 * 3600
 CONTROL = ("orchestrator", "inspector", "inbox", "executor")
 WORK = ("worker", "fix", "tester", "resolve", "local", "local-run")
@@ -43,6 +45,8 @@ def burned(hist, now, span=SPAN_S, gaps=()):
     weekly reset) is left out; a gap (PC off) counts, the meter kept moving."""
     rows = sorted((h for h in hist or [] if isinstance(h, dict) and _num(h.get("at")) is not None and _num(h.get("week")) is not None
                    and now - span <= h["at"] <= now), key=lambda h: h["at"])
+    for i in range(len(rows) - 1, 0, -1):      # #3778 only the samples since the last weekly reset: the old week's boost hours are not the new week's pace
+        if rows[i]["week"] < rows[i - 1]["week"]: rows = rows[i:]; break
     pts = hours = busy_h = 0.0
     for a, b in zip(rows, rows[1:]):
         dt = ((b["at"] - a["at"]) - PD.overlap(a["at"], b["at"], gaps)) / 3600; dw = b["week"] - a["week"]
@@ -83,7 +87,8 @@ def rates(hist, now, runs=None, save=True):
             return m
         s = _load(runs / SAVED)
         if _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S:
-            return {**s, "source": "carried"}
+            age = now - s["at"]       # #4036: the saved file only changes on a new measurement, so this is the age of the measurement
+            return {**s, "cost": DEFAULT_COST if age > CARRIED_S else min(s["cost"], DEFAULT_COST), "source": "default" if age > CARRIED_S else "carried"}
         return None
     except Exception: return None
 

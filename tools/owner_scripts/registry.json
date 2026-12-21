@@ -3,96 +3,108 @@
   {
    "id": "2422",
    "file": "2422_script_gate_rule.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2425",
    "file": "2425_claude_privacy_wording.py",
-   "status": "pending",
+   "status": "blocked",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "it would push CLAUDE.md over its size cap (#3690, #3691)"
   },
   {
    "id": "2055",
    "file": "2055_trim_skills.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "1732",
    "file": "1732_playwright_off.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "1890",
    "file": "1890_recover_task.py",
    "status": "pending",
-   "kind": "owner-only",
+   "kind": "pc-setting",
    "added": "2026-12-06T05:56:00Z",
-   "reason": "gate",
-   "gate_reason": "approver DENY: rewrites a Windows scheduled task; the script says agents never run it"
+   "scope": "own-task",
+   "task": "recover",
+   "reason": "re-creates our own logon recover scheduled task (pythonw, no window); backup of its XML and undo; no other task, no keys, permissions, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "1837",
    "file": "1837_config_local.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "added": "2026-12-06T05:56:00Z",
    "reason": "gate",
-   "gate_reason": "never: an irreversible delete"
+   "gate_reason": "never: an irreversible delete",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2067",
    "file": "2067_game_checkout_key.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "added": "2026-12-06T05:56:00Z",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "1858",
    "file": "1858_allow_rules.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2240",
    "file": "2240_drop_write_key.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2415",
    "file": "2415_drop_key.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2091",
    "file": "2091_dot_read_key.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-06T05:56:00Z"
+   "added": "2026-12-06T05:56:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "1881",
@@ -118,7 +130,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "796b",
@@ -136,16 +149,18 @@
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1607",
    "file": "1607_owner_load.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a force push"
+   "gate_reason": "never: a force push",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1831",
@@ -159,9 +174,10 @@
    "file": "1855_relay_rules.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: permissions, settings or instruction files"
+   "gate_reason": "never: permissions, settings or instruction files",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1873",
@@ -175,34 +191,38 @@
    "file": "1887_dot_approval.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1899",
    "file": "1899_slack_dot_link.py",
    "status": "done",
    "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1900",
    "file": "1900_slack_rename.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1910",
    "file": "1910_merge_rule_wording.py",
    "status": "done",
    "kind": "owner-only",
-   "note": "old script (issue closed), registered as done",
+   "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
    "reason": "gate",
-   "gate_reason": "never: a secret shown or sent"
+   "gate_reason": "never: a secret shown or sent",
+   "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
   },
   {
    "id": "1951",
@@ -232,30 +252,25 @@
    "gate_reason": "never: a secret shown or sent"
   },
   {
-   "id": "2088",
-   "file": "2088_diag_key_secret.py",
-   "status": "done",
-   "kind": "owner-only",
-   "reason": "secret",
-   "secret": true,
-   "note": "old script (issue closed), registered as done"
-  },
-  {
    "id": "2596",
    "file": "2596_fast_local.py",
    "status": "pending",
-   "kind": "owner-only",
-   "reason": "settings",
-   "added": "2026-12-06T18:00:00Z"
+   "kind": "pc-setting",
+   "added": "2026-12-06T18:00:00Z",
+   "scope": "runner-config",
+   "config_key": "fast_local",
+   "reason": "sets one whole-number key of the untracked local runner config (one local worker for the fast path); backup, --restore and undo; no keys, permissions, Claude settings, privacy, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "2635",
    "file": "2635_cf_read_token.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-06T19:30:00Z"
+   "added": "2026-12-06T19:30:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2456",
@@ -268,21 +283,22 @@
   {
    "id": "2634",
    "file": "2634_app_token.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-06T22:10:00Z"
+   "added": "2026-12-06T22:10:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2785",
    "file": "2785_fam_switch.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "gate",
    "gate_reason": "never: a kid-data access switch (privacy); the owner turns it on after a parent device is connected",
    "added": "2026-12-07T15:40:00Z",
-   "waits": "a parent device must be connected first"
+   "note": "retired (#4113): the owner declined the family devices switch on 11 Dec (#3540); the file stays"
   },
   {
    "id": "2799",
@@ -295,19 +311,21 @@
   {
    "id": "2807",
    "file": "2807_dot_act_route.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "privacy",
    "added": "2026-12-07T17:23:00Z",
-   "needs": "2091"
+   "needs": "2091",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "2885",
    "file": "2885_wake_rule_text.py",
-   "status": "pending",
+   "status": "blocked",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-07T23:05:00Z"
+   "added": "2026-12-07T23:05:00Z",
+   "note": "until #3538 closes the to-do cards by itself, and #3691 makes its text fit the FLOW.md size cap"
   },
   {
    "id": "2886",
@@ -328,26 +346,29 @@
   {
    "id": "talk_rule",
    "file": "talk_rule.py",
-   "status": "pending",
+   "status": "blocked",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-09T22:30:00Z"
+   "added": "2026-12-09T22:30:00Z",
+   "note": "it would push a rules file over its size cap (#3690); held with 3290, 3205 and 2885 until #3538"
   },
   {
    "id": "3295",
    "file": "3295_owner_load.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-10T08:00:00Z"
+   "added": "2026-12-10T08:00:00Z",
+   "note": "retired (#3378): main's CLAUDE.md already has the rule text (#3295); nothing to apply"
   },
   {
    "id": "3290",
    "file": "3290_claude_privacy_not_merge_reason.py",
-   "status": "pending",
+   "status": "blocked",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-10T08:00:00Z"
+   "added": "2026-12-10T08:00:00Z",
+   "note": "until #3538 closes the to-do cards by itself"
   },
   {
    "id": "3385",
@@ -369,11 +390,39 @@
   {
    "id": "3445",
    "file": "3445_factory_read_key.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-10T17:20:00Z"
+   "added": "2026-12-10T17:20:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+  },
+  {
+   "id": "1635a",
+   "file": "../split/owner_create_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1635b",
+   "file": "../split/owner_switch_remote.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+  },
+  {
+   "id": "1637",
+   "file": "../split/owner_archive_old_repo.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-12T06:00:00Z",
+   "note": "point of no return (freeze + private), deletes no secret; never auto-run; #3366"
   },
   {
    "id": "3572",
@@ -385,47 +434,183 @@
    "note": "no scripted archive way exists on the PC yet: run it only once a command that archives a session exists"
   },
   {
+   "id": "3424",
+   "file": "3424_console_subscribe_key.py",
+   "status": "retired",
+   "kind": "owner-only",
+   "reason": "secret",
+   "added": "2026-12-13T00:30:00Z",
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+  },
+  {
    "id": "3586",
    "file": "3586_console_sign_key.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-12T03:00:00Z"
+   "added": "2026-12-12T03:00:00Z",
+   "note": "retired (#4113): it writes to the old site; 3730 made this key on the new one; the file stays"
+  },
+  {
+   "id": "3589",
+   "file": "3589_console_answer_key.py",
+   "status": "retired",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-12T00:00:00Z",
+   "note": "retired (#4113): it writes to the old site; 3730 made this key on the new one; the file stays"
   },
   {
    "id": "3596",
    "file": "3596_merge_system_keep.py",
-   "status": "pending",
+   "status": "blocked",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-11T21:30:00Z"
+   "added": "2026-12-11T21:30:00Z",
+   "note": "it would push CLAUDE.md over its size cap (#3690, #3691)"
   },
   {
    "id": "3730",
    "file": "3730_console_project.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "secret",
    "secret": true,
-   "added": "2026-12-12T17:30:00Z"
+   "added": "2026-12-12T17:30:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
   },
   {
    "id": "3765",
    "file": "3765_week_stop_100.py",
    "status": "pending",
-   "kind": "owner-only",
-   "reason": "settings",
-   "added": "2026-12-12T18:30:00Z"
+   "kind": "pc-setting",
+   "added": "2026-12-12T18:30:00Z",
+   "scope": "runner-config",
+   "config_key": "governor_week_stop",
+   "reason": "sets one whole-number key of the untracked local runner config (weekly usage stop); backup and undo; no keys, permissions, Claude settings, privacy, deletes or money",
+   "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
   },
   {
    "id": "3732",
    "file": "3732_console_login.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "privacy",
    "needs": "3730",
-   "added": "2026-12-12T19:00:00Z"
+   "added": "2026-12-12T19:00:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+  },
+  {
+   "id": "3321",
+   "file": "3321_dot_powers.py",
+   "status": "pending",
+   "done_check": "dot-powers-on",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T19:00:00Z",
+   "note": "#3354: now also installs the Dot answerer (one read-only Sonnet run with its own tool profile); pending again until the owner runs it once more (done = DO switch on and answerer on)"
+  },
+  {
+   "id": "3503",
+   "file": "3503_console_watch_key.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-13T17:30:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+  },
+  {
+   "id": "3972",
+   "file": "3972_owner_scripts_rule.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-13T21:29:00Z",
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+  },
+  {
+   "id": "4112",
+   "file": "4112_wording_gate_rule.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T20:00:00Z",
+   "note": "done: its rule is already in CLAUDE.md (#4142); its own check says already done"
+  },
+  {
+   "id": "4149",
+   "file": "4149_codex_python.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T21:00:00Z",
+   "note": "installs a pinned, signature-checked Python into the Codex work folder and sets it in the private codex.json"
+  },
+  {
+   "id": "4119",
+   "file": "4119_pc_setting_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-14T23:01:10Z",
+   "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
+  },
+  {
+   "id": "3990",
+   "file": "3990_tts_budget_stop.py",
+   "status": "blocked",
+   "kind": "owner-only",
+   "reason": "money",
+   "added": "2026-12-15T15:45:00Z",
+   "note": "planning only (owner 15 Dec): a 1 USD Google budget that switches off the TTS API; held until the owner says go, then set pending; design docs/design/3990-google-tts-budget-stop.md"
+  },
+  {
+   "id": "4474",
+   "file": "4474_restore_famsave.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-16T19:56:00Z",
+   "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
+  },
+  {
+   "id": "3317",
+   "file": "3317_inspector_slim.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T08:30:00Z",
+   "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+  },
+  {
+   "id": "3381",
+   "file": "3381_delete_trigger_secrets.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-19T08:40:00Z",
+   "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
+  },
+  {
+   "id": "4788",
+   "file": "4788_keep_line.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T20:35:00Z",
+   "note": "done: the owner ran owner_run.py --only 4788 on 20 Dec 20:13 Israel (ALL PASSED); PR 4977 brings the line to main. owner 19 Dec (#4788): drops the merge-system merge OK from the CLAUDE.md KEEP line (the Opus approver decides); edits CLAUDE.md, so his command: python tools/owner_run.py --cmd 4788"
+  },
+  {
+   "id": "5044",
+   "file": "install_tokens_stop_hook.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T14:00:00Z",
+   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
   }
  ]
 }

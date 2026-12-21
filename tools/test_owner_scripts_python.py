@@ -33,7 +33,7 @@ assert not offenders, "owner scripts print python3 (use _py.cmd(...) from owner_
 sys.path.insert(0, str(OS))
 import _py
 assert _py.DEFAULT == "C:/Users/97254/miniforge3/python.exe"
-assert _py.cmd("tools/x.py --check", python="D:/p/python.exe") == "D:/p/python.exe tools/x.py --check"
+assert _py.cmd("tools/x.py --check", python="D:/p/python.exe") == f"D:/p/python.exe {_py.main_checkout()}/tools/x.py --check", "#4100: the printed command names the script by its full path"
 assert _py.python({"owner_python": "E:/q/python.exe"}) == "E:/q/python.exe"
 assert _py.python({}) == _py.DEFAULT
 assert "python3" not in _py.cmd("a.py")

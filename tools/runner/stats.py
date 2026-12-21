@@ -61,6 +61,10 @@ def owner_wait_prs(prs, state):
     """#2855: numbers of open PRs that mergegap marked as waiting only for the owner's merge-OK on their CURRENT head (state = .runs/mergegap.json)."""
     return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("owner") and state[str(p["number"])]["owner"] == p.get("headRefOid")}
 
+def declined_prs(prs, state):
+    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined'): held by his answer, not waiting for it."""
+    return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("declined") and state[str(p["number"])]["declined"] == p.get("headRefOid")}
+
 def mergegap_state():
     try: return json.loads((LOG.parent / "mergegap.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -69,10 +73,11 @@ def finish_numbers(events, now, prs, state):
     """#2829: the ONE place the finish numbers come from (dashboard and watchdog alarm both call it).
     -> dict finished (merged by anyone) / started (owner-gate waits left out) / alone (merged by the runner alone) / waiting_owner (started, unmerged, only the owner's gate missing)."""
     gated = {pr_issue(p) for p in prs if p["number"] in owner_wait_prs(prs, state)} - {0}
-    finished, started = finish_rate(events, now, gated)
+    held = gated | ({pr_issue(p) for p in prs if p["number"] in declined_prs(prs, state)} - {0})      # #3451: his 'not now' holds the PR too: not a miss, but not "waiting" either
+    finished, started = finish_rate(events, now, held)
     ev = [e for e in events if e.get("ts", 0) > (time.time() if now is None else now) - 86400]
     waiting = len({e["issue"] for e in ev if e.get("event") == "start"} & gated) - len({e["issue"] for e in ev if e.get("event") == "merged"} & gated)
-    return {"finished": finished, "started": started, "alone": finish_rate(events, now, gated, alone=True)[0], "waiting_owner": max(0, waiting)}
+    return {"finished": finished, "started": started, "alone": finish_rate(events, now, held, alone=True)[0], "waiting_owner": max(0, waiting)}
 
 def fmt(s):
     if s is None: return "-"

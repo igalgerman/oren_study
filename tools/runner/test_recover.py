@@ -5,7 +5,7 @@ import json, os, re, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover as rc
-_rn = rc.rc_name; rc.rc_name = lambda role, passive=False, now=None: _rn(role, passive, 1796990400 if now is None else now)   # #3554: pinned clock
+_rn = rc.rc_name; rc.rc_name = lambda role, now=None: _rn(role, 1796990400 if now is None else now)   # #3554: pinned clock
 
 def I(n, labels=()): return {"number": n, "labels": list(labels)}
 def T(name, state, addr): return {"name": name, "state": state, "address": addr}
@@ -51,20 +51,21 @@ d332 = {"spaces": lambda: {"oren": "c1", "oren-workers": "w1"}, "control_space":
 started = []; rc.start_tabs(d332, [])
 assert started == [], started
 
-# exact commands (owner, #140 comments)
+# exact commands (owner, #140 comments). #4841: every role now carries --settings <hook> and --disallowedTools <servers> (4 more words)
+_head = lambda r, a: a[:9] == ["claude", "--settings", a[2], "--model", "sonnet", "--disallowedTools", a[6], "--remote-control", rc.rc_name(r)]
 cwd, a = rc.control_argv("inbox", "C:/work/Or" + "en_study/a", "P")
-assert cwd == "C:/work/Or" + "en_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inbox")] and "INBOX" in a[5]
-assert "effort:" in a[5] and "split" in a[5] and "600 lines" in a[5]   # #718
+assert cwd == "C:/work/Or" + "en_study/a" and _head("inbox", a) and "INBOX" in a[9]
+assert "effort:" in a[9] and "split" in a[9] and "200 lines" in a[9]   # #718
 cwd, a = rc.control_argv("inspector", "C:/work/Or" + "en_study/a", "P")
-assert Path(cwd) == Path("C:/work/Or" + "en_study") and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inspector")] and "INSPECTOR_HANDOFF.md" in a[5]
+assert Path(cwd) == Path("C:/work/Or" + "en_study") and _head("inspector", a) and "INSPECTOR_HANDOFF.md" in a[9]
 cwd, a = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")
-assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("orchestrator"), "--plugin-dir", "P"]
+assert _head("orchestrator", a) and a[9:11] == ["--plugin-dir", "P"]
 cwd, a = rc.control_argv("executor", "C:/work/Or" + "en_study/a", "P")
-assert cwd == "C:/work/Or" + "en_study/a" and a[0] == "claude" and a[1] == "--settings" and a[3:7] == ["--model", "sonnet", "--remote-control", rc.rc_name("executor")] and "EXECUTOR.md" in a[7] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
+assert cwd == "C:/work/Or" + "en_study/a" and _head("executor", a) and "EXECUTOR.md" in a[9] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
 # #850: model_dir -> --plugin-dir right after oren-<role> for inspector/executor/inbox, prompt still last; orchestrator and watchdog unchanged
 for role in ("inspector", "executor", "inbox"):
     _, a0 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P", model_dir="MD")
-    k = 7 if role == "executor" else 5      # #1482: the executor carries --settings <hook> first (2 more words)
+    k = 9
     assert a1[:k] == a0[:k] and a1[k:k + 2] == ["--plugin-dir", "MD"] and a1[k + 2:] == a0[k:] and a1[-1] == a0[-1] and "P" not in a1, (role, a1)
 _, ao = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P", model_dir="MD")
 assert "MD" not in ao and ao == rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")[1]
@@ -78,14 +79,14 @@ assert "--label" not in rc.hc_run_args("watchdog", "C:/m", ["py"], "")
 iss = [I(5, ["in-progress"]), I(6, ["in-progress"]), I(7, ["in-progress"]), I(8, ["in-progress", "manual"]), I(9, ["ready-for-agent"])]
 assert rc.dead_runs(iss, {"run-6"}, lambda n: n == 7) == [5]
 
-def mk(d, terms, issues, herdr=True, sp=None):
+def mk(d, terms, issues, herdr=True, sp=None):      # clear_ran: what clear(address) answers
     log = {"rm": [], "start": [], "relabel": [], "reset": [], "comment": [], "tell": [], "order": []}
     state = {"terms": list(terms)}
     def start(name, sid): log["start"].append((name, sid)); log["order"].append("start " + name); return 0
     def unfreeze(): (Path(d) / "frozen").unlink(missing_ok=True); log["order"].append("unfreeze")
     def relabel(n): log["relabel"].append(n); log["order"].append(f"relabel {n}")
     def rm(a): log["rm"].append(a); state["terms"] = [t for t in state["terms"] if t.get("address") != a]
-    deps = dict(runs=Path(d), alive=lambda p: False, boot=0, herdr_up=lambda: herdr, start_herdr=lambda: log["order"].append("herdr"),
+    deps = dict(clear=lambda a: (rm(a), True)[1], runs=Path(d), alive=lambda p: False, boot=0, herdr_up=lambda: herdr, start_herdr=lambda: log["order"].append("herdr"),
                 terminals=lambda: state["terms"], rm=rm, spaces=lambda: {"oren": "c1", "oren-workers": "w1"} if sp is None else sp,
                 control_space="oren", worker_space="oren-workers", start=start, issues=lambda: issues,
                 where=lambda n: "remote" if n == 6 else "local", lock_held=lambda n: (Path(d) / f"issue-{n}.lock").exists(),
@@ -117,6 +118,27 @@ with tempfile.TemporaryDirectory() as d:
     deps, log = mk(d, terms, [I(5, ["in-progress"])])
     r = rc.recover(deps)
     assert log["start"] == [] and log["rm"] == [] and r["restarted"] == [] and "nothing to do" in log["comment"][0]
+
+# #4042: after a restart the tabs come back as empty shells under the role names: removed and started, a real session is left alone
+with tempfile.TemporaryDirectory() as d:
+    sh = lambda n, a: {"name": n, "state": "live", "address": a, "agent": "C:/pwsh.exe"}
+    terms = [sh(n, f"t:{k}") for k, n in enumerate(["orchestrator", "inbox", "inspector", "executor", "watchdog"])]
+    deps, log = mk(d, terms, [])
+    rc.recover(deps)
+    assert log["rm"] == ["t:0", "t:1", "t:2", "t:3", "t:4"], log["rm"]
+    assert [n for n, _ in log["start"]] == ["orchestrator", "inbox", "inspector", "executor", "watchdog"], log["start"]
+    deps, log = mk(d, [sh("inbox", "t:1")], [])
+    deps["clear"] = lambda a: None                     # the re-read says it is a live claude: not started twice
+    rc.recover(deps)
+    assert "inbox" not in [n for n, _ in log["start"]], log["start"]
+    deps, log = mk(d, [sh("inbox", "t:1")], [])
+    deps["clear"] = lambda a: False                    # the tab could not be removed: said so, the start is still tried
+    lines = rc.recover(deps)["lines"]
+    assert any("could not remove the empty shell tab of inbox" in l for l in lines) and not any(l.startswith("removed the empty") for l in lines), lines
+    assert "inbox" in [n for n, _ in log["start"]], log["start"]
+
+# #4042: the install also lets the logon task start on battery power
+assert "DisallowStartIfOnBatteries = $false" in rc.battery_cmd()[-1] and rc.TASK in rc.battery_cmd()[-1]
 
 # a missing space is reported; GitHub down: no issue reset, still frozen, no comment, the orchestrator is told
 with tempfile.TemporaryDirectory() as d:
@@ -314,6 +336,17 @@ with tempfile.TemporaryDirectory() as d:
     assert rc.ensure_handoff(live, tpl) is True and live.read_bytes() == tpl.read_bytes()
     live.write_text("live state", encoding="utf-8")
     assert rc.ensure_handoff(live, tpl) is False and live.read_bytes() == b"live state"
+    # #3360: the nightly run rewrites the stable parts from the template and keeps ## UPDATE
+    t = tpl.read_text(encoding="utf-8"); assert "date -u" not in t and "one-line FYI" not in t
+    stale = t.replace("## START HERE", "## START HERE\nSend a one-line FYI to the orchestrator; Israel time from `date -u`.\n") + "\nUPDATE TEXT of last night\nline two\n"
+    live.write_text(stale, encoding="utf-8")
+    assert rc.sync_handoff(live, tpl) is True
+    got = live.read_text(encoding="utf-8")
+    assert "date -u" not in got and "one-line FYI" not in got, "the stale stable part is replaced"
+    assert got.rstrip().endswith("UPDATE TEXT of last night\nline two") and got.splitlines().count("## UPDATE") == 1, "UPDATE is kept"
+    assert "## JOB LIST (#3360)" in got and rc.sync_handoff(live, tpl) is False, "second run: nothing to change"
+    gone = Path(d) / "new" / "H.md"; assert rc.sync_handoff(gone, tpl) is True and gone.read_text(encoding="utf-8") == t, "missing live file: created from the template"
+    live.write_text("old text without sections", encoding="utf-8"); assert rc.sync_handoff(live, tpl) is True and live.read_text(encoding="utf-8") == t
 
 # #923: refresh. busy_reason, same argv for phone chats, handoff first words, no --continue/--resume
 q_run = "| id | mode | status | task | result |\n|---|---|---|---|---|\n| 1 | haiku | running | x | |\n"
@@ -472,10 +505,10 @@ import tomllib
 _cm = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_models"]
 assert set(_cm) == set(rc.CONTROL), _cm
 assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
-assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # unchanged: no --effort flag
+assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": "medium"}, _cm   # #4788 trial: --effort medium
 _a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
-assert _a[:6] == ["claude", "--model", "opus", "--effort", "high", "--remote-control"], _a
-assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
+assert _a[3:8] == ["--model", "opus", "--effort", "high", "--disallowedTools"] and _a[9] == "--remote-control", _a   # #4841: --settings first
+_ia = rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]; assert _ia[_ia.index("--effort") + 1] == "medium", _ia   # #4788: the restart passes --effort medium
 
 def _started(runs, role, cfg, here):
     seen = []
@@ -531,13 +564,16 @@ def _env(a): return json.loads(a[a.index("--settings") + 1])["env"] if "--settin
 assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_subagent_model"] == "sonnet"
 for _r in ("orchestrator", "inbox", "inspector"):
     assert _env(_sa(_r, subagent_model="sonnet")) == {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, _r
-    assert "--settings" not in _sa(_r, subagent_model=""), "switch off = old launch"
-    assert "--settings" not in _sa(_r), "default = old launch"
+    assert "env" not in json.loads(_sa(_r, subagent_model="")[_sa(_r).index("--settings") + 1]), "switch off = no env"
 # #1482: the executor is not forced by the env var (an owner-asked Opus task must work) but a PreToolUse hook on Agent enforces Sonnet
 _xs = json.loads(_sa("executor")[_sa("executor").index("--settings") + 1])
 assert "env" not in _xs and _xs["hooks"]["PreToolUse"][0]["matcher"] == "Agent", _xs
 assert "executor_guard.py" in _xs["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-assert "hooks" not in json.loads(_sa("inbox")[_sa("inbox").index("--settings") + 1]) if "--settings" in _sa("inbox") else True
+assert not _xs["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith("--fable-only"), "the executor keeps the full guard"
+# #4841: the orchestrator, inbox and inspector get the guard's Fable-only check (not the executor's Opus rule)
+for _r in ("orchestrator", "inbox", "inspector"):
+    _h = json.loads(_sa(_r)[_sa(_r).index("--settings") + 1])["hooks"]["PreToolUse"][0]
+    assert _h["matcher"] == "Agent" and "executor_guard.py" in _h["hooks"][0]["command"] and _h["hooks"][0]["command"].endswith(" --fable-only"), (_r, _h)
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
@@ -545,6 +581,17 @@ assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in th
 assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
 assert "unless the task names Opus" in _or and "never Fable" in _or
 print("ok #1215 control sub-agents on Sonnet")
+
+# #4841: lean launch: each control role is started without the MCP servers it never called (server-level deny, before a -- flag)
+_used = {"orchestrator": ("claude_ai_Slack", "claude_ai_Cloudflare_Developer_Platform"), "inbox": (),
+         "inspector": ("claude_ai_Slack", "claude-artifacts"), "executor": ("claude_ai_Slack", "claude_ai_Cloudflare_Developer_Platform", "plugin_playwright_playwright")}
+for _r in ("orchestrator", "inbox", "inspector", "executor"):
+    _a = _sa(_r); _d = _a[_a.index("--disallowedTools") + 1].split(",")
+    assert _d == ["mcp__" + m for m in rc.UNUSED_MCP[_r]] and all(x.startswith("mcp__") and "__" not in x[5:] for x in _d), (_r, _d)
+    assert not set(_used[_r]) & set(rc.UNUSED_MCP[_r]), f"{_r}: a server it used is never denied"
+    assert _a[_a.index("--disallowedTools") + 2].startswith("--"), "the variadic flag never swallows the prompt"
+assert "--disallowedTools" not in rc.control_argv("watchdog", "C:/m", "P")[1]
+print("ok #4841 lean control launch")
 
 # #1514: a control session restart opens no claude.ai tab (artifact auto-open off in every role, as start_control launches), the phone link stays
 assert rc.NO_TAB_ENV == {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
@@ -721,12 +768,101 @@ print("recover #2429 ok")
 # #3554: new control sessions are titled <prefix><role>-<DDMM-HHMM> (Israel time); every matcher still finds the old and the new form
 assert rc.rc_name("inbox", now=1796990400 - 1796990400 % 60) == rc.rc_name("inbox", now=1796990400 - 1796990400 % 60)
 assert rc.rc_name("inbox", now=1796990400) != rc.rc_name("inbox", now=1796990400 + 120)      # two starts never share a title
-assert re.fullmatch(rc.RC_PREFIX + r"inbox-\d{4}-\d{4}", rc.rc_name("inbox")) and rc.rc_name("inbox", passive=True) == rc.RC_PREFIX + "inbox-next"
+assert re.fullmatch(rc.RC_PREFIX + r"inbox-\d{4}-\d{4}", rc.rc_name("inbox"))
 for r in rc.CONTROL:
     for nm in (rc.RC_PREFIX + r, rc.RC_PREFIX + r + "-1211-1530"):
         assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", nm]}) == r, nm
         assert rc.control_role({"name": nm, "state": "live"}) == r, nm
         assert rc.claimed_role({"argv": ["claude", "--remote-control", nm]}) == r, nm
-assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
-assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
+# #4199: 3 deferrals in a row (owner wrote after the save) -> ONE alarm, then no HANDOFF NOW until the backoff ends
+with tempfile.TemporaryDirectory() as tmp:
+    d, ev = fake("inbox", tmp=tmp); d["owner_last"] = lambda: 100.0; _m = [5]; _h = d["hc"]
+    def _hc(*a):
+        r = _h(*a)
+        if a[0] == "send": _m[0] += 1; os.utime(d["live_file"], (_m[0], _m[0]))      # each save rewrites the file, still older than the owner line
+        return r
+    d["hc"] = _hc; sends = lambda: [e for e in ev if e[0] == "send"]
+    for i in range(3): r = rc.refresh("inbox", d); assert r[0] == 4, r
+    tells = [e for e in ev if e[0] == "tell"]; assert len(tells) == 1 and tells[0][1] == "orchestrator" and "inbox" in tells[0][2] and "owner" in tells[0][2], tells
+    n = len(sends()); assert rc.refresh("inbox", d)[0] == 4 and len(sends()) == n and len([e for e in ev if e[0] == "tell"]) == 1
+    d["now"] = lambda: 1e9; d["owner_last"] = lambda: None; assert rc.refresh("inbox", d)[0] == 0
 print("#3554 ok")
+assert "file.py issue --owner-order" in rc.INSPECTOR_PROMPT and "(#3359)" in rc.INSPECTOR_PROMPT   # #3359: one command instead of lane + eta.py + message by hand
+# #3999: a manual refresh (refresh_role) also sees a recently changed sub-agent transcript of the role, even when the screen shows none
+import handoff as _H
+with tempfile.TemporaryDirectory() as _t:
+    _root = Path(_t) / "proj"; _cwd = "C:/main"; _now = 10000.0
+    _tp = _H.transcript_path(_root, _cwd, "s-orch"); _tp.parent.mkdir(parents=True); _tp.write_text("{}\n", encoding="utf-8")
+    _sub = _tp.with_suffix("") / "subagents" / "a.jsonl"; _sub.parent.mkdir(parents=True); _sub.write_text("{}\n", encoding="utf-8")
+    _sess = {"orchestrator": {"session": "s-orch", "cwd": _cwd}}
+    _chk = lambda now: rc.transcript_subagent_check("orchestrator", _sess, _root, _cwd, now, {}, lambda p, k: "")
+    os.utime(_sub, (_now - 60, _now - 60)); assert _chk(_now)(), "sub-agent file changed 1 min ago: seen"
+    os.utime(_sub, (_now - 900, _now - 900)); assert not _chk(_now)(), "old sub-agent file: no hold"
+    assert not rc.transcript_subagent_check("orchestrator", {}, _root, _cwd, _now, {}, lambda p, k: "")(), "no recorded transcript: no hold"
+    os.utime(_sub, (_now - 60, _now - 60))
+    for _force in (False, True):      # held with a quiet screen, forced or not
+        d, ev = fake("orchestrator", tmp=_t); d["force"] = _force; d["subagent"] = _chk(_now)
+        r, line = rc.refresh("orchestrator", d); assert r == 4 and "sub-agent" in line and not [e for e in ev if e[0] in ("send", "start")], (_force, r, line)
+    os.utime(_sub, (_now - 900, _now - 900))
+    d, ev = fake("orchestrator", tmp=_t); d["subagent"] = _chk(_now); assert rc.refresh("orchestrator", d)[0] == 0, "no recent sub-agent: refresh runs as today"
+print("ok #3999 manual refresh sees a transcript sub-agent")
+
+# ---- #4810: one-call restart: the start pack (handoff + packet + live state in ONE file) and no save turn for a fresh handoff
+import handoff as _H4810, usage_entities as _UE4810
+_FIX_HANDOFF = "\n".join(["## Now"] + [f"- step {i}: PR #{4700 + i} green, merge after review; next lane/{4700 + i}" for i in range(40)] + ["## Owner", "none"])   # a full-size orchestrator handoff (~2.6k chars)
+for _r in rc.CONTROL:
+    _old = rc.control_argv(_r, "C:/m", "C:/m/plug", "claude", "python", "C:/m/w.py", "C:/m/mod")[1][-1]
+    _new = rc.control_argv(_r, "C:/m", "C:/m/plug", "claude", "python", "C:/m/w.py", "C:/m/mod", pack="C:/m/tools/runner/.runs/roles/" + _r + "-start.md")[1][-1]
+    assert _old == rc.act_prompt(_r, "C:/m") and "state_packet.py` (" in _old and "startup.py state` (#1322)" in _old, "no pack = the old prompt, word for word"
+    assert _new.startswith(rc.HANDOFF_LINE.format(role=_r, handoff=str(Path("C:/m") / "tools" / "runner" / "handoff.py"))), "the handoff line stays first"
+    assert _r + "-start.md" in _new and "do not run handoff.py show, state_packet.py or startup.py state" in _new, _new
+    assert _UE4810.classify(_new, _UE4810.known_prompts()) == _r and rc.prompt_role(_new) == _r, "usage and the tab check still name the role"
+    assert "\n" not in _new and '"' not in _new and "%" not in _new, "the prompt goes through claude.CMD: no newline, quote or percent"
+assert "Read ORCHESTRATOR.md" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1], "the role doc line stays as today"
+_ins = rc.control_argv("inspector", "C:/m", "", pack="p")[1][-1]
+assert "handoff.py show inspector` first" not in _ins and "Read INSPECTOR_HANDOFF.md" in _ins and "The repo is C:/m" in _ins, _ins
+assert rc.INSPECTOR_SHOW in rc.INSPECTOR_PROMPT, "the inspector prompt still holds the line the pack replaces"
+_txt = rc.start_pack_text("orchestrator", _FIX_HANDOFF, "state packet from x (1 min old): {}", "freeze: off\nopen PRs: 2", "2026-12-19 22:00 Israel time")
+assert _txt.index("## HANDOFF") < _txt.index("## STATE PACKET") < _txt.index("## LIVE STATE") and "step 39" in _txt and "open PRs: 2" in _txt
+with tempfile.TemporaryDirectory() as _t:
+    class _R: RUNS = Path(_t) / "runs"
+    _p = rc.write_start_pack(_R, "orchestrator", "C:/m", show=lambda r: _FIX_HANDOFF, packet=lambda: "state packet: P", live=lambda: "freeze: off", stamp="S")
+    assert _p and Path(_p).name == "orchestrator-start.md" and Path(_p).parent == (_R.RUNS / "roles").resolve(), _p
+    _body = Path(_p).read_text(encoding="utf-8"); assert "step 39" in _body and "state packet: P" in _body and "freeze: off" in _body
+    def _boom(): raise RuntimeError("gh down")
+    _p = rc.write_start_pack(_R, "orchestrator", "C:/m", show=lambda r: "H", packet=_boom, live=_boom, stamp="S")
+    assert _p and "state packet: unknown" in Path(_p).read_text(encoding="utf-8"), "a packet / live-state failure leaves that part 'unknown', the pack is still written"
+    def _noshow(r): raise OSError("x")
+    assert rc.write_start_pack(_R, "orchestrator", "C:/m", show=_noshow, packet=lambda: "", live=lambda: "", stamp="") is None, "no handoff: no pack, the old prompt"
+    # the size proof for the PR: the orchestrator's first message before/after (same fixture handoff)
+    _before = rc.act_prompt("orchestrator", "C:/work/Oren_study/a")
+    _after = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "", pack=(_R.RUNS / "roles" / "orchestrator-start.md").resolve().as_posix())[1][-1]
+    print(f"#4810 orchestrator start prompt: before {len(_before)} chars + 3 commands to run; after {len(_after)} chars + 1 file of {len(_body)} chars to read")
+    assert len(_after) < 2000, "the prompt stays far below the 8191-character cmd.exe line"
+# refresh: an IDLE skip-save role with a fresh handoff (newer than the owner's last line) restarts without HANDOFF NOW; a busy one is never restarted mid-turn on it; stale or owner-newer = the old ask
+with tempfile.TemporaryDirectory() as _t:
+    def _skip(status="done", saved=1000.0 - 120, owner=None, **kw):
+        d, ev = fake("orchestrator", status=status, tmp=_t); os.utime(d["live_file"], (saved, saved))
+        d.update(skip_save=True, owner_last=lambda: owner, nowait=True, **kw); return d, ev
+    d, ev = _skip(status="working"); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill", "start")], "fresh handoff + working: no restart mid-turn, it waits for idle"
+    d, ev = _skip(status="working", force=True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "forced (hard size) + working: still no mid-turn kill on the skip path"
+    d, ev = _skip(); r, line = rc.refresh("orchestrator", d)
+    assert r == 0 and not [e for e in ev if e[0] == "send"] and ("start", "orchestrator") in ev and "no save turn" in line, (r, line, ev)
+    d, ev = _skip(status="blocked"); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "an open dialog still holds it"
+    d, ev = _skip(subagent=lambda: True); assert rc.refresh("orchestrator", d)[0] == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a running sub-agent still holds it"
+    d, ev = _skip(status="working", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill")], "a stale handoff + working: no skip, the old busy rule (the watchdog asks HANDOFF NOW first)"
+    d, ev = _skip(status="done", saved=1000.0 - 20 * 60); r, _ = rc.refresh("orchestrator", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and "no save turn" not in str(ev), "a stale handoff, idle: the old ask"
+    d, ev = _skip(status="done", owner=1000.0 - 60); r, _ = rc.refresh("orchestrator", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the owner wrote after the save: the old ask"
+    d, ev = fake("orchestrator", tmp=_t); os.utime(d["live_file"], (880, 880)); r, _ = rc.refresh("orchestrator", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), "the manual refresh (no skip_save) still asks"
+assert _H4810.save_skippable(100, 100 + 14 * 60, None) and not _H4810.save_skippable(100, 100 + 16 * 60, None)
+assert not _H4810.save_skippable(None, 100, None) and not _H4810.save_skippable(100, 200, 150) and _H4810.save_skippable(150, 200, 150)
+assert _H4810.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor") and _H4810.skip_save_roles({"handoff_skip_save_roles": []}) == ()      # #4839
+for _r in _H4810.skip_save_roles({}):      # #4839: every role on the one-call path starts by reading its start pack, never by handoff.py show
+    _pp = f"C:/x/.runs/roles/{_r}-start.md"; _a = rc.control_argv(_r, "C:/x/a", "C:/pd", pack=_pp)[1][-1]
+    assert _pp in _a and "do not run handoff.py show" in _a and "show " + _r + "` first" not in _a and "startup.py state` (#1322)" not in _a, (_r, _a)
+print("ok #4810 start pack and no save turn")

@@ -36,7 +36,7 @@ def mkruns(n_each=1, long_titles=False, finished=True):
                 (d / str(i["number"])).mkdir(); (d / str(i["number"]) / "worker1.out").write_text("RESULT: DONE x\n", encoding="utf-8")
     logs = []
     LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, logs.append, lambda *a: None)
-    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": []}), encoding="utf-8")
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "console_qs": [], "todos": []}), encoding="utf-8")
     (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
     (d / "usage_alarms.json").write_text(json.dumps({"at": NOW, "active": [], "sent": {}}), encoding="utf-8")
     (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
@@ -57,18 +57,23 @@ assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") an
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
 assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 0, "blocked": 60, "waiting": 180, "ready": 120}, s["counts"]   # #3727: the 60 ready-for-human issues have NO open card here (console_qs is empty): they are parked with their real reason, not "needs you". The 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
+# #3410 the work screen gives every task row its own reason (w), the health screen gets the fixed rows of the snapshot and the folded agent-alarm count
+assert all(x["w"] for x in s["tasks"]), s["tasks"][:1]
+assert [x["key"] for x in s["health"]] == list(BD.HEALTH_SHOWN) and all(x["state"] in ("ok", "failing", "unknown") and x["text"] and x["since_local"] for x in s["health"]), s["health"]
+assert CN.BD_HEALTH_SHOWN == BD.HEALTH_SHOWN
+assert s["agent_alarms"] is None or isinstance(s["agent_alarms"], int)
+assert CN.payload("o/x", {}, "", False, "")["state"]["health"] is None and CN.payload("o/x", {}, "", False, "")["state"]["agent_alarms"] is None, "no snapshot: unknown, never an empty list"
 big, _ = snap(150, long_titles=True)
 bigp = CN.payload("o/x", big, "g" * 1000, frozen=True, mode="m" * 500)
 assert len(json.dumps(bigp["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "cut to fit"
 assert bigp["state"]["frozen"] is True and len(bigp["state"]["governor"]) <= 300 and len(bigp["state"]["mode"]) <= 60
 assert [x["key"] for x in bigp["state"]["tiles"]] == list(BD.TILE_KEYS), "the six tiles are never cut away"
+assert len(bigp["state"]["health"]) == 5, "the health rows are never cut away"
 # #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
-dl = CN.payload("o/x", m, "g", frozen=False, mode="", dot_sync="Dot sync: last sync 3 min ago, acked")["state"]["dot_sync"]
-assert dl == "Dot sync: last sync 3 min ago, acked", "dot sync line pushed"
-assert len(CN.payload("o/x", m, "g", False, "", dot_sync="x" * 500)["state"]["dot_sync"]) <= 160 and CN.payload("o/x", m, "g", False, "")["state"]["dot_sync"] == "", "cut, and empty by default"
+assert "dot_sync" not in CN.payload("o/x", m, "g", False, "")["state"], "#3370 the Dot sync line is gone from the console state"
 empty = CN.payload("o/x", BD.build(Path(_tf.mkdtemp()), NOW), "", False, "")
 assert empty["state"]["running"] == [] and empty["state"]["deploy"] is None and all(x["unknown"] for x in empty["state"]["tiles"] if x["key"] != "workers"), empty["state"]["tiles"]
 
@@ -85,11 +90,25 @@ assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lane
 wt = {x["key"]: x for x in cs["tiles"]}
 assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["value"] == lr, wt
 assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
+# #3726: the panel and the console show the same "needs you" number from the same snapshot (one fixture: 1 merge card, 1 question, 3 steps, two of them over 7 days)
+d5, _ = mkruns(1)
+(d5 / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 2, "prs_waiting": 1, "console_qs": [{"text": "אישור מיזוג #4", "en": "", "window": "#4", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#6", "url": ""}],
+                                                  "todos": [{"key": f"t{i}", "kind": "step", "title": f"צעד {i}", "at": NOW - d * 86400} for i, d in enumerate((1, 8, 12))]}), encoding="utf-8")
+b5 = BD.build(d5, NOW); c5 = CN.payload("o/x", b5, "", False, "")["state"]
+tile5 = {x["key"]: x for x in c5["tiles"]}["needs_you"]
+assert (tile5["value"], b5["owner_q"], len(b5["owner_qs"])) == (5, 5, 5), (tile5, b5["owner_q"])      # console tile = panel count = panel rows
+assert all(w in tile5["why"] for w in ("1 אישורי מיזוג", "1 שאלות", "3 צעדים", "2 ישנים")), tile5["why"]
 # a stale lane line (working.json older than 5 min) sends None for running / ready, never 0 (#3397 review)
 d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf-8")); w3["at"] = NOW - 9000; (d3 / "working.json").write_text(json.dumps(w3), encoding="utf-8")
 c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]
-assert c3["counts"]["running"] is None and c3["counts"]["ready"] is None, c3["counts"]
-assert c3["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
+# #3591 (owner: no needless "no data"): the stale lane line, but one in-progress issue is plainly running -> that count is sent (an estimate); ready stays unknown
+assert c3["counts"]["running"] == 1 and c3["counts"]["ready"] is None, c3["counts"]
+assert c3["lanes"].startswith("עובדים ≈1 מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
+# a stale lane line and NO running work: 0 and "not read" cannot be told apart, so running stays unknown, never 0
+d4, _ = mkruns(0); w4 = json.loads((d4 / "working.json").read_text(encoding="utf-8")); w4["at"] = NOW - 9000; (d4 / "working.json").write_text(json.dumps(w4), encoding="utf-8")
+c4 = CN.payload("o/x", BD.build(d4, NOW), "", False, "")["state"]
+assert c4["counts"]["running"] is None and c4["counts"]["ready"] is None, c4["counts"]
+assert c4["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c4["lanes"], c4["lanes"]
 assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "allowed": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
 # ---- #3445 Roy's read-only API: each running row carries its lane (the issue's core / pack / review label) and its PR; the counts carry the allowed number
 rb = {"counts": {"working": 2, "allowed": 3, "can_start": 1},
@@ -216,6 +235,23 @@ ctl.down = False; tick(NOW + 7300 + CN.MAX_AGE_S + 60)
 assert len(ctl.sent) == 2 and api.cmds[-1]["status"] == "failed" and api.cmds[-1]["result"].startswith("too old"), "an old undo never runs: 'לא בוצעה'"
 queue(19, "freeze", at=NOW); tick(NOW + 8000)
 assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "failed", "a command queued while the PC was off long ago does nothing"
+
+# ---- #4081 "ask the AI" is offered only while the watchdog delivers the console messages (config console_msgs): the snapshot says so, off by default
+assert CN.payload("o/x", {}, "", False, "")["state"]["ask_ai"] is False, "default: off"
+assert CN.payload("o/x", {}, "", False, "", ask_ai=True)["state"]["ask_ai"] is True
+assert CN.payload("o/x", {}, "", False, "", ask_ai="yes")["state"]["ask_ai"] is False, "only a real true counts"
+_cfg = dict(R.CFG)
+try:
+    _t = CN._load()["pushed"] + 1000
+    R.CFG.pop("console_msgs", None); tick(_t)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "the config key missing: off"
+    R.CFG["console_msgs"] = True; tick(_t + 100)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is True, "console_msgs = true: the snapshot says on"
+    R.CFG["console_msgs"] = False; tick(_t + 200)
+    assert [c for c in api.calls if c[1] == "state"][-1][3]["state"]["ask_ai"] is False, "console_msgs = false (the shipped value): off"
+finally: R.CFG.clear(); R.CFG.update(_cfg)
+import tomllib
+assert tomllib.loads((Path(CN.__file__).parent / "config.toml").read_text(encoding="utf-8")).get("console_msgs") is False, "shipped off: switching it on adds paid session spend, the owner decides (CLAUDE.md Owner load: money)"
 
 # ---- no console.json: nothing happens, never raises
 assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False

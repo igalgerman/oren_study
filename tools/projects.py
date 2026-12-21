@@ -5,8 +5,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = Path(os.environ.get("PROJECTS_TOML") or ROOT / "projects.toml")   # tests point this at a dummy registry
 
-def load(path=None):
-    return tomllib.loads(Path(path or REGISTRY).read_text(encoding="utf-8"))
+def local_path():
+    """#3710: the private registry: env PROJECTS_LOCAL_TOML, else `projects.local.toml` in the private home folder. A test that
+    sets PROJECTS_TOML (a dummy registry) gets no home file unless it also names a local one."""
+    env = os.environ.get("PROJECTS_LOCAL_TOML")
+    if env: return Path(env)
+    if os.environ.get("PROJECTS_TOML"): return None
+    import playlog                                     # its HOME is the private data folder (one definition of it)
+    return playlog.HOME / "projects.local.toml"
+
+def load(path=None, local="auto"):
+    """The registry. `path` given = exactly that file (no private merge unless `local` names one). Without a path the private file
+    (see local_path) is merged over projects.toml: its [project.<name>] blocks add projects or add/override fields; `default` stays."""
+    reg = tomllib.loads(Path(path or os.environ.get("PROJECTS_TOML") or REGISTRY).read_text(encoding="utf-8"))
+    lp = (local_path() if path is None else None) if local == "auto" else local
+    if lp and Path(lp).is_file():
+        loc = tomllib.loads(Path(lp).read_text(encoding="utf-8"))
+        for name, pr in (loc.get("project") or {}).items():
+            reg.setdefault("project", {}).setdefault(name, {}).update(pr)
+    return reg
+
+def checkout(name, reg=None):
+    """#3710: the project's local folder (a cloud session start needs it); '' = none."""
+    return get(name, reg).get("checkout") or ""
+
+def owner_only(name, reg=None):
+    """#3710: extra paths of the project's repo that stay owner-only; [] = none."""
+    return list(get(name, reg).get("owner_only") or [])
 
 def projects(reg=None):
     return (reg or load())["project"]

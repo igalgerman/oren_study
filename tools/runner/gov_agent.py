@@ -7,6 +7,7 @@ script next time; every applied action is reported to the orchestrator and shown
 The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a Herdr tab `governor` with the same page.
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
+import atomic_io as AW
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -14,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE, DECISIONS, BRIEF = "gov_agent.json", "gov_decisions.jsonl", "gov_brief.txt"
 DEFAULTS = {"enabled": True, "model": "opus", "effort": "medium", "every_h": 6.0, "min_gap_min": 60.0, "max_per_day": 8, "week_ending_h": 36.0,
-            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "timeout_s": 600, "max_actions": 4}
+            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "off_alarm_h": 24.0, "timeout_s": 600, "max_actions": 4}
 STRONG = ("opus", "fable")                      # quality first: never a weaker model than Opus, never less than medium
 EFFORTS = ("medium", "high", "xhigh", "max")
 METRICS = ("week_pct", "week_projected", "credit_share", "lanes")
@@ -44,7 +45,7 @@ def _jsonl(path, since=0):
 
 def _write(path, text):
     p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp"); tmp.write_text(text, encoding="utf-8"); os.replace(tmp, p)
+    AW.write_text(p, text)
 
 def _il(t):
     import israel_time; return israel_time.fmt(t)
@@ -168,6 +169,22 @@ def fired(s, mem, c):
         if hit and (mem.get("seen") or {}).get(name) != hit[0]: out.append((name, hit[0], hit[1]))
     return out
 
+def off_since(mem, s):
+    """#3994 pure: since when no worker may run although week budget remains (budget 0 or 0 lanes, not the owner's own cap, week under the target) -> epoch or None."""
+    gv = s.get("gv") or {}
+    off = (gv.get("budget_zero") or int(gv.get("lanes") or 0) == 0) and not gv.get("override") and not gv.get("stop")
+    week = _num(s.get("week"))
+    if not off or week is None or week >= float(s.get("target") or 0): return None
+    return mem.get("off_since") or s["now"]
+
+def off_alarm(mem, now, c):
+    """#3994 pure: the alarm text (once per off_alarm_h) when the workers have been off longer than off_alarm_h, else ''. It goes to the orchestrator, who tunes the dials."""
+    since, h = mem.get("off_since"), float(c["off_alarm_h"])
+    if not since or now - since <= h * 3600 or now - (mem.get("off_alarmed") or 0) < h * 3600: return ""
+    return (f"Workers have been off for more than a day ({(now - since) / 3600:.0f} h) while week budget remains. Fix (orchestrator, now, no owner): read python3 tools/runner/governor.py status, "
+            "then lower the pacing dials inside their written ranges, e.g. python3 tools/runner/governor.py param set off_share <0.03-0.50> --for <h up to 48> --reason \"..\" first, then "
+            "param set on_share <0.05-0.70> (the stop always stays below the start). Never the week stop, the owner's share, the end-of-week target or paid spend (no dial exists). See ORCHESTRATOR.md 'Budget pacing'.")
+
 def may_run(mem, now, c):
     """pure: the brakes on the agent's own cost: '' or why not now."""
     if now - max(mem.get("last_run") or 0, mem.get("last_start") or 0) < float(c["min_gap_min"]) * 60: return "too soon after the last run"      # last_start: a run that crashed still counts
@@ -285,6 +302,7 @@ Answer with ONE JSON object and nothing else:
               {"type":"remove_rule","id":N}, {"type":"reset_param","name":"..."},
               {"type":"note","text":"<one finding for the orchestrator, e.g. a cause that needs code or a person>"} ],
  "expect": {"metric":"week_pct"|"week_projected"|"credit_share"|"lanes", "op":"<="|">=", "value":X, "in_hours":H}}
+Workers off for more than a day (budget 0) while week budget remains is a failure, not the design: lower on_share / off_share (ranges on the page, start above stop) for a short time so a worker runs again.
 "actions" may be empty; "expect" is always given (what you expect to see, so it can be checked).
 
 """
@@ -394,11 +412,26 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     if week is None:                                                # no usage reading: nothing to judge, and the silence clock starts again
         mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem)); return []
     if not mem.get("first_seen"): mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem))
-    if alarm and now - max(mem.get("last_ok") or 0, mem["first_seen"]) > float(c["silent_h"]) * 3600:
+    silent = False
+    def silent_alarm():      # #4014: before snapshot(): an error there must not hide this alarm
+        nonlocal silent
+        if silent or not alarm or now - max(mem.get("last_ok") or 0, mem["first_seen"]) <= float(c["silent_h"]) * 3600: return
+        silent = True
         alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
               (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
+    try: s = snap or snapshot(runs, cfg, now)
+    except Exception as e:
+        silent_alarm(); log(f"governor agent: snapshot failed ({e!r})"); return []
+    since = off_since(mem, s)       # #3994: workers off more than a day while budget remains -> one alarm a day to the orchestrator
+    if since != mem.get("off_since") or since is None and "off_alarmed" in mem:
+        mem["off_since"] = since
+        if since is None: mem.pop("off_alarmed", None)
+        _write(runs / STATE, json.dumps(mem))
+    text = off_alarm(mem, now, c)
+    if text and alarm:
+        alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
+    silent_alarm()
     if may_run(mem, now, c): return []
-    s = snap or snapshot(runs, cfg, now)
     hits = fired(s, mem, c)
     if not hits: return []
     mem["running_since"] = mem["last_start"] = now; _write(runs / STATE, json.dumps(mem))

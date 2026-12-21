@@ -21,8 +21,6 @@ ALLOWED = {
     "oren2/tests/worker.test.js": "the redirect's test",
     "tools/runner/old_console_hits.py": "reads the hits on the old routes",
     "tools/runner/test_old_console_hits.py": "its test",
-    "tools/owner_scripts/3445_factory_read_key.py": "a pending owner script that makes the factory key on the GAME site; the factory key of the console site is made by 3730_console_project.py, "
-                                                  "so this one and its to-do card are removed with the console paste (the 7-day follow-up of #3733)",
 }
 
 def tracked():

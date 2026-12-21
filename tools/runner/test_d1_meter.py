@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#2623: D1 rows_read alarm tick (fake token, fake meter, no network) and the 503 body log of the console mirror. Run: python3 tools/runner/test_d1_meter.py"""
-import io, json, os, sys, tempfile, urllib.error, urllib.request
+import time, io, json, os, re, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -58,4 +58,18 @@ urllib.request.urlopen = boom
 try: code, _ = CM.http("GET", "https://x/api/console/todos?a=1", "KEYX")
 finally: urllib.request.urlopen = real
 ok("a 503 logs status, route, time, 200 chars of body, key hidden", code == 503 and len(lines) == 1 and "HTTP 503" in lines[0] and "D1 over limit" in lines[0] and "KEYX" not in lines[0] and " at 20" in lines[0] and len(lines[0]) < 400, lines)
+# #3419: one line per full hour in the private log; an hour is never written twice; no token / unreadable = no line
+with tempfile.TemporaryDirectory() as d:
+    lf = Path(d) / "d1_hourly.log"; t1 = 1_796_000_000 + 2000           # some hour, 26 min in
+    asked = []
+    def rd(end, w): asked.append((end, w)); return (61_234, 56)
+    l1 = T.hourly(now=t1, log_file=lf, read=rd)
+    ok("hourly: writes ONE line for the last full hour, counts only", l1 and lf.read_text().splitlines() == [l1] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:00Z rows_read=61234 rows_written=56", l1) and asked == [((t1 - 900) // 3600 * 3600, 3600)], (l1, asked))
+    lg = T.hourly(now=1_796_000_000 - 3200 + 7200 + 600, log_file=Path(d) / "lag.log", read=lambda e, w: (1, 1))
+    ok("hourly: 10 min into an hour the hour that just ended is not read yet (analytics lag): the older hour is logged", lg and lg.startswith(time.strftime("%Y-%m-%dT%H:00Z", time.gmtime(1_796_000_000 - 3200))), lg)
+    ok("hourly: the same hour is not written twice (no second read)", T.hourly(now=t1 + 600, log_file=lf, read=rd) is None and len(lf.read_text().splitlines()) == 1 and len(asked) == 1)
+    l2 = T.hourly(now=t1 + 3600, log_file=lf, read=lambda e, w: (7, 0))
+    ok("hourly: the next hour is a second line", l2 and len(lf.read_text().splitlines()) == 2 and l2.endswith("rows_read=7 rows_written=0"), l2)
+    ok("hourly: an unreadable meter writes nothing", T.hourly(now=t1 + 7200, log_file=lf, read=lambda e, w: None) is None and len(lf.read_text().splitlines()) == 2)
+    ok("hourly: no token = no line, no error", T.hourly(now=t1 + 7200, log_file=Path(d) / "n.log", token_home=d) is None and not (Path(d) / "n.log").exists())
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)

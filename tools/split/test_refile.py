@@ -4,6 +4,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import refile as R
 import runner, observer                     # the real readers of 'Blocked by' (refile already put tools/runner on the path)
+import time
+
+def groom_log(*recs):
+    """#5022: a fake cleaner run log; each rec is (stage, age in days, line)."""
+    f = tmp / "groom_runs.jsonl"
+    f.write_text("".join(json.dumps({"ts": time.time() - age * 86400, "stage": st, "line": ln}) + "\n" for st, age, ln in recs), encoding="utf-8")
+    R.GROOM_LOG = f
 
 DUMMY = "Dummykid"                  # the fixture's stand-in for the private name list
 NS = [DUMMY]
@@ -76,16 +83,22 @@ def out_of(fn):
     with contextlib.redirect_stdout(b): rc = fn()
     return rc, b.getvalue()
 
+groom_log(("weekly", 2, "closed 0, reopened 0, merged 0"), ("nightly", 0.5, ""))     # a fresh full cleaner pass (#5022)
+
 # ---- dry run: expected actions, zero writes, list file outside the repo, no issue text printed
 w = World()
 rc, out = out_of(lambda: run(w))
 assert rc == 0 and w.writes == [], w.writes
 lst = (tmp / "list.txt").read_text()
 assert not R.inside_repo(tmp / "list.txt") and R.inside_repo(R.C.ROOT / "x.txt")
-assert "#1 create" in lst and "#2 create" in lst and "#3 skip-scrub" in lst and "#4 skip-special" in lst and "#6 skip-scrub" in lst
-assert "#7 create" in lst and "#8 create" in lst                                            # 'Canary ...' / 'recover.py ...' work issues are copied
-assert all(f"#{n} skip-special" in lst for n in (4, 10, 11, 12, 13, 14, 138)), lst            # the real special titles + the recover issue
-assert "Second" not in out and DUMMY not in out and DUMMY not in lst and "First" not in lst
+moves, stays = lst.split("stays, with the reason")
+assert moves.startswith("moves") and all(f"#{n} " in moves for n in (1, 2, 5, 7, 8)) and "#3 " not in moves, lst
+assert "#1 First" in moves and "#2 Second" in moves                                          # the title when the body has no Hebrew name line
+assert "#3 skip-scrub\n" in stays and "#6 skip-scrub\n" in stays and "Third" not in lst      # a privacy skip shows only its number and reason
+assert "#7 " in moves and "#8 " in moves                                                    # 'Canary ...' / 'recover.py ...' work issues are copied
+assert all(f"#{n} skip-special" in stays for n in (4, 10, 11, 12, 13, 14, 138)), lst          # the real special titles + the recover issue
+assert "#5 Fourth" in moves and "blocker stays behind: #3" in moves.split("#5 ")[1].split("\n")[0], lst    # #5022: a wait is never lost silently
+assert "Second" not in out and "First" not in out and DUMMY not in out and DUMMY not in lst
 assert "old open 14 = created 5 + mapped 0 + skipped 9" in out, out
 assert not (tmp / "map.json").exists()
 print("ok dry run")
@@ -99,7 +112,7 @@ m = json.loads((tmp / "map.json").read_text())["map"]
 assert m == {"1": 1, "2": 2, "5": 3, "7": 4, "8": 5}, m
 assert not R.inside_repo(tmp / "map.json")
 assert {x["name"] for x in w.labels["o/new"]} == {x["name"] for x in LABELS}              # labels first, same set
-assert {l["name"] for l in new[1]["labels"]} == {"P1", "core"}                              # in-progress not copied
+assert {l["name"] for l in new[1]["labels"]} == {"P1", "core", "creator:agent"}                            # in-progress not copied
 assert "Re-filed from old issue 1" in new[1]["body"] and "Re-filed from old issue 2" in new[2]["body"]
 assert "#2" in new[1]["body"] and "(done, old issue 9)" in new[1]["body"] and "issues/3" not in new[1]["body"] and "(done, old issue 3)" in new[1]["body"]
 assert "Blocked by: #1" in new[2]["body"] and "Fixes #1" in new[2]["body"]
@@ -167,4 +180,62 @@ assert pushed == {"5": 3} and sh(nb, "rev-parse", "lane/3") == sh(ob, "rev-parse
 print("ok branches")
 assert R.decide("o/old", {"number": 60, "title": "t", "body": '{"answers": [1]}', "labels": []}, NS) == "skip-playdata" and R.decide("o/old", {"number": 1, "title": "t", "body": "make mission X easier", "labels": []}, NS) == "create"
 print("ok playdata")
+
+# ---- #5022 need check: a shelved open issue is skip-need; an owner/game task with an open cleaner question still moves
+def need_world():
+    w = World()
+    w.issues["o/old"] += [
+        {"number": 20, "title": "Put aside", "body": "שם בעברית: משימה בצד\n\nold waste", "labels": [{"name": R.SHELF}, {"name": "P3"}]},
+        {"number": 21, "title": "Owner game task", "body": "שם בעברית: משחק חדש\n\nmake mission X easier", "labels": [{"name": "creator:owner"}, {"name": sorted(R.TC.GAME_LABELS)[0]}]},
+        {"number": 22, "title": "Waits on the shelf", "body": "Blocked by: #20", "labels": [{"name": "P2"}]}]
+    w.comments[("o/old", 21)] = [{"body": "QUESTION: close this game task? (the cleaner asks; no answer = keep)"}]
+    return w
+for f in ("map.json", "list.txt"): (tmp / f).unlink(missing_ok=True)
+w = need_world()
+rc, out = out_of(lambda: run(w))
+lst = (tmp / "list.txt").read_text(); moves, stays = lst.split("stays, with the reason")
+assert "#20 skip-need משימה בצד" in stays and "\n#20 " not in moves, lst                         # the Hebrew body line, else the title
+assert "#21 משחק חדש" in moves and "skip-need" not in moves, lst                              # an unanswered question = it moves
+assert "blocker stays behind: #20" in moves.split("#22 ")[1].split("\n")[0], lst
+assert "skipped need 1" in out and "old open 17 = created 7 + mapped 0 + skipped 10" in out, out
+assert "משימה" not in out and "Put aside" not in out
+print("ok need check")
+w.writes.clear(); rc, out = out_of(lambda: run(w, "--apply"))
+assert rc == 0 and not any(i["title"] == "Put aside" for i in w.issues["o/new"]) and any(i["title"] == "Owner game task" for i in w.issues["o/new"])
+assert "skipped need 1" in out and "old open 17 = created 7 + mapped 0 + skipped 10" in out, out
+w.writes.clear(); rc, out = out_of(lambda: run(w, "--apply"))
+assert rc == 0 and w.writes == [] and "new this run 0" in out, w.writes
+print("ok need apply + second apply")
+
+# ---- #5022 --apply needs a weekly full pass that really ran in the last 7 days; the dry run only warns; --reverse needs none
+for recs, why in ((((("nightly", 1, ""),)), "no weekly full cleaner pass"),
+                  ((("weekly", 1, "skipped: the week budget is tight (rule 24)"),), "was skipped"),
+                  ((("weekly", 9, ""), ("nightly", 1, "")), "older than 7 days"),
+                  # #5024: a weekly record whose run started no real pass (failed, cut, proposer failed, a --check dry run) is no pass
+                  ((("weekly", 1, "failed: RuntimeError('x')"),), "did not really run"),
+                  ((("weekly", 1, "cut: over the run's token limit; its decisions are dropped"),), "did not really run"),
+                  ((("weekly", 1, "proposer failed: timeout"),), "did not really run"),
+                  ((("weekly", 1, "check: 3 task(s) would go to the proposer (no model session started)"),), "did not really run"),
+                  ((("weekly", 1, "x; cut: over the run's token limit (reviewer included); its decisions are dropped"),), "did not really run")):
+    groom_log(*recs)
+    for f in ("map.json", "list.txt"): (tmp / f).unlink(missing_ok=True)
+    w = need_world()
+    rc, out = out_of(lambda: run(w, "--apply"))
+    assert rc != 0 and w.writes == [] and why in out and "REFUSED" in out, (why, rc, out, w.writes)
+    rc, out = out_of(lambda: run(w))
+    assert rc == 0 and w.writes == [] and why in out and "WARNING" in out, (why, out)
+saved_log, R.GROOM_LOG = R.GROOM_LOG, tmp / "nope.jsonl"
+try: assert "no weekly full cleaner pass" in out_of(lambda: run(need_world(), "--apply"))[1]
+finally: R.GROOM_LOG = saved_log                                                             # #5024: later cases start from the log they set up
+assert R.GROOM_LOG == saved_log
+print("ok stale pass refused")
+groom_log(("weekly", 2, ""))
+for f in ("map.json", "list.txt"): (tmp / f).unlink(missing_ok=True)
+w5 = need_world(); run(w5, "--apply")
+groom_log(("weekly", 30, "skipped: off"))                                                    # the way back needs no pass and skips nothing for need
+w5.issues["o/new"].append({"number": 99, "title": "Shelved in new", "body": "", "labels": [{"name": R.SHELF}]})
+R.RUN = w5
+rc, out = out_of(lambda: R.main(["--from", "o/new", "--to", "o/old", "--reverse", "--map", str(tmp / "map.json"), "--list", str(tmp / "rlist.txt"), "--apply"], ns=NS))
+assert rc == 0 and any(i["title"] == "Shelved in new" for i in w5.issues["o/old"]) and "skipped need 0" in out, out
+print("ok reverse needs no pass")
 print("all ok")

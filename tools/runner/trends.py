@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import stats as S
+import creator   # #4315: creator:<name> tag on every issue
 import causes as CA
 
 # NEW_PER_DAY 5 (was 2, #321, #1127): since #302 a repeat comments on its open/closed issue, so a NEW issue is a really different failure;
@@ -87,7 +88,8 @@ def act(f, now, st, gh, tell, existing):
             gh("issue", "comment", str(num), "--body", body(k, ns)); filed[k] = now
             tell(f"TREND: '{title}' again ({len(ns)} issues in {REPEAT_HOURS} h) -> #{num}")
         elif len(st["new"]) < NEW_PER_DAY:
-            gh("issue", "create", "--title", title, "--label", "bug,P1,core,needs-orchestrator", "--body", body(k, ns))
+            gh("label", "create", creator.label("diagnosis"), "--color", "ededed", "--force")
+            gh("issue", "create", "--title", title, "--label", "bug,P1,core,needs-orchestrator," + creator.label("diagnosis"), "--body", body(k, ns))
             st["new"].append(now); filed[k] = now
             tell(f"TREND: new issue '{title}' ({len(ns)} issues in {REPEAT_HOURS} h)")
     due = [(k, t) for k, t in f["alarms"] if st.setdefault("alarm", {}).get(k, 0) < now - ALARM_HOURS * 3600]
@@ -97,7 +99,7 @@ def act(f, now, st, gh, tell, existing):
 
 def gather(now):
     log = (R.RUNS / "runner.log").read_text(encoding="utf-8", errors="replace") if (R.RUNS / "runner.log").exists() else ""
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels")
+    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels")
     if rc: return None, {}
     iss = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     rc, out = R.gh("issue", "list", "--state", "all", "--search", f'in:title "{TITLE.strip(": ")}"', "--limit", "100", "--json", "number,title,state")

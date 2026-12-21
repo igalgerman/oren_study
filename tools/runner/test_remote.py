@@ -6,6 +6,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
 import remote as r
+import starts; starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 import repos, restfake
 _GAME = repos.GAME; repos.GAME = ""   # #792: the older sections below run in one-repo mode (game_repo unset); the two-repo cases are in test_repos.py
 import owner_q as OQ   # #608: the owner answer record
@@ -453,6 +454,16 @@ _st = r.status(1579, run=_fk)
 assert _st["state"] == "done" and _posted == [("remote-1579", "QUESTION: pick A or B?")], (_st["state"], _posted)
 OQ.post = _oq
 print("ok #1579 dropped question")
+# #1649 end to end: the real owner_q.post with the key already posted -> status() posts nothing to GitHub
+_k = OQ.key_of("remote-1579", "QUESTION: pick A or B?"); _sv = (OQ._state,)
+_ghcalls = []
+OQ._state = lambda: {"posted": [_k]}; _og = OQ.GH; OQ.GH = lambda *a, **k: (_ghcalls.append(a), (0, "[]"))[1]
+try:
+    _st = r.status(1579, run=_fk)
+finally: OQ._state = _sv[0]; OQ.GH = _og
+assert _st["state"] == "done" and _ghcalls == [], (_st["state"], _ghcalls)
+print("ok #1649 already posted: nothing posted")
+
 
 # #2075 (trend #381): a REFUSED read (budget guard, rc != 0) is not an empty list: retried 3x with the guard's gap, then 'read refused', never 'no open PR'
 class Seq:
@@ -486,6 +497,14 @@ def _view_refused(cmd, env=None):
 try: r.find_pr_repo(2108, run=_view_refused, line="RESULT: DONE https://github.com/%s/pull/2113" % r.REPO); raise AssertionError("a refused pr view must not say 'no open PR'")
 except r.ReadRefused: pass
 print("ok #381 refused pr view")
+
+# #4400 (PR #2146 note): a RESULT-line PR that truly does not exist (gh "no pull requests found", rc 1) is NOT a refused read: no ReadRefused, no retry loop
+def _view_absent(cmd, env=None):
+    line = " ".join(map(str, cmd))
+    if "pulls/9999" in line or "pr view" in line: return (1, "gh: Not Found (HTTP 404)")    # the REST read of a PR that does not exist
+    return (0, "{}") if "issue view" in line else (0, "[]")
+assert r.find_pr_repo(2108, run=_view_absent, line="RESULT: DONE https://github.com/%s/pull/9999" % r.REPO)[0] is None
+print("ok #4400 absent pr view is not refused")
 
 # #2185: a refused read waits the stated 'retry in N s' (bounded), and two runner processes at once do not both fail on the shared slot
 import budget as _B, tempfile as _tf

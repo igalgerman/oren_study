@@ -71,7 +71,7 @@ d = json.loads((runs / "pass.json").read_text(encoding="utf-8"))
 assert d["code"] == "" and d["issues"] == [], "a pass that started work has no reason"
 
 # the stall alarm uses the saved code
-import starve
+import idle_kind
 assert X.saved(runs, now=d["at"]) == ("", [])
 S.write_pass(runs, 4, 0, "why", code="CLOUD-PAUSE", issues=[7])
 c, iss = X.saved(runs)
@@ -84,30 +84,30 @@ S.write_pass(runs, 4, 0, "why", code="PR-WAIT", issues=[7])
 assert X.alarm_why(runs, fallback="fb").startswith("PR-WAIT")
 print("ok #2747 reason codes")
 
-# the watchdog's starve_tick passes the saved code into the alarm text
-import watchdog as W, starve as ST, runner as R
+# the watchdog's idle_tick passes the saved code into the alarm text
+import watchdog as W, idle_kind, runner as R
 runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now)
 try:
     R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
     W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); W.push_idle_slack = lambda m: None; R.governor_now = lambda now=None: {"lanes": 3}
-    sent = []; W._starve.clear(); W.starve_tick(now=0); W.starve_tick(now=16 * 60)
+    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
     assert sent and "PR-WAIT" in sent[0][2] and "#11" in sent[0][2], sent
 finally:
     R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
 print("ok #2747 stall alarm reads the saved code")
 
 # #3206 Acceptance 3: lanes below allowed with startable work for 10 min -> ONE alarm to the orchestrator AND Slack + Dot (and not before 10 min)
-assert ST.STARVE_MIN == 10
+assert idle_kind.STARVE_MIN == 10
 try:
     R.RUNS = runs
     W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); W.push_idle_slack = lambda m: sent.append(("slack-dot", m)); R.governor_now = lambda now=None: {"lanes": 1}
-    sent = []; W._starve.clear(); W.starve_tick(now=0); W.starve_tick(now=9 * 60)
+    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
     assert not sent, sent
-    W.starve_tick(now=10 * 60 + 1)
+    W.idle_tick(now=10 * 60 + 1)
     assert [k for k, _ in sent] == ["alarm", "slack-dot"], sent
 finally:
     R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
-print("ok #3206 starve alarm at 10 min reaches the orchestrator and Slack/Dot")
+print("ok #3206 idle alarm at 10 min reaches the orchestrator and Slack/Dot")
 
 # the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
 assert X.refine(Path("/nonexistent"), "other") == "other" and X.refine(Path("/nonexistent"), "disk-stop") == "disk-stop"
@@ -137,6 +137,9 @@ m = X.alarm_why(runs, "fb", now=1000 + 6 * 60); assert "PC-LOAD" in m and "6 min
 assert X.saved(runs, now=1000 + 16 * 60) == ("", []), "older than the starved window: not used"
 m = X.alarm_why(runs, "fb", now=1000 + 27 * 60); assert m == "no runner pass for 27 min" and "PC-LOAD" not in m, m      # no pass: say that
 assert X.alarm_why(Path(tempfile.mkdtemp()), "fb") == "fb", "no pass file: fallback"
+# #4384: nothing startable (held by written rules) = no pass is expected: never say 'no runner pass'
+m = X.alarm_why(runs, "fb", now=1000 + 27 * 60, pass_expected=False); assert "no runner pass" not in m and "no pass is expected" in m, m
+assert X.refine(runs, "other", now=1000 + 27 * 60) != "no runner pass for 27 min", "refine: nothing startable"
 assert X.pc_blocks(True, 1, 0) is True, "local start wanted, no cloud lane"
 assert X.pc_blocks(True, 1, 3) is False and X.pc_blocks(True, 0, 0) is False and X.pc_blocks(False, 1, 0) is False, "cloud lanes allowed / no local lanes: not the PC"
 assert code(pc_busy=X.pc_blocks(True, 1, 3)) == "GOV-LANES"
@@ -146,9 +149,9 @@ iss = [{"number": n, "labels": l} for n, l in ((1, ["in-progress"]), (2, ["in-pr
 off = lambda n: n == 3
 nums = lane_count.running(iss, runs, 5000, off)
 logs = []; lane_count.tick(5000, iss, runs, logs.append, lambda *a: None, off_lane=off)
-assert nums == [1] and f"working {len(nums)}" in logs[0], (nums, logs)      # the lane line and the starve alarm count the same
+assert nums == [1] and f"working {len(nums)}" in logs[0], (nums, logs)      # the lane line and the idle alarm count the same
 assert lane_count.read_working(runs, 5001)["n"] == len(nums)
-print("ok #3136 starve reason age, no pass, pc-load, one count")
+print("ok #3136 idle reason age, no pass, pc-load, one count")
 
 # #3643: refusal codes apply only when NO free startable lane is left besides the refused ones
 g1 = {"why": "auto lanes", "stop": False, "lanes": 1}
@@ -164,3 +167,12 @@ DS.write_pass(os.environ["RUNNER_RUNS"], 3, 0, "x", code="NO-START", issues=[7],
 _p = json.loads((Path(os.environ["RUNNER_RUNS"]) / "pass.json").read_text())
 assert _p["picked"] == [7, 8] and _p["dropped"] == {"8": "open-pr"} and _p["free"] == 1, _p
 print("ok #3643 reason and pass.json")
+
+# #4098: the lane count the pass reasons with is the lane state's count (runs off lane hold none); a full lane is named, never only the governor text
+assert X.lane_busy([4, 5, 6], lambda n: n in (4, 6)) == [5], "off-lane runs (core wait, past PASS) hold no lane"
+assert X.lane_busy([], lambda n: True) == [] and X.lane_busy([7], None) == [7]
+r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": 1, "busy_list": [(9, "owner worker")]})
+assert r["code"] == "GOV-LANES" and "1 of 1 lane(s) busy" in r["text"] and "#9 (owner worker)" in r["text"], r      # no refusal: the full-lane fallthrough names who holds it
+r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": len(X.lane_busy([4], lambda n: True))})
+assert r["code"] == "NO-START" and "1 lane(s) allowed, 0 working, 5 ready" in r["text"], r      # the incident: the only 'busy' run was off lane, so the lane is free and the text says so
+print("ok #4098 lane count in the reason")

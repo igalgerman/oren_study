@@ -50,7 +50,7 @@ check(tk(t0 + T + 100) == [], "after a hand-over the new period starts fresh")
 check(A.timeout_s({"dot_waits": {"ask_timeout_min": 30}}) == 1800 and A.timeout_s({}) == T, "ask_timeout_min config, default 2 h")
 
 # 7. the REAL flow through the bridge (the fix round): the ask is keyed by the dq- id the dot saw; ROY ACK keeps it open, ROY RESULT closes it, no reminder after
-import slack_e2e as E, slack_bridge as B
+import slack_fakes as E, slack_bridge as B
 def flow(answer_lines):
     clk = E.Clk(); br, hc, slack, flags = E.wired(clk)
     sent = []; real = br.send; br.send = lambda role, text: sent.append((role, text)) or real(role, text)

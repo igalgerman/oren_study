@@ -25,6 +25,7 @@ open(Path(os.environ["RUNNER_RUNS"]) / "review_log.jsonl", "a").write("not json\
 asked, posts, approved = [], [], [False]
 _real_code = R._approver_code
 R.MERGE_OK = lambda *a: "closed"
+R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
 R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append((pr, sha)) or True
 R._approver_code = lambda pr, head, issues: "0123456789abcdef"
 R._approved_for = lambda pr, sha, issues: approved[0]
@@ -43,6 +44,7 @@ try: R.model_gate_wait(1, H2, d, [9]); raise SystemExit("owner-only must wait")
 except R.MergeOkWaiting as e: assert not e.model and len(posts) == 1
 # the held wait is released by the review log or the approval, never posts a card for the approver wait
 R.MERGE_OK = lambda *a: "closed"
+R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
 n = 77; R.merge_ok_hold(n, R.MergeOkWaiting("x", pr=1, sha=H1, issues=[n], model=True))
 info = {"sha": H1}; posts.clear()
 assert R.held_merge_ok(n, info) is True and posts == []             # still waiting for the approver: held, no card
@@ -82,9 +84,10 @@ comments[:] = [{"body": f"approver PR #43 head {H1} APPROVE fedcba9876543210"}]
 start(43, H1, R.APPROVER_ANSWER_MIN + 1); assert R.APPROVER_STUCK(43, H1, [43]) == ""                       # approved is never 'stuck'
 R.MERGE_OK = lambda *a: "open"; R.model_gate_wait(40, H1, d, [40])  # the owner tapped OK on that card: through (no endless re-hold)
 R.MERGE_OK = lambda *a: "closed"
+R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
 # the card's reason reaches the card text (ensure_item no longer shadows `why`)
 got = []
-M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(): got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
+M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(), **kw: got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
 assert got and "אצלך כי: הבודק העצמאי (Opus) דחה" in got[0], got
 # the merge guard has the same rule: tested in test_merge_ok.py (#2644)
 

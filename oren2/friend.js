@@ -47,6 +47,8 @@ const KINDS=[
 const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
 const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
 /* #2239 the second miss on one question gets a hint that is NOT the first line; the next ones are silent (help and replay stay on tap) */
+/* #4062 picture sudoku: the calm line + ONE concrete hint on the second wrong placement (the cell that already has that picture lights up) */
+const SUDHINT={row:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּשּׁוּרָה. הִדְלַקְתִּי אוֹתָהּ.',col:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בַּטּוּר. הִדְלַקְתִּי אוֹתָהּ.',box:HARD+' הַתְּמוּנָה הַזֹּאת כְּבָר נִמְצֵאת בָּרִבּוּעַ. הִדְלַקְתִּי אוֹתָהּ.',none:HARD+' נַסּוּ תְּמוּנָה אַחֶרֶת בַּמָּקוֹם הַזֶּה. הִדְלַקְתִּי אוֹתוֹ.'};   /* #4243 no visible rule broken: light the cell itself */
 const HINT_GEN='נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.';   /* kind unknown */
 const HINT_K={first:'אֱמֹר אֶת הַמִּלָּה לְאַט, וְהַקְשֵׁב לַצְּלִיל הָרִאשׁוֹן.',pw:'הִסְתַּכֵּל טוֹב בַּתְּמוּנָה, וּמְצָא אֶת הַמִּלָּה שֶׁמַּתְאִימָה לָהּ.',wp:'קְרָא אֶת הַמִּלָּה לְאַט, וּמְצָא אֶת הַתְּמוּנָה שֶׁמַּתְאִימָה.',
   sent:'קְרָא אֶת הַמִּשְׁפָּט עוֹד פַּעַם, מִלָּה אַחַר מִלָּה.',snd:'הַקְשֵׁב שׁוּב לַצְּלִיל הָרִאשׁוֹן שֶׁל הַמִּלָּה.',rhyme:'אֱמֹר אֶת הַמִּלִּים לְאַט, וְהַקְשֵׁב לַסּוֹף שֶׁלָּהֶן.',
@@ -65,7 +67,7 @@ const FIRST='מַתְחִילִים אֶת הַמַּסָּע שֶׁל הַיּ�
 /* ---------- the friend in the corner ---------- */
 const sprite=()=>T.friend?T.friend():O.PET().s();
 let el=null,bub=null,bubT=0,streak=0,last='',task=null,ownAt=-1e9;
-const FR={get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
+const FR={get SUDHINT(){return SUDHINT;},get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
 function ensure(){if(el&&el.isConnected)return el;el=h('div','frc','<div class="frb" hidden></div><span class="frs"></span>');el.setAttribute('aria-hidden','true');
   document.body.appendChild(el);bub=el.querySelector('.frb');return el;}
 const petOnScreen=()=>{const p=$('#sPlay #pet');return !!(p&&!$('#sPlay').hidden&&p.offsetParent);};
@@ -182,9 +184,13 @@ const isScene=id=>!/:/.test(String(id));
 /* #2215 ROOT CAUSE: the story moved only from stepCheck, which needs the in-memory step (cur); leaving the screen inside the 600 ms the closing line waits, or a reload, or
    finishing the mission another way lost cur, so the step was done but the story stayed: the next step played the same scene's opening again. Now the day's path records
    the scene each step plays (d.sp, the story index when it started); a done step whose scene is still the current one moves the story, once (a second device that already moved it makes the index larger). */
-const spKey=(i,id)=>i+':'+id;
+const spKey=(i,id)=>i+':'+id;/* #4410 known limits (rare, accepted): the key is the step's place in the open list plus its id, so when pathFirst/pickOther reorder open steps that repeat an id (math) the key can name another copy; and two devices playing two different steps at once can lose one move (the story index only grows by one per scene). Neither loops or repeats an opening. */
 const spMoved=(d,i,id)=>{const k=d&&d.sp&&d.sp[spKey(i,id)];return k!=null&&SM()&&SM().idx(SM().pos())!==k;};
-FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done)){M.advance();n++;}});return n;};
+/* #4410 the step the friend is playing right now and has not finished (its own stepCheck moves the story, not catchUp) */
+const isLive=(d,i,id)=>!!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done);
+/* a finished scene step whose recorded scene is still the story's current one: its move was missed */
+const missedMove=(d,i,id,M)=>d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!isLive(d,i,id);
+FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(missedMove(d,i,id,M)){M.advance();n++;}});return n;};
 FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
   FR.catchUp();/* #2215 a step finished earlier whose story move was missed moves it now, before this step picks its scene */const sm=SM();if(sm&&isScene(cur.id)){(d.sp=d.sp||{})[spKey(cur.i,cur.id)]=sm.idx(sm.pos());O.persist();}
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
@@ -220,6 +226,7 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
   if(id==='math'){if(lv&&a==='h')S.ez.rep=lv.id;}
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
+  if(a==='e'&&id!=='math')[window.READBANK2,window.EXPLORE2].some(m=>m&&m.nudge&&m.nudge(id,1));/* #3394 'easy' also moves the same-day band level of the reading and lesson missions (up only: the level-down rule stays) */
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
 /* #1077 after LEAVING an activity (not after finishing it: that has its own result card with the easy / hard question): one tiny optional strip "did you like it?"
    with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
@@ -312,7 +319,7 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
 let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
-const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
+const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();if(e&&O.save){delete O.save.mixIntro;O.persist();}};/* #3938 leaving the card unstarted means he has not seen the opening: it shows again next time */FR.dropIntro=dropIntro;
 FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;FR.markMet('mix');O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
 addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
@@ -361,7 +368,7 @@ FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,

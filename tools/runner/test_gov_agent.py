@@ -171,6 +171,17 @@ A.tick(T + 61 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 61 *
 assert len(alarms) == n, "the silence clock started again when the reading came back"
 A._spawn("x")                                                     # under a test nothing is started
 
+# #4014: an error in snapshot() inside the tick does not hide the GOVERNOR-AGENT-SILENT alarm
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:
+    _r = Path(_d); (_r / "governor.json").write_text(json.dumps({"week_pct": 40.0}), encoding="utf-8")
+    (_r / A.STATE).write_text(json.dumps({"first_seen": T}), encoding="utf-8")
+    _real = A.snapshot; A.snapshot = lambda *a, **k: 1 / 0
+    try:
+        _al = []; A.tick(T + 25 * H, _r, {}, lambda *a: _al.append(a), spawn=started.append)
+    finally: A.snapshot = _real
+    assert _al and _al[0][0] == "GOVERNOR-AGENT-SILENT", _al
+
 # the owner wakes it to talk: their words are needed; an Opus session with the page
 ran = []
 assert A.talk("", RUNS, cfg, run_cmd=ran.append)[0] is False and not ran
@@ -229,3 +240,40 @@ for nm in ("budget_zero", "week_goal", "governor_week_stop", "model", "effort"):
 r_ = A.apply_actions([{"type": "param", "name": "on_share", "value": 0.9, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, {}, c)[1]
 assert r_[0].startswith("refused") and "between" in r_[0], r_
 print("ok #3543")
+
+# #3994 Acceptance 1: workers off for more than a day while the week budget remains -> ONE alarm to the orchestrator (GOV-WORKERS-OFF), again only after a day
+assert c["off_alarm_h"] == 24.0
+off = lambda now, week=40.0, **g: {**snap(now=now, week=week), "gv": {**snap()["gv"], "lanes": 0, "budget_zero": {"until": now + 9 * H}, **g}}
+assert A.off_since({}, off(T)) == T and A.off_since({"off_since": T - 5 * H}, off(T)) == T - 5 * H      # the clock starts once and keeps running
+assert A.off_since({"off_since": T - 5 * H}, snap(now=T)) is None                                     # workers on again: clock cleared
+assert A.off_since({"off_since": T - 5 * H}, off(T, week=97.0)) is None                               # week budget used up (target 96): off is right
+assert A.off_since({}, off(T, override={"mode": "lanes"})) is None                                    # the owner's own cap: not this alarm
+assert A.off_alarm({"off_since": T - 23 * H}, T, c) == "" and "more than a day" in A.off_alarm({"off_since": T - 25 * H}, T, c)
+assert "param set on_share" in A.off_alarm({"off_since": T - 25 * H}, T, c)                         # says what the orchestrator may do
+assert A.off_alarm({"off_since": T - 49 * H, "off_alarmed": T - 3 * H}, T, c) == ""                  # not again within a day
+assert A.off_alarm({"off_since": T - 49 * H, "off_alarmed": T - 25 * H}, T, c) != ""
+for f in (A.STATE,):
+    try: (RUNS / f).unlink()
+    except OSError: pass
+al = []; alarm3 = lambda *a: al.append(a)
+mid = lambda now: off(now)
+A.tick(T, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T))
+A.tick(T + 20 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 20 * H))
+assert not [x for x in al if x[0] == "GOV-WORKERS-OFF"], al                                      # 20 h: no alarm yet
+A.tick(T + 25 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 25 * H))
+got = [x for x in al if x[0] == "GOV-WORKERS-OFF"]
+assert len(got) == 1 and "on_share" in got[0][2], al
+A.tick(T + 26 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 26 * H))
+assert len([x for x in al if x[0] == "GOV-WORKERS-OFF"]) == 1                                    # once a day
+# Acceptance 4 (agent side): the agent's param action cannot reach the guardrails
+for nm in ("week_stop", "owner_share", "target", "paid_cap"):
+    assert A.apply_actions([{"type": "param", "name": nm, "value": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, {}, c)[1][0].startswith("refused"), nm
+r_ = A.apply_actions([{"type": "param", "name": "off_share", "value": 0.09, "hours": 24, "reason": "workers off for days"},
+                      {"type": "param", "name": "on_share", "value": 0.10, "hours": 24, "reason": "workers off for days"}], G.load(RUNS / "none"), T, None, {}, c)[1]
+assert all(x.startswith("applied") for x in r_), r_
+assert "workers off" in A.PROMPT.lower()                                                         # the page tells the agent about the long-off case
+print("ok #3994 off alarm")
+# #3994 Acceptance 3: the rule is written in the orchestrator's instructions
+_o = (Path(__file__).resolve().parent.parent.parent / "ORCHESTRATOR.md").read_text(encoding="utf-8")
+assert "Budget pacing" in _o and "GOV-WORKERS-OFF" in _o and "on_share" in _o and "off_share" in _o and "Never changeable by you" in _o
+print("ok #3994 rule written")

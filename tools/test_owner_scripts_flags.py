@@ -8,6 +8,9 @@ SCRIPTS = sorted(p for p in (HERE / "owner_scripts").glob("*.py") if not p.name.
 assert SCRIPTS, "no owner scripts found"
 assert any(p.name == "TEMPLATE.py" for p in SCRIPTS), "the template must exist"
 
+import json
+HELD = {e["file"] for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if e.get("status") == "blocked"}
+
 def snap(root): return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and "__pycache__" not in p.relative_to(root).parts and ".git" not in p.relative_to(root).parts}
 
 def run(tmp, script, *flags):
@@ -19,6 +22,12 @@ for s in SCRIPTS:
     (tmp / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)       # a repo with no remote: a real run could not succeed anyway
     before = snap(tmp)
+    if s.name in HELD:     # #4113: a held script refuses itself in every mode with exit 1 and changes nothing (tools/test_owner_run_ready.py covers the guard)
+        for flags in (["--check"], [], ["--definitely-not-a-flag"], ["--check", "--bogus"]):     # #4123: an unknown flag is exit 2 even when held; the rest is the held exit 1
+            want = 2 if any(f not in ("--check",) for f in flags) and flags != [] else 1
+            r = run(tmp, s, *flags); assert r.returncode == want and (want == 2 or "held" in r.stdout.lower()), f"{s.name} held but {flags} gave exit {r.returncode} (want {want}): {r.stdout}{r.stderr}"
+            assert snap(tmp) == before, f"{s.name} held but changed files"
+        continue
     r = run(tmp, s, "--check")
     assert r.returncode in (0, 1), f"{s.name} --check exit {r.returncode}: {r.stdout}{r.stderr}"
     assert snap(tmp) == before, f"{s.name} --check changed files"

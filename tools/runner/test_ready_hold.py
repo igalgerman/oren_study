@@ -1,7 +1,7 @@
 """#2724: ready issues that cannot start (owner merge-OK on an open PR, core cap full) are not 'work ready'. Run: python3 tools/runner/test_ready_hold.py"""
 import os as _o; _D = _o.path.dirname(_o.path.abspath(__file__))
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import ready_hold as RH
+import ready_hold as RH, runner as _R; _R.FACTORY_MAX = 100   # #3766, #3873: not about the factory cap
 
 def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", *labels], "body": body, "createdAt": "2026-12-07T00:00:00Z"}
 def pr(n, *labels): return {"number": 900 + n, "state": "OPEN", "headRefName": f"lane/{n}", "body": f"Fixes #{n}", "labels": [{"name": l} for l in labels]}
@@ -11,7 +11,10 @@ assert RH.split([iss(1)], [], max_core=1) == {"startable": [1], "owner": [], "co
 # an issue whose open PR waits for the owner's merge-OK is held by the owner, not startable
 assert RH.split([iss(2)], [pr(2, "owner-merge")], max_core=1) == {"startable": [], "owner": [2], "core": []}
 # the issue's own Tier R label too
-assert RH.split([iss(3, "no-automerge")], [], max_core=1)["owner"] == [3]
+assert RH.split([iss(3, "no-automerge")], [pr(3)], max_core=1)["owner"] == [3]
+# #4408: the label with NO open PR holds nothing (the runner starts it); prs unknown (None) keeps the label rule
+assert RH.split([iss(3, "owner-merge")], [], max_core=1) == {"startable": [3], "owner": [], "core": []}
+assert RH.split([iss(3, "owner-merge")], None, max_core=1)["owner"] == [3]
 # core cap full: a core issue is held by the core limit; a pack issue still starts
 r = RH.split([iss(4, "core"), iss(5, "pack")], [], max_core=1, core_held=1)
 assert r == {"startable": [5], "owner": [], "core": [4]}, r
@@ -44,7 +47,7 @@ cache["prs"] = []
 assert H.ready_split(cache, FakeR)["startable"] == [2]
 now = 1_800_000_000.0
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
-assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
+assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "day": 0.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
 print("ok2")
 
 # review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
@@ -69,7 +72,7 @@ print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
 import sys; sys.argv.append("--dry-run")
-import watchdog as W, ghcache, ramp_check, use_it, findwork, starve
+import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
 _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
@@ -77,16 +80,16 @@ ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limi
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "owner_prs": 0}, full
-    ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
+    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
+    ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
-    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
-    seen, _starve_check = [], starve.check
-    starve.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append((busy, ready)) or None
-    try: W.starve_tick(now)
-    finally: starve.check = _starve_check
-    assert seen == [(0, 1)], seen                                                          # starve_tick reached the check (no swallowed ValueError)
+    seen, _starve_check = [], idle_kind.check
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
+    try: W.idle_tick(now)
+    finally: idle_kind.check = _starve_check
+    assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
     assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
@@ -98,16 +101,16 @@ assert r == {"startable": [21], "owner": [20], "core": []}, r
 import runner as _RN
 (_RN.RUNS / "22").mkdir(parents=True, exist_ok=True); (_RN.RUNS / "22" / "merge_ok_hold").write_text("{}")
 assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
-# #2730: LANES STARVED counts only startable work: owner-held and core-held issues are not 'ready'
+# #2730: LANES IDLE counts only startable work: owner-held and core-held issues are not 'ready'
 fake2 = {"ts": __import__("time").time(), "open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
 ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; starve.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None: seen.append(ready) or None
-    W.starve_tick(now); assert seen == [1], seen
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
+    W.idle_tick(now); assert seen == [1], seen
 finally:
-    W.R._resume_file = _rs; starve.check = _starve_check
+    W.R._resume_file = _rs; idle_kind.check = _starve_check
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
 
@@ -133,12 +136,12 @@ print("ok3")
 def lab(n, *labels, body=""): return {"number": n, "labels": list(labels), "body": body, "createdAt": "2026-12-07T00:00:00Z"}
 _all = [iss(1, "pack"), iss(2, "in-progress"), iss(3, "blocked"), iss(4, "manual"), iss(5, "later"), iss(6, body="Blocked by: #1"),
         iss(7, "no-automerge"), iss(8, "core"), iss(9, "pack"), lab(10, "bug")]
-_why = RH.reasons(_all, [], max_core=1, core_held=1)
+_why = RH.reasons(_all, [pr(7)], max_core=1, core_held=1)
 assert set(_why) == set(range(1, 10)), _why                                  # only ready-labelled issues; none is left without a reason
 assert _why[1].startswith("startable") and _why[9].startswith("startable")
 assert "running" in _why[2] and "blocked label" in _why[3] and "manual" in _why[4] and "later" in _why[5]
 assert "#1" in _why[6] and "owner" in _why[7] and "core limit" in _why[8], _why
-_line = RH.owner_line(_all, [], max_core=1, core_held=1)
+_line = RH.owner_line(_all, [pr(7)], max_core=1, core_held=1)
 assert _line.startswith("2 issues can run now"), _line                      # 1 and 9 = split()["startable"]
 assert RH.owner_line([iss(3, "blocked")], [], max_core=1).startswith("0 issues can run now") and "blocked label" in RH.owner_line([iss(3, "blocked")], [], max_core=1)
 print("ok4")
@@ -168,3 +171,71 @@ try:
 finally:
     W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
 print("ok #3643 stale alarm")
+
+# #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
+import json as _j
+for n, rec in ((40, {"model": True}), (41, {"refused": True}), (42, {})):
+    (_RN.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (_RN.RUNS / str(n) / "merge_ok_hold").write_text(_j.dumps(rec))
+r = RH.split([iss(40), iss(41), iss(42), iss(43)], [pr(40), pr(41), pr(42)], max_core=1, runner=_RN)
+assert r == {"startable": [43], "owner": [42], "core": [], "approver": [40], "refused": [41]}, r
+print("ok4408")
+# #4408: held_merge_ok writes `refused` into the hold record when the gate is closed by a 'not now'; the next split puts it in "refused"
+import merge_ok as _MO, json as _j2
+(_RN.RUNS / "50").mkdir(parents=True, exist_ok=True); _f50 = _RN._resume_file(50, "merge_ok_hold")
+_f50.write_text(_j2.dumps({"pr": 950, "sha": "a" * 40, "issues": [50]}))
+_old_rg, _old_post = _MO.refused_gate, _RN.MERGE_OK_POST
+_MO.refused_gate = lambda pr, head, issues, read=None: True; _RN.MERGE_OK_POST = lambda *a: None
+try:
+    assert _RN.held_merge_ok(50, {"sha": "a" * 40}, gate=lambda *a: "closed") is True
+finally: _MO.refused_gate, _RN.MERGE_OK_POST = _old_rg, _old_post
+assert _j2.loads(_f50.read_text()).get("refused") is True
+assert RH.split([iss(50)], [pr(50)], max_core=1, runner=_RN)["refused"] == [50]
+print("ok4408b")
+# #4408/#4873: a stuck approver: held_merge_ok drops the model hold (the issue leaves "approver"); the owner card's hold that follows (no model key) lands in "owner"
+(_RN.RUNS / "51").mkdir(parents=True, exist_ok=True); _f51 = _RN._resume_file(51, "merge_ok_hold")
+_f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51], "model": True}))
+assert RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)["approver"] == [51]
+_old = (_RN.model_gate_cleared, _RN.APPROVER_STUCK, _RN._approver_code, _RN.main_moved_while_held)
+_RN.model_gate_cleared = lambda *a: False; _RN.APPROVER_STUCK = lambda *a: True; _RN._approver_code = lambda *a: None; _RN.main_moved_while_held = lambda *a: False
+try:
+    assert _RN.held_merge_ok(51, {"sha": "b" * 40}) is False
+finally: _RN.model_gate_cleared, _RN.APPROVER_STUCK, _RN._approver_code, _RN.main_moved_while_held = _old
+assert not _f51.exists(), "the stuck approver's model hold is dropped"
+assert 51 not in RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN).get("approver", [])
+_f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51]}))      # the merge step posts the owner card: a plain hold
+_r51 = RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)
+assert _r51["owner"] == [51] and "approver" not in _r51, _r51
+print("ok4408c stuck approver")
+# #4873: an error inside _mark_refused is logged, not swallowed silently
+_f52 = _RN._resume_file(50, "merge_ok_hold"); _f52.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
+def _boom(*a, **k): raise RuntimeError("gate read failed")
+_MO.refused_gate = _boom
+try: _RN._mark_refused(_f52, {"pr": 952, "sha": "c" * 40, "issues": [50]})
+finally: _MO.refused_gate = _old_rg
+assert "gate read failed" in (_RN.RUNS / "runner.log").read_text(encoding="utf-8"), "the swallowed exception is logged"
+print("ok4873 mark_refused log")
+
+# #4429: minutes the daily budget stops a start are not startable idle time; a free floor lane still is
+gv = {"auto": {"room": 0}}
+assert RH.day_limit_held(gv, 1) is True and RH.day_limit_held(gv, 0) is False      # floor lane free: the floor wins over the budget
+assert RH.day_limit_held({"auto": {"room": 2.5}}, 3) is False and RH.day_limit_held({}, 3) is False
+assert RH.main_cause({"owner": 1, "core": 0, "day": 5, "startable": 2}) == "day limit (the daily budget stops starts)"
+c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "day"] for i in range(4)]}
+assert H.idle_split(c)["day"] == 20.0 and H.idle_split(c)["startable"] == 10.0 and H.idle_split(c)["main"].startswith("day limit"), H.idle_split(c)
+print("ok #4429")
+
+# #2712 (19 Dec step): F1 clock does not run while the daily budget stops starts (same rule as C2 #4429: held, not a wait)
+import json as _j3
+_cache4 = {"open": [{"number": 3, "labels": [{"name": "ready-for-agent"}], "body": ""}, {"number": 9, "labels": [{"name": "in-progress"}, {"name": "pack"}], "body": ""}], "prs": []}
+_rn4 = Path(_t2.mkdtemp()); (_rn4 / "governor.json").write_text(_j3.dumps({"auto": {"room": 0}}))
+_st4 = {}
+_c4a = H.snapshot(now - 7200, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert _c4a["lanes_busy"] >= 1, _c4a["lanes_busy"]
+_c4 = H.snapshot(now, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert H.SPECS["F1"]["fn"](_c4) == 0.0, ("day limit held = no ready wait", _c4["ready_free"])
+(_rn4 / "governor.json").write_text(_j3.dumps({"auto": {"room": 2}}))      # the budget has room again: the clock starts then, not back-dated
+_c4b = H.snapshot(now + 600, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert abs(H.SPECS["F1"]["fn"](_c4b)) < .01, H.SPECS["F1"]["fn"](_c4b)
+_c4c = H.snapshot(now + 1800, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
+assert abs(H.SPECS["F1"]["fn"](_c4c) - 20) < .01, H.SPECS["F1"]["fn"](_c4c)
+print("ok #2712 day")

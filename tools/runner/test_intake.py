@@ -15,7 +15,7 @@ assert W.pick_intake(issues, [{"name": "intake-3", "state": "live"}]) is None
 assert W.pick_intake(issues, [{"name": "intake-3", "state": "finished"}])["number"] == 3
 assert W.pick_intake([I(2, ["ready-for-agent"], "2026-11-01")], []) is None
 
-# check_intake starts exactly one window, and tells the orchestrator once
+# check_intake starts exactly one window, and tells the orchestrator nothing at open (#3521)
 runs, told = [], []
 W.R.gh = lambda *a, **k: (0, '[{"number":3,"title":"t3","labels":[{"name":"needs-info"}],"createdAt":"2026-11-03"},{"number":4,"title":"t4","labels":[{"name":"needs-triage"}],"createdAt":"2026-11-04"}]')
 W.R.run = lambda cmd, **k: (runs.append(cmd), (0, ""))[1]
@@ -28,13 +28,20 @@ c = runs[0]
 assert c[c.index("--name") + 1] == "intake-3" and "--outlive-parent" in c and "herdr.space=sp1" in c, c
 assert "/grill-me" in c[-1] and "#3" in c[-1] and "/to-tickets" in c[-1], c[-1]
 assert "## Acceptance" in c[-1] and "{n}" not in c[-1], c[-1]          # #186: the intake writes the Acceptance section
-assert told == ["NEEDS YOU: intake-3 is open"], told
+assert told == [], told   # #3521: opening a window sends no NEEDS YOU (the window has asked nothing yet)
+# #3521: a window that waits for the owner is told once, via the normal waiting line
+assert W.needs_you_line("intake-3", "QUESTION: which one?", "").startswith("NEEDS YOU: intake-3 which one?")
 # #29: every new ticket goes through the triage steps (mattpocock-skills:triage)
 for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
     assert step in c[-1], (step, c[-1])
 W.check_intake([{"name": "intake-3", "state": "live"}])
 assert len(runs) == 1
+assert "sub: label" in c[-1] and "never create it yourself" in c[-1], c[-1]          # #3957: two tags; a new project only after the owner's OK
 import recover as RC                    # #29: the inbox prompt and the commands that make issues say the same
+assert "שם בעברית: <short Hebrew title" in c[-1], c[-1]                                    # #3957: the line the panel reads
+for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "[mission.subs.<key>]", "On EVERY new task also check whether a new project or sub-project is needed",
+             "propose it to the owner", "Never create a project, a sub-project or an area: or sub: label on your own: only after his OK"):
+    assert need in RC.INBOX_PROMPT, need                                                  # #3957
 for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
     assert step in RC.INBOX_PROMPT, (step, RC.INBOX_PROMPT)
 _cmds = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "commands")
@@ -63,7 +70,8 @@ NOW = 1_800_000_000
 only3 = [I(3, ["needs-info"], "2026-11-03")]
 assert W.pick_intake(only3, done, now=NOW) is None
 assert W.pick_intake(only3, [], tried={3: NOW - 5 * 60}, now=NOW) is None
-assert W.pick_intake(only3, [], tried={3: NOW - W.INTAKE_COOLDOWN_MIN * 60}, now=NOW)["number"] == 3
+assert W.pick_intake(only3, [], tried={3: NOW - W.INTAKE_COOLDOWN_MIN * 60}, now=NOW) is None      # #4805: needs-info, unchanged: not after the cooldown alone
+assert W.pick_intake(only3, [], tried={3: NOW - 25 * 3600}, now=NOW)["number"] == 3      # but once a day
 # rotation: the first issue was already tried and is still labelled -> the second is picked; then the first again
 assert W.pick_intake(issues, [], tried={3: 100}, now=NOW)["number"] == 4
 assert W.pick_intake(issues, [], tried={3: 100, 4: 200}, now=NOW)["number"] == 5
@@ -89,4 +97,33 @@ W.screen_text = lambda n: "...\nQUESTION: which one?"
 assert W.mark_waiting(done)[0]["waiting"] is True
 W.screen_text = lambda n: "all done"
 assert W.mark_waiting(done)[0]["waiting"] is False
+# #3652: ready-for-agent + needs-triage is never picked or counted; only needs-triage still is
+both, only = I(7, ["needs-triage", "ready-for-agent"], "2026-11-01T00:00:00Z"), I(8, ["needs-triage"], "2026-11-08T00:00:00Z")
+assert W.pick_intake([both], []) is None
+assert W.pick_intake([both, only], [])["number"] == 8
+assert [x["number"] for x in W.stale_triage([both, only], [], 4e9)] == [8]
+edits = []
+W.R.gh = lambda *a, **k: (edits.append(a), (0, '[{"number":7,"title":"t","labels":[{"name":"needs-triage"},{"name":"ready-for-agent"}],"createdAt":"2026-11-01"}]'))[1]
+runs.clear(); W.check_intake([])
+assert not runs and any(a[:3] == ("issue", "edit", "7") and "needs-triage" in a for a in edits), (runs, edits)
 print("test_intake ok")
+
+# #4805: a needs-info issue already tried is reopened only when it changed (after the window's own 2 h) or once a day; needs-triage and never-tried are unchanged
+H = 3600
+ni = [{**I(3, ["needs-info"], "2026-11-03"), "updatedAt": "2027-01-15T08:00:00Z"}]
+import calendar, time as _t
+t_up = calendar.timegm(_t.strptime("2027-01-15T08:00:00", "%Y-%m-%dT%H:%M:%S"))
+assert W.pick_intake(ni, [], tried={3: t_up - 3 * H}, now=t_up + 20 * H) is not None     # changed 3 h after the try: reopen
+assert W.pick_intake(ni, [], tried={3: t_up - 1 * H}, now=t_up + 3 * H) is None         # only its own window's edit: no reopen
+assert W.pick_intake(ni, [], tried={3: t_up - 1 * H}, now=t_up + 24 * H)["number"] == 3  # once a day
+assert W.pick_intake(ni, [], tried={}, now=t_up)["number"] == 3                          # never tried
+nt = [{**I(4, ["needs-triage"], "2026-11-03"), "updatedAt": "2020-01-01T00:00:00Z"}]
+assert W.pick_intake(nt, [], tried={4: t_up - 2 * H}, now=t_up)["number"] == 4           # needs-triage keeps the 30 min cooldown only
+print("test_intake: ok (#4805)")
+
+# #3988: an issue labelled followup never opens an intake window (and is not reported as stale triage)
+fu = [I(6, ["needs-triage", "followup"], "2026-11-01")]
+assert W.pick_intake(fu, []) is None
+assert W.stale_triage(fu, [], 10 ** 10) == []
+assert W.pick_intake(fu + [I(7, ["needs-triage"], "2026-11-02")], [])["number"] == 7
+print("test_intake: ok (#3988)")

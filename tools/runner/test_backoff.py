@@ -56,3 +56,22 @@ try:
 finally: AL.raise_alarm = AL_raise
 assert [s[:2] for s in seen] == [("GH-CACHE-FAILING", "gh-cache"), ("GH-CACHE-RECOVERED", "gh-cache")], seen
 print("test_backoff #1098: ok")
+
+# #3459: a transient error (HTML answer, cut-off JSON, connection error) waits 30 s, then at most 2 min, never the 2..60 min backoff
+T = Path(tempfile.mkdtemp()) / "backoff.json"; ta = []; t = 90_000.0; waits = []
+for _ in range(5):                                   # 5 transient failures in a row, fake clock
+    B.failed("gh", t, ta.append, T, quiet_min=10, transient=True)
+    waits.append(B.load(T)["gh"]["next"] - t)
+    assert not B.due("gh", t + waits[-1] - 1, T) and B.due("gh", t + waits[-1], T)
+    t += waits[-1]
+assert waits[0] <= 60 and max(waits) <= 120 and waits == [30, 60, 120, 120, 120], waits
+assert ta == [], ta                                  # quiet: not failing for 10 min yet, wait never reached 8 min
+for _ in range(10): B.failed("gh", t, ta.append, T, quiet_min=10, transient=True); t += 120
+assert len(ta) == 1 and "failing since" in ta[0], ta   # the failing alert is sent ONCE, not per try
+B.failed("gh", t, ta.append, T, quiet_min=10, transient=True); assert len(ta) == 1
+B.ok("gh", t, ta.append, T, quiet_min=10); assert len(ta) == 2 and "recovered" in ta[1]
+# a rate limit (transient=False) still waits 2, 4, 8 ... min
+R2 = Path(tempfile.mkdtemp()) / "backoff.json"; t = 1.0; w2 = []
+for _ in range(4): B.failed("gh", t, None, R2, quiet_min=10); w2.append((B.load(R2)["gh"]["next"] - t) / 60)
+assert w2 == [2, 4, 8, 16], w2
+print("ok #3459 transient backoff")

@@ -3,7 +3,7 @@ never approves. Run: python3 tools/runner/test_precheck.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, sys
 sys.argv.append("--dry-run")
-import precheck as P, runner as R
+import precheck as P, runner as R, prfake
 
 def f(path, a=1, d=0): return {"path": path, "additions": a, "deletions": d}
 GOOD = {"isDraft": False, "labels": [{"name": "pack"}], "body": "Summary\nFixes o/r#7", "files": [f("tools/runner/x.py", 40, 2), f("tools/runner/test_x.py", 9), f("oren2/index.html", 9000), f("oren2/cf/public/index.html", 9000)],
@@ -13,6 +13,11 @@ assert P.check(GOOD, 7) == [] and P.run(GOOD, 7) is None
 # each rule fails with its own plain reason
 def bad(**k): return P.check({**GOOD, **k}, 7)
 assert any("CI check failed: tests" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
+# #4119: a bench run cancelled by its concurrency group is not red when the newer run of the same check on the head passed (newest run per check, #2893)
+_dup = [{"name": "bench", "workflowName": "bench", "conclusion": "CANCELLED", "startedAt": "2026-12-15T04:43:41Z"},
+        {"name": "bench", "workflowName": "bench", "conclusion": "SUCCESS", "startedAt": "2026-12-15T04:43:44Z"}]
+assert P.failed_names({"statusCheckRollup": _dup}) == [] and P.failed_names({"statusCheckRollup": _dup[::-1]}) == []
+assert P.failed_names({"statusCheckRollup": [{**_dup[1], "startedAt": "2026-12-15T04:40:00Z"}, _dup[0]]}) == ["bench"], "the newest run cancelled = red"
 assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any("too big" in x for x in bad(files=[f("a.py", 6000)]))
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
@@ -28,46 +33,65 @@ assert R.parse_verdict(P.verdict_text(["x"]))[0] == "fix" and all(R.parse_verdic
 # runner wiring: gh read -> text or None; unreadable / error -> None (the review starts as before, never blocked by the pre-check)
 orig = R.gh
 try:
-    R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": ""}))
+    R.gh = prfake.gh({**GOOD, "body": ""})
     assert R.precheck_text(7, 5).startswith("VERDICT: FIX")
-    R.gh = lambda *a, **k: (0, json.dumps(GOOD)); assert R.precheck_text(7, 5) is None
+    R.gh = prfake.gh(GOOD); assert R.precheck_text(7, 5) is None
     # #2303: a MERGED or CLOSED PR gets no VERDICT (editing a merged body changes nothing), whatever is wrong with it; an OPEN one is checked as before
     for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
-        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "Refs #7", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
+        R.gh = prfake.gh({**GOOD, "body": "no link", "state": _st}); assert (R.precheck_text(7, 5) is not None) == _want, _st
+    # #4275: the description and labels come from a live REST read of the PR in the current repo, never the shared snapshot (`pr view`, up to 180 s old)
+    for _stale, _fresh in (({**GOOD, "body": "no link"}, GOOD), ({**GOOD, "labels": [{"name": "blocked"}]}, GOOD)):
+        _calls = []; R.gh = prfake.gh(_fresh, stale=_stale, calls=_calls)
+        assert R.precheck_text(7, 5) is None, "the stale cached answer decided the verdict"
+        assert not [c for c in _calls if c[:2] == ("pr", "view")], _calls
+        assert ("api", f"repos/{R.cur_repo()}/pulls/5") in _calls, _calls
+        R.gh = prfake.gh(_stale, stale=_fresh); assert (R.precheck_text(7, 5) or "").startswith("VERDICT: FIX"), "a fresh bad body/label is still sent back"
+    # the flaky rerun and the changed files still reach the pre-check on the REST read (#3676)
+    R.gh = prfake.gh({**GOOD, "files": [f("a.py", 6000, 1)]}); assert "too big" in (R.precheck_text(7, 5) or "")
+    R.gh = prfake.gh({**GOOD, "statusCheckRollup": [{"name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"}]})
+    _fr = R.flaky_rerun; R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": [], "real": list(names)}
+    try: assert "CI check failed: tests" in (R.precheck_text(7, 5) or "")
+    finally: R.flaky_rerun = _fr
     R.gh = lambda *a, **k: (1, ""); assert R.precheck_text(7, 5) is None
     R.gh = lambda *a, **k: (0, "not json"); assert R.precheck_text(7, 5) is None
 finally: R.gh = orig
 # the review branch order in the run loop: the pre-check sits before the API lane and the cloud review
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
 
 # ---- #2061: the review waits for the tools check; the worker prompt names the static CI rules; the FIX share line ----
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
-assert P.tools_pending(T_PENDING) and not P.tools_pending(GOOD) and not P.tools_pending({**GOOD, "statusCheckRollup": []})
-assert P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
-assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
+assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
+assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
+assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
 orig = R.gh
-try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX text at once
-    seq = [T_PENDING, T_PENDING, GOOD]; sl = []
-    R.gh = lambda *a, **k: (0, json.dumps({**seq.pop(0), "body": GOOD["body"]}) if len(seq) > 1 else json.dumps(GOOD))
+try:   # live state (#5019: the named checks by REST, prfake): pending -> waits (sleeps), then green -> None; red -> FIX text at once
+    seq = [T_PENDING, T_PENDING, GOOD]; got = {"n": 0}
+    def _now():
+        return seq[min(got["n"], len(seq) - 1)]
+    _f = prfake.gh(_now); sl = []
+    def _seq_gh(*a, **k):
+        if a and a[0] == "api" and a[1].split("?")[0].endswith("/pulls/5"): got["n"] += 1
+        return _f(*a, **k)
+    got["n"] = -1; R.gh = _seq_gh
     assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and len(sl) == 2, sl
-    R.gh = lambda *a, **k: (0, json.dumps(T_PENDING)); sl = []
+    R.gh = prfake.gh(T_PENDING); sl = []
     assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=300, step_s=60) == "timeout" and len(sl) == 5
     R.gh = lambda *a, **k: (1, ""); assert R.wait_tools_green(7, 5, sleep=lambda s: None) == "green", "unreadable: the review starts as before"
-    # #2162: under a low budget the wait does not poll at all (no gh read, no sleep); back to normal it polls again
-    calls = []; R.gh = lambda *a, **k: (calls.append(1), (0, json.dumps(T_PENDING)))[1]; sl = []
+    # #2162/#5019: under a low budget the wait still waits (no green on a pending check) but polls 5x slower: few reads
+    calls = []; R.gh = prfake.gh(T_PENDING, calls=calls); sl = []
     ob = R.ghcache.budget.level
     try:
         for lv in ("slow", "critical"):
             R.ghcache.budget.level = lambda lv=lv: lv; calls.clear(); sl.clear()
-            assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and not calls and not sl, lv
-        R.ghcache.budget.level = lambda: "normal"
-        assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls
+            assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "timeout" and sl == [300, 300], (lv, sl)
+        R.ghcache.budget.level = lambda: "normal"; sl.clear()
+        assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls and sl == [60, 60]
     finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
-assert src.index("wait_tools_green(n, pr, log=log)") < src.index("precheck_text(n, pr, log))[1] is not None"), "the wait comes before the pre-check"
+assert src.index("def tests_gate") < src.index("wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s)") < src.index("return precheck_text(n, pr, log)"), "#3676: the wait comes before the pre-check, both inside the tests gate"
 for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):
     assert t in R.ACCEPT, f"the worker prompt does not name {t}"
     assert any(os.path.exists(os.path.join(os.path.dirname(R.__file__), d, f"{t}.py")) for d in (".", "..")), f"{t} does not exist"
@@ -114,7 +138,69 @@ def ci(*items): return P.check({**GOOD, "statusCheckRollup": list(items)}, 7)
 assert ci({"conclusion": "STARTUP_FAILURE"}) == [], "nameless STARTUP_FAILURE is skipped (the review and merge gate still run)"
 w = ci({"conclusion": "FAILURE", "workflowName": "disarm-stale"})
 assert len(w) == 1 and "CI check failed: disarm-stale" in w[0] and "buildcheck.py" not in w[0], "reported under the workflow name"
+assert ci({"conclusion": "CANCELLED"}) == [], "#4359: a nameless CANCELLED entry is no fixable red (it blocked three issues with a no-push fix round)"
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"conclusion": "CANCELLED"}, {"name": "tests", "conclusion": "SUCCESS"}]}) == []
+assert P.failed_names({**GOOD, "statusCheckRollup": [{"name": "tests", "conclusion": "CANCELLED"}]}) == ["tests"], "a named CANCELLED stays red"
 u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
 assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
 assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
+
+# ---- #4037: a PR for an issue with a live or owner step, or a main-red issue, says `Refs`, never a closing word ----
+LIVE_BODY = "## Acceptance\n- [ ] the card shows the line\n- [ ] a LIVE: line measuring it is posted after the deploy\n\nOut of scope: x"
+assert P.needs_refs([], LIVE_BODY) and P.needs_refs(["main-red", "P0"], "## Acceptance\n- [ ] main is green") and P.needs_refs([], "## Acceptance\n- [ ] the owner key step is done on the phone")
+assert not P.needs_refs(["pack"], "## Acceptance\n- [ ] a test covers it\n- [ ] the doc names it\n\n## Out of scope\n- a live read of production") and not P.needs_refs([], "")
+assert not P.needs_refs([], "Some text about live things\n## Acceptance\n- [ ] a test covers it"), "only the Acceptance section counts"
+# ---- #4222: `phone` inside a hyphenated suite name is no owner phone step ----
+def _acc(t): return "## Acceptance\n- [ ] " + t + "\n"
+assert P.needs_refs([], _acc("the suites console-desktop and console-phone pass")) == "", "A: console-phone is a CI suite"
+assert P.needs_refs([], _acc("the phone-width layout test passes")) == "", "B: phone-width is a test name"
+assert P.needs_refs([], _acc("test on the phone")), "C: a plain phone step still counts"
+assert P.needs_refs([], _acc("on the owner's phone.")), "D: phone before a full stop still counts"
+assert P.needs_refs([], _acc("a live-proof comment is posted")), "E: live-proof keeps counting"
+# ---- #4883: the adjective 'live' before another noun is no live step; a live READ/proof still is ----
+assert P.needs_refs([], _acc("one with a live tab still is counted")) == "", "F: live tab is no live step"
+assert P.needs_refs([], _acc("a live worker and a live cloud fix round are listed")) == "", "G: live worker/round is no live step"
+assert P.needs_refs([], _acc("a live read shows the lanes line")), "H: a live read still counts"
+assert P.needs_refs([], _acc("a live check after the deploy passes")), "I: a live check still counts"
+assert P.needs_refs([], _acc("works on the live site")), "J: on the live site still counts"
+assert P.needs_refs([], _acc("seen in production")), "K: in production still counts"
+assert P.needs_refs([], _acc("the new page is live.")), "L: 'is live' at the end still counts"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
+info = {"labels": [], "body": LIVE_BODY}
+assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
+assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Closes #7"}, 7, info={"labels": ["main-red"], "body": ""}))
+assert any("Refs" in x for x in P.check({**GOOD, "body": "Refs #7\nFixes #7"}, 7, info=info)), "one closing word anywhere is enough to fail"
+assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": ["pack"], "body": "## Acceptance\n- [ ] a test"}), "a normal issue still closes with Fixes"
+assert any("no `Fixes" in x or "names" in x for x in P.check({**GOOD, "body": "no link"}, 7, info=info)), "no line at all still fails"
+assert not P.check({**GOOD, "body": "Refs o/r#7"}, 7), "Refs names the issue (the runner finds it, #3060)"
+assert P.check({**GOOD, "body": "Refs #77"}, 7) != [], "another issue's number is no link"
+# the runner passes the issue's labels and body; an unreadable issue changes nothing
+orig = R.gh
+try:
+    def _g(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": "main-red"}], "body": ""})
+        return prfake.gh({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})(*a, **k)
+    R.gh = _g; assert "Refs" in (R.precheck_text(7, 5) or ""), "runner: main-red + Fixes is sent back"
+    def _g2(*a, **k):
+        if a[:2] == ("issue", "view"): return 1, ""
+        return prfake.gh({**GOOD, "body": "Fixes o/r#7", "state": "OPEN"})(*a, **k)
+    R.gh = _g2; assert R.precheck_text(7, 5) is None, "issue unreadable: the old rule"
+finally: R.gh = orig
+print("test_precheck #4037 ok")
+
+# #4427: the CLI (--pr) uses the config's size cap, like the runner; precheck does not import the whole runner for its gh call
+assert P.cfg_max_lines({"precheck_max_lines": 123}) == 123 and P.cfg_max_lines({}) == P.DEFAULT_MAX_LINES
+assert P.cfg_max_lines() == int(__import__("localcfg").load(P.Path(P.__file__).parent).get("precheck_max_lines", P.DEFAULT_MAX_LINES))
+import pr_rest, io, contextlib
+_pr = {**GOOD, "files": [f("a.py", 100), f("test_a.py", 50)]}
+pr_rest.view = lambda *a, **k: (0, json.dumps(_pr)); P.issue_info = lambda i, gh=None: None; _cap = [150]
+P.cfg_max_lines = lambda cfg=None: _cap[0]
+with contextlib.redirect_stdout(io.StringIO()) as _o: rc = P.main(["--pr", "5", "7"])
+assert rc == 0, _o.getvalue()
+_cap[0] = 100
+with contextlib.redirect_stdout(io.StringIO()) as _o: rc = P.main(["--pr", "5", "7"])
+assert rc == 1 and "too big" in _o.getvalue(), _o.getvalue()
+assert "import runner" not in open(P.__file__, encoding="utf-8").read().split("def _gh")[1]
+print("ok #4427 precheck --pr cap from config")

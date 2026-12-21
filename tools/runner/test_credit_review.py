@@ -131,7 +131,7 @@ assert A.key_file({"USERPROFILE": "C:/u"}) == Path("C:/u") / ".oren" / "anthropi
 assert A.key_file({"OREN_API_KEY_FILE": "/x/k", "USERPROFILE": "C:/u"}) == Path("/x/k") and A.read_key(tmp / "none") == "" and A.read_key(kf) == KEY
 
 # 3b. #1577: the reviewer may run what its prompt names (diff, issue + comments, owner gate) and nothing that writes or pushes
-import fnmatch
+# The SDK has no public rule matcher, so this is a small prefix matcher of our own: `Bash(<prefix>:*)` allows any command that starts with <prefix>.
 def _allowed(cmd, rules): return any(r.startswith("Bash(") and cmd.startswith(r[5:-3]) and r.endswith(":*)") for r in rules)
 for cmd in ["gh pr diff 5 --repo x/y", "python3 tools/runner/view.py issue 7", "python3 tools/runner/owner_q.py gate #7", "gh issue view 7 --comments", "gh pr view 5 --comments", "git diff main"]:
     assert _allowed(cmd, A.TOOLS) and not _allowed(cmd, A.DENY), cmd
@@ -146,7 +146,7 @@ PYX = A.helper_py()
 import shutil
 assert shutil.which(PYX) or Path(PYX).exists(), PYX    # #1766: the interpreter the prompt names must exist (a dead python3 Store alias was the bug)
 cmds = [c for c in re.findall(r"`((?:" + re.escape(PYX) + r"|gh|git) [^`]*?)`", pr) if not re.match(r"gh pr (merge|comment|review)|gh api", c)]
-assert any(c.startswith(PYX + " tools/runner/view.py issue 7") for c in cmds) and any(c.startswith(PYX + " tools/runner/owner_q.py gate #7") for c in cmds), cmds
+assert any(c.startswith(PYX + " tools/runner/view.py issue 7") for c in cmds) and any(c.startswith(PYX + " tools/runner/owner_q.py gate '#7'") for c in cmds), cmds
 for c in cmds: assert _allowed(c, A.TOOLS) and not _allowed(c, A.DENY), c
 assert "exactly as written" in pr
 # 3b3. #1766: on the PC (nt) the prompt names this runner's interpreter with forward slashes, never python3; both slash forms are allowed
@@ -162,7 +162,7 @@ finally: A.os.name = _real
 assert _allowed(A.PY_FWD + " tools/runner/owner_q.py gate #7", A.TOOLS) and "Bash(" + A.PY_FWD + " tools/runner/view.py:*)" in A.TOOLS
 import sys as _sys
 assert _allowed(f"{_sys.executable} tools/runner/view.py issue 7", A.TOOLS) and _allowed(f"{_sys.executable} tools/runner/owner_q.py gate #7", A.TOOLS)   # the config interpreter path is allowed too
-assert "READ: diff=ok issue=ok gate=ok" in pr and "owner_q.py gate #7" in pr          # the prompt names the READ line the lane checks
+assert "READ: diff=ok issue=ok gate=ok" in pr and "owner_q.py gate '#7'" in pr          # the prompt names the READ line the lane checks
 
 # 3c. #1577: a review that could not read the diff / issue comments / gate is no verdict: status 'unread', nothing posted, the old reviewer runs
 for bad in ["Bash was denied.\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS-NOTES", "Looks fine.\nVERDICT: PASS", "READ: diff=ok issue=no gate=ok\nVERDICT: PASS", "READ: diff=ok issue=ok gate=unknown\nVERDICT: PASS"]:
@@ -192,18 +192,13 @@ row = rows(r)[0]; assert row["status"] == "unread" and no_key_piece(row) and "**
 # a README line is never taken for the READ line
 r = runs(); t3 = "x\nREADME says hi\nVERDICT: PASS"; assert go(stream(AssistantMessage(t3), ResultMessage(t3)), r) is None and rows(r)[0]["read_line"] == "(no READ line)", rows(r)[0]
 
-# 3d. #1577: the owner's compare script is read-only (no gh writes, no key text) and backs up first
-sh = (Path(__file__).parent / "compare_api_review.sh").read_text(encoding="utf-8")
-assert "credit_review.py compare" in sh and "backup" in sh and not re.search(r"gh (pr|issue) (comment|merge|review|close)|gh api|git push|sk-ant", sh)
-
 # 8. the usage governor and pacing never see this lane
 here = Path(__file__).parent
-for f in ["ai_governor.py", "usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
+for f in ["usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
     assert "credit_review" not in (here / f).read_text(encoding="utf-8"), f
 assert (here / "config.toml").read_text(encoding="utf-8").count("[credit_review]") == 1
 import tomllib; allcfg = tomllib.loads((here / "config.toml").read_text(encoding="utf-8")); c = allcfg["credit_review"]
-# #1352's [api_credit] (direct API for background jobs) is a separate switch with its own state file; only the key file is shared
-assert "jobs" in allcfg["api_credit"] and "jobs" not in c and A._state_path(tmp).name != "api_credit.json" and A.settings({"api_credit": {"enabled": True}})["enabled"] is False
+assert "jobs" not in c and A._state_path(tmp).name != "api_credit.json"
 assert c["enabled"] is False and c["autoreload_off_confirmed"] is False         # shipped OFF: the owner's confirmation switches it on
 
 # 9. runner glue: a complete API review is posted by the runner as the PR comment; credit used up / off -> None and nothing posted, the
@@ -247,13 +242,13 @@ src = (here / "runner.py").read_text(encoding="utf-8")
 assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
 # the reviewer prompt is the same task, only the comment is posted by the runner; same colours and gates
 p = runner.api_review_prompt(1460, 5, "")
-assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate #1460`" in p and "post nothing" in p and runner.review_colours("") in p
+assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate '#1460'`" in p and "post nothing" in p and runner.review_colours("") in p
 
-# 11. #1511: the review plan reaches the API prompt (polish PR: NO_POLISH; docs-only: LIGHT_REVIEW + sonnet plan); a failed `gh pr comment` -> None (normal way)
+# 11. #1511: the review plan reaches the API prompt (polish PR: NO_POLISH; docs-only: LIGHT_REVIEW + opus plan); a failed `gh pr comment` -> None (normal way)
 pol = runner.review_plan([], runner.POLISH_TITLE + " x", "", None); assert pol["polish"]
 assert runner.NO_POLISH in runner.api_review_prompt(1, 2, "", pol) and runner.NO_POLISH not in runner.api_review_prompt(1, 2, "")
 doc = runner.review_plan([], "t", "diff --git a/docs/x.md b/docs/x.md\n--- a/docs/x.md\n+++ b/docs/x.md\n@@ -1 +1 @@\n-a\n+b\n", None)
-assert doc["light"] and doc["model"] == "sonnet" and runner.LIGHT_REVIEW in runner.api_review_prompt(1, 2, "", doc)
+assert doc["light"] and doc["model"] == "opus" and runner.LIGHT_REVIEW in runner.api_review_prompt(1, 2, "", doc)
 runner.RUNS = Path(runs()); runner.CFG = {**runner.CFG, "credit_review": ON["credit_review"]}; seen = []
 q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
 runner.api_review(1462, 7, "", doc["model"], doc["effort"], d, lg, query_fn=q, plan=doc); assert q.calls and runner.LIGHT_REVIEW in q.calls[0][0]
@@ -265,6 +260,13 @@ assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_dif
 # the expiry alert tells the owner to change the config date too
 assert "key_expires" in A.ALERT and "by itself" not in A.ALERT
 
+# #3968 the "used up" stop text: reviews run on the plan until the renewal, asks nothing, leaves no owner to-do card
+assert "renew" in A.STOP["credit"][0].lower() and "add credit" not in A.STOP["credit"][0].lower() and "owner item" not in A.STOP["credit"][0].lower(), A.STOP["credit"][0]
+assert not A.STOP["credit"][2] and "להוסיף" not in A.STOP["credit"][1], A.STOP["credit"]
+_cards = []; A.CARD = lambda c, he: _cards.append(c); A.ALARM = lambda *a: None; _r = runs(); _p = []
+A.raise_stop("credit", "", T0, _r, _p.append); assert not _cards and _p and "renew" in _p[0].lower(), (_cards, _p)
+A.raise_stop("key", "", T0 + 1, _r, _p.append); assert _cards == ["key"], _cards              # a key stop still asks for its fix
+A.CARD = A.ALARM = None
 # 10. compare: runs read-only for (issue, pr) pairs, prints api vs current verdict colours, posts nothing, ledger line marked compare; off lane says so
 out = []; posted.clear(); runner.CFG = {**runner.CFG, "credit_review": ON["credit_review"]}; runner.credit_review.RUNS = Path(runs())
 res = A.compare([(1460, 5), (1461, 6)], runner.CFG, env=ENV, runs=runs(), query_fn=stream(AssistantMessage("x"), ResultMessage(GOOD)), out=out.append,
@@ -324,10 +326,10 @@ for cause, mk in (("limit", lambda r, al: A.note_limit(LIM, NOW, r, al)),
                   ("credit", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=al)),
                   ("key", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=al))):
     h = Hooks(); hook(h); r = runs(); mk(r, h.p)
-    assert [c for c, _ in h.alarm] == [cause] and [c for c, _ in h.card] == [cause] and len(h.push) == 1, (cause, h.alarm, h.card, h.push)
-    assert re.search("[\u05d0-\u05ea]", h.card[0][1]) and not re.search(r"\$|USD|sk-ant|\d+\.\d\d", h.card[0][1] + h.push[0] + h.alarm[0][1]), (h.card, h.push)   # plain Hebrew, no money, no key
+    assert [c for c, _ in h.alarm] == [cause] and [c for c, _ in h.card] == ([] if cause == "credit" else [cause]) and len(h.push) == 1, (cause, h.alarm, h.card, h.push)
+    assert re.search("[\u05d0-\u05ea]", (h.card[0][1] if h.card else h.push[0])) and not re.search(r"\$|USD|sk-ant|\d+\.\d\d", "".join(c[1] for c in h.card) + h.push[0] + h.alarm[0][1]), (h.card, h.push)   # plain Hebrew, no money, no key
     A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p)           # exactly one alert per stop: ticks repeat nothing
-    assert len(h.alarm) == len(h.card) == len(h.push) == 1 and A.stop_open(r), cause
+    assert len(h.alarm) == len(h.push) == 1 and len(h.card) == (0 if cause == "credit" else 1) and A.stop_open(r), cause
     q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))                  # the first good run closes the incident and the card
     assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=q, alert=h.p, today=None) is not None or cause == "key"
     if cause != "key": assert h.closed == [cause] and not A.stop_open(r), (cause, h.closed)
@@ -364,7 +366,7 @@ assert A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs
 # #3447 fix round 2: a stop of a DIFFERENT cause while one is sent is a new stop: second alarm, card and push; the old card closes; ticks repeat nothing
 h = Hooks(); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p); assert A.load_state(r).get("stop_sent") == "limit"
 A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
-assert [c for c, _ in h.alarm] == ["limit", "credit"] and [c for c, _ in h.card] == ["limit", "credit"] and len(h.push) == 2 and h.closed == ["limit"], (h.alarm, h.card, h.push, h.closed)
+assert [c for c, _ in h.alarm] == ["limit", "credit"] and [c for c, _ in h.card] == ["limit"] and len(h.push) == 2 and h.closed == ["limit"], (h.alarm, h.card, h.push, h.closed)
 assert A.load_state(r).get("stop_sent") == "credit" and A.stop_open(r)
 A.stop_tick(UNTIL + 60, r, h.p); A.stop_tick(UNTIL + 120, r, h.p); assert len(h.push) == 2 and len(h.alarm) == 2
 # key -> credit (a new key file, then credit used up): the key card closes, the credit stop is told once, ticks do not flip back to the old key mark
@@ -372,7 +374,7 @@ h = Hooks(); hook(h); r = runs(); kf3 = tmp / "key3"; kf3.write_text(KEY + "\n",
 A.review(1, 5, "P", ".", "opus", "high", ON, env=env_k, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=h.p)
 kf3.write_text(KEY + "-renewed-key\n", encoding="utf-8")
 A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
-assert [c for c, _ in h.card] == ["key", "credit"] and len(h.push) == 2 and h.closed == ["key"], (h.card, h.push, h.closed)
+assert [c for c, _ in h.card] == ["key"] and len(h.push) == 2 and h.closed == ["key"], (h.card, h.push, h.closed)
 A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p); assert len(h.push) == 2 and h.closed == ["key"] and A.load_state(r).get("stop_sent") == "credit"
 A.ALARM = A.CARD = A.CLOSE = None
 

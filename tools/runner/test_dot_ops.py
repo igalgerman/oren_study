@@ -20,7 +20,7 @@ def check(c, m):
     if not c: fails.append(m); print("FAIL", m)
 
 # allow-list: every op in tiers.json runs for the dot an unknown op is refused
-EX = {"why": "בדיקה", "keep": "judgment", "role": "orchestrator", "title": "Add a test", "body": "Acceptance: x", "window": "inspector", "question": "Which one?", "text": "please look", "number": 5,
+EX = {"why": "בדיקה", "keep": "judgment", "reco": "כן", "yes": "ייעשה", "no": "לא ייעשה", "role": "orchestrator", "title": "Add a test", "body": "Acceptance: x", "window": "inspector", "question": "Which one?", "text": "please look", "number": 5,
       "label": "needs-triage", "project": "game", "steps": "one step", "key": "k1234", "answer": "yes", "quote": "yes please"}
 table = TI.rules()["dot_ops"]
 for op, spec in table.items():

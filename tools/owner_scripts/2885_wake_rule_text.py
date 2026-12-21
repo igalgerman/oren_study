@@ -38,10 +38,13 @@ EXEC_OLD = "directly, with a one-line FYI to the orchestrator;"
 EXEC_NEW = "directly, with no FYI to the orchestrator unless it needs an action from it (#1513, #2885);"
 # #3343 put the same rule (no FYI, link to FLOW.md 'Task and report rule') into ORCHESTRATOR.md and EXECUTOR.md: that wording counts as done.
 RULE_3343 = "FLOW.md, **Task and report rule**"
+# #3357 reworded the same FLOW.md line (NEEDS lines only, status via journal_events.py note): that wording counts as done too.
+RULE_3357 = "(an answer is NEEDS YOU); status/FYI: `journal_events.py note"
+FLOW_3357 = "status/FYI: `journal_events.py note <source> <text>` (#3357)"
 # (file, old, new[, other text that says it is already done])
-EDITS = (("FLOW.md", FLOW_OLD1, FLOW_NEW1), ("FLOW.md", FLOW_OLD2, FLOW_NEW2), ("FLOW.md", FLOW_OLD3, FLOW_NEW3),
-         ("FLOW.md", FLOW_ANCHOR, WAKE_SECTION + FLOW_ANCHOR), ("ORCHESTRATOR.md", ORCH_OLD, ORCH_NEW, RULE_3343),
-         ("docs/roles/EXECUTOR.md", EXEC_OLD, EXEC_NEW, RULE_3343))
+EDITS = (("FLOW.md", FLOW_OLD1, FLOW_NEW1, FLOW_3357), ("FLOW.md", FLOW_OLD2, FLOW_NEW2), ("FLOW.md", FLOW_OLD3, FLOW_NEW3),
+         ("FLOW.md", FLOW_ANCHOR, WAKE_SECTION + FLOW_ANCHOR), ("ORCHESTRATOR.md", ORCH_OLD, ORCH_NEW, RULE_3343, RULE_3357),
+         ("docs/roles/EXECUTOR.md", EXEC_OLD, EXEC_NEW, RULE_3343, RULE_3357))
 
 def _home():
     """The private folder of tools/playlog.py (its HOME; outside the repo): the backups go there."""
@@ -81,4 +84,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
     return ap.parse_args(argv)
 
-if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
+    except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
+    sys.exit(main(check=parse(sys.argv[1:]).check))

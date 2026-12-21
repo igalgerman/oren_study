@@ -78,6 +78,19 @@ nd = F(); nd.go(T0, reviewed=0); assert nd.go(T0 + 8 * H, reviewed=0) == [], "no
 bh = F(); bh.go(T0); assert bh.go(T0 + 8 * H, reviewed=0, behind=True) == ["nospend6"], "pace behind = jobs are due"
 # a job row with spend counts as spend
 jr = F(); jr.add(T0 + 7 * H, "ok", cost_usd=0.9, job="kid_text", issue=0); jr.go(T0, reviewed=2); assert jr.go(T0 + 8 * H, reviewed=2) == []
+# #3968 an old "used up" stop (from a period before the current one) mutes no alarm: it is closed by the watch; a stop of the current period still mutes
+import credit_review as CR
+from datetime import date as _d, datetime as _dt
+_NOON = lambda d: _dt.combine(d, __import__("datetime").time(12)).timestamp()
+CFGD = {"credit_review": {**ON["credit_review"], "credit_day": 29}}
+def stopped(used_up_day, now_day):
+    s = F(CFGD); CR.RUNS = Path(s.runs); CR.save_state({"used_up_at": int(_NOON(used_up_day)), "stop_cause": "credit", "stop_sent": "credit"}, s.runs)
+    s.add(_NOON(_d(2026, 12, 20)), "ok", cost_usd=1.0)               # an old live line, more than 24 h before now_day
+    return s
+s = stopped(_d(2026, 12, 20), _d(2026, 12, 30)); assert W.tick(_NOON(_d(2026, 12, 30)), s.sent.append, CFGD, runs=s.runs, reviewed=lambda x: 3, log=lambda m: None, today=_d(2026, 12, 30)) == ["silent24"], s.sent
+assert not CR.stop_open(s.runs) and "used_up_at" not in CR.load_state(s.runs), CR.load_state(s.runs)       # the stop is closed (the lane retries by itself)
+s = stopped(_d(2026, 12, 25), _d(2026, 12, 26)); assert W.tick(_NOON(_d(2026, 12, 26)), s.sent.append, CFGD, runs=s.runs, reviewed=lambda x: 3, log=lambda m: None, today=_d(2026, 12, 26)) == [] and CR.stop_open(s.runs)   # same period: still muted
+
 print("test_credit_watch: ok")
 
 # #1951 stale balance snapshot: older than 24 h = ONE owner alarm per snapshot (a new snapshot re-arms it); fresh or missing file = none

@@ -43,9 +43,18 @@ def test_bot_flag_on_event_is_not_real():
     ev = sess("a", 0); ev[1]["bot"] = 1
     assert GP.presence(ev, NOW)["c"] == "r"
 
-def test_exactly_two_days_is_the_red_boundary():
-    r = GP.presence(sess("a", 2) + sess("b", 0, auto=True), NOW)
-    assert r["c"] == "r" and r["days_since"] == 2 and r["verdict"] == "no_play"
+def test_red_only_after_red_days_whole_days_of_no_play():   # #3835: the same rule as back_after_gap (whole empty days between the last real day and today)
+    short = GP.presence(sess("a", GP.RED_DAYS) + sess("b", 0, auto=True), NOW)   # play 2 days ago: only 1 whole empty day (yesterday) = one day short
+    assert short["c"] == "g" and short["days_since"] == GP.RED_DAYS and short["verdict"] == "ok", short
+    full = GP.presence(sess("a", GP.RED_DAYS + 1) + sess("b", 0, auto=True), NOW)   # play 3 days ago: 2 whole empty days = red
+    assert full["c"] == "r" and full["days_since"] == GP.RED_DAYS + 1 and full["verdict"] == "no_play", full
+
+def test_presence_and_back_after_gap_agree_on_a_gap():   # #3835
+    old = "2026-12-01"; d0 = int(time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1)) * 1000)
+    for gap in range(1, 7):   # `gap` days between the last real day and the day looked at
+        red = GP.presence(at(d0, "a") + at(d0 + gap * DAY, "z", auto=True), d0 + gap * DAY)["c"] == "r"   # today = old + gap, nothing real since old
+        back = GP.back_after_gap(old, at(d0 + gap * DAY, "b")) is not None                               # real play on old + gap
+        assert red == back, (gap, red, back)
 
 def test_main_missing_day_files_are_unknown_not_logging_broken(monkeypatch=None):
     import tempfile, io, contextlib
@@ -60,6 +69,13 @@ def test_zoomed_out_pc_session_is_real():  # #3387
     ss = {"sid": "z", "i": 1, "t": t, "k": "ss", "os": "Windows", "plat": "Win32", "dpr": 0.5, "scw": 1280, "sch": 720, "vw": 2400, "vh": 1300}
     r = GP.presence([ss, {"sid": "z", "i": 2, "t": t + 5000, "k": "scr", "s": "sHome"}], NOW)
     assert r["c"] == "g" and r["last_real_day"] == "2026-12-09" and r["probes_arriving"] is False, r
+
+def test_adult_tryout_is_not_kid_play():  # #3388
+    ad = sess("ad", 0)
+    for e in ad: e["ad"] = 1
+    r = GP.presence(ad + sess("old", 3), NOW)
+    assert r["c"] == "r" and r["last_real_day"] == "2026-12-06" and r["verdict"] == "no_play", r   # only an adult played today: no kid play, but events arrive
+    assert GP.presence(ad + sess("kid", 0), NOW)["c"] == "g"
 
 # ---- #3390: ONE "real play is back" note per episode (fake clock, fake send) ----
 def at(now, sid, auto=False):
@@ -145,6 +161,11 @@ def test_note_text_and_state_hold_dates_and_flags_only():
         _tick(h, at(mid(6, 9), "b"), mid(6, 9), [], ok=False)                            # a pending note: its day and the try count
         st = json.loads((Path(h) / "game_health" / "presence.json").read_text())
         assert set(st) <= {"first_seen", "last_real_day", "last_probe_day", "note_due", "note_tries"} and all(v is None or isinstance(v, int) or len(str(v)) == 10 for v in st.values()), st
+
+def test_real_days_leaves_adult_out():  # #3388
+    ad = sess("ad", 0)
+    for e in ad: e["ad"] = 1
+    assert GP.real_days(ad + sess("k", 2)) == [GP.day_of(NOW - 2 * DAY)]
 
 if __name__ == "__main__":
     n = 0

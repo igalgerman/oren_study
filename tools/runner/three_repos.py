@@ -117,7 +117,7 @@ def tick(alarm, now=None, gh=None):
     try:
         if gh is None:
             import startup; gh = startup._gh
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,body")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
         if rc != 0: return []
         iss = [{**i, "labels": [l["name"] for l in i.get("labels") or []]} for i in json.loads(out)]
         runs = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs"); p = runs / "three_repos.json"
@@ -135,7 +135,8 @@ def deploy_go_line(runs=None):
     import israel_time
     try:
         d = json.loads((Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs") / "deploy_go.json").read_text(encoding="utf-8"))
-        return f"deploy flip: {'GO' if d['go'] else 'NO-GO'} since {israel_time.fmt(d['since'])}"
+        w = f" (a passing state since {israel_time.fmt(d['wait_since'])}: {d.get('wait', '')[:120]}; the clock keeps counting, #4984)" if d.get("wait_since") else ""
+        return f"deploy flip: {'GO' if d['go'] else 'NO-GO'} since {israel_time.fmt(d['since'])}" + w
     except (OSError, ValueError, KeyError, TypeError): return "deploy flip: unknown (no check recorded yet; `python3 tools/split/deploy_flip.py --check`)"
 
 def main(argv):

@@ -24,6 +24,7 @@ def phone_push(text):
 
 def send(text, silent=False, console=None, phone=None):
     """-> 1 when the console card or (not silent) the phone push took it, else 0. Never raises."""
+    if console is None and phone is None and console_notice.__module__ == __name__ == phone_push.__module__: import testguard; testguard.owner_reach("owner_push.send")   # #4343: outside the try: a test that forgot its fake fails
     try:
         if (console or console_notice)(text): return 1
     except Exception: pass

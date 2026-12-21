@@ -1,0 +1,77 @@
+# Guard test for the runner split (#4912 plan, move 1 #5050): python tools/runner/test_runner_split.py
+# (a) a runner_*.py module never calls a name the tests patch on runner (R.gh = fake ...) directly: it reads it through _R() at call time,
+#     so the fake still reaches the moved code. The patch list is computed from the tests, not typed.
+# (b) runner.py stays under a size ceiling; each move PR lowers it to its new size (the last move: 2,000).
+import os; os.environ["OREN_TEST"] = "1"   # house rule (test_watchdog_guard): set before anything could import runner
+import ast, re
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+CEILING = 7590          # runner.py lines after move 1 (runner_rungs.py); the last move sets 2000
+
+def patch_list(files=None):
+    """Every name a test replaces on runner: `<alias>.<name> =` (also in a tuple), setattr(<alias>, "<name>" (monkeypatch too),
+    patch.object(<alias>, "<name>" and patch("runner.<name>"), where <alias> is how that file imports runner."""
+    names = set()
+    for f in files if files is not None else sorted(TOOLS.rglob("test_*.py")):
+        try: src = f.read_text(encoding="utf-8") if isinstance(f, Path) else f
+        except (OSError, UnicodeDecodeError): continue
+        names |= set(re.findall(r"""patch\(\s*["']runner\.(\w+)""", src))
+        aliases = set(re.findall(r"\bimport runner as (\w+)", src)) | ({"runner"} if re.search(r"^\s*import runner\s*$", src, re.M) else set())
+        for a in aliases:
+            e = re.escape(a)
+            names |= set(re.findall(rf"""setattr\(\s*{e}\s*,\s*["'](\w+)""", src))
+            names |= set(re.findall(rf"""patch\.object\(\s*{e}\s*,\s*["'](\w+)""", src))
+            for line in src.splitlines():
+                m = re.match(r"^\s*(.*?[^=!<>+\-*/%&|^:])=(?!=)", line)
+                if m: names |= set(re.findall(rf"(?<![\w.]){e}\.(\w+)", m.group(1)))
+    return names
+
+def _bound(fn):
+    """Names a function binds itself (its args and assignments): a local, not runner's patched one."""
+    a = fn.args
+    out = {x.arg for x in a.args + a.kwonlyargs + a.posonlyargs} | {x.arg for x in (a.vararg, a.kwarg) if x}
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store): out.add(node.id)
+    return out
+
+def direct_calls(src, patched):
+    """[(line, name)]: a bare use of a patch-list name in module source src (not through _R())."""
+    tree, out = ast.parse(src), []
+    def walk(node, local):
+        for ch in ast.iter_child_nodes(node):
+            if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                walk(ch, local | (_bound(ch) if not isinstance(ch, ast.Lambda) else {x.arg for x in ch.args.args}))
+            elif isinstance(ch, ast.Name) and isinstance(ch.ctx, ast.Load) and ch.id in patched and ch.id not in local:
+                out.append((ch.lineno, ch.id))
+            else:
+                walk(ch, local)
+    walk(tree, set())
+    return out
+
+# the guard itself: it sees a test's patches and catches a direct call, and lets _R() and locals pass
+fake_test = "import runner as R\nR.gh = lambda *a: ''\nR.RUNS, R.CFG = 1, 2\nmonkeypatch.setattr(R, 'hc', None)\n"
+assert {"gh", "RUNS", "CFG", "hc"} <= patch_list([fake_test]), patch_list([fake_test])
+P = {"gh", "RUNS"}
+assert direct_calls("def f(n):\n    return gh('issue', n)\n", P) == [(2, "gh")], "a direct call of a patched name is caught"
+assert direct_calls("def f():\n    return RUNS / 'x'\n", P) == [(2, "RUNS")], "a direct read of a patched constant is caught"
+assert direct_calls("def f(n):\n    return _R().gh('issue', n), _R().RUNS\n", P) == [], "through _R(): fine"
+assert direct_calls("def f(gh):\n    return gh()\n", P) == [], "a parameter of the same name is local"
+
+# (a) the real modules
+patched = patch_list()
+assert len(patched) > 50, f"patch list looks empty ({len(patched)} names): the scan is broken"
+mods = sorted(HERE.glob("runner_*.py"))
+assert mods, "no runner_*.py module found"
+bad = [f"{m.name}:{ln} {name}" for m in mods for ln, name in direct_calls(m.read_text(encoding="utf-8"), patched)]
+assert not bad, "call these through _R() (tests patch them on runner):\n  " + "\n  ".join(bad)
+for m in mods:
+    src = m.read_text(encoding="utf-8")
+    assert "__all__" in src, f"{m.name}: needs an __all__ list (runner.py re-exports it with `from {m.stem} import *`)"
+    assert f"from {m.stem} import *" in (HERE / "runner.py").read_text(encoding="utf-8"), f"runner.py must re-export {m.stem}"
+
+# (b) the size line
+lines = len((HERE / "runner.py").read_text(encoding="utf-8").splitlines())
+assert lines <= CEILING, f"runner.py has {lines} lines, ceiling {CEILING} (#4912: move code into a runner_*.py module, do not grow runner.py)"
+print(f"test_runner_split: OK ({len(mods)} module(s), {len(patched)} patched names, runner.py {lines}/{CEILING} lines)")

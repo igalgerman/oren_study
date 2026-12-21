@@ -1,10 +1,11 @@
 """#3334 (epic #3309 topic 3): ONE `SCOREBOARD:` line for the nightly report. Counts only: no play data, no kid name, no issue text.
-Per day: merged PRs game / factory, new issues game / factory (label `core` or `game` = game), minutes with ready work and zero workers split by kind,
+Per day: merged PRs game / factory (by files, nightly.is_game_pr, as the GAME line, #3497), new issues game / factory (label `core` or `game` = game), minutes with ready work and zero workers split by kind,
 longest wait of a green reviewed PR, alarms by cause (top 3), open Polish lists. A value the factory cannot read is `unknown`, never 0.
 Reuses: the lane-count log line (lane_count.py, watchdog.log), alerts.alarm_report (#2885), mergegap.stalled, parked.is_polish. No state file.
-Zero-worker kinds (minutes, one lane-count line = one minute):
+Zero-worker kinds (minutes, one lane-count line = one minute; the kind of a line is idle_kind.classify, #3373):
   A lanes allowed and startable work, nothing running   B governor allowed 0   C nothing startable   D PC silent (no lane line)   E cloud starts paused after a refusal"""
 import calendar, re, time
+import idle_kind
 
 DAY = 86400
 GAME_LABELS = {"core", "game"}
@@ -33,10 +34,7 @@ def zero_worker(lines, now, hours=24):
         allowed, factor, ready = int(m[3]), m[4], m[5]
         k = re.match(r"(\d+) startable", ready) or re.match(r"(\d+)$", ready.strip())
         startable = int(k[1]) if k else 0
-        if not startable: out["C"] += 1
-        elif "cloud starts paused" in factor: out["E"] += 1
-        elif allowed == 0: out["B"] += 1
-        else: out["A"] += 1
+        out[idle_kind.classify(0, allowed, startable, paused="cloud starts paused" if "cloud starts paused" in factor else "")["kind"]] += 1      # #3373: the ONE function decides the kind
     return out
 
 def split_text(z):
@@ -51,6 +49,15 @@ def count_game(rows, key, now, hours=24):
     if rows is None: return None
     win = [r for r in rows if now - hours * 3600 < (r.get(key) or 0) <= now]
     g = sum(is_game(r.get("labels")) for r in win)
+    return g, len(win) - g
+
+def count_merged(prs, now, hours=24):
+    """#3497: merged PRs [{ts, files, game_repo}] -> (game, factory) in the window, or None when prs is None. A game PR is decided by nightly.is_game_pr,
+    the same function the GAME line uses (it used to be the label `core`/`game`, so the two numbers of one report disagreed)."""
+    if prs is None: return None
+    import nightly
+    win = [p for p in prs if now - hours * 3600 < (p.get("ts") or 0) <= now]
+    g = sum(nightly.is_game_pr(p.get("files"), p.get("game_repo")) for p in win)
     return g, len(win) - g
 
 def pair(p): return "unknown" if p is None else f"game {p[0]} / factory {p[1]}"
@@ -78,11 +85,12 @@ def polish_open(issues):
     import parked
     return sum(parked.is_polish(i) for i in issues)
 
-def line(merged, new, zero, wait, alarms, polish):
+def line(merged, new, zero, wait, alarms, polish, reopened=None):
     """Pure: the already-read inputs (None = unreadable) -> the one SCOREBOARD line."""
     return ("SCOREBOARD: merged PRs " + pair(merged) + " · new issues " + pair(new) + " · zero-worker min with ready work " + split_text(zero)
             + " · longest green PR wait " + ("unknown" if wait is None else f"{wait} min") + " · alarms top 3 " + ("unknown" if alarms is None else alarms)
-            + " · open Polish lists " + ("unknown" if polish is None else str(polish)))
+            + " · open Polish lists " + ("unknown" if polish is None else str(polish))
+            + " · fixes reopened by symptom " + ("unknown" if reopened is None else str(reopened)))      # #3338
 
 def _gh_rows(repo_state, fields, key_field, R):
     """gh list of the registry's repos -> [{labels, ts}] or None when unreadable."""
@@ -96,13 +104,15 @@ def _gh_rows(repo_state, fields, key_field, R):
         out += [{"labels": r.get("labels") or [], "ts": iso(r.get(key_field)), "game_repo": repo == projects.repo_for("game") != projects.repo_for("infra")} for r in rows]
     return [{**r, "labels": r["labels"] + (["game"] if r["game_repo"] else [])} for r in out]
 
-def line_now(now=None, R=None, merged=None, issues=None, prs=None, log=None, open_issues=None):
+def line_now(now=None, R=None, merged=None, issues=None, prs=None, log=None, open_issues=None, reopened=None):
     """The night report's line. Every source is read on its own and a failing one only makes its own value `unknown`; the arguments are test hooks."""
     import runner; R = R or runner; now = now or time.time()
     def safe(f):
         try: return f()
         except Exception: return None
-    m = safe(lambda: count_game((merged or (lambda: _gh_rows(("pr", "merged"), "number,labels,mergedAt", "mergedAt", R)))(), "ts", now))
+    def read_merged():
+        import nightly; return nightly.merged_prs(now)      # #3497: the same rows the GAME line counts
+    m = safe(lambda: count_merged((merged or read_merged)(), now))
     n = safe(lambda: count_game((issues or (lambda: _gh_rows(("issue", "all"), "number,labels,createdAt", "createdAt", R)))(), "ts", now))
     def rd_log():
         try: return (R.RUNS / "watchdog.log").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -113,4 +123,4 @@ def line_now(now=None, R=None, merged=None, issues=None, prs=None, log=None, ope
     c = None if (prs and open_issues) else safe(cache)
     pr_list = safe(lambda: prs() if prs else (c or {}).get("prs") if c and "prs" in c else None)
     op = safe(lambda: open_issues() if open_issues else (c or {}).get("open") if c and "open" in c else None)
-    return line(m, n, safe(lambda: zero_worker(lg, now)), safe(lambda: longest_wait(pr_list, now)), safe(lambda: alarm_top(lg, now)), safe(lambda: polish_open(op)))
+    return line(m, n, safe(lambda: zero_worker(lg, now)), safe(lambda: longest_wait(pr_list, now)), safe(lambda: alarm_top(lg, now)), safe(lambda: polish_open(op)), safe(reopened or (lambda: __import__('close_by_symptom').count_now())))

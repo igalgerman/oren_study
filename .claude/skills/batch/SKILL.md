@@ -13,7 +13,7 @@ Goal: fewer runs close more issues. One worker does a whole batch in ONE PR; ind
 4. Group by AREA (same screen, same files or same kind of change: simplicity items, content fixes, parent panel polish, voice text, tests). 5-8 per batch; fewer than 3 = do not batch.
 
 ## Make the batch issue
-Title: `Batch: <area> (#a, #b, #c, ...)`. Labels: `P2` (or `P3` if all members are P3), `ready-for-agent`, the members' lane (`core` if any member is core, else `pack`), `model:sonnet` unless a member needs more.
+Title: `Batch: <area> (#a, #b, #c, ...)`. Labels: `P2` (or `P3` if all members are P3), `ready-for-agent`, the members' lane (`core` if any member is core, else `pack`), `model:sonnet` unless a member needs more, and one `area:` label plus, where that project has sub-projects, one `sub:` label (the members' most common ones). The body gets one line of its own: `שם בעברית: <short Hebrew title in plain words>`.
 Body (keep this text, fill the list):
 ```
 Members (each keeps its own acceptance; read every member issue with --comments):
@@ -38,3 +38,6 @@ One message to the owner/orchestrator: each batch number, area and member number
 
 ## Default (#1757)
 Batches are the default for small ready P2/P3 issues: run `python3 tools/runner/batch_plan.py` (prints the proposed batches, changes nothing; bounds 3-8 members). A batch PR gets the normal review (Opus medium or higher). Cost per merged PR of batch vs single PRs is compared in one comment on #1757 once 3 batch PRs have merged after it.
+
+## Automatic (#4917)
+The hourly watchdog tick (`parked.py` -> `batch_plan.auto`) does this by itself: 3-8 ready small P2/P3 issues with the same `area:` + `sub:` labels (no effort:high/xhigh, no Opus label, not the owner's or a hands-off task, no open blocker) become one batch issue (`creator:groom`), and each member gets `In batch #N` and loses ready-for-agent. Switch: hygiene flag `auto-batch` (on; off = manual only).

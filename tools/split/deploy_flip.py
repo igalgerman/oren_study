@@ -22,6 +22,16 @@ import guards as G
 
 VAR = "DEPLOY_ENABLED"
 DEPLOY_WAIT_S, POLL_S = 30 * 60, 20     # a deploy job has its own 20 min limit; plus the queue
+BACKGROUND_JOBS = ("pregen",)           # #4984: voice pregen runs up to 120 min after every deploy and never blocks one (deploy.yml); not "a deploy running"
+FLIP_WAIT_S = 20 * 60                   # #4984: the flip waits this long for passing states (tests running, a deploy running, a mirror PR in flight)
+# #4984: is_wait matches these parts of the reason lines below (tests_green, preview_green, deploy_running, go_line); reword one there = update it here
+WAIT_WORDS = ("are not green for the current main yet", "(in_progress/", "(queued/", "(waiting/", "(requested/", "(pending/",
+              "is active in", "could not be read", "no preview comparison for the current main", "is not green (pending)", "not at lag 0")
+
+def is_wait(why):
+    """#4984: a precondition that clears by itself (a run still going, a new head not tested yet, a mirror PR in flight, one unreadable read)
+    vs a real failure (red tests, red preview, a P0, a watch FAIL). -> bool."""
+    return any(w in why for w in WAIT_WORDS)
 
 def default_run(cmd):
     import runner as R
@@ -115,10 +125,18 @@ def preview_green(game, run):
 
 def deploy_running(repo, run):
     """#1372: a deploy.yml run (deploy, preview-main or the scheduled one) is queued, waiting or in progress. -> '' or why."""
+    #4984: a run whose only unfinished job is a background job (voice pregen) is not active: it runs for up to 2 h after every deploy.
     for state in ("in_progress", "queued", "waiting"):
-        d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=1")
+        d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=20")
         if d is None: return f"deploy runs of {repo} could not be read"
-        if d.get("total_count"): return f"a deploy.yml run is active in {repo} ({state})"
+        if not d.get("total_count"): continue
+        rs = d.get("workflow_runs")
+        if not rs: return f"a deploy.yml run is active in {repo} ({state})"          # no list = cannot tell: active
+        for r in rs:
+            j = _api(run, f"repos/{repo}/actions/runs/{r.get('id')}/jobs?per_page=100")
+            jobs = (j or {}).get("jobs") if isinstance(j, dict) else None
+            if not jobs or any(x.get("name") not in BACKGROUND_JOBS and x.get("status") != "completed" for x in jobs):
+                return f"a deploy.yml run is active in {repo} ({state})"
     return ""
 
 def preconditions(infra, game, lag0, run):
@@ -164,21 +182,27 @@ def settle(infra, game, why, run):
         return 1, f"{why}; back to before the switch: deploy on in {infra} only"
     if set_switch(game, "1", run) and read_switch(game, run) is True:       # #1576: read back, like every other write
         return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
-    return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on, set {VAR}=1 in one repo by hand"
+    return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on (the state from before the switch was INFRA on): turn the switch on in INFRA, set {VAR}=1 in {infra} by hand"
 
-def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time):
-    """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last."""
+def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time, wait_s=0):
+    """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last.
+    #4984: wait_s > 0 = while every failed precondition is a passing one (is_wait), hold game-tree merges and look again every POLL_S, up to wait_s."""
     run = run or default_run
     frm, to = (game, infra) if back else (infra, game)
-    if not back:
-        bad = preconditions(infra, game, lag0, run)
-        if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
-    a, b = read_switch(frm, run), read_switch(to, run)
-    if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
-    if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
-    if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
-    G.set_hold(True, runs, now)
-    try:
+    held = [False]
+    def hold(): G.set_hold(True, runs, now); held[0] = True
+    try:                                                                  # #4984: any hold set here (the wait or the switch) is released on every return
+        if not back:
+            bad, t0 = preconditions(infra, game, lag0, run), clock()
+            while bad and wait_s and all(is_wait(w) for w in bad) and clock() - t0 < wait_s:
+                hold(); print("waiting: " + "; ".join(bad), flush=True); sleep(POLL_S)
+                bad = preconditions(infra, game, lag0, run)
+            if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
+        a, b = read_switch(frm, run), read_switch(to, run)
+        if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
+        if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
+        if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
+        hold()
         if not set_switch(frm, "0", run) or read_switch(frm, run) is not False:
             if a: set_switch(frm, "1", run)
             return 1, f"stopped: could not turn the switch off in {frm}; {to} left off"
@@ -191,7 +215,7 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
         if not ok: return settle(infra, game, line, run)
         return 0, f"flipped: deploy on in {to}, off in {frm}; {line}"
     finally:
-        G.set_hold(False, runs)
+        if held[0]: G.set_hold(False, runs)
 
 def note_watch(back, rc, line):
     """#1380: a real flip starts the 24 hour watch (cutover_watch.py); the way back stops it. Never fails the flip."""
@@ -201,13 +225,23 @@ def note_watch(back, rc, line):
         W.stop() if back else W.start()
     except Exception as e: print(f"24h watch not updated: {e!r}")
 
+def game_checkout():
+    """#4984: config `game_checkout` (config.toml + config.local.toml) when it is a folder, else None. Without it --check read 'not at lag 0' by hand."""
+    try:
+        import localcfg
+        g = localcfg.load_file(localcfg.CONFIG).get("game_checkout")
+    except Exception: return None
+    return g if g and Path(g).is_dir() else None
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game"); ap.add_argument("--back", action="store_true")
+    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game", help="the GAME checkout; default: config `game_checkout` (#4984)")
+    ap.add_argument("--back", action="store_true")
     ap.add_argument("--check", action="store_true", help="read-only: every precondition, then GO or NO-GO: <list> (#3364)")
     ap.add_argument("--init", action="store_true", help="DEPLOY_ENABLED=1 in INFRA (the state before the flip), read back")
     a = ap.parse_args(argv)
     import repos
+    if not a.game: a.game = game_checkout()
     if a.init:
         rc, line = init(repos.INFRA, repos.GAME); print(line); return rc
     if a.check:
@@ -218,7 +252,7 @@ def main(argv=None):
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     t0 = time.time()
-    rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)))
+    rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)), wait_s=FLIP_WAIT_S)
     print(f"{line} ({int(time.time() - t0)} s)"); note_watch(a.back, rc, line); return rc
 
 if __name__ == "__main__":

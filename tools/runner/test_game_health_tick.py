@@ -65,7 +65,8 @@ def test_fetch_window_is_at_most_24_hours():
     with tempfile.TemporaryDirectory() as h:
         calls = []
         T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
-        assert calls and all(q["to"] - q["from"] <= 24 * 3600 * 1000 for q in calls), calls
+        assert calls and all(NOW - q["from"] <= 24 * 3600 * 1000 for q in calls), calls      # the past side stays 24 h
+        assert all(q["to"] - NOW <= T.FUTURE_MS <= 3600 * 1000 for q in calls), calls        # #4870: only a short future margin (fast device clocks; no rows live there normally)
 
 def test_failed_fetch_writes_no_beat_and_never_raises():
     with tempfile.TemporaryDirectory() as h:
@@ -188,15 +189,17 @@ def test_p1_green_with_a_real_session_today():
         assert T.tick(now=NOW / 1000, home=h, get=get_of(events() + probe_events(0)), uni=UNI, put=lambda *a, **k: 200)["ok"]
         assert p1(h) == ("g", [])
 
-def test_p1_red_after_two_days_only_bots_and_the_date_is_kept_across_ticks():
-    """The tick window is 24 h: the last real day comes from the private presence.json, so a later tick with only probes still sees it."""
+def test_p1_red_after_two_whole_days_only_bots_and_the_date_is_kept_across_ticks():
+    """The tick window is 24 h: the last real day comes from the private presence.json, so a later tick with only probes still sees it.
+    #3835: red after RED_DAYS WHOLE empty days (last real day 3 days back), as back_after_gap counts; no play with probes arriving is red on the page but is not in `reds` (no alarm)."""
     with tempfile.TemporaryDirectory() as h:
-        T.tick(now=(NOW - 2 * DAYMS) / 1000, home=h, get=get_of(real_events(2)), uni=UNI, put=lambda *a, **k: 200)
+        T.tick(now=(NOW - 3 * DAYMS) / 1000, home=h, get=get_of(real_events(3)), uni=UNI, put=lambda *a, **k: 200)
         assert p1(h)[0] == "g"
-        T.tick(now=(NOW - DAYMS) / 1000, home=h, get=get_of(probe_events(1)), uni=UNI, put=lambda *a, **k: 200)   # a later tick: its window holds only probes; 1 day since
+        T.tick(now=(NOW - 2 * DAYMS) / 1000, home=h, get=get_of(probe_events(2)), uni=UNI, put=lambda *a, **k: 200)
+        T.tick(now=(NOW - DAYMS) / 1000, home=h, get=get_of(probe_events(1)), uni=UNI, put=lambda *a, **k: 200)   # a later tick: its window holds only probes; 2 days since = one whole empty day short
         assert p1(h) == ("g", [])
         T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
-        assert p1(h) == ("r", ["P1"])
+        assert p1(h) == ("r", []), p1(h)   # still red on the page (checks) but not an alarm input (reds)
         pres = json.loads((Path(h) / "game_health" / "presence.json").read_text())
         assert set(pres) == {"first_seen", "last_real_day", "last_probe_day"} and all(len(str(v)) == 10 for v in pres.values())   # dates only
 
@@ -205,15 +208,24 @@ def test_p1_grey_not_red_on_a_young_store_with_no_real_session():
         T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
         assert p1(h) == ("n", [])   # first tick ever: too early to call it, never a false alarm
 
-def test_p1_reaches_the_alarm_ladder():
+def _p1_alarms(ev):
     import game_health_act as ACT
     with tempfile.TemporaryDirectory() as h:
         d = Path(h) / "game_health"; d.mkdir(parents=True, exist_ok=True)
         (d / "presence.json").write_text(json.dumps({"first_seen": "2020-01-01", "last_real_day": "2020-01-02", "last_probe_day": None}))
-        T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
+        pages = []
+        T.tick(now=NOW / 1000, home=h, get=get_of(ev), uni=UNI, put=lambda page, week=None, **k: pages.append(page) or 200)
         got = []
         ACT.run(now=NOW / 1000, home=h, alarm=lambda rule, subject, text, **kw: got.append(text), filer=lambda c: ("created", None), actions={})
-        assert got == ["game health P1 red; no automatic action and nothing to file"], got
+        return got, p1(h), [r["id"] for r in pages[0]["red"]]
+
+def test_p1_logging_broken_reaches_the_alarm_ladder():   # #3835: an alarm for logging_broken (no probe arrives: there is an action, look at the logging)
+    got, p, page_red = _p1_alarms([])
+    assert p[0] == "r" and page_red == ["P1"] and got == ["game health P1 red; no automatic action and nothing to file"], (got, p)
+
+def test_p1_no_play_sends_no_alarm_but_stays_red_on_the_page():   # #3835: nobody played, nothing to do
+    got, p, page_red = _p1_alarms(probe_events(0))
+    assert p == ("r", []) and page_red == ["P1"] and got == [], (got, p, page_red)
 
 def test_back_note_goes_to_the_orchestrator_once_per_episode_through_the_tick():   # #3390
     sent = []; tell = lambda t: sent.append(t) or True
@@ -231,6 +243,54 @@ def test_note_that_cannot_be_delivered_raises_one_alarm_after_the_limit():   # #
                    tell=lambda t: tried.append(t) and False, alarm=lambda rule, subject, text, **kw: got.append((rule, subject, text)), force=True)
         assert len(tried) == T.GP.NOTE_TRIES, len(tried)
         assert len(got) == 1 and got[0][1] == "game:seen-in-play-note" and "play review" in got[0][2], got
+
+def rows_get(rows, calls, top=True):
+    """#4886 a fake /api/log/raw over rows (id, [events]): since=<id> gives only the rows after it and the answer carries top (an older worker: top=False, since ignored)."""
+    def get(q):
+        calls.append(dict(q)); sv = q.get("since") if top else None
+        R = [r for r in rows if sv is None or r[0] > sv]
+        ev = [e for _, L in R for e in L if q["from"] <= e["t"] < q["to"]]
+        return {"ev": ev, "next": None, **({"top": max([sv] + [r[0] for r in R])} if sv is not None else {})}
+    return get
+
+def sess(sid, t): return [{"sid": sid, "i": 1, "t": t, "k": "ss", "dev": "phone"}, {"sid": sid, "i": 2, "t": t + 1000, "k": "scr", "s": "sHome"}]
+
+def test_hourly_tick_reads_only_the_new_rows_and_keeps_its_24_hours():   # #4886 D1 rows_read: no re-read of the whole 24 h window every hour
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(sorted({e["sid"] for e in ev})), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 20 * 3600_000)), (2, sess("b", NOW - 3600_000))], []
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 0 and seen[-1] == ["a", "b"], (calls, seen)
+            rows.append((3, sess("c", NOW + 1800_000)))
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 2 and seen[-1] == ["a", "b", "c"], (calls[-1], seen[-1])      # only row 3 is read; a and b come from the private copy
+            T.tick(now=NOW / 1000 + 5 * 3600, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert calls[-1].get("since") == 3 and seen[-1] == ["b", "c"], (calls[-1], seen[-1])           # a is now older than 24 h: dropped
+    finally: T.GH.analyze = real
+
+def test_an_event_from_a_fast_device_clock_is_not_lost():   # #4870: its row id moves top forward, so it must be in the read that moves top
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(sorted({e["sid"] for e in ev})), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 3600_000)), (2, sess("f", NOW + 10 * 60_000))], []      # f: the device clock runs 10 min fast
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls), uni=UNI, put=lambda *a, **k: 200)
+            assert "f" in seen[-1], seen
+    finally: T.GH.analyze = real
+
+def test_an_older_worker_without_top_gets_the_whole_window_and_no_duplicates():
+    seen = []; real = T.GH.analyze
+    T.GH.analyze = lambda ev, *a, **k: (seen.append(len(ev)), real(ev, *a, **k))[1]
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            rows, calls = [(1, sess("a", NOW - 3600_000))], []
+            T.tick(now=NOW / 1000, home=h, get=rows_get(rows, calls, top=False), uni=UNI, put=lambda *a, **k: 200)
+            T.tick(now=NOW / 1000 + 3601, home=h, get=rows_get(rows, calls, top=False), uni=UNI, put=lambda *a, **k: 200)
+            assert seen == [2, 2], seen
+    finally: T.GH.analyze = real
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

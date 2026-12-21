@@ -2,7 +2,7 @@
 prompted apart, stop at first failure, done marks, nothing pending, one undo, the 2 h alarm. Plus the REAL registry: every script of tools/owner_scripts/
 is registered (an unregistered script fails CI), owner-only has a KEEP reason, 2425 2055 1732 1858 are owner-only, secrets are owner-only.
 Run: python3 tools/test_owner_run.py"""
-import json, shutil, sys, tempfile
+import json, os, shutil, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import owner_run as R
 
@@ -14,7 +14,7 @@ def setup(fail_check=None, fail_apply=None, extra=None, reg=None):
             "import sys,os\nfrom pathlib import Path\n"
             f"if '--check' in sys.argv: sys.exit({1 if fail_check == n else 0})\n"
             f"Path('CLAUDE.md').write_text('changed by {n}\\n'); Path('tools/runner/config.local.toml').write_text('x')\n"
-            f"print('Done. Undo: copy back'); open(os.environ['OREN_HOME']+'/log','a').write('{n}');sys.exit({1 if fail_apply == n else 0})\n", encoding="utf-8")
+            f"print('Done. Undo: copy back'); open('log','a').write('{n}');open('orenhome','w').write(os.environ.get('OREN_HOME',''));sys.exit({1 if fail_apply == n else 0})\n", encoding="utf-8")
     E = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "agent", "added": "2026-12-06T00:00:00Z"}, **k)
     reg = reg or [E("1"), E("2", kind="owner-only", reason="settings"), E("3", status="blocked", note="later"), E("4", kind="owner-only", reason="secret", secret=True)]
     (sd / "registry.json").write_text(json.dumps({"scripts": reg}), encoding="utf-8")
@@ -33,7 +33,8 @@ assert rc == 0 and len(asked) == 2 and "1, 2" in asked[0] and "Secret step 4" in
 assert [(n, f) for n, f, _ in ran] == [("1_x.py", ("--check",)), ("2_x.py", ("--check",)), ("4_x.py", ("--check",)), ("1_x.py", ()), ("2_x.py", ()), ("4_x.py", ())], ran
 assert ran[-1][2] is True and ran[3][2] is False          # only the secret script is interactive
 folders = list((t / "bak").glob("owner-run-*")); assert len(folders) == 1
-assert (folders[0] / "scripts" / "log").read_text() == "124"
+assert (root / "log").read_text() == "124"
+assert (root / "orenhome").read_text() == os.environ.get("OREN_HOME", ""), "#3972: scripts find the private folder through OREN_HOME: never redirected"
 assert (root / "CLAUDE.md").read_text() == "changed by 4\n"
 done = R.read_state(t / "bak"); assert set(done) == {"1", "2", "4"}, done
 # next run: nothing pending (3 is blocked), prints nothing to run, no question, no new backup
@@ -72,6 +73,13 @@ bad = R.problems([dict(reg[0], secret=True)] + reg[1:], sd); assert any("secret 
 bad = R.problems([dict(reg[0], status="maybe")] + reg[1:], sd); assert any("status" in b for b in bad), bad
 bad = R.problems([dict(reg[0], file="nope.py")] + reg[1:], sd); assert any("does not exist" in b for b in bad), bad
 assert R.problems(reg, sd) == []
+# #3378: a done or retired script may have left the tree: its entry keeps id, file name, status and the last commit sha; pending/blocked/standing still need the file
+gone = dict(reg[0], id="g1", file="gone.py", status="done", sha="0123456789abcdef0123456789abcdef01234567")
+assert R.problems(reg + [gone], sd) == [], R.problems(reg + [gone], sd)
+assert R.problems(reg + [dict(gone, status="retired")], sd) == []
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, sha=None)], sd)), "no sha = the file must exist"
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, sha="zz")], sd)), "a sha must be hex"
+assert any("does not exist" in b for b in R.problems(reg + [dict(gone, status="pending", added="2026-01-01T00:00:00Z")], sd)), "a pending script needs its file"
 # #875: a retired script is registered but never pending: not checked, not run, no 2 h alarm
 rt = [dict(e, id="r1", file=e["file"], status="retired") for e in reg[:1]]
 assert R.problems(rt + reg[1:], sd) == [] and not [e for e in R.effective(rt, set(), None) if e["status"] == "pending"]
@@ -107,7 +115,8 @@ reg = R.load_registry(); assert R.problems(reg) == [], R.problems(reg)
 by = {e["id"]: e for e in reg}
 for i in ("2425", "2055", "1732", "1858", "2422"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "settings", i
 for i in ("2240", "2415", "2091"): assert by[i]["secret"] and by[i]["kind"] == "owner-only" and by[i]["reason"] == "secret", i
-for i in ("1890", "1837", "2067"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "gate" and by[i]["gate_reason"], i   # #2648: the gate refused them
+for i in ("1837", "2067"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "gate" and by[i]["gate_reason"], i   # #2648: the gate refused them
+assert by["1890"]["kind"] == "pc-setting" and not by["1890"].get("gate_reason")      # #4119: our own Windows task is the PC-setting class now (tools/runner/test_pc_setting.py)
 # #2648: a gate-refused script is owner-only (kept in the private home, NOT in the tracked registry) and the alarm text changes
 t, sd, root, home = setup(); rp = sd / "registry.json"; raw = rp.read_text(encoding="utf-8")
 reg = R.load_registry(rp); st = R.stale_pending(reg, {}, T0 + 7300)
@@ -125,7 +134,7 @@ assert "1 (owner-only: gate - never: an irreversible delete)" in txt and "agent-
 # the registry check: an agent-kind script that the static gate rules refuse must be owner-only
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner")); import script_gate as G
 for e in R.load_registry():
-    if e.get("kind", "agent") == "agent": assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
+    if e.get("kind", "agent") == "agent" and (R.SCRIPTS / e["file"]).is_file(): assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
 # the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
 tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
 assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
@@ -196,3 +205,36 @@ by = {e["id"]: e for e in R.load_registry()}
 assert by["2807"].get("needs") == "2091" and by["2091"].get("secret"), by["2807"]
 assert R.REGISTRY.read_text(encoding="utf-8").endswith("}\n"), "registry.json must end with a newline"
 print("#3021 ok")
+
+# ---- #3972: --only = one script (plus the pending one it needs); --cmd = the owner's one command, copied ----
+import contextlib, io, subprocess
+E = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "reason": "settings", "added": "2026-12-06T00:00:00Z"}, **k)
+reg = [E("1"), E("2", needs="1"), E("3", kind="agent"), E("4", status="done")]
+def only(sid):
+    t, sd, root, home = setup(reg=reg); ran = []
+    def run(p, flags, cwd, env=None, interactive=False): ran.append((p.name, tuple(flags))); return R.run_script(p, flags, cwd, env)
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        rc = R.main(root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: "y", run=run, only=sid)
+    return rc, [n for n, f in ran if not f], out.getvalue(), R.read_state(t / "bak")
+rc, ran, out, done = only("1"); assert rc == 0 and ran == ["1_x.py"] and set(done) == {"1"}, (ran, out)
+rc, ran, out, done = only("2"); assert rc == 0 and ran == ["1_x.py", "2_x.py"] and set(done) == {"1", "2"}, (ran, out)   # the need comes first
+rc, ran, out, done = only("4"); assert rc == 0 and ran == [] and "done" in out, out
+rc, ran, out, done = only("nope"); assert rc == 1 and ran == [] and "Nothing changed" in out, out
+
+t, sd, root, home = setup(reg=reg); cfg = {"owner_python": "P:/py.exe", "main_checkout": "M:/repo"}; got = []
+def give(sid, clip_ok=True):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        rc = R.give(sid, registry=sd / "registry.json", backup_root=t / "bak", cfg=cfg, clip=lambda s: got.append(s) or clip_ok)
+    return rc, out.getvalue()
+rc, out = give("1"); assert rc == 0 and got == ["P:/py.exe M:/repo/tools/owner_run.py --only 1"] and got[0] in out and "Copied" in out, (got, out)
+rc, out = give("1_x.py"); assert rc == 0 and got[-1].endswith("--only 1"), got
+rc, out = give("1", clip_ok=False); assert rc == 0 and "Not copied" in out and got[-1] in out, out
+n = len(got)
+rc, out = give("3"); assert rc == 1 and "script_gate.py" in out and len(got) == n, out            # agent-kind: not the owner's, nothing copied
+assert give("4")[0] == 1 and give("nope")[0] == 1 and len(got) == n
+R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3"), out   # refused by the gate = his
+# a script that is not pending or not registered: the script itself
+assert R.one_command("4_x.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/4_x.py"
+assert R.one_command("new.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/new.py"
+assert subprocess.run([sys.executable, str(Path(R.__file__)), "--cmd"], capture_output=True).returncode == 2
+print("#3972 ok")

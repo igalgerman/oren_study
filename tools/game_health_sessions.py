@@ -20,6 +20,8 @@ EXIT_MS = 60_000                     # an exit (next screen) within this long af
 SHORT_S = 60                         # a session shorter than this with no mission is `short`
 KEEP_MS = 400 * 86400 * 1000
 RESPONSES = ("scr", "ans", "au", "mis")
+DEAD_TAP_RULE = 2                    # #4185 version of the dead-tap rule; rollup rows carry it (`dtv`), older rows' dead_taps are not used (game_health.totals)
+CHOICE_ONLY = ("button.sdp", "button.sw", "button.tbtn", "button.lg")   # #4185 taps that only change a choice (sound only, nothing logged): sudoku pictures, pixel colours and tools, logic-grid legend
 
 def sig(e):
     """E1 signature: hash(at + first 60 chars of msg)."""
@@ -44,7 +46,7 @@ def silent(L):
 
 def bucket(b, kd, id):
     return b.setdefault((kd, id), {"kd": kd, "id": id, "n": 0, "q": 0, "wrong": 0, "idle": 0, "dead_taps": 0, "first_n": 0, "first_ok": 0,
-                                   "done": 0, "skip": 0, "left": 0, "dead": 0, "bounce": 0})
+                                   "done": 0, "skip": 0, "left": 0, "dead": 0, "bounce": 0, "dtv": DEAD_TAP_RULE})
 
 def analyze_session(sid, L, dead_ends=()):
     """One session's events (oldest first) -> (row, rollup rows). Pure."""
@@ -81,9 +83,11 @@ def analyze_session(sid, L, dead_ends=()):
         elif k == "mleft" and m.startswith("arc-"): pass   # #3122 an arcade round left early is no mission left
         elif k in ("mdone", "mskip", "mleft") and m: bucket(B, "mis", m)[{"mdone": "done", "mskip": "skip", "mleft": "left"}[k]] += 1
         elif k == "scr" and s: bucket(B, "scr", s)["n"] += 1
-    taps = [e for e in L if e.get("k") == "tap"]
-    for e in taps:
-        if not any(f.get("k") in RESPONSES and 0 < f.get("t", 0) - e.get("t", 0) <= DEAD_TAP_MS for f in L):
+    for x, e in enumerate(L):
+        if e.get("k") != "tap" or e.get("tg") in CHOICE_ONLY: continue
+        # #4185 a response logged in the same millisecond AFTER the tap (later in the list) counts; one logged before it does not
+        if not any(f.get("k") in RESPONSES and (f.get("t", 0) > e.get("t", 0) or (f.get("t", 0) == e.get("t", 0) and y > x)) and f.get("t", 0) - e.get("t", 0) <= DEAD_TAP_MS
+                   for y, f in enumerate(L)):
             for kd, id in [x for x in (("scr", e.get("s")) if e.get("s") else None, ("mis", e.get("m")) if e.get("m") else None) if x]: bucket(B, kd, id)["dead_taps"] += 1
     # dead ends (C4): no exit within 60 s and (the session ended there, or two idles with no exit)
     for x, e in enumerate(scrs):
@@ -134,7 +138,7 @@ def analyze_session(sid, L, dead_ends=()):
 
 def analyze(ev, now, dead_ends=()):
     """Pure: events -> {sessions: [row], rollup: [row]} for every FINISHED, non-automated session."""
-    skip = playlog.automated(ev)
+    skip = playlog.automated(ev) | playlog.adults(ev)   # #3388 adult try-outs are not the kid's
     out = {"sessions": [], "rollup": []}
     for sid, L in sorted(playlog.sessions(ev).items(), key=lambda x: x[1][0].get("t", 0)):
         if sid in skip or not finished(L, now): continue

@@ -21,7 +21,7 @@ require('./mute.js');                               // every test browser is sil
     return rf.call(this, f, ...(oo === undefined ? [] : [oo]), (e, r) => c(e, e ? r : fix(f, oo, r))); }; }
 /* #1604 no test page ever posts to the production play log: every browser a suite launches gets a stub for https://<anything>oren-game.pages.dev/api/log
    (answers 204 and writes the hit down); a suite that checks the sending itself routes that address on its own (a later route wins), so only a stray post
-   reaches this stub, and the suite then fails at exit with the list. L.prodLogHits() / L.prodLogClear() let the guard's own test read and reset the list. */
+   reaches this stub (a later catch-all route, e.g. a route for every address, must fulfill the prod /api/log address itself or the post falls through to the network), and the suite then fails at exit with the list. L.prodLogHits() / L.prodLogClear() let the guard's own test read and reset the list. */
 const PROD_LOG_HITS = [];
 { const PROD = /^https?:\/\/([^/]*\.)?oren-game\.pages\.dev\/api\/log(\/|\?|$)/;
   const guard = async c => { await c.route(u => PROD.test(u.toString()), r => { PROD_LOG_HITS.push(r.request().method() + ' ' + r.request().url().slice(0, 80));

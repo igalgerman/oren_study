@@ -8,6 +8,8 @@ T0 = 1_800_000_000
 sf = lambda: Path(tempfile.mkdtemp()) / "login_revoked.json"
 assert L.is_login_error("Error: login revoked, run claude login")
 assert L.is_login_error("Your session has expired. Please run /login")
+assert L.is_login_error("OAuth access token has been revoked")  # #3804
+assert not L.is_login_error("revoked the old branch protection rule") and not L.is_login_error("token count 12 for this run")
 assert not L.is_login_error("LIMIT: start limit") and not L.is_login_error("")
 
 class W:
