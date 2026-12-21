@@ -12,7 +12,7 @@ again next tick; a command older than MAX_AGE_S (the PC was off) does nothing.
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
 There is no release command: an unknown command does nothing. Only titles and counts, scrubbed (#783/#876); never play data (#786)."""
-import hashlib, json, subprocess, sys, time
+import hashlib, json, subprocess, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -41,11 +41,35 @@ def log(m): CM.log("now: " + m)
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+_LOCK = globals().get("_LOCK") or threading.RLock()      # #5068: one lock for the state file; survives the per-pass module reload (as ghcache._TICK)
+MODEL_KEYS = ("model", "built")      # written by the model build (a thread, #5068): _save never overwrites a newer one with the copy it loaded earlier
 def _save(st):
     st["done"] = st.get("done", [])[-KEEP_DONE:]
     st["res"] = {k: v for k, v in (st.get("res") or {}).items() if k in st["done"]}
-    try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
-    except OSError: pass
+    with _LOCK:
+        cur = _load()
+        if cur.get("built", 0) > st.get("built", 0): st = {**st, **{k: cur[k] for k in MODEL_KEYS if k in cur}}
+        try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+
+BUILD_RETRY_S = 300      # #5068: no model yet / the last build failed: try again after this, not on every 20 s tick
+def build_model(now, model_fn=None):
+    """#5068: the old dashboard model (only for the journal's forecast), built by dashboard.gather = ~25-35 gh calls, 58 s median, up to 120+ s: it ran INSIDE the 20 s console views step
+    (915 runs with gh calls: median 58 s, 173 of 174 abandoned steps; 3513 runs without: median 8 s). Now it runs in its own thread; the step only starts it. Never raises."""
+    try:
+        import dashboard
+        m = (model_fn or dashboard.gather)()
+        with _LOCK:
+            st = _load(); st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}; st["built"] = now      # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast
+            try: STATE.write_text(json.dumps(st), encoding="utf-8")
+            except OSError: pass
+    except BaseException as e:                                # gather() exits on a gh error: keep the last model, try again after BUILD_RETRY_S (#3397: only the journal's forecast needs it)
+        log(f"model not built: {type(e).__name__}: {e}")
+
+def build_due(st, now):
+    """Pure (#5068): True when the model is to be built now: BUILD_EVERY_S after the last good build, BUILD_RETRY_S after the last try when there is none or it failed."""
+    last_try = st.get("tried", 0)
+    return now - last_try >= BUILD_RETRY_S and (now - st.get("built", 0) >= BUILD_EVERY_S or "model" not in st)
 
 # ---------- pure: the factory snapshot (board.build) -> the pushed json ----------
 def by_project_of(names, parts, b, cn):
@@ -223,13 +247,10 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
     try:
         SC.require()                                              # #876: no names list, nothing is sent
         st = _load(); ctl = ctl or Ctl(); failed = False
-        if now - st.get("built", 0) >= BUILD_EVERY_S or "model" not in st:
-            try:
-                import dashboard
-                m = (model_fn or dashboard.gather)()
-                st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}; st["built"] = now   # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast
-            except BaseException as e:                            # gather() exits on a gh error: keep the last model, try next tick (only the journal's forecast needs it, #3397)
-                log(f"model not built: {type(e).__name__}: {e}")
+        if build_due(st, now):
+            st["tried"] = now
+            if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
+            else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
         b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
         if repo is None:
             import ghcache; repo = ghcache.REPO
