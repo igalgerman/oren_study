@@ -14,7 +14,6 @@ STARTS = ("start", "launch", "routed_start")
 ALLOWED = {
     ("remote.py", "launch"): "the flags are in start_command(model, effort); its callers are walked",
     ("remote.py", "send"): "a message to a session that already runs on its model",
-    ("owner_task.py", "spawn_cmd"): "the owner's own session: he picks its model (docs/agents/models.md, Scope); a model he names is passed (#4513)",
 }
 
 def _is_remote(v):
@@ -125,8 +124,19 @@ src = (HERE / "runner.py").read_text(encoding="utf-8")
 assert "rstart = with_effort(remote.start, eff, wm)" in src and 'wm, eff = prov.get("model", wm), prov.get("effort", eff); write_rung(n, wm, eff)' in src      # the start and its stats line read the same wm, eff
 
 # a fix round started by hand: the issue's labels; unreadable = the config default
-R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "model:opus"}, {"name": "effort:high"}]})); assert R.hand_fix_pick(7) == ("opus", "high")
-R.gh = lambda *a, **k: (1, "no"); assert R.hand_fix_pick(7) == ("sonnet", "medium")
+R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "model:opus"}, {"name": "effort:high"}]})); assert R.label_pick(7) == ("opus", "high")
+R.gh = lambda *a, **k: (1, "no"); assert R.label_pick(7) == ("sonnet", "medium")
+
+# an owner worker with no model named: the issue's labels, and the panel's record says so; a restart of an old plain tab too
+import owner_task as O, providers
+d = tempfile.mkdtemp(); lg = os.path.join(d, "o.log"); cmds = []
+R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "model:opus"}, {"name": "effort:high"}]}))
+assert O._start("v", "go", "local", {"via": "chat"}, "", lambda *a: 9401, lambda c: cmds.append(c) or 0, logpath=lg)[0]
+assert (O._flag(cmds[-1], "--model"), O._flag(cmds[-1], "--effort")) == ("opus", "high"), cmds[-1]
+who = lambda n: {k: v for k, v in providers.record(n, d)["implementer"].items() if k in ("provider", "mode", "model", "effort")}
+assert who(9401) == {"provider": "claude", "mode": "local", "model": "opus", "effort": "high"}, providers.record(9401, d)
+assert O.restart_tab("hc", 9402, {"name": "owner-task-9402", "foreground": {"argv": ["claude", "x"]}}, lambda c: cmds.append(c) or 0, ".", "2026-12-21 20:00", lg)[0]
+assert (O._flag(cmds[-1], "--model"), O._flag(cmds[-1], "--effort")) == ("opus", "high") and who(9402)["model"] == "opus", cmds[-1]
 
 # resolve: Sonnet medium, Opus medium from round 2; the stats line says the same
 for k, want in ((1, ("sonnet", "medium")), (2, ("opus", "medium"))):
