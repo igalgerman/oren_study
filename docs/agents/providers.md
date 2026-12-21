@@ -9,17 +9,24 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 | the last weekly grade proposal; `--approve` applies it (the owner's OK) | `python tools/runner/providers.py grades` |
 | prove that Codex runs without a question (one tiny real call) | `python tools/runner/codex_task.py dry --model gpt-6.3-astra` |
 
+## Codex only adds (#5098)
+**While Claude may start, every lane of the governor's number stays Claude's; Codex takes only a task past them, on its own plan budget (no new task from 50%, a run ends at 60%).**
+- A normal pick runs on Claude, whatever the pace of the other provider. After Claude's picks a pass gives at most ONE more ready task to the extra slot (`provider_run.extra_pick`); one extra run at a time.
+- An extra run holds the label `manual`, not `in-progress`, so no lane count sees it; `.runs/<n>/extra_lane` marks it. If it does not work out, the task goes back to the queue, never to Claude above the governor's number. A task Codex could not do is Claude's for 6 hours (`extra_skip`).
+- While Claude may start, the extra slot takes no `core` task (it would hold the core slot). Reports, the fast path, `model:fable` and tasks with an open PR are never for it.
+
 ## The choice
 1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`:
 2. Needed grade = the tier (`tier:small`, `tier:standard`, `tier:strong` = 40, 60, 80; the old labels `model:haiku`, `model:sonnet`, `model:opus` mean the same three) plus the effort (`high` +5, `xhigh` +8).
 3. Of the models that can do the role now: the lowest grade that is enough. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first.
-4. `provider:<name>` puts that provider first while it can work. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
+   Steps 2 and 3 compare all providers only while Claude cannot start; else each side (Claude lanes, extra slot) picks its own model by them.
+4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
 5. A retry that stepped up the ladder (`models.md`) keeps its higher model and effort as the need.
 
 ## When a provider cannot work
 A limit, error, outage, login problem or timeout blocks the provider for a while (`BLOCK_MIN`), and the same run picks the next one: the same need or stronger first, on any provider. None: one tier weaker, only for a worker task that is not strong (`weaker` in the task's record). Else the task waits, with one alarm, and starts by itself later.
 
-While Claude itself may start nothing (week used, governor stop, cloud paused), a pass gives one ready task to another provider. A failure of the task itself (nothing changed, a refused check) moves only that task and blocks nobody.
+While Claude itself may start nothing (week used, governor stop, cloud paused), the extra slot goes on: one ready task at a time runs on another provider. A failure of the task itself (nothing changed, a refused check) moves only that task and blocks nobody.
 
 ## Permissions: no provider may stop on a question
 `permissions` names the unattended setup of each mode; `providers.PERMISSIONS` is what the launchers really pass (a test compares them). A mode that is on without the right setup is not used, with one alarm.

@@ -190,10 +190,10 @@ def note_record(n, role, who, runs=None, now=None, **extra):
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Agy", "opencode": "OpenCode"}
 def label(e): return f"{NAMES.get(e['provider'], e['provider'])} {e['model']} {e['effort']}"
 
-def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=()):
+def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
-    only busy with another task is no alarm)."""
+    only busy with another task is no alarm). quiet (#5098) = nothing fits is no news: another way takes the task."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
     e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, skip)
@@ -203,6 +203,7 @@ def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None,
         st["unready"] = bad; save_state(st, runs)
         if bad and alarm: alarm(f"PROVIDERS: {', '.join(bad)} is switched on without a permission setup that works unattended: the router does not use it.")
     if e is None:
+        if quiet: return None
         if not st.get("stuck") and not any(b.get("kind") == "busy" and b.get("until", 0) > now for b in (st.get("blocks") or {}).values()):
             st["stuck"] = {"at": now, "issue": n, "role": role}; save_state(st, runs)
             if alarm: alarm(f"PROVIDERS: no provider can take #{n} ({role}): every one that is good enough is blocked or at its limit. The task waits and starts by itself when one is free.")
