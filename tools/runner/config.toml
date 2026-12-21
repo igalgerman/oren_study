@@ -518,4 +518,3 @@ tries = 2                  # automatic actions per item before the alarm
 retry_min = 60             # the second try comes after min(the rule's limit, this) minutes
 max_actions = 2            # automatic actions in ONE watchdog pass, all rules together
 act = true                 # false = only record what it would do
-allow = ["starts.py reset <n>"]   # the ONLY actions a role may take on the watchdog's word when it asked in its tab; never a hard stop (money, secrets, settings, force push, deletes, merges, dismissing alerts, privacy)

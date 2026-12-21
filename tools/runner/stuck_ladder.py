@@ -17,19 +17,20 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   tree        30   an issue left OUT of the task tree (tree_check.py): no state, closed or missing blocker, ready but unpickable, batch orphan or duplicate, Blocked-by cycle. ONE item per fault class (tree:<fault>), its issues listed:
                    tree_fix (closed / missing number off its line: blocker_hygiene.clean; a missing lane or model label: the filing rule's defaults; no state: needs-triage) -> ONE line to the orchestrator; a cycle and a batch fault
                    get only the line (which edge or member is wrong is a judgement). dead-root, manual-no-card and later-old are only COUNTED by the tree: `held`, `chain` and `labels` alarm them. Never an issue guarded here, running or an owner order.
-  question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: the standing rule if the asked action is on `allow`, else 'decide by the written rules') -> alarm
+  question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: 'decide by the written rules or ask the role that decides'; it NEVER approves an action) -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
-A real permission dialog of the harness is never answered: only reported. Pure: candidates(), findings(), ask_of(), allowed_action(), tick() with every effect passed in.
+A real permission dialog of the harness is never answered: only reported. Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
 import json, re, time
 from pathlib import Path
 import tree_check as TC
 
 STATE = "stuck_ladder.json"
+IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
-            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True, "allow": ["starts.py reset <n>"]}
+            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
          "card": "card_min", "labels": "labels_min", "tree": "tree_min", "question": "question_min"}
 SOURCES = {"idle": ("terms", "gh"), "stalled": ("terms", "gh"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
@@ -57,7 +58,6 @@ def rules_of(cfg):
         if k not in DEFAULTS: continue
         d = DEFAULTS[k]
         if isinstance(d, bool): out[k] = v if isinstance(v, bool) else d
-        elif isinstance(d, list): out[k] = [str(x) for x in v] if isinstance(v, list) else d
         elif isinstance(v, (int, float)) and not isinstance(v, bool): out[k] = v
     return out
 
@@ -74,15 +74,6 @@ def guard_of(labels, n):
     hit = sorted(set(labels or ()) & NEVER_LABELS)
     if hit: return "label " + ", ".join(hit)
     if n in NEVER_NUMBERS: return f"#{n} is a future plan or the cutover"
-    return ""
-
-def allowed_action(text, allow):
-    """The one action of `allow` (patterns like 'starts.py reset <n>') the asked text names, or ''. Never when the text names a hard stop; <n> = digits."""
-    if HARD_STOP.search(text or ""): return ""
-    for a in allow or ():
-        if HARD_STOP.search(a): continue                  # a hard stop never stands on the list
-        m = re.search(re.escape(a).replace(r"\<n\>", r"(\d+)").replace("<n>", r"(\d+)").replace(r"\ ", r"\s+"), text or "", re.I)
-        if m: return m.group(0)
     return ""
 
 def ask_of(tail):
@@ -164,14 +155,15 @@ def candidates(facts, rules, now):
             if kind == "question" and r.get("status") not in ("idle", "done"): continue
             hard = kind == "dialog" or bool(HARD_STOP.search(text))      # never answered by the watchdog: no action, straight to the alarm (a dialog at once)
             out.append(_item("question", r["name"], "a permission dialog of the harness is open (only a person answers it)" if kind == "dialog" else "idle, its last output asks a question" + (" that names a hard stop" if hard else ""),
-                             now - idle, (), None, ask=kind, text=text, tab=r.get("addr") or r["name"], action="" if hard else allowed_action(text, rules.get("allow")), no_act=hard, immediate=kind == "dialog"))
+                             now - idle, (), None, ask=kind, text=text, tab=r.get("addr") or r["name"], no_act=hard, immediate=kind == "dialog"))
     return out
 
 def findings(facts, rules, now, first=None):
     """-> [{key, rule, item, why, since, next, guard, ...}] the candidates whose limit has passed (since = its own time, else `first[key]`). Sorted oldest first."""
     first, out = first or {}, []
     for c in candidates(facts, rules, now):
-        lim, since = 0.0 if c.get("immediate") else limit_s(c["rule"], rules), c["since"] if c["since"] is not None else first.get(c["key"])
+        lim = limit_s(c["rule"], rules); lim = 0.0 if lim is not None and c.get("immediate") else lim      # a rule that is off (a negative number) is off for a dialog too
+        since = c["since"] if c["since"] is not None else first.get(c["key"])
         if lim is None or since is None or now - since < lim: continue
         out.append({**c, "since": since})
     return sorted(out, key=lambda c: (c["since"], c["key"]))
@@ -199,10 +191,15 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         for e in items.values(): e["first"] = now                       # frozen: nothing is done, every clock starts again
         _save(p, st); return out
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
-    for c in cand: items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
+    for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
     for k in [k for k in items if k not in live and k.split(":", 1)[0] in ok]:         # resolved (its source was read and the condition is gone): forget it, clear its alarm
-        if items[k].get("alarmed"): resolve(k); out["resolved"].append(k)
-        items.pop(k); log(f"stuck: {k} resolved")
+        e = items[k]
+        if k.startswith("idle:") and e.get("tries") and not e.get("alarmed") and now - e["last"] < IDLE_KEEP_S:
+            if not e.get("gone"): e["gone"] = True; log(f"stuck: {k} works again; its {e['tries']} try(s) are kept for 2 h")
+            continue
+        if e.get("alarmed"): resolve(k); out["resolved"].append(k)
+        items.pop(k)
+        if not e.get("gone"): log(f"stuck: {k} resolved")
     todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(1, int(rules.get("tries") or 2)), 0
     for f in todo:
         e = items[f["key"]]; rule = f["rule"]; lim = 0.0 if f.get("immediate") else limit_s(rule, rules)
@@ -226,20 +223,17 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)
             except Exception: pass
-        elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(limit_s(rule, rules), float(rules.get("retry_min") or 60) * 60):
+        elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(lim, float(rules.get("retry_min") or 60) * 60):
             e["alarmed"] = True; txt = alarm_text(f, now, e); alarm(f["key"], txt); out["alarms"].append((f["key"], txt))
     _save(p, st)
     return out
 
 def one_line(text, n=160): return " ".join(str(text or "").split())[:n]
 
-def reply_text(f, allow):
-    """The ONE message to a role that asked its question in its own tab."""
-    base = "[watchdog] No one reads your tab: roles ask through msg.py (to the role that decides) or owner_q.py, never in their own tab. "
-    if f.get("action"):
-        return (base + f"The action you ask for ('{f['action']}') is on the standing allow list: a hand reset frees a task the day rule capped, then remove its blocked + manual labels "
-                "(docs/agents/flow-runner.md, day rule #4957). Do it and go on. Any other action is not approved by this message.")
-    return base + "Nothing in your question was approved: decide by the written rules (CLAUDE.md, FLOW.md), or ask the role that decides through msg.py / owner_q.py. An action that is not on the standing allow list is never approved by the watchdog."
+def reply_text(f):
+    """The ONE message to a role that asked its question in its own tab. It approves nothing: every action the role asks for stays with the role or person that decides it."""
+    return ("[watchdog] No one reads your tab: roles ask through msg.py (to the role that decides) or owner_q.py, never in their own tab. Nothing in your question was approved: "
+            "decide by the written rules (CLAUDE.md, FLOW.md), or ask the role that decides. The watchdog never approves an action.")
 
 # ---------- facts: raw sources -> the one facts dict (pure; a source that is None was not read) ----------
 def _iso(s):
@@ -248,19 +242,22 @@ def _iso(s):
     except ValueError: return 0
 
 def _chains(by, ready_nums):
-    """Blocked-by chains from the open issues: [{root, members, startable, labels}] (the lowest-numbered leaf of each chain). A chain = a blocker that is itself blocked."""
+    """Blocked-by chains from the open issues: [{root, members, startable, labels}] (the DEEPEST leaf of each chain: the one that frees the most steps; the lowest number when two are as deep). A chain = a blocker that is itself blocked."""
     import blocker_hygiene as BH
     live = BH.live_edges(by)
-    def leaves(n, seen=()):
-        if n in seen: return set()
-        bs = live.get(n) or []
-        return {n} if not bs else set().union(*(leaves(b, seen + (n,)) for b in bs))
+    def leaves(n, seen=()):      # {leaf: its depth below n}
+        if n in seen: return {}
+        bs, out = live.get(n) or [], {}
+        if not bs: return {n: len(seen)}
+        for b in bs:
+            for leaf, d in leaves(b, seen + (n,)).items(): out[leaf] = max(d, out.get(leaf, 0))
+        return out
     deps = {}
     for n, bs in live.items():
         for b in bs: deps.setdefault(b, []).append(n)
     groups = {}
     for c in sorted(b for b in deps if live[b]):
-        for r in sorted(leaves(c))[:1]: groups.setdefault(r, set()).add(c)
+        for r in [x for x, _ in sorted(leaves(c).items(), key=lambda q: (-q[1], q[0]))[:1]]: groups.setdefault(r, set()).add(c)
     return [{"root": r, "members": sorted(m | {x for c in m for x in deps.get(c, [])}), "startable": r in ready_nums, "labels": sorted(BH.names(by[r]))} for r, m in sorted(groups.items())]
 
 def build_facts(src, now):
