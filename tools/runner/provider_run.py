@@ -145,6 +145,10 @@ def suits(R, labels):
     """The kinds of task the router gives away: no report, no owner's Fable, no fast path."""
     return not (R.lane_of(labels) == "review" or "model:fable" in labels or R.fast_ok(labels))
 
+def stays(R, n, labels):
+    """A task that only Claude goes on with: not one the router gives away, a waiting owner answer, an open PR."""
+    return bool(not suits(R, labels) or R.pending_answer(n) or R.find_pr(n))
+
 def give_back(R, n, skip_until=None):
     """An extra run that did not open a PR: the task is a normal ready task again."""
     end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=[NL.HAND])
@@ -156,7 +160,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
     not_for = {"text": "WAITING: not a task for the extra slot; it stays in the queue for Claude (#5098)"}
     try:
         if not refused and not extra: P.note_record(n, "worker", _claude(model, effort), R.RUNS)
-        if not P.routed(R.CFG, "worker") or not suits(R, labels) or R.pending_answer(n) or R.find_pr(n):
+        if not P.routed(R.CFG, "worker") or stays(R, n, labels):
             if extra: give_back(R, n, time.time() + SKIP_S); return not_for
             return {}
         old = _claude(model, effort) if refused else None
@@ -171,12 +175,13 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
-        else: R.set_labels(n, remove=["in-progress"])
+        elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
         return {"text": got.get("wait") or f"WAITING: Codex opened {got['done']}; its review, fixes and merge go on by themselves (codex_auto.py)"}
     except Exception as e:
         _err(R, n, "routing", e)
-        if not extra: return {}
-        give_back(R, n, time.time() + SKIP_S); return not_for
+        if extra: give_back(R, n, time.time() + SKIP_S); return not_for
+        if is_extra(n, R.RUNS): end_extra(n, R.RUNS); R.set_labels(n, add=["in-progress"], remove=[NL.HAND])      # it broke after begin(): a Claude run again
+        return {}
 
 def refused(R, issue, model, effort, log, error):
     """The cloud refused Claude's start: the refusal is recorded as before -> the end text when another provider did the task, '' = the runner goes on as before."""
@@ -201,13 +206,14 @@ def sweep(R, now=None):
         R.log_line(f"{R.now()} #{n}: its extra run (another provider) is gone; " + (f"its PR {pr} goes on" if pr else "the task is free again") + " (#5098)")
 
 def _choose(R, refuse):
-    """The pass choice for the extra slot. A task with an open PR is Claude's or codex_auto's; the reasons the real pass saved for its own picks stay."""
+    """The pass choice for the extra slot. A task that stays with Claude is no pick (hook() could not start it here); the reasons the real pass saved for its own picks stay."""
     def go(issues, gv):
         import lane_count
+        by = {i["number"]: i["labels"] for i in issues}
         gv = {**gv, "lanes": gv["lanes"] + len(lane_count.fix_waiters(R.RUNS, time.time()))}      # a Claude fix round that waits for a Claude lane does not wait for this one
         why, held, quiet = R.PICK_WHY[:], R.FACTORY_HELD[:], R.count_only()
         R._COUNT_ONLY.v = True
-        try: return R.pass_now(issues, gv, lambda n: bool(refuse and refuse(n)) or bool(R.find_pr(n)))
+        try: return R.pass_now(issues, gv, lambda n: bool(refuse and refuse(n)) or stays(R, n, by.get(n, [])))
         finally: R._COUNT_ONLY.v, R.PICK_WHY[:], R.FACTORY_HELD[:] = quiet, why, held
     return go
 

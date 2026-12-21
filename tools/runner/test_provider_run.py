@@ -125,10 +125,14 @@ for k in ({"find_pr": lambda n: 5}, {"find_pr": boom}):
 def stopped(answer):
     f = fake(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS); X.RUN["codex"] = lambda *a: (check(X.is_extra(9, f.RUNS), "marked while it runs"), answer)[1]; return f, X.hook(f, issue, "opus", "medium", False, None)
 f, g = stopped(DONE); check("opened" in g.get("text", "") and (9, ("hand",), ("in-progress",)) in f.labels and not X.extras(f.RUNS), f"Claude blocked: Codex takes the task and frees the Claude lane: {g}")
+f = fake(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS); X.RUN["codex"] = boom
+check(X.hook(f, issue, "opus", "medium", False, None) == {} and f.labels[-1] == (9, ("in-progress",), ("hand",)) and not X.extras(f.RUNS), f"it broke while Codex had it: the runner's own start, with a lane's label again: {f.labels}")
 f, g = stopped(LIMIT); check(g.get("text", "").startswith("WAITING: no provider") and f.labels[-1] == (9, (), ("in-progress",)), f"both blocked: it waits: {g} {f.labels}")
 f = fake(C); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and f.refusals == [9], "a refused cloud start, off: recorded, the old way")
 X.RUN["codex"] = lambda *a: DONE
 f = fake(ON); check("opened" in X.refused(f, issue, "opus", "medium", None, "cloud down") and f.refusals == [9], "a refused cloud start, on: Codex takes the task")
+
+f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
 
 # #5098: a dead extra run is freed; the watchdog's check; the start label
 import time as _t
@@ -146,6 +150,7 @@ X.sweep(f); check(len(X.extras(f.RUNS)) == 3, "just picked: not dead yet")
 X.sweep(f, _t.time() + X.START_S + 5); check(list(X.extras(f.RUNS)) == [3] and f.labels == [(1, (), ("hand",))], f"dead: back to the queue; one with a PR keeps `hand`; a live one stays: {f.labels}")
 check(X.skipped(1, f.RUNS, _t.time()) and not X.skipped(2, f.RUNS, _t.time()), "a dead run's task is Claude's for a while")
 f = world(); check([i["number"] for i in X.extra_ready(f, [iss(4)], None)] == [4] and not X.extras(f.RUNS) and f.PICK_WHY == ["kept"], "the watchdog sees work for the extra slot and starts nothing itself")
+check(X.extra_ready(world(pending_answer=lambda n: True), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4, "review")], None) == [], "a waiting answer or a review task stays with Claude")
 check(X.extra_ready(world(find_pr=lambda n: 5), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4)], lambda n: True) == [], "an open PR or a refused start: no candidate")
 f = world(); f.CFG = C; check(X.extra_ready(f, [iss(4)], None) == [], "router off: nothing")
 f = world(); check(nums(X.after_pass(f, [iss(4)], [], one_lane, "", None)) == [4] and X.is_extra(4, f.RUNS) and f.FACTORY_HELD == [7] and not f.said, f"after_pass adds it: {f.said}")

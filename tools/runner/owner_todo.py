@@ -551,6 +551,16 @@ def open_snapshot(now):
     if not isinstance(ok, list) or not isinstance(at, (int, float)) or now - at > OPEN_FRESH_S: return None
     return ok
 
+def drop_open(key):
+    """#5060: a to-do closed right now (owner_run after ALL PASSED, the CLI close / done) leaves the saved needs-you list at once: the board's next fast pass does not show it until the next tick."""
+    st = _st()
+    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]; _save(st)
+
+def _later_of(items, waits, now):
+    """#3954: the items that wait (not counted in Needs you), each with its title, what it waits for and when: [{key, title, on, when}], oldest first. A card has no title here: what it waits for stands in."""
+    title = {i["key"]: i.get("title_he") or "" for i in items}
+    return [{"key": k, "title": title.get(k) or w.get("on") or "", "on": w.get("on", ""), "when": w.get("when", "")} for k, w in sorted(waits.items())]
+
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
     return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "issue": i.get("issue"), "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
@@ -802,6 +812,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
+        st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
         if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
@@ -883,6 +894,7 @@ def main(argv=None, conf=None):
             print(f"this item belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
         try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
+        drop_open(key)      # #5060: it leaves the needs-you list now, not at the next tick
         print("waiting " + key + (f"; no date and no issue to check: it ends by itself after {OW.MAX_LIFE // 86400} days and the item counts and pings again" if args.unknown.strip() else "")); return 0
     if args.cmd == "check":      # #4562 read only: no push, no close, no ping
         items = fetch(c, "open")
@@ -899,14 +911,14 @@ def main(argv=None, conf=None):
         hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
         if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
         if not close(c, hit[0], "agent", args.status): print("the console did not close it", file=sys.stderr); return 1
-        log(f"closed {hit[0]['key']} as {args.status} by an agent: {' '.join(args.evidence.split())[:200]}"); print(f"closed {hit[0]['key']} ({args.status})"); return 0
+        drop_open(hit[0]["key"]); log(f"closed {hit[0]['key']} as {args.status} by an agent: {' '.join(args.evidence.split())[:200]}"); print(f"closed {hit[0]['key']} ({args.status})"); return 0
     if args.cmd == "done":
         items = fetch(c, "open")
         if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
         hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
         if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
         if not close(c, hit[0], "owner"): print("the console did not close it", file=sys.stderr); return 1
-        print("closed " + hit[0]["key"]); return 0
+        drop_open(hit[0]["key"]); print("closed " + hit[0]["key"]); return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)

@@ -5,7 +5,7 @@ old rules; on "router" pick() chooses: the lowest grade that is enough for the t
 A blocked provider (limit, error, outage, login, timeout) is noted for a while and the next pick goes past it: same need or stronger first, one tier
 weaker only for a task that is not strong, else wait + ONE alarm. State: .runs/providers.json (blocks, readings, last move), .runs/<n>/record.json.
 Usage: python3 tools/runner/providers.py [show] | grades [--approve]"""
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -190,6 +190,13 @@ def note_record(n, role, who, runs=None, now=None, **extra):
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Agy", "opencode": "OpenCode"}
 def label(e): return f"{NAMES.get(e['provider'], e['provider'])} {e['model']} {e['effort']}"
 
+def journal(runs, event, sev, n, detail):
+    """The factory journal gets ONE line per fallback / stop (the console draws it in the hour it happened). Never raises."""
+    try:
+        import journal_events as JE
+        JE.note(Path(runs or RUNS), "providers", event, sev, task=n, detail={k: v for k, v in detail.items() if v})      # an empty value would read as the next word in the one-line detail
+    except Exception: pass
+
 def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
@@ -206,10 +213,14 @@ def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None,
         if quiet: return None
         if not st.get("stuck") and not any(b.get("kind") == "busy" and b.get("until", 0) > now for b in (st.get("blocks") or {}).values()):
             st["stuck"] = {"at": now, "issue": n, "role": role}; save_state(st, runs)
+            journal(runs, "provider_stuck", "warn", n, {"role": role})
             if alarm: alarm(f"PROVIDERS: no provider can take #{n} ({role}): every one that is good enough is blocked or at its limit. The task waits and starts by itself when one is free.")
         return None
     if st.pop("stuck", None) or after:
-        if after: st["move"] = {"at": now, "issue": n, "from": after["provider"], "to": e["provider"], "text": f"{label(after)} -> {label(e)}"}
+        if after:
+            st["move"] = {"at": now, "issue": n, "from": after["provider"], "to": e["provider"], "text": f"{label(after)} -> {label(e)}"}
+            kind = (blocked(st, after["provider"], after["mode"], after["model"], now) or {}).get("kind", "")
+            journal(runs, "provider_moved", "info", n, {"from": after["provider"], "to": e["provider"], "why": kind, "role": role})
         save_state(st, runs)
     return e
 
@@ -221,10 +232,24 @@ def word(c, st, usage, name, now):
     if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
+SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current
+def shown(usage, now):
+    """The readings a screen may show. The age counts from when we last LOOKED (`read`; Claude's has only `at`): Codex's own `at` moves only while Codex is used."""
+    old = lambda v: isinstance(v.get("read") or v.get("at"), (int, float)) and now - (v.get("read") or v.get("at")) > SHOWN_MAX_S
+    return {k: ({**(v or {}), "pct": None} if old(v or {}) else v or {}) for k, v in usage.items()}
+
+def who(n, runs=None):
+    """Who runs task n, for every screen: {provider, mode, model, effort} of the implementer in its record, also while it is in review (a review is recorded when it ends, so the last
+    reviewer may be an old one). None = no record, or a field that is missing: nothing is invented."""
+    w = record(n, runs).get("implementer")
+    if not isinstance(w, dict): return None
+    out = {k: str(w.get(k) or "") for k in ("provider", "mode", "model", "effort")}
+    return out if all(re.fullmatch(r"[\w.-]{1,20}", v, re.ASCII) for v in out.values()) else None      # the console accepts exactly this
+
 def view(c=None, runs=None, now=None, usage=None):
     """What the panel and the console draw (a screen never starts a Codex read: the runner's pass keeps the reading fresh): one row per enabled provider, and the last move while its provider is still blocked."""
     c = c or cfg(); now = time.time() if now is None else now
-    usage = usage or usage_now(runs, now, read=None); st = state(runs)
+    usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
     rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now)}
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

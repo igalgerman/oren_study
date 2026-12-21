@@ -94,7 +94,19 @@ export default class FactoryBoard extends View {
   openSub(key) { this.sub = this.sub === key ? null : key; this.cx.notify(); }
   toggleSection(id) { this.ui.hidden = { ...this.ui.hidden, [id]: !this.ui.hidden[id] }; this.save(); }
 
+  // #4055: the panel is never black. A layout or a drawing that throws, or old data, shows ONE plain line that says so (the layout's own stale / missing view says old data).
   render() {
+    try { return this.draw(); } catch (e) {
+      this.rendering = false;
+      try {
+        const t = H.theme();
+        return S(vflex(), ["size_full"], ["bg", t.surface], ["p", PAD], ["gap", 6], ["text_color", t.foreground],
+          ["child", S(div(), ["text_size", 19], ["text_right"], ...BOLD, ["child", visual("אי אפשר לצייר את הלוח")])],
+          ["child", S(div(), ["text_size", 13], ["text_color", t.muted], ["child", String((e && e.message) || e).slice(0, 200)])]);
+      } catch { return S(div(), ["child", visual("אי אפשר לצייר את הלוח")]); }
+    }
+  }
+  draw() {
     const t = H.theme(), C = colors(t);
     const col = (tone) => C[tone] || t.foreground;
     // #3591: a render that never finished (the host stopped it) leaves `rendering` set: then the panel draws the light version (no hovers, folds closed) until the next board read
@@ -151,7 +163,8 @@ export default class FactoryBoard extends View {
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
-    const rowBody = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
+    const rowLine = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
+    const rowBody = (r) => (r.sub ? S(vflex(), ["w_full"], ["child", rowLine(r)], ["child", text(r.sub, "mute", { size: 11.5, cut: true })]) : rowLine(r));   // #5061: provider + model + effort under a running task
     // a question row (it has `dialog`: the card key) opens its card dialog (#3409); every other row is a link when it has an address
     const row = (r) => tip(r.dialog != null ? clickable(rowBody(r), "needs-row-" + r.dialog, () => this.openDialog(r.dialog)) : linked(rowBody(r), r.url), r.hover);
     const card = (title, hover, ...kids) => S(vflex(), ["w_full"], ["gap", 2], ["child", tip(text(title, "plain", { bold: true }), hover)], ...kids.filter(Boolean).map((k) => ["child", k]));
@@ -163,9 +176,10 @@ export default class FactoryBoard extends View {
       L.strip.points.length && L.strip.legend ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.strip.legend.map((x) => text(x.text, x.tone, { size: 12 }))]) : null) : null;   // #3591: the legend
 
     // 3. Needs you, 4. Working now
-    const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
+    const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.groups ? text(L.needs.groups, "mute", { size: 12 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
       L.needs.oneByOne ? linked(text(L.needs.oneByOne.text, "run", { size: 13 }), L.needs.oneByOne.url) : null) : null;
-    const workEl = L.working ? card(L.working.title, L.working.hover, ...L.working.rows.map(row), L.working.why ? tip(text(L.working.why.text, L.working.why.tone, { size: 12.5 }), L.working.hover) : null) : null;
+    const workEl = L.working ? card(L.working.title, L.working.hover, ...L.working.rows.map(row), L.working.why ? tip(text(L.working.why.text, L.working.why.tone, { size: 12.5 }), L.working.hover) : null,
+      L.working.alarm ? tip(text(L.working.alarm.text, L.working.alarm.tone, { size: 12.5 }), L.working.alarm.hover) : null) : null;   // #5061: the one move / stuck line, only while it lasts
 
     // 5. All open tasks: one bar in five parts and a legend line
     const barEl = L.bar ? card(L.bar.title, L.bar.hover, L.bar.parts.length ? S(hrow(), ["w_full"], ["h", 14], ["rounded", 7], ["overflow_hidden"],
@@ -177,7 +191,7 @@ export default class FactoryBoard extends View {
 
     // 6. Health: five rows and one quiet line
     const healthEl = L.health ? card(L.health.title, L.health.hover, ...L.health.rows.map((r) => tip(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 2], ["child", pill(r.pill)], ["child", grow(text(r.text, "plain", { cut: true }))]), r.hover)),
-      L.health.note ? text(L.health.note.text, L.health.note.tone, { size: 13 }) : null, tip(text(L.health.alarm.text, L.health.alarm.tone, { size: 12.5 }), L.health.alarm.hover)) : null;
+      L.health.note ? text(L.health.note.text, L.health.note.tone, { size: 13 }) : null, L.health.who ? text(L.health.who.text, L.health.who.tone, { size: 12.5 }) : null, tip(text(L.health.alarm.text, L.health.alarm.tone, { size: 12.5 }), L.health.alarm.hover)) : null;
 
     // the list a tile opened, in place
     const listEl = L.list ? S(vflex(), ["w_full"], ["p", 8], ["rounded", 10], ["bg", t.hover], ["gap", 2], ["child", text(L.list.title, "mute", { size: 12, bold: true })],
