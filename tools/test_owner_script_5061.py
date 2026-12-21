@@ -12,7 +12,7 @@ read = lambda: loc.read_text(encoding="utf-8")
 go = lambda **k: S.main(root=root, backup_dir=bak, **k)
 
 assert go() == 1 and not loc.exists(), "not the runner folder: refused"
-(run / "config.toml").write_text("x = 1\n", encoding="utf-8")
+(run / "localcfg.py").write_text("", encoding="utf-8")
 assert go(check=True) == 0 and not loc.exists() and not bak.exists(), "--check changes nothing"
 
 START = 'a = 1   # keep\n\n[role_routing]\nworker = "claude"\n\n[other]\nb = "c"\n'

@@ -35,8 +35,8 @@ def _load(path, empty):
     return v if isinstance(v, type(empty)) else empty
 
 def _save(path, v):
-    p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)
-    t = p.with_name(f"{p.name}.{os.getpid()}.tmp"); t.write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8"); os.replace(t, p)
+    import atomic_io
+    Path(path).parent.mkdir(parents=True, exist_ok=True); atomic_io.write_text(path, json.dumps(v, ensure_ascii=False), retries=3)
 
 def state(runs=None): return _load(Path(runs or RUNS) / "providers.json", {})
 def save_state(st, runs=None): _save(Path(runs or RUNS) / "providers.json", st)

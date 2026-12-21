@@ -1,0 +1,1 @@
+{"implementer": {"provider": "codex", "mode": "local", "model": "sol", "effort": "low", "at": 1700000000}, "reviewers": [{"provider": "claude", "mode": "online", "model": "opus", "effort": "medium", "at": 1700000000}], "tester": {"provider": "claude", "mode": "online", "model": "sonnet", "effort": "medium", "at": 1700000000}}

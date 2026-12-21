@@ -1,4 +1,5 @@
 """#5061: the provider router: grades, tiers, fallback, the one alarm, the task record, adaptive grades. Pure, no model, no network."""
+import os; os.environ["OREN_TEST"] = "1"
 import json, sys, tempfile, tomllib
 from pathlib import Path
 
