@@ -1,0 +1,109 @@
+"""#5061: the provider router: grades, tiers, fallback, the one alarm, the task record, adaptive grades. Pure, no model, no network."""
+import json, sys, tempfile, tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import providers as P
+
+fails = []
+def check(ok, what):
+    if not ok: fails.append(what); print("FAIL:", what)
+
+C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))      # the tracked table itself, without the owner's local file
+NOW = 1_800_000_000.0
+USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}}
+def tmp(): return Path(tempfile.mkdtemp())
+def who(e): return None if e is None else (e["provider"], e["mode"], e["model"], e["effort"])
+
+# the owner's table (21 Dec)
+cl, cx = C["providers"]["claude"], C["providers"]["codex"]
+check((cl["enabled"], cl["local"], cl["online"], cl["five_hour_limit"], cl["week_aim"], cl["stop_pct"]) == (True, False, True, 0, 100, 0), "claude row")
+check((cx["enabled"], cx["local"], cx["online"], cx["stop_pct"], cx["limit_pct"], sorted(cx["models"])) == (True, True, False, 50, 60, ["astra", "sol"]), "codex row")
+check(not C["providers"]["agy"]["enabled"] and not C["providers"]["opencode"]["enabled"], "agy and opencode are disabled stubs")
+check(C["grades"]["start"]["astra.high"] == 92.9 and C["grades"]["start"]["opus.high"] == 85.0 and C["grades"]["start"]["sonnet.medium"] == 77.6, "start grades = the leaderboard totals")
+check(all(C["role_routing"][r] == "claude" for r in P.ROLES) and not P.routed(C, "worker"), "shipped with every role on the old rules")
+check(P.routed({"role_routing": {"worker": "router"}}, "worker"), "the switch")
+
+# tier + effort -> need
+check(P.need_of([], C) == ("standard", 60) and P.need_of(["tier:small"], C) == ("small", 40) and P.need_of(["tier:strong"], C) == ("strong", 80), "tiers")
+check(P.need_of(["model:haiku"], C)[0] == "small" and P.need_of(["model:sonnet"], C)[0] == "standard" and P.need_of(["model:opus", "effort:high"], C) == ("strong", 85), "old labels are aliases")
+check(P.need_of(["model:opus", "tier:small"], C)[0] == "small", "a tier label wins over the old one")
+
+# the pick
+pk = lambda labels, st=None, use=USE, role="worker", **k: P.pick(C, role, labels, st or {}, use, NOW, **k)
+check(who(pk(["model:sonnet"])) == ("claude", "online", "sonnet", "medium"), f"standard: the lowest grade that is enough: {who(pk(['model:sonnet']))}")
+check(who(pk(["model:opus"])) == ("codex", "local", "sol", "low"), f"strong, near tie: the provider behind its pace: {who(pk(['model:opus']))}")
+check(who(pk(["model:opus"], use={**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}}))[0] == "claude", "strong, near tie: Codex ahead of its pace -> Claude")
+every = [e for t in P.TIERS for e in [pk([f"tier:{t}", "effort:high"])]]
+check(all(e["model"] not in ("fable", "haiku") for e in every if e) and "fable" not in {e["model"] for e in P.entries({**C, "providers": {"claude": {**cl, "models": {**cl["models"], "fable": ["medium"]}}}})}, "Fable is never picked, Haiku never works")
+check(who(pk(["model:sonnet", "provider:codex"]))[0] == "codex", "a provider: label pins")
+check(who(pk(["model:sonnet", "provider:codex"], use={**USE, "codex": {"pct": 50}}))[0] == "claude", "a pinned provider at its stop line: the task still moves")
+check(who(pk([], role="reviewer", avoid="claude"))[0] == "claude", "a reviewer: another provider only when one can review (Codex cannot today)")
+C2 = {**C, "providers": {**C["providers"], "codex": {**cx, "roles": ["worker", "reviewer"]}}}
+check(P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="claude")["provider"] == "codex" and P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="codex")["provider"] == "claude", "a reviewer prefers a provider other than the implementer's")
+
+# week lines
+check(all(e["provider"] == "claude" for e in P.usable(C, {}, {"codex": {"pct": 50}}, "worker", NOW)), "Codex at 50%: no new task")
+check(P.word(C, {}, {"codex": {"pct": 49}}, "codex", NOW) == "working" and P.word(C, {}, {"codex": {"pct": 50}}, "codex", NOW) == "no new tasks" and P.word(C, {}, {"codex": {"pct": 60}}, "codex", NOW) == "blocked", "the state word")
+check(P.word(C, {}, {"claude": {"pct": 99}}, "claude", NOW) == "working" and P.word({"providers": {"claude": {**cl, "online": False}}}, {}, {}, "claude", NOW) == "off", "Claude has no stop line; no mode on = off")
+
+# FALLBACK: a provider blocked on purpose, for every reason, and the task moves
+for kind in ("limit", "error", "outage", "login", "timeout"):
+    r, said = tmp(), []
+    first = P.choose(1, "worker", ["model:opus"], C, r, NOW, USE, said.append)
+    P.note_block(first["provider"], first["mode"], kind, "test", r, NOW)
+    second = P.choose(1, "worker", ["model:opus"], C, r, NOW, USE, said.append, after=first)
+    check(first["provider"] == "codex" and second["provider"] == "claude" and second["grade"] >= second["need"] and not second["weaker"] and not said, f"{kind}: moved, same need or stronger, no alarm")
+    v = P.view(C, r, NOW, USE)
+    check(v["move"] and v["move"]["text"] == "Codex sol low -> Claude opus medium" and {x["name"]: x["state"] for x in v["rows"]} == {"claude": "working", "codex": "blocked"}, f"{kind}: the panel says it: {v}")
+    later = NOW + P.BLOCK_MIN[kind] * 60 + 1
+    check(P.view(C, r, later, USE)["move"] is None and P.choose(1, "worker", ["model:opus"], C, r, later, USE)["provider"] == "codex", f"{kind}: the block ends by itself, the line goes away")
+r, said = tmp(), []
+P.note_block("codex", "local", "error", "x", r, NOW, model="sol")
+check(who(P.choose(1, "worker", ["model:opus", "provider:codex"], C, r, NOW, USE))[:3] == ("codex", "local", "astra"), "one model blocked: another model of the same provider")
+P.clear_block("codex", "local", r); check(not P.state(r)["blocks"], "a run that worked ends the block")
+P.note_block("claude", "online", "outage", "x", r, NOW)
+check(P.choose(2, "worker", ["model:sonnet"], C, r, NOW, USE)["provider"] == "codex", "Claude out: a standard task goes to Codex")
+P.note_block("codex", "local", "limit", "x", r, NOW)
+check([P.choose(k, "worker", ["model:opus"], C, r, NOW, USE, said.append) for k in (3, 3, 4)] == [None] * 3 and len(said) == 1 and "#3" in said[0], f"nothing fits: wait, ONE alarm: {said}")
+P.clear_block("codex", "local", r)
+check(P.choose(3, "worker", ["model:opus"], C, r, NOW, USE, said.append) and "stuck" not in P.state(r), "it goes on by itself")
+P.note_block("codex", "local", "limit", "x", r, NOW); P.choose(5, "worker", [], C, r, NOW, USE, said.append); check(len(said) == 2, "a new dead end alarms again")
+
+# one tier weaker: only a task that is not strong, and it is marked
+W = {**C, "providers": {"claude": {**cl, "models": {"opus": ["low"], "sonnet": ["medium"]}}}, "grades": {**C["grades"], "need": {"small": 40, "standard": 80, "strong": 80}}}
+w = P.pick(W, "worker", ["tier:standard"], {}, USE, NOW)
+check(w and w["weaker"] and w["model"] == "sonnet" and P.pick(W, "worker", ["tier:strong"], {}, USE, NOW) is None and P.pick(W, "reviewer", ["tier:standard"], {}, USE, NOW) is None, "weaker only for a non-strong task, never for a review")
+
+# the task record
+r = tmp(); a, b = {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium", "weaker": True}
+P.note_record(9, "worker", a, r, NOW); P.note_record(9, "worker", a, r, NOW); P.note_record(9, "worker", b, r, NOW); P.note_record(9, "reviewer", b, r, NOW); P.note_record(9, "reviewer", b, r, NOW); P.note_record(9, "tester", b, r, NOW)
+rec = P.record(9, r)
+check(rec["implementer"]["model"] == "opus" and rec["implementer"]["weaker"] and [x["model"] for x in rec["moves"]] == ["sol"] and len(rec["reviewers"]) == 1 and all(rec["tester"][k] for k in ("provider", "mode", "model", "effort")), f"record: {rec}")
+(r / "providers.json").write_text("{broken", encoding="utf-8"); check(P.state(r) == {}, "a broken state file is an empty one")
+
+# readings: Codex is read at most once in 5 minutes
+r, n = tmp(), []
+rd = lambda: n.append(1) or {"pct": 7, "at": NOW}
+P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 1 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 2, "the Codex reading is cached")
+
+# adaptive grades
+row = lambda m, e, ok, k: [{"model": m, "effort": e, "tier": "strong", "first_pass": ok, "fix_rounds": 0 if ok else 2}] * k
+out = row("opus", "medium", False, 10) + row("sol", "low", True, 10)
+p = {x["key"]: x for x in P.propose(C, out)}
+check(p["opus.medium"]["new"] == 78.1 and p["sol.low"]["new"] == 91.0, f"at most 5 a week: {p}")
+check(P.propose(C, row("opus", "medium", False, 9) + row("sol", "low", True, 10)) == [], "under 10 runs: no change")
+check("opus.medium" not in {x["key"] for x in P.propose({**C, "grades": {**C["grades"], "frozen": ["opus"]}}, out)}, "a frozen model never moves")
+p2 = {x["key"]: x["new"] for x in P.propose(C, out, {"opus.medium": {"grade": 69.0}, "sol.low": {"grade": 101.0}})}
+check("sol.low" not in p2 and p2["opus.medium"] == 68.1, f"never more than 15 from the start: {p2}")
+ev = lambda n, *k, m="gpt-6.2-sol": [{"issue": n, "event": "worker_done", "model": m, "effort": "low", "ts": 1}, *({"issue": n, "event": x, "ts": NOW} for x in k)]
+o = P.outcomes(ev(1, "review_pass", "merged") + ev(2, "review_fix", "review_pass", "test_fail", "merged") + ev(3, "review_pass"), C)
+check([(x["issue"], x["model"], x["first_pass"], x["fix_rounds"], x["tester_ok"]) for x in o] == [(1, "sol", True, 0, None), (2, "sol", False, 1, False)], f"outcomes: {o}")
+check(P.outcomes(ev(1, "merged") + ev(1, m="opus"), C) == [], "a task two models worked on earns no grade")
+r = tmp(); E = [x for k in range(10) for x in ev(k, "review_pass", "merged") + ev(100 + k, "review_fix", "review_pass", "merged", m="opus")]
+t = P.weekly(C, r, NOW, E)
+check("sol low: 86 -> 91" in t and P.weekly(C, r, NOW + 86400, E) == "" and not (r / "grades.json").exists(), f"one report a week, nothing changed by it: {t}")
+check(len(P.approve(r, NOW)) == 2 and P.approve(r, NOW) == [] and P.grade_of(C, "sol.low", json.loads((r / "grades.json").read_text(encoding="utf-8"))) == 91.0, "the owner's OK applies it once")
+
+print(f"{len(fails)} failed" if fails else "test_providers: OK"); sys.exit(bool(fails))

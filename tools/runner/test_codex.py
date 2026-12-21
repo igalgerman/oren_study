@@ -319,7 +319,7 @@ class Env(T.Env):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
-        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05}
+        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
@@ -515,7 +515,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 60}})())["max_pct"] == 80, "defaults 75 / 80, settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
@@ -583,7 +583,13 @@ env.plan = lambda cfg: (80.0 if c.folder else 50.0, time.time())     # the readi
 rc = go(env, 28)
 check(rc == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"at 80% the Codex user's processes are ended: {env.said[-1]}")
 check("RESULT: LIMIT" in env.said[-1] and "stopped" in env.said[-1] and "80%" in env.said[-1], f"the stop is reported: {env.said[-1]}")
-check(remote("lane/28")[0] != 0 and not any(x[1:3] == ["pr", "create"] for x in env.gh), "a stopped run pushes nothing and opens no PR")
+made28 = [x for x in env.gh if x[1:3] == ["pr", "create"]]
+check(remote("lane/28")[0] == 0 and len(made28) == 1 and "--draft" in made28[0] and "Refs #28" in env.body and "Fixes" not in env.body, "#5061: a run ended at the limit saves its work: a DRAFT PR that closes nothing")
+check(not any("--cloud-review" in x for x in env.ran), "unfinished work gets no review")
+env.standing = False
+check(go(env, 281, quote=T.STANDING) == 1 and "not the owner's start" in env.said[-1], f"#5061: the router's start is refused while the owner's switch is off: {env.said[-1]}")
+c281 = Codex({"a.txt": "x\n"}); env281 = Env(c281); env281.standing = True
+check(go(env281, 281, quote=T.STANDING) == 0, f"#5061: with the switch on the router starts a task: {env281.said[-1]}")
 check(c.folder.exists() and any("RESULT: LIMIT" in x for x in [*(c2[-1] for c2 in env.gh if c2[1:3] == ["issue", "comment"])]), "its files stay; the issue gets the fixed limit line")
 c = Codex({"a.txt": "fine\n"}, hang=False); env = Env(c)
 env.plan = lambda cfg: (79.9, time.time())
