@@ -2,7 +2,7 @@
 Every watchdog pass, from the shared gh cache (no model, no read of its own except for an edit):
   a. a closed issue leaves the 'Blocked by' line it stands in (the body is read live just before the edit, one short note, EDITS_MAX per pass);
   b. review() lists the held ROOT blockers (they block others, nothing open blocks them), the chains (a blocker that is itself blocked) and the holds with no written reason: the
-     clocks, the actions and the alarms for them are stuck.py's (#5067 area f), not this module's;
+     clocks, the actions and the alarms for them are stuck_ladder.py's (#5067 area f), not this module's;
   c. more than SHARE_PCT of the open issues blocked: ONE alarm per episode.
 never_blocks() is the ONE rule for what can block at all: a rolling list never closes and a `later` issue is put aside, so neither may hold other work (runner.pending_nums, the board, the filing check).
 Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, share_told}: a missing or bad file starts again (at worst one more share alarm)."""

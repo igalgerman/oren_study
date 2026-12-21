@@ -54,11 +54,11 @@ for rule, make in FAKE.items():
     check(f"{rule}: action 1 at the limit", bool(acts) and T0 + lim <= acts[0] < T0 + lim + 120, acts[:1])
     if n > 1: check(f"{rule}: action 2 only after the gap", len(acts) == 2 and acts[1] - acts[0] >= gap and acts[1] - acts[0] < gap + 120, acts)
     check(f"{rule}: {n} action(s) at most", len(acts) == n, acts)
-    if rule == "card": check("card: a reminder never alarms", not alarms, alarms)
+    if rule in S.NO_ALARM: check(f"{rule}: never an alarm of its own", not alarms, alarms)
     else: check(f"{rule}: exactly ONE alarm, after the last action", len(alarms) == 1 and alarms[0] >= acts[-1] + min(lim, gap), (alarms, acts[-1:]))
 
 # 2. resolved = cleared (and the alarm too), and the same kind of item can start again with a fresh clock
-for rule in ("ready_free", "held", "chain"):
+for rule in ("held", "chain"):
     runs = {}; lim = S.limit_s(rule, RULES); gap = min(lim, RULES["retry_min"] * 60); ev, calls = [], []
     A = {r: (lambda f, r=r: (calls.append(f["key"]) or (True, "ok"))) for r in set(sum(S.LADDER.values(), ()))}
     alarm = lambda key, txt: ev.append("alarm"); res = lambda key: ev.append("resolved")
@@ -175,6 +175,24 @@ check("a question younger than 10 min waits (nothing in the first 10 min)", not 
 
 # 8. two alarms for one fault never: the same item gets one key
 check("one key per item", len({c["key"] for c in S.candidates(FAKE["held"](T0), RULES, T0)}) == 1)
+
+# 9. the facts builder: raw sources -> the facts the rules read (the same fake backlog, through the real blocker_hygiene rules)
+def iss(n, labels=(), body="", title="t"): return {"number": n, "labels": [{"name": x} for x in labels], "body": body, "title": title, "state": "OPEN"}
+GH = {"open": [iss(4870, ["manual"], "Hold: owner step"), iss(4871, ["ready-for-agent"], "Blocked by #4870"), iss(4872, ["ready-for-agent"], "Blocked by #4870"),
+               iss(4667, ["ready-for-agent"], "Blocked by #4666"), iss(4666, ["ready-for-agent"], "Blocked by #4665"), iss(4665, ["needs-triage"], "x"), iss(4900, ["blocked"], "no reason")],
+      "open_complete": True, "prs": [{"headRefName": "lane/5068", "createdAt": "2026-12-21T16:00:00Z", "commits": [{"committedDate": "2026-12-21T16:30:00Z"}]}], "lanes": {}}
+WK = {"at": T0, "n": 0, "ready": 1, "ready_nums": [4871], "held": {"owner": [4870]}}
+src = {"gh": GH, "working": WK, "terms": [{"name": "owner-task-5068", "state": "live", "status": "working", "idle_s": 0}], "allowed": 1,
+       "workers": [{"issue": 5068, "state": "running", "where": "local", "pr": None}], "progress": lambda n: ("## Next\n- [ ] x\n", 1_000_000), "asked": set(), "cards": [], "roles": [], "groom": {"failed": False}, "labels": {}}
+F = S.build_facts(src, T0 + 10)
+check("facts: the held root and what it holds", [r["n"] for r in F["roots"]] == [4870] and F["roots"][0]["blocks"] == [4871, 4872], F["roots"])
+check("facts: the chain and its root", len(F["chains"]) == 1 and F["chains"][0]["root"] == 4665 and not F["chains"][0]["startable"], F["chains"])
+check("facts: a bare `blocked` label is bare, a manual one with a reason is not", S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [iss(4901, ["blocked"], "x"), iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1].get("bare") is True)
+check("facts: the lanes line", F["lanes"]["allowed"] == 1 and F["lanes"]["working"] == 0 and F["lanes"]["ready"] == 1, F["lanes"])
+check("facts: the worker: last change = newest of progress file / PR commit", F["workers"][0]["last_change"] > 1_700_000_000 and F["workers"][0]["open_items"] and F["workers"][0]["status"] == "working", F["workers"])
+check("facts: a stale working.json is not read (no lane claim)", not S.build_facts({**src, "working": {**WK, "at": T0 - 1000}}, T0 + 10)["ok"]["working"])
+check("facts: an unreadable cache reads nothing", not any(S.build_facts({**src, "gh": None}, T0)["ok"][k] for k in ("gh", "working")) and not S.readable(S.build_facts({**src, "terms": None}, T0)) & {"idle", "stalled"})
+check("facts: the findings of the built facts reach the table", {c["rule"] for c in S.candidates(F, RULES, T0 + 10)} >= {"held", "chain"}, S.candidates(F, RULES, T0 + 10))
 
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)

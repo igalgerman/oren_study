@@ -120,6 +120,7 @@
   "tile_age_tick": 0,
   "board_check_tick": 0,
   "blockers_tick": 0,
+  "stuck_ladder_tick": 0,
   "todo_tick": 6000,
   "topics_tick": 0,
   "trends_tick": 0,
