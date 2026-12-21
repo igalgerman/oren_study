@@ -2347,7 +2347,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         if not count_only():
             for l in lines: log_line(f"{now()} {l}")
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
-    rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
+    lbusy = sum(where(b) != "remote" and not off(b) for b in busy)      # #4139: an off-lane local run (finished worker, waiting) holds no local lane, as remote_count for the cloud
+    rest = assign_where([c for c in chosen if c not in free], lbusy, rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
     return [(c, "remote") for c in free] + rest
 
 def cap_hold(chosen, busy_n, cap, tester=None):

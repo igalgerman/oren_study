@@ -375,14 +375,14 @@ def live_session(n, run=sh, now=None):
     return doublework.live_session(comments, time.time() if now is None else now, current_run, state_from, _epoch, merged=merged)
 
 def fixes(body, n, repo=None):
-    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
+    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue); #4233: or Part of #n (the same: the runner adds no Fixes line to it).
     #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
     import doublework
     full = re.escape(REPO) + "#" if REPO else None
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?|part\s+of)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def belongs(n, head, body, repo=None):
     """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""
