@@ -121,6 +121,7 @@ def candidates(facts, rules, now):
         out.append(_item("ready_free", "lanes", f"{L.get('allowed')} lane(s) allowed, {L.get('working') or 0} working, {L.get('ready')} ready and free issue(s) not started" + (f"; the picker holds {held}" if held else ""), None))
     for r in f.get("roots") or []:
         if "held" not in ok: break
+        if "picker: owner" in str(r.get("why")): continue       # waits for the owner merge-OK, whose card exists: the owner's, not stuck
         it = _item("held", f"#{r['n']}", f"held ({r.get('why')}) and holds {len(r.get('blocks') or [])} issue(s): " + ", ".join(f"#{b}" for b in (r.get("blocks") or [])[:6]), None, r.get("labels") or (), r["n"], issue=r["n"], bare=bool(r.get("bare")))
         out.append(it)
     held_n = {r["n"] for r in f.get("roots") or []}

@@ -105,6 +105,9 @@ check("a green PR that waits for the owner card is the owner's, not stuck", not 
 calls, ev, told = hit(lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "fix_busy": True, "head": "b"}]))
 check("a red PR with a fix run going is not stuck", not calls and not ev, (calls, ev))
 
+calls, ev, told = hit(lambda now: base(roots=[{"n": 3600, "blocks": [5044], "why": "picker: owner", "labels": []}]))
+check("a root held for the owner merge-OK (its card exists) is the owner's, not stuck", not calls and not ev and not told, (calls, ev))
+
 # 4. an unreadable source gives no claim, no action, and does not 'resolve' what it cannot see
 for rule, make in FAKE.items():
     for src in S.SOURCES[rule]:
@@ -181,7 +184,7 @@ def iss(n, labels=(), body="", title="t"): return {"number": n, "labels": [{"nam
 GH = {"open": [iss(4870, ["manual"], "Hold: owner step"), iss(4871, ["ready-for-agent"], "Blocked by #4870"), iss(4872, ["ready-for-agent"], "Blocked by #4870"),
                iss(4667, ["ready-for-agent"], "Blocked by #4666"), iss(4666, ["ready-for-agent"], "Blocked by #4665"), iss(4665, ["needs-triage"], "x"), iss(4900, ["blocked"], "no reason")],
       "open_complete": True, "prs": [{"headRefName": "lane/5068", "createdAt": "2026-12-21T16:00:00Z", "commits": [{"committedDate": "2026-12-21T16:30:00Z"}]}], "lanes": {}}
-WK = {"at": T0, "n": 0, "ready": 1, "ready_nums": [4871], "held": {"owner": [4870]}}
+WK = {"at": T0, "n": 0, "ready": 1, "ready_nums": [4871], "held": {"refused": [4870]}}
 src = {"gh": GH, "working": WK, "terms": [{"name": "owner-task-5068", "state": "live", "status": "working", "idle_s": 0}], "allowed": 1,
        "workers": [{"issue": 5068, "state": "running", "where": "local", "pr": None}], "progress": lambda n: ("## Next\n- [ ] x\n", 1_000_000), "asked": set(), "cards": [], "roles": [], "groom": {"failed": False}, "labels": {}}
 F = S.build_facts(src, T0 + 10)
