@@ -175,7 +175,7 @@ print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
 W = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
-assert '("ticket_groom_tick", ticket_groom_tick)' in W and "TICKET-GROOM-MISSED" in W and "TGR.tick(" in W and "TGR.missed(" in W
+assert '("ticket_groom_tick", ticket_groom_tick)' in W and "GROOM-FAILED" in W and "TGR.tick(" in W and "GH.step(" in W   # #5068 (b): missed / failed -> one forced re-run, then ONE GROOM-FAILED (test_5068_groom_failed.py)
 assert "ticket_groom_hour" in (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
 print("ok wiring")
 
