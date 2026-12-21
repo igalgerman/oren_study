@@ -105,12 +105,18 @@ def _pr_snap_done(key):
     with _pr_snap_lock: e = _pr_snap_box.get(key)
     return e["prs"] if e and e["ev"].is_set() else None
 
-def _pl_read(fields):
+def _pl_read(fields, reuse=False):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
-    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields."""
+    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields.
+    #5068: reuse=True (a tail step that needs no live read, orch_idle_tick): outside the main loop take the loop's finished snapshot (_pr_snap_done), else read with the PR_HEAVY_REUSE_S reuse of unchanged
+    PRs. Without it a refused (too large) list cost one `gh pr view` per open PR on every run of the step (22 PRs = 22 calls, ~45 s)."""
     import pr_list
     if not _in_tick["on"]:
-        prs = pr_list.read(_gh_read, fields)
+        snap = _pr_snap_done("") if reuse else None
+        if snap is not None:
+            want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
+            prs = [{k: p[k] for k in want if k in p} for p in snap]
+        else: prs = pr_list.read(_gh_read, fields, reuse_s=PR_HEAVY_REUSE_S if reuse else 0)
     else:
         snap = _pr_snap("", _gh_read)
         want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
@@ -1878,14 +1884,19 @@ def in_progress_nums():
     """#521: open issues labelled in-progress (from the gh cache); None when GitHub can't be read (then nothing is dropped)."""
     return open_numbers_with_label("in-progress")
 
-def open_numbers_with_label(label):
-    """#4692: the numbers of the open issues with this label, cut from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free) instead of
-    a GraphQL `gh issue list --label` of its own per reader. None when GitHub can't be read."""
+def open_issue_labels():
+    """#5068: {open issue number: [label names]} from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free). None when GitHub can't be read."""
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
     try:
         if rc: return None
-        return {int(i["number"]) for i in json.loads(out or "[]") if label in [l.get("name") for l in i.get("labels") or []]}
+        return {int(i["number"]): [l.get("name") for l in i.get("labels") or []] for i in json.loads(out or "[]")}
     except (ValueError, KeyError, TypeError, AttributeError): return None
+
+def open_numbers_with_label(label):
+    """#4692: the numbers of the open issues with this label, cut from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free) instead of
+    a GraphQL `gh issue list --label` of its own per reader. None when GitHub can't be read."""
+    m = open_issue_labels()
+    return None if m is None else {n for n, names in m.items() if label in names}
 
 def stuck_tick(ts, now=None):
     now = now or time.time()
@@ -2089,8 +2100,15 @@ def approver_rejected_prs(prs, waiting, reader=None):
     """Pure-ish (#3662): -> {PR numbers} among `waiting` with a review PASS on the CURRENT head AND an approver REJECT for exactly that head.
     They wait for the owner / a rebase (e.g. stacked on another PR), not for a second review. The verdict is read only for such a PR that has an
     approver run of ours for its head (no gh call for the others). `reader(pr, sha, issues) -> 'rejected'|...`; any failure = not rejected (as before)."""
-    reader = reader or (lambda pr, sha, issues: R._approver_stuck(pr, sha, issues))
     by = {p["number"]: p for p in prs}
+    def _snap_reader(pr, sha, issues):
+        """#5068: the PR's comments are already in the list snapshot (reviewed_pass reads the same ones): `_approver_stuck` gets them primed instead of a `gh pr view` per PR.
+        A list with 100+ comments may be cut short: that PR is read live as before."""
+        cs = (by.get(pr) or {}).get("comments")
+        with MO.pass_reads():
+            if isinstance(cs, list) and len(cs) < 100: MO.prime_field(pr, "comments", {"comments": cs})
+            return R._approver_stuck(pr, sha, issues)
+    reader = reader or _snap_reader
     out = set()
     for n in waiting:
         p = by.get(n) or {}
@@ -2113,12 +2131,28 @@ def orch_decision(state, waiting, st, now):
     if now - st["nudged"] >= ORCH_NUDGE_EVERY_MIN * 60: return "nudge"
     return None
 
+ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner, one quiet tick)
+
+def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIVE_MAX):
+    """#5068: -> labels_of(n) for pass_waits_for_owner: the label names of issue n from ONE open-issue list read (made on the first ask), so the number of gh calls
+    does not grow with the PRs (it was one `gh issue view` per issue of every PASSed PR: 68 calls, 107 s, step abandoned). An issue not in that list (closed, or the list
+    unreadable) is read live, at most `live_max` per run; further ones answer None = unknown (never 'no labels')."""
+    read_list = read_list or open_issue_labels
+    read_one = read_one or (lambda n: R.ISSUE_LABELS(n, log))
+    box = {}; live = [0]
+    def labels_of(n):
+        if "m" not in box: box["m"] = read_list()
+        if box["m"] is not None and n in box["m"]: return box["m"][n]
+        live[0] += 1
+        return read_one(n) if live[0] <= live_max else None
+    return labels_of
+
 def orch_idle_tick(now=None, ts=None):
     now = now or time.time()
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
+    rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files", reuse=True)   # #5068
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -2137,7 +2171,8 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: held = set()
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
-    tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
+    labels_of = _issue_labels_reader()                                                                                  # #5068: ONE reader for all PRs: the labels come from the one open-issue list, not an `issue view` per PR
+    tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, labels_of)}   # #1708, #2002
     waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
     rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
     waiting = [n for n in waiting if n not in rej]
