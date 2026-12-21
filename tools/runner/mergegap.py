@@ -197,6 +197,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 continue
             state.get(k, {}).pop("declined", None)
             if rejected(r):                                           # #3015
+                state.get(k, {}).pop("appr", None)                    # #4988: the approval is gone: unpinned, back to the per-pass limit
                 if card_open(r) is not True: escalate(r)
                 continue
             kind = first(r)
@@ -204,7 +205,9 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             if kind is None:                                        # #4242: the kind could not be read (file list read failed): an outward-send PR must not get an owner card from a second, lucky read; try again next pass
                 merge_ok_read_failed(r)
                 continue
-            if kind and approved(r):                                # #3049: the Opus approver approved this head: merge it here (no lane hold may be left to do it)
+            ap = bool(kind) and approved(r)
+            if not ap: state.get(k, {}).pop("appr", None)           # #4988: a pinned head whose approval is gone is unpinned (no extra reads every pass until its head moves)
+            if ap:                                                  # #3049: the Opus approver approved this head: merge it here (no lane hold may be left to do it)
                 state[k] = {**state.get(k, {}), "appr": r["sha"]}         # #4983: pinned: tried every pass until it merges or its head moves
                 code, line, ok = *merge(k), True
                 if not code or retry_later(line): continue           # #4983: an unreadable read or a spent budget is no refusal: no alarm, the next pass tries again

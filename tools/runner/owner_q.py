@@ -21,6 +21,7 @@ A PR whose issue is owner-gated (an owner question about it exists) never merges
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
 import atomic_io as AW
+import no_lane as NL
 import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -407,11 +408,12 @@ def _gate_read(n, secs):
 def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
-    if not ghcache.waiting_allowed(): tries = tries[:1]       # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
+    wait = ghcache.waiting_allowed() and not ghcache.tick_cap()     # #4745: a watchdog tick (answers_tick's retire pass) never sleeps either: it slept 5+15 s backoff and reset waits per unreadable card
+    if not wait: tries = tries[:1]                            # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
     for i, secs in enumerate(tries):
         ics, qcs = _gate_read(n, secs)
         if ics is not None and qcs is not None: break
-        for _ in range(RL_WAITS if ghcache.waiting_allowed() else 0):    # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
+        for _ in range(RL_WAITS if wait else 0):              # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
             w = ghcache.reset_wait()
             if not w: break
             sleep(min(w, RL_CAP))
@@ -511,10 +513,10 @@ def find_issue(gh=None):
     if rc: return 0
     n = next((i["number"] for i in json.loads(out or "[]") if i["title"] == TITLE), 0)
     if not n:
-        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual," + creator.label("owner"), "--body",
+        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force"); gh("label", "create", NL.MAILBOX, "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", NL.MAILBOX + "," + creator.label("owner"), "--body",
                      "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n"
-                     "(#193: the runner ignores this issue: label `manual`.)")
+                     "(#193: the runner ignores this issue: a pinned mailbox, label `standing` (#5068).)")
         m = re.search(r"/issues/(\d+)", out or "")
         if rc or not m: return 0
         n = int(m[1])
@@ -855,7 +857,7 @@ def flush_answers(gh=None, keys=None):
     `keys` = only the records naming one of these question keys (qwin.chat_flush); None = all. -> how many were posted."""
     done = 0
     for p in list(_state().get("pending_answers", [])):
-        if keys is not None and not any(k in (p.get("text") or "") for k in keys): continue
+        if keys is not None and not set(keys) & record_keys(p.get("text") or ""): continue     # #4973: by the marker, never a substring
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s); done += 1
     return done
@@ -1059,6 +1061,10 @@ def queue_answer(n, text, now=None):
 QUEUE_KEY_RE = re.compile(r"owner-q:([0-9a-f]{12})|owner-answer:([0-9a-f]{12})")
 ALARM_S = int(R.CFG.get("owner_q_alarm_min", 10)) * 60   # #897/#912: a queued answer record still stuck after this (config.toml, default 10 min) -> one alarm
 
+def record_keys(text):
+    """#4973: the question keys a queued record names by its markers (owner-q:, owner-answer:, owner-answer-final:), exact 12-hex keys."""
+    return {m[1] or m[2] for m in QUEUE_KEY_RE.finditer(text)} | set(FINAL_RE.findall(text))
+
 def queued_keys():
     """#897: keys of the owner answers whose record waits in pending_answers (the owner HAS answered; the App has not posted it yet)."""
     return {m[1] or m[2] for p in _state().get("pending_answers", []) for m in QUEUE_KEY_RE.finditer(p.get("text", ""))}
@@ -1157,7 +1163,7 @@ def archive_plan(cs, now=None):
 
 def archive(apply=False, gh=None, now=None):
     """#912: dry-run by default (-> the plan, nothing written). apply=True: post each moved question (and its ANSWERED lines) into the issue
-    'Questions for the owner (archive YYYY-MM)' (label manual, not pinned; created when missing), THEN delete the originals from the pinned issue.
+    'Questions for the owner (archive YYYY-MM)' (label standing, not pinned; created when missing), THEN delete the originals from the pinned issue.
     State follows: `archives` lists the archive issues (gate reads them too), `seen` drops by the moved comments, `posted` keys stay (never asked again).
     A question the owner reacted to keeps that reaction as a hidden marker in the archived copy. -> dict(plan=[...], moved=n)."""
     gh = gh or GH
@@ -1170,8 +1176,8 @@ def archive(apply=False, gh=None, now=None):
     for p in plan:
         month = p["month"]; n = arch.get(month)
         if not n:
-            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual," + creator.label("owner"), "--body",
+            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force"); gh("label", "create", NL.MAILBOX, "--color", "ededed", "--force")
+            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", NL.MAILBOX + "," + creator.label("owner"), "--body",
                          "Archive of answered owner questions moved out of the pinned issue (#912). Not pinned; the gate still reads it.")
             m = re.search(r"/issues/(\d+)", out or "")
             if rc or not m: continue

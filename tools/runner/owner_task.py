@@ -4,6 +4,7 @@ Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_sp
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
+import no_lane as NL
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -22,11 +23,14 @@ def term_name(issue): return f"owner-task-{issue}"
 PROGRESS_DIR = "C:/work/Oren_study/reports"
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
+KEEP_GOING = ("Do not stop until the goal is met: every Acceptance line done and the PR merged or handed to the merge gate. A progress summary or a Next list is not a stopping point. "
+              "End your turn only when that is done, for the fresh restart at a context notice, or for a real owner question asked through owner_q.")      # #5069 (owner): in the start message and in every follow-up; CONTINUE below re-sends the short form to an idle worker
+
 def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
-            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
+            + KEEP_GOING + " When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -157,7 +161,7 @@ def warn(proj, base_proj, state, line=WARN_LINE):
     if not over: state["warned"] = False
     return "", state
 
-_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)"}
+_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)", "gone": "not running (its tab is gone, the issue is open)", "resumed": "finished (a later RESUME task ended it)"}
 def state_line(workers):
     """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
     if not workers: return "owner workers: none"
@@ -165,7 +169,7 @@ def state_line(workers):
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -225,6 +229,36 @@ def _progress_text(issue):
     try: return Path(progress_path(issue)).read_text(encoding="utf-8")
     except OSError: return None
 
+def resumes(issue):
+    """#5068: the older owner workers an owner task takes over: a title that starts 'RESUME' (after 'Owner task:') and names 'owner-task-<n>' or 'worker <n>'. [] for any other task."""
+    title, body = str(issue.get("title") or ""), str(issue.get("body") or "")
+    if not re.match(r"\s*(Owner task:\s*)?RESUME\b", title): return []
+    ns = [int(a or b) for a, b in re.findall(r"(?i)\bowner-task-(\d+)|\bworker\s+#?(\d+)", title + "\n" + body)]
+    return [n for i, n in enumerate(ns) if n != issue.get("number") and n not in ns[:i]]
+
+ENDED = ("merged", "closed", "reported", "finished", "waiting-owner", "resumed")      # nothing of the worker's own runs any more
+WORKING = ("running", "waiting")      # #5068: the only states a screen may show as work going on
+
+def mark_resumed(workers):
+    """#5068: a worker whose RESUME task has ended is finished too, even with its own issue still open (4909 -> 4822 -> 4789). Newest first, so a chain ends in one pass."""
+    by = {w["issue"]: dict(w) for w in workers}
+    for n in sorted(by, key=lambda n: n or 0, reverse=True):
+        if by[n]["state"] in ENDED:
+            for old in by[n].get("resumes") or []:
+                if old in by and old < n and by[old]["state"] not in ENDED: by[old]["state"] = "resumed"
+    return [by[w["issue"]] for w in workers]
+
+def mark_gone(workers, terminals, before=()):
+    """#5068: a local worker with no herdr tab is not running, whatever its issue says. terminals None (herdr unknown) = the last known answer stays (`before` = the saved workers); a tab that is back = running."""
+    was = {w.get("issue") for w in before or [] if w.get("state") == "gone"}
+    out = []
+    for w in workers:
+        if w.get("where") == "local" and w["state"] in (*WORKING, "gone"):
+            gone = w["issue"] in was if terminals is None else term_name(w["issue"]) not in terminals
+            w = {**w, "state": "gone" if gone else "running" if w["state"] == "gone" else w["state"]}
+        out.append(w)
+    return out
+
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
@@ -235,6 +269,7 @@ def workers_of(gh, runs=None):
         if "owner-worker" not in ls: continue
         n = i.get("number")
         prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        prs = [p for p in prs if str(p.get("state", "")).upper() == "OPEN" or not re.search(rf"(?i)\bpart of\s+(\S*#)?{n}\b", str(p.get("body") or ""))]      # #5068: a job in several PRs: a merged "Part of" PR does not finish the worker, its last PR says Fixes
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
@@ -246,7 +281,7 @@ def workers_of(gh, runs=None):
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st,
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
                     "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
@@ -260,7 +295,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed", "reported", "waiting-owner", "finished"): continue
+        if w["state"] in ENDED: continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") == "cloud":      # #2978: no herdr tab for it, so never 'tab gone'; no run record 15 min after start = one 'never started' alarm
@@ -363,6 +398,7 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
+CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."      # sent by stuck_wire (the stuck ladder)
 KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
@@ -517,7 +553,10 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
-    if label: label(n, ["manual"])
+    if label: label(n, [NL.HAND])
+    if model:      # #5061: the board's running row says who runs it; a plain start (no model named) stays without a record: nothing is invented
+        try: import providers; providers.note_record(n, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
+        except Exception: pass
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
@@ -541,6 +580,7 @@ def main(argv=None):
             print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        text += " " + KEEP_GOING
         if dry: print("would send:", text); return 0
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]

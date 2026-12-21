@@ -85,7 +85,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
-| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
+| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
 | S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human` | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 

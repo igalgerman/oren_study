@@ -8,11 +8,12 @@ Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the number
 GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
 voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.
 Usage: python3 tools/runner/health.py --text      (prints the latest value and colour of every metric)"""
-import calendar, json, os, re, statistics, subprocess, sys, time, urllib.request
+import calendar, json, os, re, statistics, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 import stats, localcfg, pc_down as PD   # localcfg: #1837
 
@@ -21,6 +22,7 @@ RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
 RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the site (Cloudflare); any answer = this PC is online
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
@@ -152,7 +154,7 @@ def state_counts(cache, ready=()):
         l = labels(i)
         if "ready-for-human" in l: out["waiting-owner"] += 1
         elif "blocked" in l: out["blocked"] += 1
-        elif "in-progress" in l and "manual" not in l: out["running"] += 1
+        elif "in-progress" in l and not NL.no_lane(l): out["running"] += 1
     out["review"] = sum(1 for p in (cache or {}).get("prs") or [] if _open_pr(p) and not p.get("isDraft"))
     return out
 
@@ -469,7 +471,7 @@ def s1(c):
     if not ca or "open" not in ca: return None          # no list = no data (grey)
     for i in ca.get("open") or []:
         l = labels(i)
-        if "in-progress" not in l or "manual" in l: continue
+        if "in-progress" not in l or NL.no_lane(l): continue
         t = _issue_signs(i, ca.get("prs") or [])
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
@@ -481,8 +483,17 @@ def _owner_waiting(ca, p):
         import mergegap
         n = mergegap.conflicts.issue_of(p)
         il = next((labels(i) for i in (ca.get("open") or []) + (ca.get("closed") or []) if n and i.get("number") == n), set())
-        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p))
+        return bool(il & OWNER_ONLY) or bool(mergegap._path_owner(p)) or _stacked_owner(ca, n)
     except Exception: return False
+
+def _stacked_owner(ca, n):
+    """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    if not n: return False
+    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    open_ = {i.get("number") for i in ca.get("open") or []}
+    return isinstance(st, dict) and any(int(b) in open_ for b in st)
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
@@ -650,7 +661,8 @@ def flaky_line_now(runs=None):
 
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
-    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""
+    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). A failure is counted only when
+    CONTROL_URL answers (#4766: this PC offline is not a site outage). -> the probes, or None when not due or not counted."""
     if now - st.get("probe_at", 0) < PROBE_EVERY_S: return None
     st["probe_at"] = now
     row = {"t": now}
@@ -662,6 +674,10 @@ def probe_site(st, now, url, http):
             if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
         except Exception: ok = False
         if ok: break
+    if not ok:   # #4766: no answer from the control host either = the probing PC is offline (sleep, wifi drop), not the site: not counted
+        try: http(CONTROL_URL)
+        except urllib.error.HTTPError: pass   # an HTTP error status (403 rate limit, 5xx) is still an answer: the network is up, the failure counts
+        except Exception: return None
     row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
     st["site_hist"] = ((st.get("site_hist") or []) + [{"t": now, "ok": ok, **{k: row[k] for k in ("ttfb", "ms") if k in row}}])[-12:]
@@ -718,7 +734,7 @@ def ready_numbers(cache, R=None):
         issues, _ = R.gate(open_)
         return [i["number"] for i in R.ready_issues(issues)]
     except Exception:
-        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
+        return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"blocked", "in-progress", "ready-for-human"} | NL.NO_LANE)]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
 _FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression

@@ -150,8 +150,7 @@ def tick(ts=None, now=None):
     qs, _dups = dedupe(qs)                                # #2096: one entry per gate decision
     st = load()
     for k in [k for k in st if k not in {q["key"] for q in qs}]: st.pop(k)
-    chat_tick(st, qs, now)                                # #803/#1360: finish a chat answer whose final marker is missing
-    save(st)
+    chat_tick(st, qs, now)                                # #803/#1360/#4959: chat answers in force, then their relay; chat_tick saves st BEFORE the relay (#4973)
 
 def session_of(n):
     try: return json.loads((R.RUNS / str(n) / "remote.json").read_text(encoding="utf-8")).get("session", "")
@@ -534,8 +533,10 @@ def finalize(key, e, c, now):
     log(f"{e.get('name', key)}: chat answer in force for {key}")
 
 def chat_tick(st, qs, now):
-    """#803/#1360 watchdog pass: a recorded chat answer is in force at once; this only finishes one whose final marker could not be written
-    when it was recorded (retry). A question answered elsewhere never gets its chat answer in force."""
+    """#803/#1360/#4959 watchdog pass: finishes a recorded chat answer whose final marker could not be written when it was recorded (retry),
+    then saves `st` (qwin.json) and runs chat_flush for every final answer whose relay is due: the queued GitHub records and the relay of each new chat answer.
+    #4973: `st` is saved BEFORE the relay (the relay loads and saves qwin.json itself; a later save of this `st` would drop the answered entry it writes).
+    A question answered elsewhere never gets its chat answer in force."""
     cs, open_keys, queued = load_chat(), {q["key"] for q in qs}, OQ.queued_keys()
     gone = lambda k: k not in open_keys and k not in queued and (cs[k].get("relay") or "done") == "done"     # #4959: a queued key is not in the open list: its local record stays until posted and relayed
     for k in [k for k in cs if gone(k) or (st.get(k) or {}).get("answered") and not cs[k].get("final")]: cs.pop(k)
@@ -550,7 +551,7 @@ def chat_tick(st, qs, now):
                                 "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": is_merge_ok(e)})
         if c.get("final"): continue
         finalize(key, e, c, now)
-    save_chat(cs)
+    save_chat(cs); save(st)                              # #4973: st on disk before the relay reads and writes it
     due = [k for k, c in cs.items() if c.get("final") and c.get("relay") in ("due", "started")]
     if due: chat_flush(due)                              # #4959: the relay of a chat answer (its records were queued; flush_pending posts them first in the loop)
 

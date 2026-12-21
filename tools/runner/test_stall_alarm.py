@@ -24,9 +24,14 @@ def issue(n, now, labels, age_h):
 def cache(now, prs=(), issues=()): return {"ts": now, "prs": list(prs), "open": list(issues), "closed": []}
 
 class Fake:
-    def __init__(s): s.sent, s.runs = [], tempfile.mkdtemp(prefix="sa-")
+    """#5068: the merge-stall part is a LOG line now (the ladder's STUCK-ITEM is the one alarm): it is collected into `sent` like the P0 message, so the checks below keep their shape."""
+    def __init__(s): s.sent, s.runs, s.merge_logs = [], tempfile.mkdtemp(prefix="sa-"), []
     def go(s, now, prs=(), issues=(), owner_q=(), frozen=False, held=()):
-        return S.tick(now, cache(now, prs, issues), s.sent.append, log=lambda m: None, runs=s.runs, owner_prs=owner_q, frozen=frozen, held_prs=held)
+        got = []
+        def log(m):
+            if m.startswith(S.MERGE_LOG): got.append(m[len(S.MERGE_LOG):]); s.sent.append(m[len(S.MERGE_LOG):]); s.merge_logs.append(m)
+        r = S.tick(now, cache(now, prs, issues), s.sent.append, log=log, runs=s.runs, owner_prs=owner_q, frozen=frozen, held_prs=held)
+        return " ".join(got + ([r] if r else [])) or None
 
 # ---- reasons per PR (pure) ----
 now = T0
@@ -40,7 +45,7 @@ assert S.reason(pr(8, now)) == "other"
 assert [p["number"] for p in S.waiting([pr(1, now), pr(2, now, draft=True), pr(3, now, verdict="VERDICT: FIX x"), pr(4, now, verdict=""), pr(5, now, rollup="FAILURE"),
                                           pr(6, now, state="MERGED", merged_h=1), pr(7, now, verdict="VERDICT: PASS-NOTES fine")])] == [1, 7]
 
-# ---- check 1: no merge for 4 h while a green reviewed PR waits ----
+# ---- check 1: no merge for 4 h while a green reviewed PR waits (a log line only since #5068) ----
 f = Fake()
 waiting = [pr(10, now, labels=["owner-merge"]), pr(11, now, armed=True), pr(12, now, merge_state="BEHIND")]
 assert f.go(T0, waiting + [pr(9, now, state="MERGED", merged_h=1)]) is None               # merged 1 h ago: no alarm
@@ -104,7 +109,7 @@ assert "#40 conflict" in m and "#23 script approver" in m and "owner card" not i
 # both checks at once = ONE message with both parts
 both = Fake(); now = T0 + 6 * H
 m = both.go(now, [pr(1, now), pr(9, now, state="MERGED", merged_h=5)], issues=[issue(7, now, ["P0"], 3)])
-assert m and "#1" in m and "#7" in m and len(both.sent) == 1
+assert m and "#1" in m and "#7" in m and len(both.sent) == 2      # #5068: the merge part is a log line, the P0 part the one message
 # frozen: no alarm
 fr = Fake(); assert fr.go(T0 + 9 * H, [pr(1, T0)], issues=[issue(7, T0, ["P0"], 30)], frozen=True) is None and not fr.sent
 # the watchdog runs it as a step

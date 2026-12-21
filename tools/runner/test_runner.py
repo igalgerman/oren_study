@@ -2654,7 +2654,7 @@ try:
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(_made) == 1, _made                            # four runs at once, one issue
     _lbl = _made[0][_made[0].index("--label") + 1].split(",")
-    assert "later" in _lbl and "pack" in _lbl, _lbl          # #3649: a new collecting list carries later
+    assert "rolling-list" in _lbl and "later" not in _lbl and "pack" in _lbl, _lbl          # #3649, #5068: a new collecting list carries its own marker
 finally: r.gh = _g0
 print("ok #978 post_polish")
 # --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
@@ -2913,7 +2913,9 @@ assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "op
 assert _pl(["canary"], _code)["model"] == "opus" and _pl(["canary"], _code)["effort"] in ("medium", "high", "xhigh", "max")
 assert _pl(["pack"], _docs)["model"] == "opus" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter checklist, Opus (#4397)
 assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
-assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+_plain = _d("tools/runner/eta.py")
+assert r.review_plan(["effort:high"], "x", _plain, None)["effort"] == "medium" and r.review_plan([], "x", _plain, "xhigh")["effort"] == "medium"   # #4339: the issue effort no longer raises the review
+assert r.review_plan(["core"], "x", _plain)["effort"] == "high" and r.review_plan([], "x", _code)["effort"] == "high" and r.review_plan([], "x", _d(".github/workflows/a.yml"))["effort"] == "high"   # #4339: core label, Tier R file
 assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
 assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
 assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged

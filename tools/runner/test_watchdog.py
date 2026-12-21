@@ -16,7 +16,8 @@ local = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 reminded = {"body": due.comment_text("2026-12-01 10:00")}
 issues = [{"number": 10, "title": "a", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 10:00", "comments": [reminded]},   # already reminded
           {"number": 11, "title": "b", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 11:00", "comments": []},           # due now
-          {"number": 12, "title": "c", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 09:00\nDue-task: executor", "comments": [{"body": due.comment_text("2026-12-01 09:00")}]}]
+          {"number": 12, "title": "c", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 09:00\nDue-task: executor", "comments": [{"body": due.comment_text("2026-12-01 09:00")}]},
+          {"number": 13, "title": "h", "state": "OPEN", "labels": [{"name": "hand"}, {"name": "ready-for-agent"}], "body": "Blocked by: #900", "comments": []}]   # #5068: `hand`, its blocker is closed (not in the open list)
 calls = []
 def gh(*a):
     calls.append(a)
@@ -37,6 +38,7 @@ assert "10" not in views and "12" not in views, f"no per-issue read when the lis
 assert [c[2] for c in calls if c[:2] == ("issue", "comment")] == ["11"], calls
 assert any("g1" in t for t in sent), f"task_trigger still sees a group closed (not in the open list): {sent}"
 assert any("#12" in t for t in sent), f"task_trigger still sees the Due-task issue: {sent}"
+assert any("HAND task #13" in t for t in sent), f"the shared list carries the labels: a ready hand issue still goes to the executor (#5068): {sent}"
 
 # the time of each part is logged when it is slow, so the next slow call is named (#3855)
 real = due.tick

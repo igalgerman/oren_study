@@ -517,7 +517,7 @@ assert [p["key"] for p in plan] == [KA, KB] and [len(p["comments"]) for p in pla
 r = OQ.archive(False, ga, now); assert r["moved"] == 0 and len(ga.issues[205]["comments"]) == 5 and not [i for i in ga.issues if i >= 900 and OQ.ARCH_TITLE in ga.issues[i]["title"]], "dry-run writes nothing"
 r = OQ.archive(True, ga, now)
 arch = [n for n, i in ga.issues.items() if i["title"].startswith(OQ.ARCH_TITLE)]
-assert r["moved"] == 3 and len(arch) == 1 and ga.issues[arch[0]]["title"] == OQ.ARCH_TITLE + "2026-09)" and "manual,creator:owner" in ga.issues[arch[0]]["args"] and not ga.issues[arch[0]].get("pinned")
+assert r["moved"] == 3 and len(arch) == 1 and ga.issues[arch[0]]["title"] == OQ.ARCH_TITLE + "2026-09)" and "standing,creator:owner" in ga.issues[arch[0]]["args"] and not ga.issues[arch[0]].get("pinned")
 assert len(ga.issues[arch[0]]["comments"]) == 3 and [c["body"] for c in ga.issues[205]["comments"]] == [qc["body"], "thanks"], "the pinned issue keeps the open ones"
 st = OQ._state(); assert st["archives"] == arch and st["seen"] == 2 and st["posted"] == [KA, KB, KC] and st["issue"] == 205, st
 # a gate that points at the archived question still finds its answer reaction / ANSWERED line
@@ -1507,3 +1507,30 @@ finally:
     OQ.CACHE, R.gh, OQ._read_retry, OQ.CACHE_TTL, OQ.open_list, OQ.mark_answered, OQ.all_repos, OQ.find_issue, R.APPROVER_FIRST, R.approver_first_stuck, _st = _orig4745c
     OQ._save(_st)
 print("ok owner_q #4745 whole answers_tick pass shares one context")
+# #4973: flush_answers(keys=...) takes the records naming a key by its marker (owner-q:, owner-answer:, owner-answer-final:), never by a substring
+_st4973, _pa4973 = OQ._state(), OQ.post_app
+try:
+    KA, KB = "4973aa000001", "4973bb000002"
+    OQ._save({"issue": 205, "posted": [], "pending_answers": []})
+    OQ.queue_answer(61, f"OWNER ANSWER (inspector chat, owner-q:{KA}): yes\n<!-- owner-answer:{KA} via=inspector-chat -->", now=1.0)
+    OQ.queue_answer(61, f"<!-- owner-answer-final:{KA} -->", now=2.0)
+    OQ.queue_answer(62, f"OWNER ANSWER (inspector chat, owner-q:{KB}): no\nQuote: commit 9{KA}0 fixed it\n<!-- owner-answer:{KB} via=inspector-chat -->", now=3.0)
+    posted4973 = []; OQ.post_app = lambda n, text, gh=None: (posted4973.append((n, text)), True)[1]
+    assert OQ.flush_answers(None, [KA]) == 2, posted4973
+    assert [n for n, _ in posted4973] == [61, 61] and all(KB not in t for _, t in posted4973), posted4973
+    assert [p["n"] for p in OQ._state()["pending_answers"]] == [62], "KB's record (KA only inside a longer hex) stays queued"
+finally:
+    OQ.post_app = _pa4973; OQ._save(_st4973)
+print("ok owner_q #4973 flush_answers matches keys by marker")
+
+# ---- #4745 fix round 4: inside a watchdog tick (answers_tick, the retire pass) a failed gate read never sleeps (backoff 5+15 s, reset waits up to 300 s) and is tried once ----
+_rw4745, _gr4745 = ghcache.reset_wait, OQ._gate_read
+slept4745, reads4745 = [], []
+ghcache.reset_wait = lambda now=None: 100
+OQ._gate_read = lambda n, secs: (reads4745.append(n), (None, None))[1]
+try:
+    with R.tick_mode(30): ics, qcs = OQ.gate_read(5, sleep=slept4745.append)
+    assert ics is None and slept4745 == [] and reads4745 == [5], f"a tick waits for nothing and reads once (slept {slept4745}, reads {reads4745})"
+    OQ.gate_read(5, backoff=(1,), sleep=slept4745.append); assert slept4745, "outside a tick it still waits (#908, #911)"
+finally: ghcache.reset_wait, OQ._gate_read = _rw4745, _gr4745
+print("ok owner_q #4745 gate_read does not sleep inside a watchdog tick")

@@ -2,17 +2,24 @@
 - tools/runner/task_watch.json names watched groups of issues. The last issue of a group closes -> ONE TASK (partial report) to the executor;
   all groups closed -> ONE TASK for the final report (file named in the list, outside the public repo, delivered by the Dot route).
 - An open issue with a 'Due:' line and a line 'Due-task: executor' -> ONE TASK to the executor when the time has passed (next pass if the PC was off).
+  #5068: an issue labelled `hand` (no_lane.HAND: an agent outside the lanes works on it) with a 'Due:' line is the same without the extra line: before the Due time it is WAITING (not idle), at the Due time
+  the executor gets it (key due:<n>:<due>, the one message). A `hand` issue with NO Due line that is ready-for-agent, not blocked and has no owner worker tab: ONE TASK at a time (hand_pick: the next waits
+  until the last one handed on is closed or HAND_HOLD_S passed, and HAND_GAP_S between two), key hand:<n>. An owner worker with a live tab (.runs/owner_task.json) gets nothing.
 - Once per event: state .runs/task_trigger.json survives restarts. A failed send is retried each pass; not sent 2 h after the event -> ONE alarm TASK-TRIGGER-MISSED.
   A TASK with no RESULT is covered by the msg.py 30-minute alarm.
 Runs from watchdog.due_tick (the PC watchdog, also while the cloud runner is fresh). Texts name issues only, never play data. Test: test_task_trigger.py"""
 import atomic_io as AW
 import json, os, re, sys, time
+import no_lane as NL
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 EVERY_S = 600
 MISSED_S = 2 * 3600
+HAND_GAP_S, HAND_HOLD_S = 1800, 12 * 3600      # #5068: one hand issue at a time: 30 min between two, and the next waits for the last to close (12 h at most)
+HAND_STOP = {"blocked", "in-progress", "needs-orchestrator", "ready-for-human", "needs-info", "owner-worker", "owner-now"}
+DUE_ANY = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+\d{4}-\d{2}-\d{2}")      # any Due line (the due path owns it: before the time it waits, at the time it is sent)
 DUE_TASK_RE = re.compile(r"(?im)^[\s*_>-]*Due-task:?[*_]*:?\s+executor\b")
 
 def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -52,12 +59,45 @@ def _events(issues, cfg, now, open_only=False):
                    "any quality issue. Deliver it by the Dot route. Plain Hebrew."))
     import due
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or not DUE_TASK_RE.search(i.get("body") or ""): continue
+        if i.get("state", "OPEN") != "OPEN" or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             ev.append((f"due:{i['number']}:{d[0]}", d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it carries 'Due-task: executor'. Do what the issue says, "
                        "then report to the owner in plain Hebrew via the Dot route."))
     return ev
+
+def _live_workers(runs=None):
+    """Issue numbers of owner workers with a live tab (.runs/owner_task.json, state not gone / resumed). Unreadable = none (the in-progress label still keeps most of them out)."""
+    try: d = json.loads(((Path(runs) if runs else _runs()) / "owner_task.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return set()
+    return {w["issue"] for w in (d.get("workers") or []) if isinstance(w, dict) and isinstance(w.get("issue"), int) and w.get("state") not in ("gone", "resumed")} if isinstance(d, dict) else set()
+
+def taken(issues, runs=None):
+    """The `hand` issues somebody works on: owner workers with a live tab, and the runs of another provider (#5098, provider_run.has_it)."""
+    import provider_run
+    return _live_workers(runs) | {i["number"] for i in issues if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+
+def hand_pick(issues, st, now, workers=()):
+    """#5068, pure: the ONE `hand` issue to hand the executor now, or None. Ready (ready-for-agent), open, no Due line (the due path owns those), none of HAND_STOP, no open Blocked-by, no live owner worker,
+    not handed on before. One at a time: nothing while the last one handed on is still open (HAND_HOLD_S), and HAND_GAP_S since it. Order: priority P0..P3, then number. -> (issue, text) | None."""
+    import blocker_hygiene as BH
+    state = {i["number"]: i.get("state", "OPEN") for i in issues}
+    sent = st.setdefault("hand", {})
+    last = max(sent.values(), default=0)
+    if now - last < HAND_GAP_S: return None
+    if any(state.get(int(n)) == "OPEN" and now - t < HAND_HOLD_S for n, t in sent.items()): return None
+    pri = lambda L: min([int(l[1]) for l in L if re.fullmatch(r"P[0-3]", l)] or [2])
+    ok = []
+    for i in issues:
+        L = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
+        n = i["number"]
+        if i.get("state", "OPEN") != "OPEN" or NL.HAND not in L or "ready-for-agent" not in L or L & HAND_STOP or str(n) in sent or n in set(workers): continue
+        if DUE_ANY.search(i.get("body") or "") or any(state.get(b) == "OPEN" for b in BH.in_line(i.get("body")) if b != n): continue
+        ok.append((pri(L), n, i.get("title", "")))
+    if not ok: return None
+    _, n, title = min(ok)
+    return n, (f"HAND task #{n} ({title}): it is labelled hand (an agent outside the lanes works on it) and nobody has it. Do what the issue says, then post the RESULT on the issue and close it when its Acceptance is met. "
+               "One at a time: the next hand task is sent when this one is closed.")
 
 def _pass_failed(st, alarm, now, reason):
     """#4370: the pass itself could not run (issue list unreadable, exception). Failing for 2 h -> ONE alarm TASK-TRIGGER-PASS-FAILED with the reason."""
@@ -84,17 +124,19 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, issues=Fal
 
 def _pass(gh, send, alarm, now, cfg, st, issues=False):
     if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
-    if issues is False:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body")
+    shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
+    if not shared:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
         if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
-        evs = _events(json.loads(out or "[]"), cfg, now)
-    else: evs = _events(issues, cfg, now, open_only=True)
+        issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
-    for key, ready, text in evs:
+    for key, ready, text in _events(issues, cfg, now, open_only=shared):
         if key in done: continue
         if key not in seen: seen[key] = ready if ready is not None else now; ch = True
         if send("executor", text) == 0: done[key] = now; sent.append(key); ch = True; continue
         if now - seen[key] > MISSED_S and key not in st.setdefault("alarmed", []):
             alarm("TASK-TRIGGER-MISSED", key, f"The task for {key} was not sent to the executor within 2 h. Send it by hand (msg.py send executor TASK ...) and check the watchdog.")
             st["alarmed"].append(key); ch = True
+    h = hand_pick(issues, st, now, taken(issues))        # #5068: a ready `hand` issue nobody has: the executor, one at a time
+    if h and send("executor", h[1]) == 0: st["hand"][str(h[0])] = now; sent.append(f"hand:{h[0]}")
     return sent

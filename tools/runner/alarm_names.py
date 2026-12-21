@@ -19,13 +19,14 @@ RULE_HE = {
     "PARKED": "משימה בהמתנה", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "ROLE-SILENT": "תפקיד שותק",
     "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",
     "STUCK": "חלון תקוע", "STUCK-LIST": "רשימת משימות תקועות", "SYNC": "סנכרון הענף הראשי", "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
-    "TICK": "סבב איטי", "TICKET-GROOM-MISSED": "ניקוי משימות לא רץ", "TILE-STALE": "נתון ישן בלוח", "USAGE-": "שימוש", "USAGE-ENTITY": "שימוש גבוה של תפקיד",
+    "TICK": "סבב איטי", "TICKET-GROOM-MISSED": "ניקוי משימות לא רץ", "GROOM-FAILED": "המנקה נכשל או לא רץ", "TILE-STALE": "נתון ישן בלוח", "USAGE-": "שימוש", "USAGE-ENTITY": "שימוש גבוה של תפקיד",
     "USAGE-HOOKS": "קריאת השימוש", "USAGE-IDLE": "שימוש נמוך", "USAGE-OVERUSE": "שימוש מעל הקצב", "USAGE-READ-STUCK": "קריאת השימוש תקועה", "USAGE_REVIEW": "סקירת שימוש",
     "USE-IT-IDLE": "מכסה לא מנוצלת", "WAITING": "חלון מחכה לבעלים", "WAITING-FIX": "תיקון מחכה", "WAITING-REVIEW": "סקירה מחכה", "WEEK-FILL": "מילוי השבוע",
     "API-CREDIT": "קרדיט ה-API", "GRAPHQL-CALLS": "קריאות GraphQL", "STARTUP-OVER-CAP": "קובץ הפתיחה גדול מדי", "CONTEXT-OVER": "ההקשר מלא", "PANEL-VIEW-OLD": "תצוגת הלוח ישנה",
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס",
+    "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות", 
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
 }
@@ -33,8 +34,11 @@ GENERIC = "התראה של סוכן"
 
 def name_he(key):
     """The alarm incident key `RULE|subject` (or a bare rule) -> the Hebrew name, plus ' #n' when the subject is a plain issue number."""
-    rule, _, subject = str(key or "").partition("|")
+    rule, bar, subject = str(key or "").partition("|")
     r = rule.strip().upper()
+    if not bar and r not in RULE_HE:      # #5068: the journal stores the key as `RULE-subject` (journal_events._key): the longest rule it starts with
+        k = next((k for k in sorted(RULE_HE, key=len, reverse=True) if not k.endswith("-") and r.startswith(k + "-")), None)
+        if k: r, subject = k, rule.strip()[len(k) + 1:]
     base = RULE_HE.get(r) or next((v for k, v in sorted(RULE_HE.items(), key=lambda kv: -len(kv[0])) if k.endswith("-") and r.startswith(k)), GENERIC)
     m = re.fullmatch(r"#?(\d{1,7})", subject.strip())
     return f"{base} #{m.group(1)}" if m else base

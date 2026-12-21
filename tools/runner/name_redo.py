@@ -51,6 +51,12 @@ def redo_prompt(p, branch):
 def list_prs(gh):
     return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
+def still_red(gh, n):
+    """#5068: the list may be up to 5 min old (pr_list.reusing); a redo is a paid session, so the ONE PR it is about to redo is read live first. Unreadable = not now (the next pass asks again)."""
+    rc, out = gh("pr", "view", str(n), "--json", "statusCheckRollup")
+    try: return rc == 0 and is_red(json.loads(out))
+    except (ValueError, TypeError, AttributeError): return False
+
 def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -64,6 +70,7 @@ def tick(gh, start, path, now=None, log=lambda s: None):
     by = {p["number"]: p for p in prs}
     for n in decide(prs, state):
         p = by[n]; br = redo_branch(p)
+        if not still_red(gh, n): continue
         if not start(p, br, redo_prompt(p, br)):
             log(f"#2660 PR #{n}: name-check red, redo not started (will retry)")
             continue

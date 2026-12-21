@@ -320,6 +320,7 @@ _ok_app = [False]; OQ.post_app = lambda n, text, gh=None: _ok_app[0] and _real_p
 saved = opened[:]; opened.clear(); QW.tick(h7.ts(), now=t0 + 60)
 assert key in OQ.local_chat() and OQ.gate(61, [], [qcard(key)], OQ.local_chat()) and key in OQ.queued_keys(), "kept while queued"
 assert marked == [(key, "כן")] and OQ.local_chat()[key]["relay"] == "done", (marked, OQ.local_chat()[key])   # the tick does the relay (ANSWERED, orchestrator) even while the App cannot post
+assert (QW.load().get(key) or {}).get("answered") and OQ.answered_elsewhere(key), QW.load()                # #4973: the tick's own save never drops the answered entry the relay wrote
 # the next loop (flush_pending, then the qwin tick) posts the records then the final markers, oldest first, as the App
 _ok_app[0] = True; QW.chat_flush([key]); OQ.post_app = _real_pa
 for i in (61, 62): assert [("via=inspector-chat" in b, QW.FINAL(key) in b) for b in BODY(i)] == [(True, False), (False, True)], BODY(i)

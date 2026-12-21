@@ -80,6 +80,15 @@ try:
     (RUNS / "21" / "post_pass").write_text("1")                    # a run just went past PASS: its lane freed after the last start
     W.check_lanes([]); assert len(runs_calls) == 1, runs_calls     # the start is not delayed by the backoff
     assert json.loads((RUNS / "pass_start.json").read_text())["ts"] >= now
+    # #5098: Claude's lanes have nothing to start: a pass starts only when the extra slot (another provider) has a task
+    import provider_run as X
+    R.pass_now = lambda issues, *a, **k: []; runs_calls.clear(); had, X.extra_ready = X.extra_ready, lambda R, issues, refuse: []
+    try:
+        W.check_lanes([]); assert runs_calls == [], runs_calls
+        X.extra_ready = lambda R, issues, refuse: issues[:1]
+        (RUNS / "pass_start.json").unlink(); BO.ok("run-pass", now, lambda *a: None)
+        W.check_lanes([]); assert len(runs_calls) == 1, runs_calls
+    finally: X.extra_ready = had
 finally:
     R.gh, R.run, R.hc_json, R.where_of, R.pass_now, W.refresh_governor, W._gh_read, W.log, W.tell, R.pr_waits = saved
 print("test_3371_lane_free_start: ok")
