@@ -68,4 +68,11 @@ polls[0] = 0; assert R.token_grace(ok_st, get_status, lambda s: 1 / 0, lambda: 0
 have = {**byp, "comments": ["TOKENS: input=1 output=1 cache_read=1"]}; assert R.token_grace(have, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is have
 assert "token_grace(st, get_status, sleep, clock)" in body("remote_worker"), "remote_worker must wait the grace before it copies the TOKENS line"
 assert body("remote_worker").index("token_grace(") < body("remote_worker").index('note_tokens(n, "worker"'), "grace first, then the copy"
+# 7. (#4976) token_grace_min is in config.toml, and a by-PR end never blocks the worker thread longer than the cap, whatever the setting
+import tomllib
+assert "token_grace_min" in tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8")), "token_grace_min must be in config.toml"
+assert R.TOKEN_GRACE_CAP_S == 300 and R.TOKEN_GRACE_S <= R.TOKEN_GRACE_CAP_S
+clock[0] = 0; polls[0] = -10**6
+assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=3 * 3600, poll_s=70) is byp
+assert clock[0] <= 300, f"a 3 h setting blocked the worker {clock[0]} s (cap 300 s)"
 print("ok")
