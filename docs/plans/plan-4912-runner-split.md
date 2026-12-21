@@ -1,7 +1,7 @@
 # Plan #4912: split tools/runner/runner.py into modules
 
-Measured on lane/4912 (stacked on #3897, #4009, #4870), 21 Dec 2026:
-runner.py has 7,527 lines; 259 of them are top-level constants and imports, the rest are about 760 functions.
+Measured 21 Dec 2026: runner.py has 7,792 lines on main (the block map below was cut on a branch with 7,527 lines;
+about 260 lines are top-level constants and imports, the rest are functions).
 233 of 992 commits on main in the last 14 days touch it (23%).
 
 Goal: runner.py under 2,000 lines, in about 15 small PRs. Each PR moves one block, changes no behaviour, and needs no test edits.
