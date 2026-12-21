@@ -86,8 +86,13 @@ p = G.build_prompt("2026-12-05"); assert "playlog.py day 2026-12-05" in p and "n
 print("ok run_once: drop only, retry, no content in the log")
 
 # ---- tick: starts the run when due, idle alarm 24 h after the last report, old issues still checked ----
-def fake_gh(items):
-    return lambda path: {"items": items}
+def fake_gh(items, comments=()):
+    def gh(path):
+        if "/comments" in path:
+            if isinstance(comments, Exception): raise comments
+            return [{"body": c} for c in comments]
+        return {"items": items}
+    return gh
 import datetime as D
 alarms = []; ran = []
 st = {}
@@ -116,6 +121,23 @@ old = [{"number": 9, "title": "Game retro 2026-12-05", "created_at": "2026-12-05
 alarms = []
 G.tick(t + 30 * 3600, {"done_slot": int(G.slot_ts(t + 30 * 3600)), "last_drop": t + 29 * 3600}, fake_gh(old), "o/r", lambda *a: alarms.append(a))
 assert any(a[0] == "GAME-RETRO-ANSWERS" and "2 recommendation" in a[2] for a in alarms), alarms
+# #3509: the answers came as 'ANSWER n: #issue' comments (issue 2120): the body alone looked unanswered. All answered in comments = no alarm.
+old5 = [{"number": 2120, "title": "Game retro 2026-12-04", "created_at": "2026-12-04T20:09:57Z", "body": body(5, 0)}]
+sto = {"done_slot": int(G.slot_ts(t + 30 * 3600)), "last_drop": t + 29 * 3600}
+alarms = []
+assert G.tick(t + 30 * 3600, dict(sto), fake_gh(old5, ["ANSWER 1: #1731\nANSWER 2: #2171\nANSWER 3: #2170\nANSWER 4: #2173\nANSWER 5: #2172", "All 5 answered."]), "o/r", lambda *a: alarms.append(a)) == "ok"
+assert not any(a[0] == "GAME-RETRO-ANSWERS" for a in alarms), alarms
+alarms = []      # some answered in comments: only the rest alarms
+G.tick(t + 30 * 3600, dict(sto), fake_gh(old5, ["ANSWER 1: #1\nANSWER 2: declined: duplicate"]), "o/r", lambda *a: alarms.append(a))
+assert any(a[0] == "GAME-RETRO-ANSWERS" and "3 recommendation" in a[2] and "#3, #4, #5" in a[2] for a in alarms), alarms
+# #3509: comments cannot be read (a cache or API failure) -> no 'unanswered' alarm, and nothing is marked told (it is checked again next time)
+alarms = []; stc = dict(sto)
+assert G.tick(t + 30 * 3600, stc, fake_gh(old5, RuntimeError("cache down")), "o/r", lambda *a: alarms.append(a)) == "ok"
+assert not any(a[0] == "GAME-RETRO-ANSWERS" for a in alarms) and not stc.get("told"), (alarms, stc)
+alarms = []
+G.tick(t + 30 * 3600, dict(sto), lambda p: {"items": old5} if "/comments" not in p else {"message": "bad"}, "o/r", lambda *a: alarms.append(a))
+assert not any(a[0] == "GAME-RETRO-ANSWERS" for a in alarms), alarms      # not a list = not read
+print("ok #3509: answers in comments count; unreadable comments never alarm")
 assert G.tick(t, {}, lambda p: 1 / 0, "o/r", lambda *a: None, put=lambda *a: 200, ask=lambda p: (True, "x")) == "error"
 assert "game_retro_tick" in (HERE / "watchdog.py").read_text(encoding="utf-8"), "a watchdog step runs it"
 print("ok idle alarm + tick")
