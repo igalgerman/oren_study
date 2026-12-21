@@ -21,6 +21,7 @@ A PR whose issue is owner-gated (an owner question about it exists) never merges
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
 import atomic_io as AW
+import no_lane as NL
 import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -512,10 +513,10 @@ def find_issue(gh=None):
     if rc: return 0
     n = next((i["number"] for i in json.loads(out or "[]") if i["title"] == TITLE), 0)
     if not n:
-        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", "manual," + creator.label("owner"), "--body",
+        gh("label", "create", creator.label("owner"), "--color", "ededed", "--force"); gh("label", "create", NL.MAILBOX, "--color", "ededed", "--force")
+        rc, out = gh("issue", "create", "--title", TITLE, "--assignee", OWNER, "--label", NL.MAILBOX + "," + creator.label("owner"), "--body",
                      "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n"
-                     "(#193: the runner ignores this issue: label `manual`.)")
+                     "(#193: the runner ignores this issue: a pinned mailbox, label `standing` (#5068).)")
         m = re.search(r"/issues/(\d+)", out or "")
         if rc or not m: return 0
         n = int(m[1])
@@ -1162,7 +1163,7 @@ def archive_plan(cs, now=None):
 
 def archive(apply=False, gh=None, now=None):
     """#912: dry-run by default (-> the plan, nothing written). apply=True: post each moved question (and its ANSWERED lines) into the issue
-    'Questions for the owner (archive YYYY-MM)' (label manual, not pinned; created when missing), THEN delete the originals from the pinned issue.
+    'Questions for the owner (archive YYYY-MM)' (label standing, not pinned; created when missing), THEN delete the originals from the pinned issue.
     State follows: `archives` lists the archive issues (gate reads them too), `seen` drops by the moved comments, `posted` keys stay (never asked again).
     A question the owner reacted to keeps that reaction as a hidden marker in the archived copy. -> dict(plan=[...], moved=n)."""
     gh = gh or GH
@@ -1175,8 +1176,8 @@ def archive(apply=False, gh=None, now=None):
     for p in plan:
         month = p["month"]; n = arch.get(month)
         if not n:
-            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force")
-            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", "manual," + creator.label("owner"), "--body",
+            gh("label", "create", creator.label("owner"), "--color", "ededed", "--force"); gh("label", "create", NL.MAILBOX, "--color", "ededed", "--force")
+            rc, out = gh("issue", "create", "--title", f"{ARCH_TITLE}{month})", "--label", NL.MAILBOX + "," + creator.label("owner"), "--body",
                          "Archive of answered owner questions moved out of the pinned issue (#912). Not pinned; the gate still reads it.")
             m = re.search(r"/issues/(\d+)", out or "")
             if rc or not m: continue

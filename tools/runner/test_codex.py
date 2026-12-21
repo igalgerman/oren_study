@@ -363,7 +363,7 @@ rc = go(env, 1)
 check(rc == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77", f"run: {env.said}")
 check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed to lane/1 only")
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
-check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
+check(any("hand" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
 check(any(" exec " in c[0] and c[0].find('set "PATH=') != -1 and c[0].find('set "PATH=') < c[0].find(" exec ") and c[1].lower().endswith("cmd.exe") for c in env.system.calls),
       "the real Codex run goes through with_python: the Python is first on PATH (#4149)")

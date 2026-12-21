@@ -7,6 +7,7 @@ Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA a
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
 Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
+import no_lane as NL
 import calendar, json, re, time
 
 LABEL = "owner-order"
@@ -18,9 +19,9 @@ def is_order(labels):
     return LABEL in (labels or ())
 
 def lane(labels):
-    """'A' (read-only investigation: label review), 'B' (owner script: label manual), 'C' (repo code)."""
+    """'A' (read-only investigation: label review), 'B' (owner script: label hand, or manual during the change-over, #5068), 'C' (repo code)."""
     l = set(labels or ())
-    return "A" if "review" in l else "B" if "manual" in l else "C"
+    return "A" if "review" in l else "B" if NL.no_lane(l) else "C"
 
 # ---------- lane A: read-only ----------
 LANE_A_MARK = "[OWNER-ORDER LANE-A READ-ONLY]"   # the FIRST line of a lane A task; the repo hook (.claude/hooks/guard.py) then refuses every write

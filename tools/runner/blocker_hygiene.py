@@ -6,19 +6,20 @@ Every watchdog pass, from the shared gh cache (no model, no read of its own exce
   c. more than SHARE_PCT of the open issues blocked: ONE alarm per episode.
 never_blocks() is the ONE rule for what can block at all: a rolling list never closes and a `later` issue is put aside, so neither may hold other work (runner.pending_nums, the board, the filing check).
 Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, share_told}: a missing or bad file starts again (at worst one more share alarm)."""
+import no_lane as NL
 import json, re, time
 from pathlib import Path
 
 STATE = "blocker_hygiene.json"
 EVERY_S, SHARE_PCT, EDITS_MAX = 60, 30, 5
 ROLLING = ("Polish backlog (", "Follow-up (")
-HOLDS = ("later", "manual", "blocked", "ready-for-human", "needs-info")
+HOLDS = ("later", *sorted(NL.NO_LANE), "blocked", "ready-for-human", "needs-info")
 RUNS_NOW = ("in-progress", "owner-worker")      # work that goes on, or an owner task with its own checks (owner_task.py)
 REASON = re.compile(r"^[\s>*-]*(?:Hold:|Parked\b|Blocked by\b|Due:|Waits for\b|OWNER-ACTION:)\s*\S*", re.I | re.M)
 LINE = re.compile(r"^[ \t>*-]*blocked by", re.I)      # exactly runner.blockers: line.lstrip(" \t-*>").lower().startswith("blocked by")
 
 def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
-def rolling(i): return "followup" in names(i) or str(i.get("title") or "").startswith(ROLLING)
+def rolling(i): return "followup" in names(i) or NL.system_item(names(i)) or str(i.get("title") or "").startswith(ROLLING)   # #5068: the marker label counts as well as the title
 def never_blocks(i): return "later" in names(i) or rolling(i)
 def in_line(body): return [int(x) for ln in (body or "").splitlines() if LINE.match(ln) for x in re.findall(r"#(\d+)", ln)]      # = runner.blockers (a test keeps them equal)
 def has_reason(i): return bool(REASON.search(str(i.get("body") or "")) or any(re.search(r"^\s*(?:Hold:|Parked\b)", str((c or {}).get("body") or ""), re.I | re.M) for c in i.get("comments") or []))
@@ -58,9 +59,9 @@ def review(open_issues, held=None, closed=()):
         why = [x for x in HOLDS if x in L] + ([f"picker: {kind[b]}"] if b in kind else [])
         if why: roots.append({"n": b, "blocks": sorted(ns), "why": ", ".join(why)})
     blocked = sorted(n for n, i in by.items() if live[n] or "blocked" in names(i))
-    ready = sorted(n for n, i in by.items() if "ready-for-agent" in names(i) and not live[n] and not names(i) & {"later", "manual", "blocked", "in-progress"})
+    ready = sorted(n for n, i in by.items() if "ready-for-agent" in names(i) and not live[n] and not names(i) & ({"later", "blocked", "in-progress"} | NL.NO_LANE))
     return {"stale": {n: v for n, v in stale.items() if v}, "roots": sorted(roots, key=lambda r: (-len(r["blocks"]), r["n"])), "chains": sorted(b for b in deps if live[b]),
-            "no_reason": sorted(n for n, i in by.items() if names(i) & {"later", "manual", "blocked"} and not names(i) & set(RUNS_NOW) and not has_reason(i)),
+            "no_reason": sorted(n for n, i in by.items() if names(i) & ({"later", "blocked"} | NL.NO_LANE) and not names(i) & set(RUNS_NOW) and not has_reason(i)),
             "blocked": blocked, "free": len(by) - len(blocked), "ready": ready, "total": len(by), "share": round(100 * len(blocked) / len(by)) if by else 0}
 
 def broken(open_issues, held=None, closed=()):
