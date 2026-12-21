@@ -396,16 +396,20 @@ def tab_idle(t, limit):
 NUDGE_S = 600
 CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."
 def nudges(workers, terminals, st, progress=_progress_text):
-    """#5067: a live local worker that stopped in the middle (tab idle for NUDGE_S, no PR of its own, no open owner question, open items in its progress file): the first time it is told to go on,
-    the second time ONE alarm. st = {issue: {"n": times, "idle": bool}}, the caller's (a tab that works again starts a new idle stretch). -> [(issue, "continue" | "alarm")]."""
+    """#5067: a live local worker that stopped in the middle (tab idle for NUDGE_S, no PR of its own, open items in its progress file): the first time it is told to go on, and when it is still
+    (or again) idle for another NUDGE_S the second time ONE alarm; never a third. st = {issue: {"n": times, "idle": in a stretch, "at": its idle seconds when told}}, the caller's (a tab that works again
+    starts a new idle stretch). -> [(issue, "continue" | "alarm")]."""
     out = []
     for w in workers:
         t = (terminals or {}).get(term_name(w["issue"]))
         if t is None or w.get("where") != "local" or w["state"] != "running": continue
-        s = st.setdefault(w["issue"], {"n": 0, "idle": False})
+        s = st.setdefault(w["issue"], {"n": 0, "idle": False, "at": 0})
         if not tab_idle(t, 0): s["idle"] = False; continue
-        if w.get("pr") or s["idle"] or not tab_idle(t, NUDGE_S) or not open_items(progress(w["issue"])): continue
-        s["idle"] = True; s["n"] += 1
+        ids = float(t.get("idle_s") or 0)
+        if s["idle"] and ids < s["at"]: s["idle"] = False      # its idle time started over: it worked in between, this is a new stretch
+        if w.get("pr") or not tab_idle(t, NUDGE_S) or not open_items(progress(w["issue"])): continue
+        if s["idle"] and (s["n"] != 1 or ids < s["at"] + NUDGE_S): continue      # told once: the alarm comes after another NUDGE_S
+        s["idle"] = True; s["at"] = ids; s["n"] += 1
         if s["n"] <= 2: out.append((w["issue"], "continue" if s["n"] == 1 else "alarm"))
     return out
 
