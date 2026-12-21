@@ -60,7 +60,8 @@ INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONT
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
-NEVER_HELD = ("WAITS-NO-CARD",)    # #5056: sent on every raise (the board raises it only while an issue waits with no card for 15+ min)
+NEVER_HELD = ("WAITS-NO-CARD",)    # #5056: no 24 h / unchanged hold; repeats at most every NEVER_HELD_EVERY_S while the issue still waits
+NEVER_HELD_EVERY_S = 15 * 60
 NO_PUSH = ("WAITS-NO-CARD",)        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner
 NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
 COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
@@ -257,8 +258,11 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
         b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
     prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
     send, count, since, e = decide(items, key, now, every)
-    if rule in NEVER_HELD:      # #5056: never held back while the issue still waits (the 24 h per-issue hold of #4805 hid 4 waits for hours); the watchdog made the cards first
-        prev, send, count, since, e = None, True, 1, now, {"last": now, "n": 0}
+    if rule in NEVER_HELD:      # #5056: no long hold while the issue still waits (the 24 h per-issue hold of #4805 hid 4 waits for hours), one repeat per 15 min; the watchdog made the cards first
+        if prev and now - prev.get("last", 0) < NEVER_HELD_EVERY_S:
+            e = dict(prev); e["n"] = e.get("n", 0) + 1; e.setdefault("first", now); send = False
+        else: send, count, since, e = True, 1, now, {"last": now, "n": 0}
+        prev = None
     reach = True
     if prev and hold > 0 and prev.get("fp") == fp:      # the hold is for a reachable orchestrator only: the owner push fallback keeps its repeats
         if orch_state is None: orch_state = state_of("orchestrator")

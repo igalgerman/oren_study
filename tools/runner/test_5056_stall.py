@@ -1,5 +1,5 @@
 """#5056: the 21 Dec stall. (1) an issue that waits for the owner with no card gets its card made by the watchdog itself (a merge card for a PR that waits
-for the merge-OK, a question card for a ready-for-human issue); (2) WAITS-NO-CARD fires after 15 min and is never held back while the issue still waits;
+for the merge-OK, a question card for a ready-for-human issue); (2) WAITS-NO-CARD fires after 15 min and repeats every 15 min while the issue still waits (no 24 h hold);
 (3) when every pick of the runner pass is refused for over 30 min, an alarm names the refusing rule per pick.
 Run: python3 tools/runner/test_5056_stall.py"""
 import json, os, sys, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
@@ -18,7 +18,9 @@ out = NF.make_cards([3600, 4726, 9], labels_of=LAB.get, title_of=lambda n: f"tit
                     ask_pr=lambda pr: asked_pr.append(pr) or f"PR #{pr} head abc1234: merge-OK card asked",
                     ask_q=lambda n, q: asked_q.append((n, q)) or "url")
 assert asked_pr == [4700], asked_pr
-assert len(asked_q) == 1 and asked_q[0][0] == 4726 and "#4726" in asked_q[0][1] and "title 4726" in asked_q[0][1] and asked_q[0][1].startswith("QUESTION:"), asked_q
+assert len(asked_q) == 1 and asked_q[0][0] == 4726 and "המלצה" in asked_q[0][1] and asked_q[0][1].count("המלצה") == 1 and "#4726" in asked_q[0][1] and "title 4726" in asked_q[0][1] and asked_q[0][1].startswith("QUESTION:"), asked_q
+import inspect; assert "release=True" not in inspect.getsource(NF), "the auto card follows the daily round hold"
+assert "held for the daily round" in NF.make_cards([4726], labels_of=LAB.get, title_of=str, find_pr=PRS.get, ask_pr=str, ask_q=lambda n, q: __import__("owner_q").Held("held"))[4726]
 assert "merge-OK card asked" in out[3600] and "question card" in out[4726] and "no open PR" in out[9], out
 # the watchdog's handler: parses the issues of the board text, makes the cards, and the alarm text says what was done per issue
 TEXT = "WAITS-NO-CARD (board): 2 issue(s) wait for the owner but have no open question or merge card for 16 min: #3600, #4726. Action: create the card or correct the label/reason."
@@ -39,8 +41,10 @@ class Fake:
     def push(s, t, silent=False): return 1
 P = Path(tempfile.mkdtemp()) / "alerts.json"; f = Fake()
 def go(now): return A.raise_alarm("WAITS-NO-CARD", "board", TEXT, False, now=now, path=P, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live", digest_h=0)
-for k in range(4): assert go(T0 + k * 2 * M) == "told", k        # never 'suppressed' while the issues still wait
-assert len(f.told) == 4 and all("#3600" in x for x in f.told), f.told
+assert go(T0) == "told"
+assert go(T0 + 2 * M) == "suppressed" and go(T0 + 10 * M) == "suppressed", "a repeat inside 15 min is throttled"
+assert go(T0 + 16 * M) == "told" and go(T0 + 32 * M) == "told", "a repeat every 15 min while the issues still wait (never the 24 h hold)"
+assert len(f.told) == 3 and all("#3600" in x for x in f.told), f.told
 
 # ---- 3. all picks refused for over 30 min: the alarm names the rule per pick
 import runner as R
@@ -64,4 +68,4 @@ assert reason.refused_alarm(RUNS, T0 + 32 * M) == "" and json.loads((Path(RUNS) 
 DS.write_pass(RUNS, 2, 0, "x", now=T0 + 33 * M, code="NO-START", refused={})      # nothing refused: no episode
 assert json.loads((Path(RUNS) / "pass.json").read_text()).get("refused_since") is None
 import alarm_names; assert "ALL-PICKS-REFUSED" in alarm_names.RULE_HE
-print("ok #5056 owner-wait cards, WAITS-NO-CARD never held, all-picks-refused alarm")
+print("ok #5056 owner-wait cards, WAITS-NO-CARD every 15 min, all-picks-refused alarm")
