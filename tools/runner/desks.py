@@ -157,10 +157,11 @@ def edit_open(n, body):
     return R.gh("issue", "edit", str(n), "--body", body)[0]
 
 def run_once(log=print):
-    import remote as RM
+    import recover, remote as RM
+    model, effort = recover.inbox_pick(R)                # #5108: a desk start names its model
     cwd = R.CFG.get("main_checkout", str(R.ROOT))
     tick(dict(now=time.time(), state=_load(), save=_save, log=log,
-              start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}"),
+              start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}", model=model, effort=effort),
               probe=lambda sess: RM.send(sess, PING)["ok"], find_issue=find_issue,
               edit=edit_open,
               status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=probe_hours(R.CFG)))
