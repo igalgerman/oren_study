@@ -2,7 +2,7 @@
 read(gh, fields) asks for the full list first; a refusal is retried ONCE on the small form (list: light fields only; then one `gh pr view` per PR
 for the heavy ones, which go over REST, #2274). Still failing = None (unreadable), NEVER [] (no PRs). After a refusal the small form is used
 directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, automerge_check, conflicts, name_redo, watchdog (red_stale)."""
-import contextlib, json, re, threading, time
+import collections, contextlib, json, re, threading, time
 
 HEAVY = ("comments", "commits", "files", "statusCheckRollup")      # connections that carry author / check nodes
 SMALL_FOR_S = 1800
@@ -21,9 +21,11 @@ def _list(gh, fields, limit, repo=""):
     return (None, bool(TOO_LARGE.search(out or ""))) if rc else (_load(out), False)
 
 SIGN = ("updatedAt", "headRefOid", "mergeStateStatus")      # what says that a PR did not change (_fill_heavy)
-_flight = threading.Lock()   # #5068: one heavy refill at a time
+Entry = collections.namedtuple("Entry", (*SIGN, "at", "data"))      # one kept read: the signature, when it was read, the heavy fields
+_flights = collections.defaultdict(threading.Lock)   # #5068: repo -> one heavy refill of that repo at a time
 FLIGHT_WAIT_S = 60
-_heavy = {}    # #3949: (repo, number) -> (updatedAt, head, mergeStateStatus (#5068), read at, heavy fields dict)
+WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
+_heavy = {}    # #3949: (repo, number) -> Entry
 
 _ctx = threading.local()   # #5068: .s = the reuse_s a read of THIS thread takes when it passes none
 
@@ -37,7 +39,7 @@ def reusing(s):
 
 def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     """-> list of PR dicts with every asked field, or None (unreadable). repo = exactly one `--repo` for the list and the per-PR views.
-    #3949: reuse_s > 0 (the watchdog only, never the merge path): a PR whose updatedAt and head are unchanged keeps its heavy fields read at most reuse_s seconds ago,
+    #3949: reuse_s > 0 (the watchdog only, never the merge path): a PR whose SIGN fields (updatedAt, head, merge state) are unchanged keeps its heavy fields read at most reuse_s seconds ago,
     so a loop makes ONE list call plus a view only for the PRs that changed (it was one `gh pr view` per open PR, one after the other, every loop)."""
     if reuse_s is None: reuse_s = getattr(_ctx, "s", 0)
     own_clock = now is None
@@ -53,14 +55,15 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     extra = [f for f in SIGN if f not in light] if reuse_s > 0 else []      # #5068: the reuse needs these to see a change; a reader that did not ask for updatedAt (red_stale, name_redo) could never reuse
     ask = (light or ["number"]) + extra
     prs = _list(gh, ask, limit, repo)[0]                                   # the retry, once
+    if prs is None and "mergeStateStatus" in extra: prs = _list(gh, [f for f in ask if f != "mergeStateStatus"], limit, repo)[0]      # #5068: only GraphQL has the merge state; refused there = the same list without it goes over REST, as before the reuse
     if prs is None: return None
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
-    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S reads on its own (a stuck reader never blocks a step for good).
-    held = _flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
-    if held and own_clock: now = time.time()                       # the wait may have been long: judge the other reader's fresh entries by the clock now
-    try: prs = _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock)
+    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
+    flight = _flights[repo]
+    held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
+    try: prs = _fill_heavy(gh, prs, heavy, reuse_s if held or reuse_s <= 0 else max(reuse_s, WAITED_REUSE_S), now, repo, own_clock)
     finally:
-        if held: _flight.release()
+        if held: flight.release()
     for p in prs or []:
         for f in extra: p.pop(f, None)                                      # added for the reuse only: the caller did not ask for it
     return prs
@@ -70,15 +73,16 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
     #5068: an entry is stamped with the time its OWN read ended (own clock), not the start of the whole refill: a refill of 22 PRs takes ~100 s, so the first PRs' entries were already older than reuse_s (90 s) when it ended."""
     for p in prs:
         if own_clock: now = time.time()
-        k = (repo, p["number"]); sig = (p.get("updatedAt"), p.get("headRefOid"), p.get("mergeStateStatus"))   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
+        k = (repo, p["number"]); sig = tuple(p.get(f) for f in SIGN)   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
         old = _heavy.get(k)
-        if reuse_s > 0 and sig[0] and sig[1] and old and old[:3] == sig and 0 <= now - old[3] < reuse_s and all(f in old[4] for f in heavy):
-            p.update({f: old[4][f] for f in heavy}); continue
+        same = old and all(a == b for f, a, b in zip(SIGN, old, sig) if f != "mergeStateStatus" or b is not None)      # a list read without the merge state (REST) compares the other two
+        if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < reuse_s and all(f in old.data for f in heavy):
+            p.update({f: old.data[f] for f in heavy}); continue
         rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(HEAVY if reuse_s > 0 else heavy))      # #5068: with the reuse ALL heavy fields are read once, so the next reader finds the ones it needs
         try: more = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): more = None
         if not isinstance(more, dict): return None                   # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
         p.update({f: v for f, v in more.items() if f in heavy})
-        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = (*sig, time.time() if own_clock else now, {f: more[f] for f in HEAVY if f in more})
+        if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = Entry(*sig, time.time() if own_clock else now, {f: more[f] for f in HEAVY if f in more})
     if len(_heavy) > 300: _heavy.clear()
     return prs
