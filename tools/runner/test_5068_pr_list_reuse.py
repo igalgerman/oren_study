@@ -2,7 +2,8 @@
 (1) a second read inside pr_list.reusing makes no per-PR call, for 3 and for 20 PRs; outside it every read is live (the merge path); (2) two threads reading together share one refill
 (single flight); (3) a changed merge state (checks done/failed, conflict) reads that PR again and only it.
 Run: python3 tools/runner/test_5068_pr_list_reuse.py"""
-import json, sys, threading, time
+import json, os, sys, threading, time
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pr_list as PL
