@@ -1,0 +1,1 @@
+{"blocks": {"codex/local": {"kind": "limit", "why": "x", "at": 1700000000, "until": 1700003600}}, "usage": {"codex": {"pct": 12.0, "at": 1700000000, "reset": 1700300000, "read": 1700000000}}, "move": {"at": 1700000000, "issue": 1, "from": "codex", "to": "claude", "text": "Codex sol low -> Claude opus medium"}, "unready": []}
