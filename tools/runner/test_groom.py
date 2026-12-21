@@ -465,5 +465,24 @@ check("#4715 gate: at 30 checked closes the close is applied", gh.issues[2]["sta
 check("#4715 rule 14 unchanged: still over 1 in 10 of at least 5", G.RULE14_MIN == 5)
 G.CHECKED_MIN = 0
 
+# ---- #5068 (b): a failed run is never silent (groom_health.py; the pure cases are in test_5068_groom_failed.py) ----
+runsf = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.ALARMS.clear(); tries = []; alarms5068 = []
+ghf = FakeGH([issue(1)])
+K.setup(G, ghf, propose=lambda t: (False, "claude exit 1: not logged in", 0), root=ROOT, runs=runsf, world={"flow": {}, "runs": {}})
+G.IO["propose_retry"] = lambda t: (tries.append("retry"), (False, "claude exit 1: not logged in", 0))[1]
+rec = G.run("nightly", NOW, runsf)
+st = G._read(Path(runsf) / G.STATE, {})
+check("#5068 b: a failed proposer keeps its reason in the run record", rec["line"].startswith("proposer failed: claude exit 1: not logged in") and rec.get("failed"), rec)
+check("#5068 b: a failed proposer is not a finished run (the 26 h idle alarm counts real runs)", not st.get("last_finished"), st)
+check("#5068 b: the task the proposer never read is not marked judged", not (st.get("judged") or {}).get("1"), st)
+acts = G.health(NOW, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: ONE re-run on the fallback model, then ONE alarm with the reason", tries == ["retry"] and len(alarms5068) == 1 and "not logged in" in alarms5068[0][1] and acts.get("groom:nightly") == "alarmed", (tries, alarms5068, acts))
+G.health(NOW + 60, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: no second re-run and no second alarm for the same episode", tries == ["retry"] and len(alarms5068) == 1, (tries, alarms5068))
+G.IO["propose"] = lambda t: (True, "", 0)
+G.run("nightly", NOW + 120, runsf)
+acts = G.health(NOW + 120, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: the next good run clears the episode by itself", acts.get("groom:nightly") == "cleared" and len(alarms5068) == 1, (acts, alarms5068))
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")
