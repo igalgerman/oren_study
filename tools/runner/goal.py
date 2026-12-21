@@ -1,9 +1,9 @@
 """#2601 Owner goals: the owner says ONE goal in a plain sentence; the system splits it between the roles and works on it until done. A plain script, NO model.
-  python3 tools/runner/goal.py new "<the owner's sentence>" [--done "<done test>"] [--dry-run]   -> ONE parent issue (labels goal + manual: the runner never starts it; the orchestrator owns it)
+  python3 tools/runner/goal.py new "<the owner's sentence>" [--done "<done test>"] [--dry-run]   -> ONE parent issue (labels goal + hand: the runner never starts it; the orchestrator owns it)
   python3 tools/runner/goal.py split <goal#> <spec.json> [--dry-run]                          -> the orchestrator's split: child issues linked to the goal (spec: [{title, role, acceptance[], lane?}])
   python3 tools/runner/goal.py lines                                                           -> progress lines (what startup.py state and the panel show)
 A goal issue made by hand with just the label `goal` works too (its title or first line is the sentence; the done test is then: all children done).
-Roles of a child: worker (code: ready-for-agent + a lane label, default pack), executor (non-code checks) and inspector (asks to Dot or Roy): both with label manual, the runner ignores them.
+Roles of a child: worker (code: ready-for-agent + a lane label, default pack), executor (non-code checks) and inspector (asks to Dot or Roy): both with label hand (#5068), the runner ignores them.
 Every child body has `Goal: #n`, `Role: <role>` and a `## Acceptance` list; the goal body keeps one line `Children: #a #b ...`.
 Progress = children closed of the `Children:` line, `Goal #n: N of M children done, last move X min ago`, saved by the watchdog (goal_tick, every 5 min) to .runs/goals.json.
 Stalled: no child moved (closed, or updated) for 60 min -> ONE alarm to the orchestrator per last move (a new move re-arms it); a goal with no children yet is told once ('split it') and alarms the same way.
