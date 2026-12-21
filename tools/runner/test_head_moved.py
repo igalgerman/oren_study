@@ -260,7 +260,11 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
               "find_pr": lambda *a, **k: {"number": 9, "files": [], "mergedAt": ""}}
     if pc:      # #4275: the REAL pre-check: the shared cache (`pr view`) keeps the PR as it was before the fix round, only a REST read sees the edit
         pr_now = lambda: {"body": meta[0], "labels": [{"name": x} for x in meta[1].split(",") if x], "files": [{"path": "tools/runner/x.py", "additions": 3}, {"path": "tools/runner/test_x.py", "additions": 3}], "statusCheckRollup": [], "state": "OPEN", "mergeable": "MERGEABLE"}
-        fakes.update(gh=prfake.gh(pr_now, stale=pr_now()), wait_tools_green=lambda *a, **k: "green")
+        _pg = prfake.gh(pr_now, stale=pr_now())
+        def pc_gh(*a, **k):      # #5032: the narrow script fix (#4338) writes the PR body with `gh pr edit --body`: the live PR changes
+            if a[:2] == ("pr", "edit") and "--body" in a: meta[0] = a[a.index("--body") + 1]; mark("script"); return 0, ""
+            return _pg(*a, **k)
+        fakes.update(gh=pc_gh, wait_tools_green=lambda *a, **k: "green")
         del fakes["precheck_text"]
     saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
     set_email = r.gitid.set_email
@@ -359,9 +363,10 @@ assert crap.fix_pushed(4183, s0, crap.pr_state("a" * 40, "b2", ["x", "y"])) and 
 assert not crap.fix_pushed(4183, s0, s0) and crap.fix_repeats(4183, "a" * 40), "the mark holds the head, as before"
 # #4275: the pre-check bounced the PR for its description / a `blocked` label; the fix round changed only that. The next pre-check reads the PR live (REST),
 # not the shared cache that still holds the old text: no second fix round, no BLOCKED, the review starts
-for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nFixes #4276", "pack,blocked"], 4276)):
+# #5032: the missing `Fixes` line is a script point (#4338): the script writes the body, no model fix round; the `blocked` label still goes to the model round
+for what, m0, nn, steps in (("link", ["body0", "pack"], 4275, ["script", "review", "test", "ci"]), ("unblock", ["Summary\nFixes #4276", "pack,blocked"], 4276, ["fix", "review", "test", "ci"])):
     out, seen = flow1219([PASS], push=False, edit=what, n=nn, meta0=m0, pc=True)
-    assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == ["fix", "review", "test", "ci"], (what, out, seen)
+    assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == steps, (what, out, seen)
 print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
 print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")
