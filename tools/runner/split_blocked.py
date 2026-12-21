@@ -6,9 +6,9 @@ own mode (`groom`: off | shadow | on) still decides shadow or apply, exactly as 
 Classes per open, not running task with an open `Blocked by` (unknown files on either side = leave):
   split  some files shared, some not -> SPLIT in two: the free part (the Acceptance lines that name only files the blocker does not name; parent's P level, labels, ready-for-agent)
          and the remainder (everything else; keeps the `Blocked by` line). A line that names no file stays in the remainder.
-  leave  a blocker that shares no file with the task (intake blocks only on shared files, so somebody wrote that block on purpose), everything shared, a shared built output, the text names the blocker, others wait on the task, or the task is not ours to touch.
+  leave  a blocker that shares no file with the task (intake blocks only on shared files, so somebody wrote that block on purpose), a shared built output, the text names the blocker, others wait on the task, or the task is not ours to touch.
 Never: owner, game, protected (money, privacy, secrets, kid safety), running, in-progress, no-automerge, owner-merge, owner-worker, owner-order, held or parked tasks, a task with an open PR,
-a batch or polish list, a groomer hold. At most 2 splits a run. Test: test_5068_split_blocked.py."""
+a batch or polish list, a groomer hold. At most 2 splits or moves a run, one action per task. Smart (owner, 21 Dec): a split never adds a PR (route()); the reverse move and the new first task are plan_reverse() and plan_first(). Test: test_5068_split_blocked.py."""
 import re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -77,7 +77,6 @@ def classify(n, ctx):
     apart = [b for b in bl if not (mine & per[b])]
     if apart: return leave("no file in common with " + ", ".join(f"#{b}" for b in apart) + ": that block was written on purpose, not for a shared file")
     shared = set().union(*(mine & per[b] for b in bl)); free = mine - shared
-    if not free: return leave("every file is shared")
     if G.helps(n, ctx["blockers"]): return leave("other tasks wait on it (a split would close the number they wait on)")
     out.update(kind="split", blockers=bl, shared=sorted(shared), free=sorted(free), why=f"{len(shared)} file(s) shared with " + ", ".join(f"#{b}" for b in bl) + f", {len(free)} not")
     return out
@@ -138,7 +137,7 @@ def batch_ok(b, ctx, room=1):
     return (i.get("state") == "OPEN" and PK.is_batch(i) and "ready-for-agent" in L and not L & (SKIP_LABELS | {"in-progress"}) and b not in ctx["running"] and not i.get("open_pr")
             and b not in ctx["prs_open"] and G.group_in(ctx, b) in GROUPS and "groomer hold" not in str(i.get("body")) and len(PK.members(i)) + room <= BP.MAX_M)
 
-def route(c, ctx, iss, free):
+def route(c, ctx, iss, free, rfiles=()):
     """-> {dest: [free, remainder], before, after, saved}. A split never adds a PR (owner, 21 Dec): each part goes where work exists, else it stands alone. Free part: an open batch of the
     same area + sub (not blocked) | a NEW batch (batch_plan.plan over the ready tasks + this part, when auto-batch is on) | alone. Remainder: the blocker's batch | the blocker itself
     (one blocker, not started) | an open batch blocked by the same blocker | alone."""
@@ -158,9 +157,12 @@ def route(c, ctx, iss, free):
         fit = lambda b: batch_ok(b, ctx, 1 + (fd.get("n") == b))
         own = next(({"kind": "batch", "n": b} for b in bts if set(PK.members(ctx["issues"][b])) & set(bl) and fit(b)), None)
         blk1 = {"kind": "blocker", "n": bl[0]} if len(bl) == 1 and not ineligible(bl[0], ctx) and fold_in(ctx["issues"][bl[0]].get("body"), ["- x"], 0, []) is not None else None
+        free_b = next(({"kind": "issue", "n": x} for x in sorted(ctx["open"]) if x != iss.get("number") and x not in bl and rfiles and not ineligible(x, ctx) and "ready-for-agent" in ctx["issues"][x]["labels"] and not blk(x)
+                        and not set(ctx["issues"][x]["labels"]) & BIG and files(_text(ctx["issues"][x])) == set(rfiles) and fold_in(ctx["issues"][x].get("body"), ["- x"], 0, []) is not None), None)
         same = next(({"kind": "batch", "n": b} for b in bts if tg[0] and BP.tags(ctx["issues"][b]) == tg and blk(b) and blk(b) <= set(bl) and fit(b)), None)
-        rd = own or blk1 or same or rd
-    cost = lambda d: 1 - len(d["members"]) if d["kind"] == "newbatch" else int(d["kind"] == "alone")      # a new batch is 1 PR and takes over the PRs of its ready members
+        rd = own or blk1 or free_b or same or rd
+        if rd["kind"] != "alone" and fd["kind"] == "alone": fd = {"kind": "here"}          # the free part stays in the task itself (a move, not a new task)
+    cost = lambda d: 1 - len(d["members"]) if d["kind"] == "newbatch" else int(d["kind"] in ("alone", "here"))      # a new batch is 1 PR and takes over the PRs of its ready members
     after = cost(fd) + cost(rd)
     return {"dest": [fd, rd], "before": 1, "after": after, "saved": 1 - after}
 
@@ -185,52 +187,153 @@ def plan_split(iss, c, ctx):
     if not stay: return None, None, "nothing stays with the blocker"
     ffiles = set().union(*(files(segs[k][1]) for k in fr)); rfiles = set(c["mine"]) - ffiles
     free = {"title": f"{title} (the part that does not touch the blocker)", "body": _render(segs, fr, ffiles, []), "ready": True}
-    r = route(c, ctx, iss, free)
-    if r["after"] > r["before"]: return None, r, f"would add a PR (before {r['before']}, after {r['after']})"
+    r = route(c, ctx, iss, free, rfiles)
+    if r["after"] > r["before"]: return None, r, f"would add a PR (before {r['before']}, after {r['after']})" + "".join(f"; #{b} is not touched ({ineligible(b, ctx)}), it waits" for b in c["blockers"] if ineligible(b, ctx))
     rem = {"title": f"{title} (the part that waits for the blocker)", "body": _render(segs, stay, rfiles, c["blockers"] if r["dest"][1]["kind"] == "alone" else []),
            "ready": "ready-for-agent" in set(iss.get("labels") or []) and r["dest"][1]["kind"] == "alone"}
-    free["ready"] = r["dest"][0]["kind"] in ("alone", "newbatch")
+    free["ready"] = r["dest"][0]["kind"] in ("alone", "newbatch", "here")
     return [free, rem], r, ""
 
 def _where(d, ctx):
     if d["kind"] == "alone": return "stands alone as its own task (its own PR)"
+    if d["kind"] == "here": return "stays in this task itself (its Blocked-by line goes; the other part moved away: a move, no new task)"
     if d["kind"] == "newbatch": return f"a new batch with the ready tasks {', '.join('#%d' % m for m in d['members'])} (batch_plan)"
     t = ctx["issues"].get(d["n"]) or {}
-    return ("joins the open batch" if d["kind"] == "batch" else "is added to the blocker") + f" #{d['n']} '{G._scrub(t.get('title'), 80)}', which says: {G._scrub(t.get('body'), 500)}"
+    return ("joins the open batch" if d["kind"] == "batch" else "is added to the " + ("blocker" if d["kind"] == "blocker" else "free ready task naming exactly these files")) + f" #{d['n']} '{G._scrub(t.get('title'), 80)}', which says: {G._scrub(t.get('body'), 500)}"
 
 def _facts(c, ctx, r):
     return (f"BLOCKER FILES (script): the task names {len(c['mine'])} file(s); shared with the blocker: {', '.join(c['shared']) or 'none'}; not shared (free): {', '.join(c['free']) or 'none'}. "
             + " ".join(f"Blocker #{b} ({G._scrub((ctx['issues'].get(b) or {}).get('title'), 100)}) names: {', '.join(sorted(files(_text(ctx['issues'].get(b) or {})))[:12])}." for b in c["blockers"])
-            + f" WHERE THE PARTS GO: the free part {_where(r['dest'][0], ctx)}; the remainder {_where(r['dest'][1], ctx)}. PRs before the split: {r['before']}, after: {r['after']} (saved {r['saved']}).")
+            + (f" WHERE THE PARTS GO: the free part {_where(r['dest'][0], ctx)}; the remainder {_where(r['dest'][1], ctx)}. PRs before the split: {r['before']}, after: {r['after']} (saved {r['saved']})." if r else ""))
+
+def _cut(bbody, shared):
+    """The blocker's text cut by the files: its Acceptance lines that name a file of `shared` (moved) and the rest (stay). -> (segs, moved idx, stay idx, moved files, stay files, '') or (None,)*5 + (why,)."""
+    sb, why = parse_body(bbody)
+    if sb is None: return (None,) * 5 + (why or "an irregular Acceptance list",)
+    if any(files(l) for kind, l in sb if kind == "text"): return (None,) * 5 + ("a file is named outside the blocker's Acceptance and Files lines",)
+    idx = [k for k, (kind, _) in enumerate(sb) if kind == "point"]; mv = [k for k in idx if files(sb[k][1]) & shared]; st = [k for k in idx if k not in mv]
+    if not mv or not st: return (None,) * 5 + ("no line to move, or nothing would stay in the blocker",)
+    return sb, mv, st, set().union(*(files(sb[k][1]) for k in mv)), set().union(*(files(sb[k][1]) for k in st)), ""
+
+def _stay(sb, st, sfiles, bbody, to):
+    import world_map as WM
+    return _render(sb, set(st), sfiles, WM.blockers(bbody)).rstrip("\n") + f"\n\nMoved to {to}: its lines that touch the files of that task are there (blocked-task move, #5068).\n"
+
+def reverse_bodies(abody, bbody, n, b):
+    """The reverse move: the blocker's Acceptance lines that name a file the task names move INTO the task, which drops its Blocked-by line; the blocker keeps the rest and neither names
+    a file of the other afterwards. -> (new task text, new blocker text, '') or (None, None, why). Pure; the groomer runs it again on the live texts before it writes."""
+    import groom_apply as GA
+    sa, _ = parse_body(abody); fa = files(abody)
+    sb, mv, st, mfiles, sfiles, why = _cut(bbody, fa & files(bbody))
+    if sa is None or sb is None: return None, None, why or "the task has an irregular Acceptance list"
+    if sfiles & (fa | mfiles): return None, None, "the blocker would still share a file with the task"
+    na = fold_in(GA.release_text(abody, b), [sb[k][1] for k in mv], b, mfiles)
+    return (na, _stay(sb, st, sfiles, bbody, f"#{n}"), "") if na else (None, None, "the task has no clean Acceptance list")
+
+def first_bodies(bbody, shared, k):
+    """-> (the new first task's text, the blocker's new text with 'Moved to #k') or (None, None)."""
+    sb, mv, st, mfiles, sfiles, why = _cut(bbody, shared)
+    return (None, None) if sb is None else (_render(sb, set(mv), mfiles, []), _stay(sb, st, sfiles, bbody, f"#{k}" if k else "the new first task"))
+
+def swap_blocker(body, b, k): return "\n".join(re.sub(rf"#{b}\b", f"#{k}", l) if _is_block(l) else l for l in str(body or "").split("\n"))
+
+def plan_reverse(iss, c, ctx):
+    """-> ({new_text, b_text, pull}, '') or (None, why). One blocker, not started and ours, not big work; the task then shares no file with it and is free: PRs 2 -> 2."""
+    if len(c["blockers"]) != 1: return None, "more than one blocker"
+    b = c["blockers"][0]; bi = ctx["issues"].get(b) or {}
+    if ineligible(b, ctx) or set(bi.get("labels") or []) & BIG: return None, f"the blocker #{b} is not touched ({ineligible(b, ctx) or 'big work'}), the move waits"
+    na, nb, why = reverse_bodies(str(iss.get("body") or ""), str(bi.get("body") or ""), iss["number"], b)
+    return ({"new_text": na, "b_text": nb, "pull": b}, "") if na else (None, why)
+
+def plan_first(b, ctx):
+    """The exception to 'never add a PR' (owner, 21 Dec): the blocker's piece that the waiting tasks need becomes a NEW small first task (1 PR more) only when it frees 3 or more open tasks or
+    a P1, and nothing else can take it: no waiting task (reverse move), no free open batch of the blocker's area + sub, no other eligible open task naming those files. The waiting tasks swap
+    the blocker's number for the new one. -> ({first, swap, shared, new_text}, '') or (None, why)."""
+    import batch_plan as BP, parked as PK
+    bi = ctx["issues"].get(b) or {}; bt = str(bi.get("body") or ""); labs = set(bi.get("labels") or [])
+    if ineligible(b, ctx) or labs & BIG: return None, "the blocker is not touched"
+    ws = [x for x in ctx["open"] if ctx["blockers"].get(x) == [b] and not ineligible(x, ctx) and files(_text(ctx["issues"][x])) & files(bt)]
+    shared = set().union(*(files(_text(ctx["issues"][x])) & files(bt) for x in ws))
+    nt, nb = first_bodies(bt, shared, 0)
+    if nt is None or not ws: return None, "nothing to cut"
+    sb, mv, st, mfiles, sfiles, _ = _cut(bt, shared)
+    fr = [x for x in ws if not files(_text(ctx["issues"][x])) & sfiles]; ps = [G._prio_of(ctx["issues"][x]) for x in fr]
+    if not (len(fr) >= 3 or {"P0", "P1"} & set(ps)): return None, f"it would free {len(fr)} task(s) and no P1: a new task is not worth a PR"
+    if any(plan_reverse(ctx["issues"][x], {"blockers": [b]}, ctx)[0] for x in fr) or any(batch_ok(x, ctx) and BP.tags(ctx["issues"][x]) == BP.tags(bi) and not ctx["blockers"].get(x) for x in ctx["open"] if PK.is_batch(ctx["issues"][x])) \
+            or any(t not in ws and t != b and not ineligible(t, ctx) and files(_text(ctx["issues"][t])) & mfiles for t in ctx["open"]): return None, "a task or batch can take that piece"
+    pr = min(ps, key=G._prio_rank); pr = "P1" if pr == "P0" else pr
+    lab = [l for l in sorted(labs) if l.startswith(("area:", "sub:", "model:", "effort:")) or l in ("pack", "core", "review")] + [pr, "ready-for-agent"]
+    return {"first": {"title": f"{bi.get('title')} (first part: frees {', '.join('#%d' % x for x in fr)})"[:240], "body": nt, "labels": lab}, "swap": fr, "shared": sorted(shared), "new_text": nb}, ""
+
+def _first_prop(b, ctx, f):
+    p = G.proposal(b, "REWRITE", None, [], f"its first part frees {len(f['swap'])} task(s) and nothing can take it", source="script", new_text=f["new_text"]); p["kind"] = "blocked-move"
+    p.update(first=f["first"], swap=f["swap"], shared=f["shared"], count={"before": 1, "after": 2, "saved": -1}, freed=len(f["swap"]), moved=1, blockers=[])
+    p["facts"] = (f"THIS ONE ADDS A PR (before 1, after 2): the blocker's lines that name {', '.join(f['shared'])} become a NEW first task '{f['first']['title']}' ({G._scrub(f['first']['body'], 600)}), "
+                  f"which frees {', '.join('#%d' % x for x in f['swap'])} ({', '.join(G._prio_of(ctx['issues'][x]) for x in f['swap'])}); they swap this blocker's number for the new task's. No waiting task, free batch or open task can take that piece.")
+    return p, {b, *f["swap"]}
+
+def _split_prop(n, c, ctx, ch, r):
+    p = G.proposal(n, "SPLIT", None, [], c["why"], source="script", children=ch); p["kind"] = "blocked-split"
+    p["dest"] = r["dest"]; p["count"] = {k: r[k] for k in ("before", "after", "saved")}; p["freed"] = int(r["dest"][0]["kind"] == "here"); p["moved"] = p["freed"]; p["facts"] = _facts(c, ctx, r)
+    return p, {n} | {d["n"] for d in r["dest"] if d.get("n")}
+
+def _move_prop(n, c, ctx, rv):
+    p = G.proposal(n, "REWRITE", None, [], c["why"], source="script", new_text=rv["new_text"]); p["kind"] = "blocked-move"; p["pull"] = rv["pull"]; p["b_text"] = rv["b_text"]
+    p["count"] = {"before": 2, "after": 2, "saved": 0}; p["freed"] = p["moved"] = 1
+    p["facts"] = _facts(c, ctx, None) + f" THE REVERSE MOVE: the blocker #{rv['pull']} gives its lines that name the shared files to this task (NEW TEXT above), so this task has no blocker and is free; the blocker becomes: {G._scrub(rv['b_text'], 900)} PRs before: 2, after: 2."
+    return p, {n, rv["pull"]}
 
 def proposals(ctx):
-    """-> (proposals, {candidates, refused: [(issue, why)], costs: [{issue, before, after, saved}]}). At most MAX_SPLITS splits; the lowest numbers first."""
-    props, cand, refused, costs = [], 0, [], []
+    """-> (proposals, {candidates, refused: [(issue, why)], costs: [{issue, before, after, saved}]}). Per task the best of the split and the reverse move: most PRs saved, then most tasks freed, then
+    the fewest issues touched. One action per task per run, at most MAX_SPLITS in all; the lowest numbers first."""
+    props, cand, refused, costs, used = [], 0, [], [], set()
     for n in sorted(ctx["open"]):
         c = classify(n, ctx)
         if c["kind"] == "leave": continue
         cand += 1; iss = ctx["issues"][n]
         if len(props) >= MAX_SPLITS: continue
-        ch, r, why = plan_split(iss, c, ctx)
-        if not ch:
-            refused.append((n, why))
+        ch, r, why = plan_split(iss, c, ctx); rv, why2 = plan_reverse(iss, c, ctx)
+        opts = ([_split_prop(n, c, ctx, ch, r)] if ch else []) + ([_move_prop(n, c, ctx, rv)] if rv else [])
+        if not opts:
+            refused.append((n, why if not why2 else f"{why}; reverse move: {why2}"))
             if r: costs.append({"issue": n, "before": r["before"], "after": r["after"], "saved": r["saved"]})
             continue
-        p = G.proposal(n, "SPLIT", None, [], c["why"], source="script", children=ch); p["kind"] = "blocked-split"
-        p["blockers"] = list(c["blockers"]); p["dest"] = r["dest"]; p["count"] = {k: r[k] for k in ("before", "after", "saved")}; p["facts"] = _facts(c, ctx, r); props.append(p)
+        p, ts = min(opts, key=lambda o: (-o[0]["count"]["saved"], -o[0]["freed"], len(o[1])))
+        if ts & used: refused.append((n, f"another change in this run touches #{sorted(ts & used)[0]}")); continue
+        used |= ts; p["blockers"] = list(c["blockers"]); props.append(p)
+    for b in sorted({b for x in ctx["open"] for b in ctx["blockers"].get(x) or []}):
+        f, _ = plan_first(b, ctx) if len(props) < MAX_SPLITS else (None, "")
+        if f:
+            p, ts = _first_prop(b, ctx, f)
+            if not ts & used: used |= ts; props.append(p)
     return props, {"candidates": cand, "refused": refused, "costs": costs}
 
+def verify_move(p, iss, ctx):
+    """The deterministic check of a reverse move: the script finds the same move on the live facts, and every line of both issues is in exactly one of them afterwards."""
+    try:
+        n = p["issue"]
+        if p.get("first"):
+            f, why = plan_first(n, ctx)
+            return (True, "") if f and all(f[k] == p.get(k) for k in ("first", "swap", "shared", "new_text")) else (False, why or "the first task is not what the script finds now")
+        c = classify(n, ctx); rv, why = plan_reverse(iss, c, ctx) if c["kind"] == "split" else (None, "the class is not ours")
+        if not rv: return False, why
+        if (rv["new_text"], rv["b_text"], rv["pull"]) != (p.get("new_text"), p.get("b_text"), p.get("pull")): return False, "the move is not what the script finds now"
+        old = G.points(iss.get("body")) + G.points(ctx["issues"][rv["pull"]].get("body"))
+        if _count(old) != _count(G.points(rv["new_text"]) + G.points(rv["b_text"])): return False, "a line of the two issues is not in exactly one of them"
+        return True, ""
+    except Exception as e: return False, f"check failed: {e!r}"[:120]
+
 def _totals(recs):
-    out, last = {"splits": 0, "prs_saved": 0, "prs_added": 0, "refused_cost": 0}, {}
+    out, last = {"splits": 0, "prs_saved": 0, "prs_added": 0, "refused_cost": 0, "moves": 0, "freed": 0}, {}
     for r in recs:
         for e in (r.get("sb") or {}).get("log") or []:
             if e.get("state") == "applied":
-                out["splits"] += 1; out["prs_saved"] += max(0, e["saved"]); out["prs_added"] += max(0, -e["saved"])
+                out["splits"] += e.get("split", 1); out["prs_saved"] += max(0, e["saved"]); out["prs_added"] += max(0, -e["saved"]); out["moves"] += e.get("moves", 0); out["freed"] += e.get("freed", 0)
             elif e.get("state") == "refused": last[e["issue"]] = -e["saved"]
     out["refused_cost"] = sum(last.values()); return out
 
 def totals(runs, now, days=7):
-    """-> {splits, prs_saved, prs_added, refused_cost} over the groomer's run records of the last `days` (the tree check prints it). A refused task counts once (its latest refusal)."""
+    """-> {splits, prs_saved, prs_added, refused_cost, moves, freed} over the groomer's run records of the last `days` (the tree check prints it). A refused task counts once (its latest refusal)."""
     return _totals(G._jsonl(Path(runs) / G.RUNLOG, now - days * 86400))
 
 # ---------- the deterministic check (groom.verify): refuses unless every rule holds ----------
@@ -273,7 +376,7 @@ def verify(p, iss, ctx):
         if WM.blockers(rem.get("body")) != (c["blockers"] if r["dest"][1]["kind"] == "alone" else []): return False, "the remainder does not keep exactly the Blocked-by line"
         for part, d in zip(ch, r["dest"]):                          # every line of the target stays, every moved line is in it
             t = (ctx["issues"].get(d.get("n")) or {}).get("body")
-            if d["kind"] == "blocker" and (fold_in(t, pts_of(part["body"]), n, []) is None or G.lost_points(G.points(t) + G.points(part["body"]), fold_in(t, pts_of(part["body"]), n, []))): return False, "a line would be lost in the blocker"
+            if d["kind"] in ("blocker", "issue") and (fold_in(t, pts_of(part["body"]), n, []) is None or G.lost_points(G.points(t) + G.points(part["body"]), fold_in(t, pts_of(part["body"]), n, []))): return False, "a line would be lost in the target"
             if d["kind"] == "batch" and add_member(t, 0, "x") is None: return False, "the batch has no member list"
         if files(f"{free.get('title')}\n{free.get('body')}") & files(f"{rem.get('title')}\n{rem.get('body')}"): return False, "both parts name the same file"
         return True, ""
