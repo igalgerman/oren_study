@@ -4,6 +4,7 @@ Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_sp
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
+import no_lane as NL
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -393,6 +394,26 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
+NUDGE_S = 600
+CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."
+def nudges(workers, terminals, st, progress=_progress_text):
+    """#5067: a live local worker that stopped in the middle (tab idle for NUDGE_S, no PR of its own, open items in its progress file): the first time it is told to go on, and when it is still
+    (or again) idle for another NUDGE_S the second time ONE alarm; never a third. st = {issue: {"n": times, "idle": in a stretch, "at": its idle seconds when told}}, the caller's (a tab that works again
+    starts a new idle stretch). -> [(issue, "continue" | "alarm")]."""
+    out = []
+    for w in workers:
+        t = (terminals or {}).get(term_name(w["issue"]))
+        if t is None or w.get("where") != "local" or w["state"] != "running": continue
+        s = st.setdefault(w["issue"], {"n": 0, "idle": False, "at": 0})
+        if not tab_idle(t, 0): s["idle"] = False; continue
+        ids = float(t.get("idle_s") or 0)
+        if s["idle"] and ids < s["at"]: s["idle"] = False      # its idle time started over: it worked in between, this is a new stretch
+        if w.get("pr") or not tab_idle(t, NUDGE_S) or not open_items(progress(w["issue"])): continue
+        if s["idle"] and (s["n"] != 1 or ids < s["at"] + NUDGE_S): continue      # told once: the alarm comes after another NUDGE_S
+        s["idle"] = True; s["at"] = ids; s["n"] += 1
+        if s["n"] <= 2: out.append((w["issue"], "continue" if s["n"] == 1 else "alarm"))
+    return out
+
 KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
@@ -547,7 +568,10 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
-    if label: label(n, ["manual"])
+    if label: label(n, [NL.HAND])
+    if model:      # #5061: the board's running row says who runs it; a plain start (no model named) stays without a record: nothing is invented
+        try: import providers; providers.note_record(n, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
+        except Exception: pass
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"

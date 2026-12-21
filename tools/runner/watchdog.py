@@ -77,7 +77,6 @@ def _pr_snap_reset():
 def _pr_snap(key, gh, repo=""):
     """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop. Outside a tick: a live read. Unreadable = None, never cached.
     The read runs outside the lock; a second reader of the same key waits for it at most SNAP_WAIT_S, then reads on its own."""
-    import pr_list
     if not _in_tick["on"]: return _snap_keep(key, pr_list.read(gh, PR_SNAP_FIELDS, repo=repo, reuse_s=PR_HEAVY_REUSE_S))
     with _pr_snap_lock:
         box = _pr_snap_box
@@ -110,7 +109,6 @@ def _pr_snap_done(key):
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
     #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields. Outside it (a tail step) the read reuses the heavy fields of unchanged PRs (step() sets pr_list.reusing, #5068)."""
-    import pr_list
     if not _in_tick["on"]:
         prs = pr_list.read(_gh_read, fields)
     else:
@@ -1532,12 +1530,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
     counts = {}                     # #3949: this step's real gh calls ('gh') and answers from the tick memo ('memo')
+    waits = {"s": 0.0, "what": "", "live": {}}   # #5068: the slowest timed call of this step (ghcache.waiting); named in its 'took' / 'abandoned' line
     nomemo = name in NOMEMO_STEPS
     cancel = threading.Event()      # #3669: set when the step is abandoned: the thread then starts no further command (it used to go on for minutes, up to the 15 min hung exit)
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
     def work():
         R.ghcache._TICK.cancel = cancel
-        R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo
+        R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo; R.ghcache._TICK.waits = waits
         R.ghcache._TICK.soft = bool(soft)     # #3632: only these steps get the quiet quick-budget skip in runner.run
         with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap), (contextlib.nullcontext() if name in LIVE_PR_STEPS else pr_list.reusing(PR_HEAVY_REUSE_S)):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
@@ -1552,7 +1551,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on)")
+        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits)}")
         _abandon_n[name] = _abandon_n.get(name, 0) + 1
         if _abandon_n[name] == ABANDON_ALARM_N:
             alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
@@ -1562,7 +1561,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _record_time(name, round(took, 1)); _gh_counts[name] = dict(counts)
-    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)})")   # #3949: the measured cause
+    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits)}")   # #3949: the measured cause; #5068: and the slowest call
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
@@ -2096,6 +2095,8 @@ def nudge_list(prs, now, tier_r, owned=frozenset(), held=frozenset(), carded=fro
     skip = set(owned) | set(held) | set(carded) | set(review_running)
     return [n for n in waiting_reviews(prs, now, tier_r) if n not in skip]
 
+COMMENTS_PAGE = 100      # `gh pr list` gives at most this many comments of a PR: a list this long may be cut short
+
 def approver_rejected_prs(prs, waiting, reader=None):
     """Pure-ish (#3662): -> {PR numbers} among `waiting` with a review PASS on the CURRENT head AND an approver REJECT for exactly that head.
     They wait for the owner / a rebase (e.g. stacked on another PR), not for a second review. The verdict is read only for such a PR that has an
@@ -2103,10 +2104,10 @@ def approver_rejected_prs(prs, waiting, reader=None):
     by = {p["number"]: p for p in prs}
     def _snap_reader(pr, sha, issues):
         """#5068: the PR's comments are already in the list snapshot (reviewed_pass reads the same ones): `_approver_stuck` gets them primed instead of a `gh pr view` per PR.
-        A list with 100+ comments may be cut short: that PR is read live as before."""
+        A list of COMMENTS_PAGE or more may be cut short: that PR is read live as before."""
         cs = (by.get(pr) or {}).get("comments")
         with MO.pass_reads():
-            if isinstance(cs, list) and len(cs) < 100: MO.prime_field(pr, "comments", {"comments": cs})
+            if isinstance(cs, list) and len(cs) < COMMENTS_PAGE: MO.prime_field(pr, "comments", {"comments": cs})
             return R._approver_stuck(pr, sha, issues)
     reader = reader or _snap_reader
     out = set()
@@ -2131,20 +2132,27 @@ def orch_decision(state, waiting, st, now):
     if now - st["nudged"] >= ORCH_NUDGE_EVERY_MIN * 60: return "nudge"
     return None
 
-ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner, one quiet tick)
+ISSUE_LABEL_LIVE_MAX = 5   # #5068: at most this many single `issue view` reads per run for an issue the open list does not hold (closed); the rest is unknown (= waits for the owner) until a later run reads it
+ISSUE_LABEL_KEEP_S = 3600  # #5068: a live read is kept this long over the runs, so the next runs reach the issues past the cap (else the same ones stay unknown for ever)
+_issue_labels_kept = {}    # issue -> (read at, labels)
 
-def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIVE_MAX):
+def _issue_labels_reader(read_list=None, read_one=None, live_max=ISSUE_LABEL_LIVE_MAX, kept=_issue_labels_kept):
     """#5068: -> labels_of(n) for pass_waits_for_owner: the label names of issue n from ONE open-issue list read (made on the first ask), so the number of gh calls
     does not grow with the PRs (it was one `gh issue view` per issue of every PASSed PR: 68 calls, 107 s, step abandoned). An issue not in that list (closed, or the list
-    unreadable) is read live, at most `live_max` per run; further ones answer None = unknown (never 'no labels')."""
+    unreadable) is read live once and kept ISSUE_LABEL_KEEP_S, at most `live_max` new ones per run; further ones answer None = unknown (never 'no labels')."""
     read_list = read_list or open_issue_labels
     read_one = read_one or (lambda n: R.ISSUE_LABELS(n, log))
     box = {}; live = [0]
     def labels_of(n):
         if "m" not in box: box["m"] = read_list()
         if box["m"] is not None and n in box["m"]: return box["m"][n]
+        old = kept.get(n)
+        if old and 0 <= time.time() - old[0] < ISSUE_LABEL_KEEP_S: return old[1]
         live[0] += 1
-        return read_one(n) if live[0] <= live_max else None
+        if live[0] > live_max: return None
+        got = read_one(n)
+        if got is not None: kept[n] = (time.time(), got)      # a failed read is never kept
+        return got
     return labels_of
 
 def orch_idle_tick(now=None, ts=None):
@@ -2489,6 +2497,11 @@ def owner_task_tick():
             for t in texts: alarm("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
             if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
         except Exception as e: log(f"owner_task orphans: {e!r}")
+    try:      # #5067: a worker that stopped in the middle is told to go on once, then the inspector hears it
+        for n, what in OT.nudges(ws, terms, _otask.setdefault("nudged", {})):
+            if what == "continue": R.hc(*OT.follow_up_cmd("hc", n, OT.CONTINUE)[1:], timeout=30); log(f"owner worker #{n}: idle with open items, told to go on")
+            else: alarm("OWNER-WORKER-STOPPED", f"#{n}", f"owner worker #{n} is idle again with open items in its progress file and no PR, after it was told once to go on")
+    except Exception as e: log(f"owner_task nudge: {e!r}")
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
     OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
     for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])
@@ -2753,6 +2766,23 @@ def ticket_groom_tick():
     import groom_health as GH      # #5068 (b): failed (state error) or missed (hour + 2) -> ONE forced re-run, then ONE alarm GROOM-FAILED to the inspector (it replaces TICKET-GROOM-MISSED)
     def rerun(name): TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log, force=True); return GH.ticket_state(time.time(), TGR._load(R.RUNS), hour)
     GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
+
+def blockers_tick():
+    """#5067: every pass: closed blockers leave their lines, and a blocked share over the line = one alarm (blocker_hygiene.py; the list comes from the shared gh cache, live reads only for an edit)."""
+    import blocker_hygiene as BH, startup, tempfile; importlib.reload(BH)
+    c = startup._cache(); full = bool(c and c.get("open_complete"))
+    try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): w = None
+    def read(n):
+        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
+        try: return json.loads(out) if rc == 0 else None
+        except ValueError: return None
+    def write(n, body):
+        f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+        return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
+    named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
+    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+            alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
 
 _fwatch = {"last": 0.0}
 def findwork_tick():
@@ -3114,7 +3144,6 @@ def red_stale_tick(now=None):
     if freeze.is_frozen(R.RUNS) or now - _red_stale["last"] < 600: return
     _red_stale["last"] = now
     import red_stale; importlib.reload(red_stale)
-    import pr_list
     prs = pr_list.read(R.gh, red_stale.FIELDS)      # #3274: a refused (too large) read retries on the small form; None = unreadable
     if prs is None: return
     got = red_stale.tick(prs, now, red_stale.real_io(R.gh, log, tell), R.RUNS / "red_stale.json")
@@ -3263,10 +3292,15 @@ def owner_auto_digest_tick():
 
 _imod_lock = globals().get("_imod_lock") or threading.Lock()   # #4980: the slow write and the fast needs-you refresh never overwrite each other's fields
 
+def fresh_card_tick():
+    """#5060: a new merge-OK card is on the needs-you list within 2 minutes. A GitHub read (once a minute, 5 min apart after a failed one): needs_you_tick starts it in the background."""
+    import console_mirror; console_mirror.fresh_pass()
+
 def needs_you_tick():
     """#4980: every fast pass, the needs-you part of inspector_mod.json (the console's listed cards + the open to-do steps) is rewritten from local files, so an answered
     or merged card leaves the needs-you tile and the console within a minute. The slow tail pass (inspector_mod_tick, 12-14 min) still writes the rest."""
     import modcache
+    fast_bg("fresh_card_tick", fresh_card_tick)      # #5060: it reads GitHub, so never in this thread
     with _imod_lock: modcache.refresh(R.RUNS / "inspector_mod.json", time.time(), _console_listed(), modcache.todos_of(_open_todos()))
 
 def inspector_mod_tick():
@@ -3411,7 +3445,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

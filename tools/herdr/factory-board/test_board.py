@@ -1770,4 +1770,65 @@ class Areas3957(unittest.TestCase):
     def test_no_complete_open_list_is_unknown(self):
         self.assertIsNone(B.build(mk({}), NOW)["areas"])
 
+class Provider5061(unittest.TestCase):
+    """#5061 (provider rows, who runs a task) and #3954 / #5060 (the Needs you number is the rows; Later is kept apart)."""
+    CFG = {"providers": {"claude": {"enabled": True, "online": True, "local": False, "roles": ["worker"], "models": {"opus": ["high"]}, "permissions": {"online": "bypassPermissions"}},
+                         "codex": {"enabled": True, "online": False, "local": True, "stop_pct": 50, "limit_pct": 60, "roles": ["worker"], "models": {"astra": ["high"]}, "permissions": {"local": "never/workspace-write"}},
+                         "agy": {"enabled": False, "models": {}}}, "grades": {"start": {}}}
+    def build(self, files, **k):
+        import providers as PR
+        d = mk(files)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): return d, B.build(d, NOW, **k)
+    def test_provider_rows_one_per_enabled_provider_unknown_is_not_zero(self):
+        d, b = self.build({"governor.json": {"at": NOW, "week_pct": 34, "lanes": 2}})
+        rows = {r["name"]: r for r in b["providers"]["rows"]}
+        self.assertEqual(sorted(rows), ["claude", "codex"], "a disabled provider has no row")
+        self.assertEqual((rows["claude"]["mode"], rows["claude"]["week"], rows["claude"]["state"]), ("online", 34, "working"))
+        self.assertEqual((rows["codex"]["mode"], rows["codex"]["week"]), ("local", None), "no reading = unknown, never 0")
+        self.assertEqual((b["providers"]["move"], b["providers"]["stuck"]), (None, None))
+    def test_an_old_week_reading_is_unknown(self):
+        d, b = self.build({"governor.json": {"at": NOW - 7200, "week_pct": 34, "lanes": 2}})
+        self.assertIsNone({r["name"]: r for r in b["providers"]["rows"]}["claude"]["week"])
+    def test_move_and_stuck_show_only_while_they_last(self):
+        import providers as PR
+        d = mk({"governor.json": {"at": NOW, "week_pct": 10, "lanes": 2}})
+        PR.save_state({"move": {"at": NOW, "issue": 7, "from": "codex", "to": "claude", "text": "Codex astra high -> Claude opus high"}, "blocks": {"codex/local": {"kind": "limit", "until": NOW + 600, "at": NOW}}, "stuck": {"at": NOW, "issue": 9, "role": "worker"}}, d)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): b = B.build(d, NOW)["providers"]
+        self.assertEqual(b["move"]["issue"], 7); self.assertEqual(b["stuck"]["issue"], 9)
+        self.assertEqual({r["name"]: r["state"] for r in b["rows"]}["codex"], "blocked")
+        PR.save_state({"move": {"at": NOW, "issue": 7, "from": "codex", "to": "claude", "text": "x"}, "blocks": {}}, d)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): b = B.build(d, NOW)["providers"]
+        self.assertEqual((b["move"], b["stuck"]), (None, None), "the block ended: the line is gone")
+    def test_running_rows_carry_who_runs_them_and_invent_nothing(self):
+        import providers as PR
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "a", "labels": [{"name": "in-progress"}]}, {"number": 6, "title": "b", "labels": [{"name": "in-progress"}]}], "prs": []}
+        d = mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5, 6]}, "owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9", "issue": 9, "where": "local", "pr": None, "state": "running", "title": "own"}]}})
+        PR.note_record(5, "worker", {"provider": "codex", "mode": "local", "model": "astra", "effort": "high"}, d, NOW)
+        PR.note_record(9, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium"}, d, NOW)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): rows = {r["n"]: r for r in B.build(d, NOW)["running"]}
+        self.assertEqual(rows[5]["by"], {"provider": "codex", "mode": "local", "model": "astra", "effort": "high"})
+        self.assertNotIn("by", rows[6], "no record, nothing invented")
+        self.assertEqual(rows[9]["by"]["model"], "opus", "an owner task is a row too, with its record")
+    def test_needs_you_number_is_the_rows_and_a_waiting_or_closed_item_never_counts(self):
+        """#5060 / #3954: the board number equals owner_todo's open list (+ the console cards); an item that waits is not in it, it is in `owner_later`; a closed one leaves at once."""
+        import owner_todo as OT, modcache as MC
+        d = Path(tempfile.mkdtemp()); self.addCleanup(setattr, OT, "STATE", OT.STATE); OT.STATE = d / "owner_todo.json"
+        card = {"key": "c1", "text": "שאלה", "en": "", "window": "#1", "url": "u", "at": iso(60), "gates": []}
+        st = {"open": [{"key": "s1", "kind": "step", "title": "צעד אחד", "issue": None, "at": NOW - 100}, {"key": "s2", "kind": "step", "title": "צעד שתיים", "issue": None, "at": NOW - 50}], "open_at": NOW,
+              "later": [{"key": "s3", "title": "צעד שלוש", "on": "PR 5059 (הבדיקות נכשלו)", "when": "כשה-PR ימוזג"}], "later_at": NOW}
+        OT._save(st)
+        def board():
+            (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 1, "prs_waiting": 0, "qs": [], "todos": MC.todos_of(OT.open_snapshot(NOW)), "console_qs": MC.qs_of([card])}), encoding="utf-8")
+            (d / "owner_todo.json").write_text(OT.STATE.read_text(encoding="utf-8"), encoding="utf-8")
+            return B.build(d, NOW)
+        b = board(); tile = {x["key"]: x for x in b["tiles"]}["needs_you"]
+        self.assertEqual((tile["value"], b["owner_q"], len(b["owner_qs"])), (3, 3, 3), "tile == number == rows")
+        self.assertEqual(tile["value"], len(OT.open_snapshot(NOW)) + 1, "compared with owner_todo's list (+ the one console card)")
+        self.assertEqual([x["on"] for x in b["owner_later"]], ["PR 5059 (הבדיקות נכשלו)"]); self.assertFalse(any(r.get("text") == "צעד שלוש" for r in b["owner_qs"]), "waiting is not in the rows")
+        OT.drop_open("s1")      # the owner script closed it
+        b = board(); self.assertEqual(({x["key"]: x for x in b["tiles"]}["needs_you"]["value"], len(b["owner_qs"])), (2, 2), "a closed item leaves at once")
+    def test_later_is_unknown_when_the_tick_list_is_old(self):
+        d = mk({"owner_todo.json": {"later": [{"title": "x", "on": "y", "when": "z"}], "later_at": NOW - 5000}})
+        self.assertIsNone(B.build(d, NOW)["owner_later"])
+
 if __name__ == "__main__": unittest.main()

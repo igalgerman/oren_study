@@ -122,8 +122,8 @@ def journal(b, src):
     for e in src["samples"]:
         d = e.get("detail") or {}; w, a = _int(d.get("workers")), _int(d.get("allowed"))
         if w is not None and a is not None and w < a and d.get("why") not in JE.WHY_WORDS: bad[str(d.get("why"))] = bad.get(str(d.get("why")), 0) + 1
-        if w is None and d.get("why") != "poller": bad["no count, not said as a GitHub read gap"] = bad.get("no count, not said as a GitHub read gap", 0) + 1
-    return [f"journal: {n} missing-worker lines of the last hour have no reason (word: {k})" for k, n in sorted(bad.items())]
+        if w is None and not d.get("why"): bad["no count and no word"] = bad.get("no count and no word", 0) + 1
+    return ([f"journal: the store could not be read ({src['samples_error']}), so it was not checked"] if src.get("samples_error") else []) + [f"journal: {n} missing-worker lines of the last hour have no reason (word: {k})" for k, n in sorted(bad.items())]
 
 def console(b, src):
     """The console's json is a cut of this board: the same numbers, row for row."""
@@ -157,14 +157,14 @@ def sources(runs, b, now):
     """The source files, and for each whether it is still the version the board was built from (a source rewritten since is not compared: the next check sees it)."""
     runs = Path(runs)
     old = lambda name: (runs / name).exists() and (runs / name).stat().st_mtime <= b["at"]
-    gh = _json(runs / "gh_cache.json")
+    gh, samples_error = _json(runs / "gh_cache.json"), ""
     try:
         import factory_journal as J
         samples = J.read(since=now - JOURNAL_S, runs=runs, event="sample")
-    except Exception: samples = []
+    except Exception as e: samples, samples_error = [], f"{type(e).__name__}: {e}"
     return {"now": now, "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
             "insp": _json(runs / "inspector_mod.json"), "same_insp": old("inspector_mod.json"), "journal": _json(runs / "journal_state.json"), "same_journal": old("journal_state.json"),
-            "usage": _json(runs / "usage.json"), "same_usage": old("usage.json"), "samples": samples, "preview": _json(runs.joinpath(*PREVIEW))}
+            "usage": _json(runs / "usage.json"), "same_usage": old("usage.json"), "samples": samples, "samples_error": samples_error, "preview": _json(runs.joinpath(*PREVIEW))}
 
 def mismatches(runs, b=None, now=None):
     now = time.time() if now is None else now
@@ -177,7 +177,7 @@ def mismatches(runs, b=None, now=None):
     return out
 
 def tick(runs, st, alarm, now=None):
-    """Every EVERY_S: ONE alarm with every mismatch that is in two checks in a row; told again only when the list changes. st = the caller's dict {last, seen, told}. -> the lasting list."""
+    """Every EVERY_S: ONE alarm with every mismatch that is in two checks in a row; told again only when the list changes (the subject names the screens, so alerts.py does not drop a changed list as a repeat). st = the caller's dict {last, seen, told}. -> the lasting list."""
     now = time.time() if now is None else now
     if now - st.get("last", 0) < EVERY_S: return None
     st["last"] = now
@@ -187,7 +187,7 @@ def tick(runs, st, alarm, now=None):
     keys = sorted(kind(m) for m in lasting)
     if keys != st.get("told", []):
         st["told"] = keys
-        if lasting: alarm("BOARD-MISMATCH", "board", "WATCHDOG (#5068): the board does not match its sources, in two checks in a row: " + "; ".join(lasting[:8]) + (f"; and {len(lasting) - 8} more" if len(lasting) > 8 else "") + ". Full list: python3 tools/runner/board_check.py")
+        if lasting: alarm("BOARD-MISMATCH", "board " + "+".join(sorted({m.split(":")[0] for m in lasting})), "WATCHDOG (#5068): the board does not match its sources, in two checks in a row: " + "; ".join(lasting[:8]) + (f"; and {len(lasting) - 8} more" if len(lasting) > 8 else "") + ". Full list: python3 tools/runner/board_check.py")
     return lasting
 
 def main(argv):

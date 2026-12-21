@@ -82,4 +82,12 @@ blocker = threading.Event(); W.fast_bg("console_views_tick", lambda: blocker.wai
 W.fast_bg("console_views_tick", lambda: None); W.bg_step("console_views_tick", lambda: None)
 assert W._bg["console_views_tick"] is first, "never two console views runs at once (fast kick and main loop share the guard)"
 blocker.set(); first.join(10)
+# #5060: the read of a new merge card (GitHub) never holds the fast pass: with GitHub hanging, needs_you_tick still returns and writes its list
+import console_mirror as _CM
+hang = threading.Event(); entered = threading.Event()
+_CM.fresh_pass = lambda *a: (entered.set(), hang.wait(20))
+W._console_listed = lambda: []; W._open_todos = lambda: []
+t0 = time.time(); W.needs_you_tick(); took = time.time() - t0
+assert entered.wait(10) and W._bg["fresh_card_tick"].is_alive() and took < 5, f"the fast step waited for GitHub: {took:.1f} s"
+W.needs_you_tick(); hang.set(); W._bg["fresh_card_tick"].join(10)
 print("test_console_fresh_4980: ok")
