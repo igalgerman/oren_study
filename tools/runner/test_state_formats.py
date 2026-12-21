@@ -321,13 +321,14 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["blocker_hygiene.json"] = "#5067: {last, share_told} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm"
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
+OTHER["console_fresh.json"] = "#5060: {read, cards} the merge-OK cards the fast pass saw that the mirror list did not hold yet; a missing, old or bad file means no extra cards (the mirror pass lists them by itself)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
 OTHER["next_try.json"] = "#4957: {fp, until} read with a {} default; a missing or bad file means no throttle: the issue may be entered at once"
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
 OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read with a default; a missing or bad file means the built-in defaults"
 OTHER["owner_task_orphans.json"] = "#4031: [tab names] already reported once, read with a [] default (a non-list counts as []); a missing or bad file means a finished orphan tab is named once more"
-OTHER["owner_task_nudged.json"] = "#5069: [issue numbers] already sent the keep-going rule this idle episode, read with a [] default (a non-list counts as []); a missing or bad file means an idle worker gets the rule once more"
 OTHER["gate_unreadable.json"] = "#4974: {pr: {count, until, alarmed}}, read with a {} default (a broken or non-dict file counts as no back-off); a missing or bad file means an unreadable gate retries every pass as before"
 OTHER["fold_followups_undo.json"] = "#4343: one-shot undo file of fold_followups.py, written once and read only by its --undo; a missing or bad file means nothing to undo"
 OTHER["groom_health.json"] = "#5068 (b): {groomer: {first, tries, alarmed}} the open failed/missed groomer episodes (groom_health.py), read with a {} default; a missing or bad file means no episode is open (at worst one more re-run and one more alarm)"
@@ -385,7 +386,7 @@ OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read
 OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing, bad or older-than-10-min file means the role looks up itself"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
 OTHER["gate_refused_hash.json"] = "#4119: {script file: sha256 its refusal mark was made for}, read with a default; a bad file means the marks stay (never dropped); a missing file or entry drops only the old mark of a pinned pc-setting script (#4196)"
-OTHER["task_trigger.json"] = "#4352: {seen, sent, alarmed: event key -> epoch; fail_since, fail_alarmed: the pass-failed clock (#4370)}, read with a default; a missing or bad file means each event may send its task one more time"
+OTHER["task_trigger.json"] = "#4352: {seen, sent, alarmed: event key -> epoch; fail_since, fail_alarmed: the pass-failed clock (#4370); hand: {issue: epoch it was handed to the executor, #5068, one at a time}}, read with a default; a missing or bad file means each event may send its task one more time"
 OTHER["p0_watch.json"] = "#4371: {issue number: {since, reason, alerted}}, read with a default; a missing or bad file restarts each P0 two-hour clock"
 OTHER["task_watch.json"] = "#4352: the watched groups, owner-edited list in the repo (not a run state), read by task_trigger.load_cfg; a bad file stops the trigger step with one log line"
 OTHER["codex.lock"] = "#4087: a lock file (one Codex start at a time), no content to read"

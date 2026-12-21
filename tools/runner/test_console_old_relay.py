@@ -1,10 +1,11 @@
-"""#3730 after the switch to the console's own site the owner's phone page / connector may still be on the OLD site: an answer given there is still relayed
-(read-only pull of old_url), once; the old site never trips the sync alarm; a merge-card tap there gets its receipt there. No old_* in console.json = nothing asked of any old site.
+"""#3733 the OLD console site (the game site) redirects the page and answers 410 on every console door, so nothing can be answered there any more: the watchdog asks it for
+nothing (no read of answers, no receipt), even while console.json still keeps old_url / old_read_key / old_push_key (the one-time copy needs them). The hits on the old routes
+are counted in the journal, and a watchdog poll every tick would keep that count from ever going quiet. The own site is read as always and its failure still counts.
 Run: python3 tools/runner/test_console_old_relay.py"""
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
-import contextlib, sys
+import contextlib, sys, time
 sys.argv.append("--dry-run")
 import runner as R, console_mirror as CM, owner_q as OQ, qwin as QW, merge_ok as M
 
@@ -28,34 +29,28 @@ OQ.in_repo = lambda repo: contextlib.nullcontext()
 pr = {"v": ("OPEN", H1)}; CM.pr_now = lambda repo, n: pr["v"]
 row = lambda k, a="כן", via="console": {"repo": REPO, "key": k, "answer": a, "via": via, "answered_at": 1}
 
-assert CM.old_conf(CONF) == {"url": OLD, "read_key": "ORK", "push_key": "OPK", "old": True}
-assert CM.old_conf({"url": NEW, "push_key": "p", "read_key": "r"}) is None and CM.old_conf({**CONF, "old_url": NEW}) is None and CM.old_conf({**CONF, "old_read_key": ""}) is None
 
-# an answer given on the OLD site after the switch is still relayed, once
+assert not hasattr(CM, "old_conf"), "the old-site relay is gone (#3733)"
+
+# an answer on the OLD site is not read any more: nothing is asked of the old site at all
 net.rows[OLD] = [row("q1")]; st = {}; opens = {REPO: {"q1"}}
-assert CM.pull(opens, CONF, st) is False and answers == [("q1", "כן", "console")], answers
-assert all(k == "ORK" for m, site, p, k in net.calls if site == OLD) and all(m == "GET" for m, site, p, k in net.calls if site == OLD), "the old site is only READ, with its read key"
-CM.pull(opens, CONF, st); assert len(answers) == 1, "never twice"
-# an answer on the new site still works; and the same key answered on both sites is relayed once
-answers.clear(); net.rows = {NEW: [row("q2", "לא")], OLD: [row("q2")]}; st = {}; opens = {REPO: {"q2"}}
-CM.pull(opens, CONF, st); assert answers == [("q2", "לא", "console")], answers
-# the old site down: no failure (no sync alarm), the new site's answer is still relayed
-answers.clear(); net.down = {OLD}; net.rows = {NEW: [row("q3")], OLD: []}; st = {}; opens = {REPO: {"q3"}}
-assert CM.pull(opens, CONF, st) is False and answers == [("q3", "כן", "console")]
+assert CM.pull(opens, CONF, st) is False and answers == [], answers
+assert not any(site == OLD for _, site, _, _ in net.calls), "the old site is never asked (it answers 410 and every ask is a counted hit)"
+# an answer on the new site still works, once
+net.rows = {NEW: [row("q2", "לא")], OLD: [row("q2")]}; st = {}; opens = {REPO: {"q2"}}
+CM.pull(opens, CONF, st); CM.pull(opens, CONF, st); assert answers == [("q2", "לא", "console")], answers
+assert not any(site == OLD for _, site, _, _ in net.calls)
+# the new site unreadable IS a failure (the own site's sync alarm)
 net.down = {NEW}; assert CM.pull({REPO: set()}, CONF, {}) is True, "the new site unreadable IS a failure"
 net.down = set()
-# no old_* in console.json: the old site is never asked
-net.calls.clear(); net.rows = {NEW: [], OLD: [row("q9")]}; answers.clear()
-CM.pull({REPO: {"q9"}}, {k: v for k, v in CONF.items() if not k.startswith("old_")}, {}); assert not any(site == OLD for _, site, _, _ in net.calls) and not answers
 
-# a merge-card tap on the old site: the head is checked as always, the receipt goes to the OLD site with the old push key
+# a merge-card tap: the receipt goes to the NEW site only; a receipt entry left from before (marked old) is dropped, never posted to the old site
 text = M.question(7, H1, "Tier R rule", "VERDICT: PASS", REPO); st = {}; CM.remember_cards(st, [{"key": "card1", "text": text}], REPO)
-answers.clear(); net.receipts.clear(); net.rows = {NEW: [], OLD: [row("card1", M.OK)]}
+answers.clear(); net.receipts.clear(); net.rows = {NEW: [row("card1", M.OK)], OLD: []}
 assert CM.pull({REPO: {"card1"}}, CONF, st) is False and answers == [("card1", M.OK, "console")], answers
 pr["v"] = ("MERGED", H1); assert CM.receipts(CONF, st) is False
-assert net.receipts == [(OLD, "OPK", "merged")], net.receipts
+assert net.receipts == [(NEW, "NPK", "merged")], net.receipts
 net.receipts.clear(); CM.receipts(CONF, st); assert not net.receipts, "once"
-# a tap that is stale on the old site is refused with a receipt on the old site
-pr["v"] = ("OPEN", "b" * 40); st = {}; CM.remember_cards(st, [{"key": "card1", "text": text}], REPO); answers.clear(); net.rows = {NEW: [], OLD: [row("card1", M.OK)]}
-CM.pull({REPO: {"card1"}}, CONF, st); assert not answers and net.receipts and net.receipts[-1][0] == OLD and net.receipts[-1][2] == "refused", net.receipts
-print("OK console old-site relay")
+st = {"receipts": {f"{REPO}|old1": {"repo": REPO, "key": "old1", "pr": 7, "head": H1, "prrepo": REPO, "at": time.time(), "old": True}}}
+assert CM.receipts(CONF, st) is False and not net.receipts and not st["receipts"], "a receipt owed to the old site is dropped, not sent"
+print("OK console old site is not asked (#3733)")

@@ -83,7 +83,7 @@ assert "\n" not in cmds[-1][-1]
 lab = []
 lb = lambda n, add: lab.append((n, add))
 O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
-assert lab == [(9001, ["manual"])], lab
+assert lab == [(9001, ["hand"])], lab
 lab.clear(); O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, "boom"), logpath=lg, label=lb)
 assert lab == [], lab
 lab.clear(); O.start("v", "go", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
@@ -357,18 +357,18 @@ RULE = "Keep going until every Acceptance line is done and the PR is merged or h
 assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
 assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
 assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
-_w = lambda n, st="running", where="local": {"issue": n, "state": st, "where": where}
-_open, _done = "## Next\n- write the test\n", "## Next\n- none\n"
-_prog = {9301: _open, 9302: _done, 9303: _open, 9304: _open, 9305: _open, 9306: _open}
-_terms = {"owner-task-9301": {"status": "idle", "idle_s": 1000}, "owner-task-9302": {"status": "idle", "idle_s": 1000},
-          "owner-task-9303": {"status": "working", "idle_s": 0}, "owner-task-9304": {"status": "idle", "idle_s": 1000},
-          "owner-task-9305": {"status": "done", "idle_s": 1000}, "owner-task-9306": {"status": "idle", "idle_s": 30}}
-_ws = [_w(9301), _w(9302), _w(9303), _w(9304, "waiting"), _w(9305, "merged"), _w(9306), _w(9307, where="cloud")]
-nudge, seen = O.idle_nudges(_ws, _terms, _prog.get, [])
-assert nudge == [9301] and seen == [9301], ("only the idle running worker with open items (not done items, busy, waiting on the owner, ended, recently active, cloud)", nudge)
-assert O.idle_nudges(_ws, _terms, _prog.get, seen) == ([], [9301]), "re-sent once per idle episode, never twice"
-_terms["owner-task-9301"] = {"status": "working", "idle_s": 0}
-assert O.idle_nudges(_ws, _terms, _prog.get, seen) == ([], []), "it moved again: the episode is over, re-armed"
-assert O.idle_nudges(_ws, None, _prog.get, [9301]) == ([], [9301]), "herdr unknown: nothing sent, memory kept"
-assert RULE in O.nudge_cmd("hc", 9301)[3] and O.nudge_cmd("hc", 9301)[:3] == ["hc", "send", "owner-task-9301"]
+# the one idle nudge is #5067's (O.nudges, cases in test_blocker_hygiene.py): the watchdog sends it through follow_up_cmd, so it carries the rule, once
+_w = [{"issue": 9301, "state": "running", "where": "local"}]; _open = lambda n: "## Next\n- write the test\n"; _st = {}
+_t = lambda s: {"owner-task-9301": {"status": "idle", "idle_s": s}}
+assert O.nudges(_w, _t(1000), _st, _open) == [(9301, "continue")] and O.nudges(_w, _t(1060), _st, _open) == [], "sent once"
+_nc = O.follow_up_cmd("hc", 9301, O.CONTINUE); assert _nc[:3] == ["hc", "send", "owner-task-9301"] and O.CONTINUE in _nc[3] and RULE in _nc[3], _nc
+assert "OT.follow_up_cmd(\"hc\", n, OT.CONTINUE)" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read(), "the watchdog's nudge goes through follow_up_cmd"
 print("ok 5069")
+
+# #5061: a start with a named model writes the task record (the board's running row says who runs it); a plain start writes none
+import providers as _PV
+_d1 = tempfile.mkdtemp(); _lg1 = os.path.join(_d1, "o.log")
+assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9301, lambda c: 0, logpath=_lg1, model="opus", effort="medium")[0]
+_who = _PV.record(9301, _d1)["implementer"]; assert (_who["provider"], _who["mode"], _who["model"], _who["effort"]) == ("claude", "local", "opus", "medium"), _who
+assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9302, lambda c: 0, logpath=_lg1)[0] and _PV.record(9302, _d1) == {}
+print("ok 5061")

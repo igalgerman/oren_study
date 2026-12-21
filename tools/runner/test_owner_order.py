@@ -39,7 +39,7 @@ import pace
 assert OO not in pace.URGENT, "the pace brake list is unchanged"
 
 # --- Lane of an order ---
-assert O.lane([OO, "review"]) == "A" and O.lane([OO, "manual"]) == "B" and O.lane([OO, "pack"]) == "C" and O.lane([OO, "core"]) == "C"
+assert O.lane([OO, "review"]) == "A" and O.lane([OO, "manual"]) == "B" and O.lane([OO, "hand"]) == "B" and O.lane([OO, "pack"]) == "C" and O.lane([OO, "core"]) == "C"
 assert O.is_order([OO, "pack"]) and not O.is_order(["pack", "express"])
 
 # --- Lane A: read-only. The lane refuses any write: no write tool, no git push/commit, no scripts, gh only reads + comments ---

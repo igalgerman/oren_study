@@ -90,6 +90,28 @@ def wait_s(text, default=60):
 _TICK = globals().get("_TICK") or threading.local()
 def tick_cap(): return getattr(_TICK, "cap", None)
 
+# #5068: what a watchdog step waited for. step() sets _TICK.waits = {"s": longest finished call, "what": its label, "live": {thread id: (label, start)}}; a timed call (a subprocess, an HTTP request)
+# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself.
+@contextmanager
+def waiting(label):
+    w = getattr(_TICK, "waits", None)
+    if w is None: yield; return
+    me, t0 = threading.get_ident(), time.time()
+    w["live"][me] = (label, t0)
+    try: yield
+    finally:
+        w["live"].pop(me, None); d = time.time() - t0
+        if d > w["s"]: w["s"], w["what"] = d, label
+
+def slow_text(w, now=None):
+    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None."""
+    if w is None: return ""
+    now = time.time() if now is None else now
+    live = sorted(w["live"].values(), key=lambda v: v[1])
+    if live and now - live[0][1] >= w["s"]: return f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
+    if w["s"] > 0: return f"slowest call {w['what']} {w['s']:.0f} s"
+    return "no timed call: the time went in the step's own code or a lock"
+
 _clock = time.monotonic    # tests swap in a fake clock
 _sleep = lambda s: time.sleep(s)   # #3824: tests swap in a recorder
 class quick:

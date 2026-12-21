@@ -8,6 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 
 STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RUNS / "observer.last"
@@ -146,7 +147,7 @@ def label_unclear(snap, st, now):
     told, out = st.get("label_told", {}), []
     for i in snap["issues"]:
         L = i["labels"]
-        if "manual" in L or ("ready-for-human" in L and "ready-for-agent" not in L): continue
+        if NL.no_lane(L) or ("ready-for-human" in L and "ready-for-agent" not in L): continue
         unclear = list(label_check(L)[3])
         c = contradiction(L, i.get("label_times") or {})[1]
         if c: unclear.append(("contradict", c))
@@ -195,7 +196,7 @@ def label_rules(snap, acts=()):
     out = []
     for i in snap["issues"]:
         L, n = i["labels"], i["number"]
-        if "manual" in L or ("ready-for-human" in L and "ready-for-agent" not in L): continue
+        if NL.no_lane(L) or ("ready-for-human" in L and "ready-for-agent" not in L): continue
         add, rem, fixes, _ = label_check(L)
         old, _u = contradiction(L, i.get("label_times") or {})
         if old and not any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts):   # make_ready/rerun resolve ready+blocked themselves

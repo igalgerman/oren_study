@@ -12,10 +12,11 @@ hourly watchdog tick (parked.py) files each planned batch (creator:groom) and ma
 import json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 import projects
 
 MIN_M, MAX_M = 3, 8
-SKIP = {"cloud", "in-progress", "blocked", "manual", "spec", "later", "P0", "P1", "effort:high", "effort:xhigh", "model:opus", "model:fable", "review"}   # #4917: big or review-lane = never batched
+SKIP = NL.NO_LANE | {"cloud", "in-progress", "blocked", "spec", "later", "P0", "P1", "effort:high", "effort:xhigh", "model:opus", "model:fable", "review"}   # #4917: big or review-lane = never batched
 
 def small(i, open_nums=None):
     """open_nums (#4917): the open issue numbers; a 'Blocked by' whose blockers are all closed no longer counts. None = any 'Blocked by' line skips (as before)."""

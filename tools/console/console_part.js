@@ -827,6 +827,7 @@ function conJournalAddClean(o){
 const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60;
 const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
 const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
+const CON_PVN={claude:'Claude',codex:'Codex',agy:'Agy',opencode:'OpenCode'},CON_PVW={limit:'הגיע לגבול',error:'שגיאה',outage:'תקלה אצל הספק',login:'כניסה נכשלה',timeout:'לא ענה בזמן',busy:'עסוק'},conPvw=w=>CON_PVW[w]?' ('+CON_PVW[w]+')':'';      /* #5061 a fallback or a dead end of the provider router, one line in the hour it happened */
 const CON_EVT={
  work_intake:['work','i-work',T=>'נפתחה משימה חדשה'+(T?': '+T:'')],
  work_started:['work','i-work',T=>'התחילה עבודה'+conEvOn(T,'על')],
@@ -835,6 +836,8 @@ const CON_EVT={
  worker_queued:['work','i-work',()=>'עובד מחכה בתור להתחלה'],
  workers_unknown:['work','i-q',()=>'לא ידוע כמה עובדים עובדים עכשיו'],
  work_finished:['work','i-work',T=>'עובד סיים את '+conEvOf(T)+' והעביר לסקירה'],
+ provider_moved:['work','i-chip',(T,e)=>'העבודה על '+conEvOf(T)+' עברה מ-'+(CON_PVN[conEvDv(e,'from')]||conEvDv(e,'from')||'ספק אחר')+' ל-'+(CON_PVN[conEvDv(e,'to')]||conEvDv(e,'to')||'ספק אחר')+conPvw(conEvDv(e,'why'))],
+ provider_stuck:['prob','i-warn',T=>'אף ספק לא יכול לקחת את '+conEvOf(T)+': היא ממתינה'],
  work_held:['work','i-work',T=>'העבודה על '+conEvOf(T)+' נעצרה וממתינה'],
  work_resumed:['work','i-work',T=>'העבודה על '+conEvOf(T)+' התחדשה'],
  work_ended:['work','i-work',T=>'העבודה על '+conEvOf(T)+' הסתיימה'],
@@ -921,8 +924,11 @@ function conNowClean(o){
  const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  const pj=x=>x==null||(typeof x==='string'&&x.length<=60);/* #3734 the project of a row: a name (text, at most 60), none when the sender has no registry */
- if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
- out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||''}));/* #3445 lane and PR of each worker, for the read-only factory API */
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&pj(x.project)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7))&&(x.who==null||(typeof x.who==='object'&&!Array.isArray(x.who)&&['p','m','d','e'].every(k=>typeof x.who[k]==='string'&&/^[\w.-]{1,20}$/.test(x.who[k])))))||!list(o.blocked,10,x=>pj(x.project))||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)&&sx(x.w||'',100)&&pj(x.project)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr,project:x.project||'',who:x.who?{p:x.who.p,m:x.who.m,d:x.who.d,e:x.who.e}:null}));/* #3445 lane and PR of each worker, for the read-only factory API; #5061 who = provider, mode, model, effort of its step (null = no record) */
+ /* #5061 one row per enabled provider (the panel's rows): name, mode (local / online), week % (null = unknown, never 0), the state word. Optional (an older push has none). */
+ if(o.providers!=null){if(!Array.isArray(o.providers)||o.providers.length>6)return null;out.providers=[];
+  for(const x of o.providers){if(!x||typeof x!=='object'||!/^[\w-]{1,20}$/.test(x.name||'')||!sx(x.mode||'',20)||!sx(x.state||'',20)||!(x.week==null||(Number.isFinite(x.week)&&x.week>=0&&x.week<=1000)))return null;out.providers.push({name:x.name,mode:x.mode||'',week:x.week==null?null:x.week,state:x.state||''});}}
  out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):'',project:x.project||''}));
  /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
  if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
@@ -942,6 +948,17 @@ function conNowClean(o){
  if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
   for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
  if(o.agent_alarms!=null){if(!nn(o.agent_alarms))return null;out.agent_alarms=o.agent_alarms;}
+ /* #3735 the Projects screen: the open PRs (title, one word why, project), the total, the usage numbers with their reset times and age, the credit pace numbers and the owner's topic rows. All optional (an older push has none), null = unknown; an amount is a plain number, never a key or a free text. */
+ const num=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e7,nl=(x,f)=>x==null||f(x);
+ if(o.prs!=null){if(!Array.isArray(o.prs)||o.prs.length>10)return null;out.prs=[];
+  for(const x of o.prs){if(!x||!Number.isInteger(x.n)||x.n<0||!sx(x.t||'',120)||!sx(x.w||'',20)||!pj(x.project))return null;out.prs.push({n:x.n,t:x.t||'',w:x.w||'',project:x.project||''});}}
+ if(o.open_prs!=null){if(!nn(o.open_prs))return null;out.open_prs=o.open_prs;}
+ if(o.usage!=null){const u=o.usage;if(typeof u!=='object'||Array.isArray(u)||!nl(u.five_h,num)||!nl(u.week,num)||!nl(u.five_h_reset,x=>sx(x,20))||!nl(u.week_reset,x=>sx(x,20))||!nl(u.age_min,nn))return null;
+  out.usage={five_h:u.five_h==null?null:u.five_h,week:u.week==null?null:u.week,five_h_reset:u.five_h_reset||null,week_reset:u.week_reset||null,age_min:u.age_min==null?null:u.age_min};}
+ if(o.credit!=null){const c=o.credit;if(typeof c!=='object'||Array.isArray(c)||!sx(c.status,20)||!['left','per_day','need_per_day','days'].every(k=>num(c[k]))||!nl(c.unused,num)||!nl(c.runs_out_days,num)||!sx(c.ends||'',20))return null;
+  out.credit={status:c.status,left:c.left,per_day:c.per_day,need_per_day:c.need_per_day,days:c.days,ends:c.ends||'',unused:c.unused==null?null:c.unused,runs_out_days:c.runs_out_days==null?null:c.runs_out_days};}
+ if(o.topics!=null){if(!Array.isArray(o.topics)||o.topics.length>8)return null;out.topics=[];
+  for(const x of o.topics){if(!x||!sx(x.title||'',40)||!sx(x.status||'',100)||!sx(x.tone||'plain',10)||typeof x.stale!=='boolean'||typeof x.needs_owner!=='boolean')return null;out.topics.push({title:x.title||'',status:x.status||'',tone:x.tone||'plain',stale:x.stale,needs_owner:x.needs_owner});}}
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
 const conApproveOk=o=>o.cmd==='approve'&&typeof o.arg==='string'&&o.arg.length<=700&&(()=>{try{const a=JSON.parse(o.arg);return a&&typeof a.ref==='string'&&a.ref.length>0&&a.ref.length<=80&&typeof a.quote==='string'&&a.quote.trim().length>0&&a.quote.length<=500&&(a.channel==='app'||a.channel==='console');}catch(e){return false;}})();

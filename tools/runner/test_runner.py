@@ -2654,7 +2654,7 @@ try:
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(_made) == 1, _made                            # four runs at once, one issue
     _lbl = _made[0][_made[0].index("--label") + 1].split(",")
-    assert "later" in _lbl and "pack" in _lbl, _lbl          # #3649: a new collecting list carries later
+    assert "rolling-list" in _lbl and "later" not in _lbl and "pack" in _lbl, _lbl          # #3649, #5068: a new collecting list carries its own marker
 finally: r.gh = _g0
 print("ok #978 post_polish")
 # --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
