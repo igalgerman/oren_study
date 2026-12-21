@@ -42,7 +42,7 @@ assert len(rows()) == 5 and rows()[-1]["actual"]["model"] == "opus"
 # 3. no request given: nothing changes (the old start, no log row, the plain claude command)
 n = len(rows()); made.clear(); cmds.clear()
 ok, line = O.start("dummy", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg)
-assert ok and "REQUESTED" not in line and len(rows()) == n and cmds[0][-2] == "claude", (line, cmds)
+assert ok and "REQUESTED" not in line and len(rows()) == n and cmds[0][-6:-1] == ["claude", "--model", "sonnet", "--effort", "medium"], (line, cmds)
 
 # 4. cloud: a blocked request starts nothing either; an accepted one writes the request into the issue body
 made.clear()
