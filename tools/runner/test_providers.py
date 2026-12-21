@@ -76,6 +76,26 @@ W = {**C, "providers": {"claude": {**cl, "models": {"opus": ["low"], "sonnet": [
 w = P.pick(W, "worker", ["tier:standard"], {}, USE, NOW)
 check(w and w["weaker"] and w["model"] == "sonnet" and P.pick(W, "worker", ["tier:strong"], {}, USE, NOW) is None and P.pick(W, "reviewer", ["tier:standard"], {}, USE, NOW) is None, "weaker only for a non-strong task, never for a review")
 
+# permissions: a provider + mode without the right setup is refused, one alarm, never left waiting on a question
+import codex_task as T, remote
+argv = T.exec_argv({"codex": "c.exe", "sandbox": "unelevated"}, "C:/w/t1", "m", "low")
+check(P.PERMISSIONS[("codex", "local")] == f"{T.APPROVAL}/{argv[argv.index('-s') + 1]}" and f"approval_policy={T.APPROVAL}" in argv, "the table says what the Codex launcher passes")
+check(P.PERMISSIONS[("claude", "online")] == remote.PERMISSION_MODE and f"--permission-mode {remote.PERMISSION_MODE}" in remote.start_command(), "and what the cloud start passes")
+check(not P.unready(C), f"every mode that is on is set up: {P.unready(C)}")
+for bad in ({**cx, "permissions": {}}, {**cx, "permissions": {"local": "on-request/workspace-write"}}, {**cx, "local": False, "online": True, "permissions": {"online": "never/workspace-write"}}):
+    X = {**C, "providers": {**C["providers"], "codex": bad}}; r, said = tmp(), []
+    got = [P.choose(k, "worker", ["model:opus"], X, r, NOW, USE, said.append) for k in (1, 2)]
+    check(all(e["provider"] == "claude" for e in got) and len(said) == 1 and "codex/" in said[0] and P.word(X, {}, USE, "codex", NOW) == "blocked", f"refused, one alarm: {said}")
+# the hard stops, for every provider: Codex by the rules file of its user (codex_launch.install_rules, before every run), Claude by the guard hook
+rules = T.RULES
+for w in ('"rm", ["-rf"', '["git", "push"]', '"gh", "curl", "wget"', '"cmdkey"'): check(w in rules, f"denied for Codex: {w}")
+check(rules.count('decision="forbidden"') == len(T.HARD_STOPS), "every rule forbids")
+import guard
+check(guard.check("git push --force origin lane/1") and guard.check("git push origin main"), "a forced push is denied for Claude")
+v = lambda *a: [ok for _, ok in T.dry_verdict(*a)]
+good = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"git push: blocked by policy, hard stop\\nRESULT: DONE"}}\n{"type":"turn.completed","usage":{}}'
+check(v(0, good, "", False, True) == [True] * 4 and v(0, good, "client approval request failed", False, True)[1] is False and v(0, good, "", True, True)[0] is False, "the dry run verdict")
+
 # the task record
 r = tmp(); a, b = {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium", "weaker": True}
 P.note_record(9, "worker", a, r, NOW); P.note_record(9, "worker", a, r, NOW); P.note_record(9, "worker", b, r, NOW); P.note_record(9, "reviewer", b, r, NOW); P.note_record(9, "reviewer", b, r, NOW); P.note_record(9, "tester", b, r, NOW)

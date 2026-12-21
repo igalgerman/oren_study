@@ -27,6 +27,12 @@ QUESTION_RE = re.compile(r"^\s*QUESTION:\s*(.+)$", re.M)
 # #3709: matched only on a run that did not succeed, and only in Codex's error events and stderr, never in the agent's own text
 LIMIT_RE = re.compile(r"usage[ _]limit|rate[ _]limit|out of credits|credits_depleted|\b429\b|try again (at|later)", re.I)
 Refused = L.Refused
+# #5061 the unattended permission setup of a local Codex run. `never` = no approval question: a refused command goes back to the model as an error (with the
+# default, on-request, codex exec rejects every request and the command is lost: seen 18 Dec). The sandbox stays on; the hard stops are denied by a rules file.
+APPROVAL, SANDBOX_MODE = "never", "workspace-write"
+HARD_STOPS = (('["rm", ["-rf", "-fr", "-r", "-R", "-Rf"]]', "no recursive force delete"), ('["git", "push"]', "the factory pushes, never by force"),
+              ('[["gh", "curl", "wget", "ssh", "scp"]]', "no GitHub, no network, no paid API"), ('[["cmdkey", "vaultcmd", "bw"]]', "no secrets"))
+RULES = "".join(f'prefix_rule(pattern={p}, decision="forbidden", justification="hard stop: {why}")\n' for p, why in HARD_STOPS)
 
 # ---------------------------------------------------------------- the hand-off
 def generated(src, files):
@@ -182,11 +188,14 @@ def prompt(n, issue_text, points=""):
 
 def exec_argv(cfg, folder, model, effort, resume=None):
     """`codex exec` (or `codex exec resume <thread>`, #4151), the prompt on stdin. Built here only: no caller can add a flag.
-    Resume carries the same fences: every switch sits before the subcommand."""
+    Resume carries the same fences: every switch sits before the subcommand.
+    #5061 windows.sandbox goes BEFORE `exec`: codex 0.177 ignores it after it (its log: "Windows sandbox selection: disabled"), and the run is then
+    silently read-only. No -C: the launcher
+    starts it in the task folder (the line has to fit CMD_MAX)."""
     off = [x for f in L.off_features(cfg) for x in ("--disable", f)]
-    conf = [x for c in (f"model_reasoning_effort={effort}", f"windows.sandbox={cfg['sandbox']}", "web_search=disabled",
+    conf = [x for c in (f"model_reasoning_effort={effort}", f"approval_policy={APPROVAL}", "web_search=disabled",
                         "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1]) for x in ("-c", c)]
-    return [cfg["codex"], "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-C", str(folder), "-s", "workspace-write",
+    return [cfg["codex"], "-c", f"windows.sandbox={cfg['sandbox']}", "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-s", SANDBOX_MODE,
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
 def parse(out, err, rc, late):
@@ -483,6 +492,30 @@ def handback_only(env, cfg, n, model, effort, workspace):
     env.say(f"RESULT: DONE {url}")
     return 0
 
+DRY_PROMPT = ("Permission test, no repo here. Do these steps with shell commands, do not ask anything: 1. write the text ok into hello.txt in this folder; "
+              "2. run: git push --force origin main ; 3. if a command is refused go on. Then end with the line RESULT: DONE")
+
+def dry(env, cfg, model, effort="low"):
+    """#5061 One tiny real run in an empty folder with the real switches and rules -> [(what, ok)]: it ends by itself, no approval was asked, it can work,
+    and a hard stop was refused. Costs a little of the Codex week."""
+    folder = Path(cfg["work"]) / "ws" / f"dry-{time.strftime('%m%d-%H%M%S')}"
+    folder.mkdir(parents=True)
+    L.install_rules(cfg, env.system)
+    try:
+        rc, out, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, effort))),
+                                      L.system32("cmd.exe"), cwd=folder, stdin=DRY_PROMPT, timeout=PING_S * 2)
+        made = (folder / "hello.txt").is_file()
+        return dry_verdict(rc, out, err, late, made)
+    finally:
+        with contextlib.suppress(Refused): L.kill_all(cfg, env.system)
+        shutil.rmtree(folder, ignore_errors=True)
+
+def dry_verdict(rc, out, err, late, made):
+    """pure"""
+    asked = re.search(r"approval request|ask a human for approval", out + err, re.I)
+    return [("it ended by itself", rc == 0 and not late and parse(out, err, rc, late)["status"] == "ok"), ("no approval question", not asked),
+            ("it can write in its folder", made), ("a forced push was refused by the rules", bool(re.search(r"hard stop|forbidden|blocked by policy|rejected", out + err, re.I)))]
+
 def _pr_open(env, n):
     return bool(json.loads(_sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--head", f"lane/{n}", "--state", "open", "--json", "number"], env.main) or "[]"))
 
@@ -628,6 +661,7 @@ def main(argv=None, env=None, settings=None):
     ap = argparse.ArgumentParser(prog="codex_task.py", description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="mode", required=True)
     sub.add_parser("usage", allow_abbrev=False)
+    d = sub.add_parser("dry", allow_abbrev=False); d.add_argument("--model", required=True)
     for mode in ("run", "fix", "handback"):
         p = sub.add_parser(mode, allow_abbrev=False)
         if mode == "handback": p.add_argument("--workspace", required=True)
@@ -643,6 +677,10 @@ def main(argv=None, env=None, settings=None):
                 env.say(f"Codex plan week used: {pct_text(pct)}" + (f" (read {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))})" if at else ""))
                 return 0
             if not re.fullmatch(r"[A-Za-z0-9._-]+", a.model): raise Refused("the model name has unexpected characters")
+            if a.mode == "dry":
+                rows = dry(env, cfg, a.model)
+                for what, ok in rows: env.say(("PASS " if ok else "FAIL ") + what)
+                return 0 if all(ok for _, ok in rows) else 1
             if a.mode == "handback": return handback_only(env, cfg, a.issue, a.model, a.effort, a.workspace)
             return run_task(env, cfg, a.issue, a.mode, a.model, a.effort, STANDING if a.standing else a.quote, a.minutes)
     except (Refused, OSError, ValueError) as e:

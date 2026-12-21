@@ -160,6 +160,7 @@ line = subprocess.list2cmdline(argv)
 for f in ("apps", "plugins", "remote_plugin", "browser_use", "computer_use", "hooks", "multi_agent"):
     check(f"--disable {f}" in line, f"{f} is off")
 check("web_search=disabled" in line and "windows.sandbox=unelevated" in line and "--ignore-user-config" in line, "web search off, sandbox set, no user config")
+check("approval_policy=never" in argv and "workspace-write" in argv, "#5061: asks nothing, sandbox on")
 check(not any(w in line for w in ("dangerously", "danger-full-access", "--search", "--approve-for-me", "--add-dir")), "no bypass flag")
 check(argv[-1] == "-" and argv[argv.index("-m") + 1] == "some-model" and "model_reasoning_effort=high" in argv, "model and effort per run, prompt on stdin")
 check(len(L.with_python(CFG, line)) < L.CMD_MAX, "the run line with the PATH fits the limit")

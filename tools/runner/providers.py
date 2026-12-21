@@ -18,6 +18,8 @@ TIE_POINTS = 3.0
 BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
+# what each launcher really passes, per provider + mode (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
+PERMISSIONS = {("claude", "online"): "bypassPermissions", ("claude", "local"): "auto", ("codex", "local"): "never/workspace-write"}
 MIN_RUNS, MAX_WEEK, MAX_TOTAL = 10, 5.0, 15.0
 
 def cfg():
@@ -62,6 +64,13 @@ def blocked(st, provider, mode, model, now):
 # ---------------------------------------------------------------- the table
 def modes(p): return [m for m in ("online", "local") if p.get(m)]
 
+def allowed(name, p, mode):
+    """True when this provider + mode has the permission setup that finishes a task without a question."""
+    want = PERMISSIONS.get((name, mode))
+    return bool(want) and (p.get("permissions") or {}).get(mode) == want
+
+def unready(c): return [f"{k}/{m}" for k, p in (c.get("providers") or {}).items() if p.get("enabled") for m in modes(p) if not allowed(k, p, m)]
+
 def over(p, pct, key):
     """True when the week percent is at the provider's stop_pct / limit_pct (0 or missing = no such line; unknown usage = not over)."""
     line = p.get(key) or 0
@@ -99,7 +108,7 @@ def usable(c, st, usage, role, now, live=None):
     out = []
     for e in entries(c, live):
         p = c["providers"][e["provider"]]
-        if role not in p.get("roles", ROLES): continue
+        if role not in p.get("roles", ROLES) or not allowed(e["provider"], p, e["mode"]): continue
         if role != "status" and e["model"] == "haiku": continue                     # the owner's floor (#714)
         pct = (usage.get(e["provider"]) or {}).get("pct")
         if over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
@@ -187,6 +196,10 @@ def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None,
     usage = usage or usage_now(runs, now)
     e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid)
     st = state(runs)
+    bad = unready(c)
+    if bad != (st.get("unready") or []):
+        st["unready"] = bad; save_state(st, runs)
+        if bad and alarm: alarm(f"PROVIDERS: {', '.join(bad)} is switched on without a permission setup that works unattended: the router does not use it.")
     if e is None:
         if not st.get("stuck"):
             st["stuck"] = {"at": now, "issue": n, "role": role}; save_state(st, runs)
@@ -201,7 +214,7 @@ def word(c, st, usage, name, now):
     """The one state word of a provider row: working / no new tasks / blocked / off."""
     p = c["providers"][name]; pct = (usage.get(name) or {}).get("pct")
     if not p.get("enabled") or not modes(p): return "off"
-    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) for m in modes(p)): return "blocked"
+    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
 def view(c=None, runs=None, now=None, usage=None):

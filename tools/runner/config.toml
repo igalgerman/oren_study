@@ -431,6 +431,7 @@ owner = "orchestrator"
 
 # #5061 Provider lanes (owner, 21 Dec 2026; docs/agents/providers.md). Per provider: enabled; local / online = where it may run; five_hour_limit % (0 = off);
 # week_aim = the share of the week to use; stop_pct = no NEW task from here (0 = no stop); limit_pct = every run ends here, its work is saved to a draft branch;
+# permissions = the unattended setup per mode (providers.PERMISSIONS says what the launcher really uses); a mode without the right one is refused, one alarm;
 # roles = the steps it can do today; models = its efforts; ids = the real model names. Fable is the owner's only: it is not listed and never picked.
 [providers.claude]
 enabled = true
@@ -442,6 +443,7 @@ stop_pct = 0
 limit_pct = 0                   # the governor's own week rules stay (governor_stop)
 roles = ["worker", "reviewer", "tester"]
 models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
+permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
 
 [providers.codex]
 enabled = true
@@ -454,6 +456,7 @@ limit_pct = 60                  # was 80 (#4152)
 roles = ["worker"]              # its Windows user has no git, no Node and no browser: no reviews and no tester runs yet
 models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }
 ids = { astra = "gpt-6.3-astra", sol = "gpt-6.2-sol" }
+permissions = { local = "never/workspace-write" }      # asks nothing, sandbox on, hard stops denied by a rules file; online = not set up (#5064): refused
 
 [providers.agy]
 enabled = false
