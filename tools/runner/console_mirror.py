@@ -205,8 +205,41 @@ def listed_snapshot(now, st=None):
     if not isinstance(l, list) or not isinstance(at, (int, float)) or now - at > LISTED_FRESH_S: return None
     try: qk = OQ.queued_keys()       # #4714: an answer made since that pass (record still queued, or answered in chat) leaves the list at once, like owner_q open
     except Exception: qk = set()
+    l = l + fresh_cards(l, now)       # #5060: a card recorded in the last minutes is on the list before the mirror pass has pushed it
     moot = moot_keys(l, now)          # #4980: a merge card whose PR merged (or moved on) since that pass leaves the list at once, not one mirror pass later
     return [q for q in l if q.get("key") not in qk and q.get("key") not in moot and not OQ.answered_elsewhere(q.get("key"))]
+
+FRESH_FILE = R.RUNS / "console_fresh.json"
+FRESH_EVERY_S, FRESH_KEEP_S = 60, 300
+
+def fresh_pass(now=None, st=None):
+    """#5060: a NEW merge-OK card shows on the needs-you list within 2 minutes of its record, not after the next full mirror pass (2-4 min, longer when it fails). At most once a minute (the watchdog's fast
+    pass calls it) the open cards are read and the merge-OK ones not yet in the mirrored list are kept in console_fresh.json (a file of its own: the mirror pass saves its state whole). listed_snapshot adds
+    them for FRESH_KEEP_S; the mirror pass lists them by itself after that. Never raises. -> True when it read."""
+    now = time.time() if now is None else now
+    try:
+        f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
+        if now - f.get("read", 0) < FRESH_EVERY_S: return False
+    except (OSError, ValueError): pass
+    try:
+        st = _load() if st is None else st
+        qs = OQ.open_list()
+        if qs is None: return False
+        have = {q.get("key") for q in st.get("listed") or []}
+        bad = unlisted(qs, declined_set(st)); held = set(st.get("held", []))
+        new = [q for q in qs if q.get("key") and q["key"] not in have and q["key"] not in bad and q["key"] not in held and not QW.is_note(q) and merge_ref(q.get("text") or "")]
+        import modcache
+        FRESH_FILE.parent.mkdir(parents=True, exist_ok=True); FRESH_FILE.write_text(json.dumps({"read": now, "cards": modcache.qs_of(new)}), encoding="utf-8")
+        return True
+    except Exception: return False
+
+def fresh_cards(have, now):
+    """#5060: the merge-OK cards fresh_pass saw that the mirrored list `have` does not hold yet (kept FRESH_KEEP_S)."""
+    try: f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return []
+    if not isinstance(f.get("cards"), list) or now - f.get("read", 0) > FRESH_KEEP_S: return []
+    keys = {q.get("key") for q in have}
+    return [q for q in f["cards"] if isinstance(q, dict) and q.get("key") not in keys]
 
 PRS_FRESH_S = 600          # #4980: the gh cache's PR list decides a moot merge card only while it is this fresh
 

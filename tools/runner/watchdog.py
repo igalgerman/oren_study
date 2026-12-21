@@ -3231,6 +3231,8 @@ def needs_you_tick():
     """#4980: every fast pass, the needs-you part of inspector_mod.json (the console's listed cards + the open to-do steps) is rewritten from local files, so an answered
     or merged card leaves the needs-you tile and the console within a minute. The slow tail pass (inspector_mod_tick, 12-14 min) still writes the rest."""
     import modcache
+    try: import console_mirror; console_mirror.fresh_pass()      # #5060: a new merge-OK card within 2 minutes
+    except Exception: pass
     with _imod_lock: modcache.refresh(R.RUNS / "inspector_mod.json", time.time(), _console_listed(), modcache.todos_of(_open_todos()))
 
 def inspector_mod_tick():
