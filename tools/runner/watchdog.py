@@ -2819,21 +2819,6 @@ def stuck_ladder_tick():
     SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
             SW.note_on_item(W), lambda f, text: _send_orch(text), log)
 
-_stuckl = {"last": 0.0, "idle": {}}
-def stuck_ladder_tick():
-    """#5068 area f: every minute ONE deterministic check of the [stuck] table of config.toml (stuck_ladder.py): an item stuck longer than its limit is unblocked by an automatic action first (at most
-    2 per item, one line on the item), and only when that did not help ONE alarm STUCK-ITEM to the inspector. Facts from the gh cache and state files (stuck_wire.py), no model call. Own step (#445)."""
-    now = time.time()
-    if R.DRY or now - _stuckl["last"] < 60: return
-    _stuckl["last"] = now
-    import types, stuck_ladder as SL, stuck_wire as SW; importlib.reload(SL); importlib.reload(SW)
-    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues)
-    def resolve(key):
-        try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
-        except Exception: pass
-    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
-            SW.note_on_item(W), lambda f, text: _send_orch(text), log)
-
 _fwatch = {"last": 0.0}
 def findwork_tick():
     """#2005: every 5 min: UNDERUSE / IDLE / BEHIND with fewer ready issues than free lanes, or credit spend under 70% of the needed daily spend -> ONE grooming issue
