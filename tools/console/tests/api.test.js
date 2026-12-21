@@ -254,6 +254,20 @@ const path = require('path');
           && (sq.prepare("UPDATE con_later SET until=? WHERE key='lt2'").run(Date.now() - 1), true) && !(await count()).later.some(q => q.key === 'lt2') && (await count()).open.some(q => q.key === 'lt2'));
         ok('#4443 later: a due time in the past is refused (it would be a tap that does nothing)', (await lt({ repo: R, key: 'lt2', until: 5 })).status === 400);
         sq.prepare("DELETE FROM todos WHERE key LIKE 'lt%'").run(); sq.prepare("DELETE FROM questions WHERE key='lq1'").run(); sq.prepare('DELETE FROM con_later').run(); }
+      // #4992 (#3954): a step that waits on other work (owner_todo.waits_pass pushes the whole list to /waits) is not counted in the chat card or the console's to-do list;
+      // the runner's own read (todos?state=open) still lists it, marked waiting, so the waiting pass keeps seeing it
+      { const R = 'igalgerman/a', wt = (o, k) => td('waits', o, k); await td('todo', row('wt1')); await td('todo', row('wt2'));
+        const card = async () => (await call('show_questions', {})).structuredContent, k0 = await card();
+        ok('#4992 waits: the read key, no key, a GET and a bad body are refused', (await wt({ waits: [] }, 'rk')).status === 403 && (await wt({ waits: [] }, '')).status === 403 && (await td('waits', null, 'pk', 'GET')).status === 405 && (await wt({ waits: [{ repo: 'bad repo', key: 'wt1' }] })).status === 400 && (await wt({ waits: 'x' })).status === 400);
+        ok('#4992 waits: the push key saves the list', (await wt({ waits: [{ repo: R, key: 'wt1', on: 'the move (#1)', when: 'unknown' }] })).status === 200);
+        const k1 = await card();
+        ok('#4992 waits: a waiting step leaves the chat card and its count; the other step stays', k1.count === k0.count - 1 && !k1.questions.some(q => q.key === 'wt1') && k1.questions.some(q => q.key === 'wt2'));
+        const all = (await (await td('todos?state=all', null, 'rk', 'GET')).json()).todos, open = (await (await td('todos?state=open', null, 'rk', 'GET')).json()).todos;
+        ok('#4992 waits: the to-do list marks it waiting (the console page leaves it out), the runner read still has it', all.find(t => t.key === 'wt1').waiting && !all.find(t => t.key === 'wt2').waiting && open.some(t => t.key === 'wt1' && t.waiting));
+        const page = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
+        ok('#4992 waits: the console page drops the waiting steps from its to-do list', /todos\|\|\[\]\)\.filter\(t=>!t\.waiting\)/.test(page));
+        ok('#4992 waits: a new list replaces the old one (the step counts again)', (await wt({ waits: [] })).status === 200 && (await card()).count === k0.count);
+        sq.prepare("DELETE FROM todos WHERE key LIKE 'wt%'").run(); sq.prepare('DELETE FROM con_waits').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
       { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), fx = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conCardFacts[\s\S]*?\n(?=\/\* ---- ONE pure)/.exec(src)[0]))).default;
         const W = { why: 'כי כן', why_you: 'כסף', keep: 'money', blocks: { n: 2, titles: ['א', 'ב'] } };
