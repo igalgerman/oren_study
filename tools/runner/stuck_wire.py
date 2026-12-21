@@ -1,5 +1,6 @@
 """#5068 area (f): the glue of stuck_ladder.py to the live factory: the sources (shared gh cache, state files, `hc ls`; no new GitHub read) and the real actions. Every action calls an EXISTING function
-with its own gates (card_now, red_stale's resume, owner_task.restart_tab, a runner pass, msg.py, owner_push); nothing here merges, reviews, bypasses a cap or kills a process.
+with its own gates (card_now, red_stale's resume, owner_task.restart_tab, a runner pass, msg.py, owner_push); nothing here reviews, bypasses a cap or kills a process, and the only merge is merge.merge_pr for a head the
+merge approver approved (its own guard decides again).
 W = the watchdog module (its R, log, alarm, windows helpers). Not pure: it is checked by test_stuck_ladder.py's contract tests and by the watchdog step guard in CI."""
 import json, os, re, time
 from pathlib import Path

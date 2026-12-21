@@ -72,6 +72,26 @@ for rule in ("held", "chain"):
     S.tick(t1, runs, FAKE[rule](t1), RULES, A, alarm, res); check(f"{rule}: back again = a fresh clock, no action at once", len(calls) == n0, calls[n0:])
     S.tick(t1 + lim, runs, FAKE[rule](t1 + lim), RULES, A, alarm, res); check(f"{rule}: back again = acts again at its limit", len(calls) == n0 + 1, calls[n0:])
 
+# 2b. a worker that goes on for a moment after each nudge and stops again: its tries are kept (nudge, restart, then ONE alarm), never an endless row of nudges; after 2 quiet hours it starts fresh
+def onoff(now):
+    m = int(now - T0) // 60 % 15                       # 12 min idle, 3 min at work, again and again
+    return base(workers=[worker(now, idle_s=m * 60)] if m < 12 else [worker(now, status="working", idle_s=0, last_change=now)])
+evs, st_ = run(onoff, until=T0 + 100 * 60)
+check("idle, on and off: two actions, then ONE alarm", [k for _, k, _ in sorted(evs)][:3] == ["act", "act", "alarm"], sorted(evs)[:5])
+runs = {}; got = []; A = {r: (lambda f, r=r: (got.append(r) or (True, "ok"))) for r in ("continue", "restart")}
+S.tick(T0 + 700, runs, base(workers=[worker(T0 + 700)]), RULES, A, lambda k, x: got.append("alarm"))
+S.tick(T0 + 760, runs, base(), RULES, A, lambda k, x: None); check("idle: the try is kept", S._load(runs)["items"]["idle:owner-task-5068"]["tries"] == 1)
+S.tick(T0 + 760 + S.IDLE_KEEP_S, runs, base(), RULES, A, lambda k, x: None); check("idle: forgotten after 2 h of work", not S._load(runs)["items"] and got == ["continue"], got)
+
+# 2c. a rule that is off (a negative number) is off for a permission dialog too, and the pass does not fail
+off = {**RULES, "question_min": -1}; got = []
+S.tick(T0, {}, base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": 9000, "tail": "Do you want to proceed?\n 1. Yes\n 2. No"}]), off, {}, lambda k, x: got.append(k)); check("question rule off", not got, got)
+
+# 2d. the root of a chain is its deepest leaf (10 waits for 11 and 12, 12 waits for 13: 13), not the lowest number
+one = lambda n, *b: (n, {"number": n, "title": "t", "labels": [], "body": "".join(f"Blocked by: #{x}\n" for x in b)})
+C = S._chains(dict([one(9, 10), one(10, 11, 12), one(11), one(12, 13), one(13)]), set())
+check("chain: the deepest root", [c["root"] for c in C] == [13], C)
+
 # 3. SAFETY: labelled / future-plan items get ONE line, never an action or an alarm
 def hit(facts, rules=RULES, until=None):
     calls, ev, told, t, runs = [], [], [], T0, {}

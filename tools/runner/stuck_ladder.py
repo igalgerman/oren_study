@@ -28,6 +28,7 @@ from pathlib import Path
 import tree_check as TC
 
 STATE = "stuck_ladder.json"
+IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
             "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True, "allow": ["starts.py reset <n>"]}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
@@ -171,7 +172,8 @@ def findings(facts, rules, now, first=None):
     """-> [{key, rule, item, why, since, next, guard, ...}] the candidates whose limit has passed (since = its own time, else `first[key]`). Sorted oldest first."""
     first, out = first or {}, []
     for c in candidates(facts, rules, now):
-        lim, since = 0.0 if c.get("immediate") else limit_s(c["rule"], rules), c["since"] if c["since"] is not None else first.get(c["key"])
+        lim = limit_s(c["rule"], rules); lim = 0.0 if lim is not None and c.get("immediate") else lim      # a rule that is off (a negative number) is off for a dialog too
+        since = c["since"] if c["since"] is not None else first.get(c["key"])
         if lim is None or since is None or now - since < lim: continue
         out.append({**c, "since": since})
     return sorted(out, key=lambda c: (c["since"], c["key"]))
@@ -199,10 +201,15 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         for e in items.values(): e["first"] = now                       # frozen: nothing is done, every clock starts again
         _save(p, st); return out
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
-    for c in cand: items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
+    for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
     for k in [k for k in items if k not in live and k.split(":", 1)[0] in ok]:         # resolved (its source was read and the condition is gone): forget it, clear its alarm
-        if items[k].get("alarmed"): resolve(k); out["resolved"].append(k)
-        items.pop(k); log(f"stuck: {k} resolved")
+        e = items[k]
+        if k.startswith("idle:") and e.get("tries") and not e.get("alarmed") and now - e["last"] < IDLE_KEEP_S:
+            if not e.get("gone"): e["gone"] = True; log(f"stuck: {k} works again; its {e['tries']} try(s) are kept for 2 h")
+            continue
+        if e.get("alarmed"): resolve(k); out["resolved"].append(k)
+        items.pop(k)
+        if not e.get("gone"): log(f"stuck: {k} resolved")
     todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(1, int(rules.get("tries") or 2)), 0
     for f in todo:
         e = items[f["key"]]; rule = f["rule"]; lim = 0.0 if f.get("immediate") else limit_s(rule, rules)
@@ -226,7 +233,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)
             except Exception: pass
-        elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(limit_s(rule, rules), float(rules.get("retry_min") or 60) * 60):
+        elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(lim, float(rules.get("retry_min") or 60) * 60):
             e["alarmed"] = True; txt = alarm_text(f, now, e); alarm(f["key"], txt); out["alarms"].append((f["key"], txt))
     _save(p, st)
     return out
@@ -237,8 +244,8 @@ def reply_text(f, allow):
     """The ONE message to a role that asked its question in its own tab."""
     base = "[watchdog] No one reads your tab: roles ask through msg.py (to the role that decides) or owner_q.py, never in their own tab. "
     if f.get("action"):
-        return (base + f"The action you ask for ('{f['action']}') is on the standing allow list: a hand reset frees a task the day rule capped, then remove its blocked + manual labels "
-                "(docs/agents/flow-runner.md, day rule #4957). Do it and go on. Any other action is not approved by this message.")
+        how = (" A hand reset frees a task the day rule capped: then remove its blocked + hand labels (docs/agents/flow-runner.md, day rule #4957)." if f["action"].startswith("starts.py reset") else "")
+        return base + f"The action you ask for ('{f['action']}') is on the standing allow list.{how} Do it and go on. Any other action is not approved by this message."
     return base + "Nothing in your question was approved: decide by the written rules (CLAUDE.md, FLOW.md), or ask the role that decides through msg.py / owner_q.py. An action that is not on the standing allow list is never approved by the watchdog."
 
 # ---------- facts: raw sources -> the one facts dict (pure; a source that is None was not read) ----------
@@ -248,19 +255,22 @@ def _iso(s):
     except ValueError: return 0
 
 def _chains(by, ready_nums):
-    """Blocked-by chains from the open issues: [{root, members, startable, labels}] (the lowest-numbered leaf of each chain). A chain = a blocker that is itself blocked."""
+    """Blocked-by chains from the open issues: [{root, members, startable, labels}] (the DEEPEST leaf of each chain: the one that frees the most steps; the lowest number when two are as deep). A chain = a blocker that is itself blocked."""
     import blocker_hygiene as BH
     live = BH.live_edges(by)
-    def leaves(n, seen=()):
-        if n in seen: return set()
-        bs = live.get(n) or []
-        return {n} if not bs else set().union(*(leaves(b, seen + (n,)) for b in bs))
+    def leaves(n, seen=()):      # {leaf: its depth below n}
+        if n in seen: return {}
+        bs, out = live.get(n) or [], {}
+        if not bs: return {n: len(seen)}
+        for b in bs:
+            for leaf, d in leaves(b, seen + (n,)).items(): out[leaf] = max(d, out.get(leaf, 0))
+        return out
     deps = {}
     for n, bs in live.items():
         for b in bs: deps.setdefault(b, []).append(n)
     groups = {}
     for c in sorted(b for b in deps if live[b]):
-        for r in sorted(leaves(c))[:1]: groups.setdefault(r, set()).add(c)
+        for r in [x for x, _ in sorted(leaves(c).items(), key=lambda q: (-q[1], q[0]))[:1]]: groups.setdefault(r, set()).add(c)
     return [{"root": r, "members": sorted(m | {x for c in m for x in deps.get(c, [])}), "startable": r in ready_nums, "labels": sorted(BH.names(by[r]))} for r, m in sorted(groups.items())]
 
 def build_facts(src, now):
