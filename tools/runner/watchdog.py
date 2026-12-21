@@ -487,8 +487,9 @@ def check_intake(ts):
               f"then close #{n} with links to the new tickets. Every ticket gets an '## Acceptance' section before ready-for-agent: 3-7 checkable points "
               f"+ the tests that prove them, and 'Out of scope' (#186). If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: write that section into #{n}'s body. " + recover.TRIAGE_STEPS)
+    model, effort = recover.inbox_pick(R)      # #5108
     cmd = [R.HC, "run", "--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", R.argv_prompt(name, prompt)]
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
     rc, out = R.run(cmd, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -1732,8 +1733,9 @@ def resolve_start(a, launch=None):
     if err:
         a["why"] = err
         return False
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
-    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
+    model, effort = R.resolver_pick(a["round"])      # #5108
+    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
+    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote", model=model, effort=effort)
     else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
 
@@ -1756,7 +1758,8 @@ def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
     import name_redo, remote
     def start(p, br, prompt):
-        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}")
+        model, effort = R.floors("redo", "sonnet")      # #5108: the same diff replayed: Sonnet medium
+        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}", model=model, effort=effort)
         return bool(s.get("ok"))
     name_redo.tick(R.gh, start, R.RUNS / "name_redo.json", log=log)
 
@@ -2294,7 +2297,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"])
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"

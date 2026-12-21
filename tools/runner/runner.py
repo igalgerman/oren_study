@@ -39,6 +39,7 @@ REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 import term_adapter                                  # #4647: the terminal seam (8 verbs, herdr the only backend)
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
+from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -139,40 +140,6 @@ def _unchained(waiting):
     """#3264: the owner-waiting issues a child may stack on. One that is itself stacked on a still-open issue (its own parent PR is unmerged)
     is left out: a worker stacked on it finds an unmerged chain and blocks at once, so the child waits like for a plain open blocker."""
     return {b: v for b, v in waiting.items() if not any(g != b and blocker_open(g) for g in stacked_on(b))}
-
-def note_stack(issue, waiting=None):
-    """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
-    ({blocker: {pr, sha}}; the worker prompt and the merge guard read it). -> that dict ({} = nothing to stack, no file)."""
-    waiting = owner_waiting() if waiting is None else waiting
-    st = {b: waiting[b] for b in blockers(issue.get("body")) if b in waiting}
-    if st:
-        n = issue["number"]; (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
-        _resume_file(n, "stacked_on").write_text(json.dumps({str(b): v for b, v in st.items()}), encoding="utf-8")
-    return st
-
-def stacked_on(n):
-    try: d = json.loads(_resume_file(n, "stacked_on").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-    return {int(b): v for b, v in d.items()} if isinstance(d, dict) else {}
-
-def stack_note(n):
-    """#3047: the prompt part for a stacked worker ('' for any other issue)."""
-    st = stacked_on(n)
-    if not st: return ""
-    cmds = " ".join(f"`git fetch {REMOTE} pull/{v['pr']}/head:stack-{b}` (#{b})" for b, v in sorted(st.items()))
-    first = sorted(st)[0]
-    return (f"STACKED (#3047): this issue is blocked by {', '.join('#%d' % b for b in sorted(st))}, whose PR only waits for the owner's merge-OK. Build on that code: {cmds}, then create "
-            f"lane/{n} from `stack-{first}` instead of {BRANCH} (merge the other stack branch(es) in when there are several). The PR still targets {BRANCH}; the runner "
-            f"does not merge it before the blocker has merged, and then updates it from {BRANCH}. Do not change the blocker's files beyond what the issue needs.\n")
-
-def stack_refusal(issue_nums, state=None, labels=None):
-    """#3047 merge guard: '' or the reason a PR stacked on an unmerged blocker may not merge yet (state(b) OPEN/CLOSED, labels(b); a 'later' blocker is done)."""
-    state = state or issue_state_live
-    labels = labels or (lambda b: ISSUE_LABELS(b))
-    for n in issue_nums:
-        for b in stacked_on(n):
-            if state(b) == "OPEN" and "later" not in (labels(b) or []): return f"stacked on #{b} (its PR is not merged yet); the merge waits (#3047)"
-    return ""
 
 def fix_due(info):
     """#3492: True when the open PR described by `info` (resume_lookup / pr_resume_info) needs a fix or resolve run now: a failed check on its head or a conflict.
@@ -3439,6 +3406,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
+        if stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         st = rereview_free(n, info, step, note=comment if cap else None)   # #3699: before the auto-resume cap: a PR with an earlier PASS needs its one free re-review even when the auto-resumes are used up
         granted = st in ("granted", "have") and starts.has_grant(n, head=info.get("sha") or "")   # usable now (not over the token ceiling), for this head
         if cap and not granted: continue                            # #3699: the cap hold stays unless this head got its free re-review
@@ -3672,6 +3640,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
+        if stacked_on(n) and stack_waits(n, lookup(n)): continue         # #5066: only the merge is left and its parent PR is unmerged
         if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
         info = lookup(n)
@@ -3694,10 +3663,11 @@ def held_refuse(gate=None, lookup=None):
 
 def pr_waits(n, lookup=None, gate=None):
     """#2001: True when a pass can start nothing for issue n because its PR waits: the head is held for the owner's merge-OK, or an open PR has no step to
-    resume (open_pr_resumes drops it). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
+    resume (open_pr_resumes drops it), or only its merge is left and the PR it is stacked on is unmerged (#5066). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
     if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
+    if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
@@ -5081,8 +5051,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    rv_ = hand_review_plan(pr, hv, pr_view) if kind == "review" else {}      # #3647: a hand review starts with the model + effort it will be logged with
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), **{k: rv_[k] for k in ("model", "effort") if rv_.get(k)})
+    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"])
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -5371,7 +5341,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
 @staged("fix")
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
-    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
+    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> one more try (the start itself names the model, #5108).
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way.
     fresh (#3349) = a function that builds the short brief: the round then always starts a NEW session with it (the saved session is not used).
@@ -5772,7 +5742,7 @@ def cap_adapters():
     """#3674: the real side effects of the at-cap flow (labels, comment, the diagnosis issue, the planner run), shared by limit_park and the watchdog."""
     def planner(diag, task, prompt):
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
-        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}").get("ok"))   # counted on the diagnosis issue
+        return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}", model=floors("planner", "opus")[0], effort=floors("planner", "opus")[1]).get("ok"))   # counted on the diagnosis issue; #5108: a plan = Opus medium (docs/agents/models.md)
     def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
         rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
@@ -6634,10 +6604,10 @@ def process_locked(issue, where="local"):
     if rule31_rung != (wm, eff): wm, eff, upgrade = rule31_rung[0], rule31_rung[1], "rule 31: 2 Sonnet failures"
     if "text" in (prov := __import__("provider_run").hook(sys.modules[__name__], issue, wm, eff, bool(upgrade or kept), log)): return prov["text"]      # #5061: the provider router (off = {})
     wm, eff = prov.get("model", wm), prov.get("effort", eff); write_rung(n, wm, eff)
-    rstart = with_effort(remote.start, eff, wm if upgrade or kept or lint or prov else None)           # #713; #4788: a linted start names its model
+    rstart = with_effort(remote.start, eff, wm)                                 # #713; #5108: every start names its model (the inbox's label, or what replaced it above): the one the stats line and the 'started' comment say
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
-    rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
-    resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
+    rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1], floors("tester", "sonnet")[0])      # #714: tester medium; remote_tester names the level's model
+    resolver = resolver_pick
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
@@ -6963,7 +6933,7 @@ def process_locked(issue, where="local"):
                 fix_info = {"fix_session": "script"}; res = "RESULT: DONE fix round by script, no model (#4338)"
             elif where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
-                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
+                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe, fm), lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
                                  fresh=((lambda: narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr))) if _narrow else (lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr))) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false (#4870: a narrow round too)      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
@@ -7007,10 +6977,10 @@ def process_locked(issue, where="local"):
         def resolve(files):
             r0 = rounds[0]
             try: return ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files)      # #3894: a CI-red round waits for a lane like a review fix round
-            finally: rounds[0] != r0 and stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event); #4870: a lane wait that ended ran none: no line
+            finally: rounds[0] != r0 and stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)   # #4870: a lane wait that ended ran none: no line
         def resolve_round(files):
             rounds[0] += 1
-            stat(n, lane, "resolve", **me, where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
+            stat(n, lane, "resolve", model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1], where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
@@ -7074,7 +7044,7 @@ def process_locked(issue, where="local"):
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
-            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **(lambda t: {**pr_size(t), **pr_area(t)})(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
+            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **({"pr": int(pr)} if pr else {}), **(lambda t: {**pr_size(t), **pr_area(t)})(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #3557: its PR; #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
@@ -7117,6 +7087,12 @@ def process_locked(issue, where="local"):
             stat(n, lane, "waiting", why="owner gate")
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
+            return f"WAITING: {e}"
+        if stack_wait(str(e)):                  # #5066: the parent PR is not merged yet: a wait, no label, no relay; pr_waits holds the issue until the parent merged
+            settle_waiting(n, base0, resumed[0], fixed[0], "stacked")
+            stat(n, lane, "waiting", why="stacked")
+            set_labels(n, remove=["in-progress"])
+            log_to(log, f"[runner] {e}: waiting for the parent PR (#5066), no STUCK")
             return f"WAITING: {e}"
         why_ = block_reason(str(e), log_tail(log))   # #2859: the stats never get an empty reason
         stat(n, lane, "blocked", why=why_[:200])
@@ -7175,8 +7151,8 @@ def resolve_pr(n, k):
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
-    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote")
-    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}")
+    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])
+    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}", model=resolver_pick(k)[0], effort=resolver_pick(k)[1])      # #5108
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
 # ---------- main ----------

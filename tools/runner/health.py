@@ -431,7 +431,7 @@ def c5(c):
 
 @metric("C6", "CAPACITY", "usage per merged PR (week-% per merge, 24 h)", unit="pts")
 def c6(c):
-    merges = len({e.get("issue") for e in c.get("events") or [] if e.get("event") == "merged" and c["now"] - DAY < e.get("ts", 0) <= c["now"]})
+    merges = stats.merged_count(c.get("events") or [], c["now"] - DAY, c["now"])      # #3557: PRs, not issues: a task with many PRs counted as one merge
     hist = sorted((h for h in c.get("hist") or [] if c["now"] - DAY <= h.get("at", 0) <= c["now"] and h.get("week") is not None), key=lambda h: h["at"])
     if merges < MIN_N or len(hist) < 2: return None
     moved = sum(max(0.0, b["week"] - a["week"]) for a, b in zip(hist, hist[1:]))

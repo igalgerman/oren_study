@@ -397,6 +397,13 @@ assert val("C6", wk())[1] == "g", "no baseline yet: shown only"
 assert val("C6", {**wk(), "baseline": {"C6": 2.4}})[1] == "g"            # 24 pts / 10 merges = 2.4 = baseline
 assert val("C6", {**wk(rate=1.6), "baseline": {"C6": 2.4}})[1] == "r" and val("C6", {**wk(rate=1.3), "baseline": {"C6": 2.4}})[1] == "y"
 assert val("C6", {**wk(), "events": mer(3), "baseline": {"C6": 2.4}})[1] == "n"
+# #3557: C6 is per merged PR, not per issue: a long task (one issue, many PRs) counted once made the same usage look dearer per merge
+own = [ev(T0 - 5 * HR + i * 60, 900, "merged", pr=5000 + i, by="hand") for i in range(8)]      # one owner task, 8 PRs
+assert val("C6", {**wk(), "events": mer(8) + own, "baseline": {"C6": 1.2}}) == (1.5, "g"), "24 points over 8 + 8 PRs"
+twice = own + [ev(T0 - 5 * HR + 90, 900, "merged", pr=5000, by="auto")]                        # the watchdog and the runner both recorded PR 5000
+assert val("C6", {**wk(), "events": mer(8) + twice, "baseline": {"C6": 1.2}}) == (1.5, "g"), "one PR recorded twice is one merge"
+old = [ev(T0 - 5 * HR + 300, 900, "merged")] + own                                             # an old runner line has no PR number: it is one of these PRs
+assert val("C6", {**wk(), "events": mer(8) + old, "baseline": {"C6": 1.2}}) == (1.5, "g"), "a line without a PR number is not a 17th merge"
 # S1 silent cloud runs (minutes since the last comment/commit of an in-progress issue)
 sc = lambda quiet: {"open": [{"number": 7, "labels": lab("in-progress"), "comments": [{"createdAt": iso(T0 - quiet * M), "body": "x"}]}], "prs": []}
 assert val("S1", {**base, "cache": sc(10)})[1] == "g" and val("S1", {**base, "cache": sc(30)})[1] == "y" and val("S1", {**base, "cache": sc(50)})[1] == "r"
