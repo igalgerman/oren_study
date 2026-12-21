@@ -18,11 +18,11 @@ CAP = 10500
 REPO = (   # (old, new), each exactly once on main
     ("not steps (#1486): the script backs up first,", "not steps (#1486): it backs up first,"),
     ("copy `tools/owner_scripts/TEMPLATE.py` (#1673) and register it in `tools/owner_scripts/registry.json` in the same PR (Acceptance line; CI checks, #2547).",
-     "copy `owner_scripts/TEMPLATE.py` (#1673) and register it in `owner_scripts/registry.json` in the same PR (Acceptance line; CI #2547)."),
+     "copy `tools/owner_scripts/TEMPLATE.py` (#1673), register it in its `registry.json` in the same PR (Acceptance line; CI #2547)."),
     ("Agents run it only via `tools/runner/script_gate.py` after an independent Opus approver approves (#2422); else it stays an owner to-do card.",
      "Agents run it only via `script_gate.py` after an independent Opus approver (#2422); else an owner to-do card."),
     ("Scripts that show a secret, change settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run; wording-only instruction edits run via `wording_gate.py` (reviewer approves the diff + owner's chat yes, #4112).",
-     "Scripts that show a secret, change Claude settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run, except kind `pc-setting` (a local runner config key or own Windows task, #4119); wording-only edits run via `wording_gate.py` (reviewer + owner's chat yes on the diff, #4112)."),
+     "Scripts that show a secret, change Claude settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run (kind `pc-setting`, #4119, is none of these: a local runner key or own Windows task); wording-only edits run via `wording_gate.py` (reviewer + owner's chat yes on the diff, #4112)."),
     ("that command and a done check.", "that command + a done check."),
 )
 MARK = REPO[3][1]      # the exact new rule sentence: the done-marker here AND the pc_setting.RULE_MARK the gate looks for in CLAUDE.md on main

@@ -740,7 +740,7 @@ def handoff_tick(ts):
     status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
     handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
         find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify),
-        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name)))
+        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name), alarm=lambda t: _send_to("orchestrator", t)))      # #5015: a failed restart: ONE alarm, agents only
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""

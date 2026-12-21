@@ -9,7 +9,7 @@ import ast, hashlib, os, re, subprocess
 from pathlib import Path
 
 SCOPES = ("runner-config", "own-task")
-RULE_MARK = "Scripts that show a secret, change Claude settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run, except kind `pc-setting` (a local runner config key or own Windows task, #4119); wording-only edits run via `wording_gate.py` (reviewer + owner's chat yes on the diff, #4112)."      # the exact new rule sentence (REPO[3][1] of tools/owner_scripts/4119_pc_setting_rule.py); a bare word is not enough
+RULE_MARK = "Scripts that show a secret, change Claude settings or a rule's meaning, or touch money, privacy, deletes or force pushes are never auto-run (kind `pc-setting`, #4119, is none of these: a local runner key or own Windows task); wording-only edits run via `wording_gate.py` (reviewer + owner's chat yes on the diff, #4112)."      # the exact new rule sentence (REPO[3][1] of tools/owner_scripts/4119_pc_setting_rule.py); a bare word is not enough
 PINNED = {"3765_week_stop_100.py": ("7234c3d6f0cb2161695433721232f697a92ae0612b0cf6afe232d7c945d53597", "runner-config"),
           "2596_fast_local.py": ("58a709ece24deebb949bd77fa14a06efb37c9ea314a2e80b599ef709bd912489", "runner-config"),
           "1890_recover_task.py": ("733ab3adacf068c3c49c057160f741b91e4619b4dfe1195a91d5af0c0b0b843b", "own-task")}
