@@ -269,6 +269,7 @@ def workers_of(gh, runs=None):
         if "owner-worker" not in ls: continue
         n = i.get("number")
         prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        prs = [p for p in prs if str(p.get("state", "")).upper() == "OPEN" or not re.search(rf"(?i)\bpart of\s+(\S*#)?{n}\b", str(p.get("body") or ""))]      # #5068: a job in several PRs: a merged "Part of" PR does not finish the worker, its last PR says Fixes
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
