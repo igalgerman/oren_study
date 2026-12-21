@@ -2278,6 +2278,19 @@ def main_only_carry_tick(seen_path=None):
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
     except OSError: pass
 
+def merge_gap_note(rule, subject, text, *a, **k):
+    """#5068 (owner: one alarm for one fault): MERGE-GAP no longer alarms. A green, reviewed, unmerged PR has ONE alarm, the stuck ladder's STUCK-ITEM; this keeps the line in the log and the text of the
+    gate that holds the PR (.runs/mergegap_why.json {subject: text}) so that alarm can name it. The merge actions of mergegap and merge_ok stay as they were."""
+    log(f"merge gap (log only, #5068) {subject}: " + str(text)[:300])
+    try:
+        p = R.RUNS / "mergegap_why.json"
+        try: d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError): d = {}
+        d = d if isinstance(d, dict) else {}; d[str(subject)] = " ".join(str(text).split())[:300]
+        p.write_text(json.dumps(dict(list(d.items())[-100:])), encoding="utf-8")
+    except OSError: pass
+    return "log"
+
 _mergegap = {"last": 0.0}
 def mergegap_tick(now=None):
     """#1472: every 5 min, a PR with review PASS (+ TEST: PASS where needed), green checks and no conflict that waited 30+ min is merged
@@ -2294,7 +2307,7 @@ def mergegap_tick(now=None):
         try: return merge.merge_pr(*a, **k)
         finally: R.ghcache._TICK.nomemo = prev
     R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
-    rows = mergegap.tick(R.gh, live_merge, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
+    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
@@ -2749,7 +2762,7 @@ def stuck_ladder_tick():
     def resolve(key):
         try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
         except Exception: pass
-    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl["idle"]), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
+    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
             SW.note_on_item(W), lambda f, text: _send_orch(text), log)
 
 _fwatch = {"last": 0.0}

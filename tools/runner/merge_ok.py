@@ -98,9 +98,9 @@ def _read_ok(pr, head):
     if m.pop(f"{pr}:{head}", None) is not None: s["merge_ok_read_fail"] = m; OQ._save(s)
 
 def _alarm(pr, head, text):
-    """#4242: the ONE alarm path to the orchestrator (the watchdog's alarm: once per rule+subject)."""
+    """#4242: the ONE path of a merge-gap line. #5068: a log line + the gate text for the stuck ladder's one alarm (watchdog.merge_gap_note), no alarm of its own."""
     import watchdog
-    return watchdog.alarm("MERGE-GAP", f"pr-{pr}", text)
+    return watchdog.merge_gap_note("MERGE-GAP", f"pr-{pr}", text)
 
 def short_head(head):
     """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""

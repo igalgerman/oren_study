@@ -3,6 +3,7 @@ A fake backlog holds ONE stuck item per rule. For each rule: before its limit no
 alarm (the card reminder never alarms); a resolved item is cleared (its alarm too) and can start again. Every SAFETY case gives no action, an unreadable source gives no claim.
 The test FAILS WITH THE LIST of rules / cases that break.  Run: python3 tools/runner/test_stuck_ladder.py"""
 import os, sys, tempfile, tomllib
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")      # before any runner module could be imported
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stuck_ladder as S
@@ -13,8 +14,8 @@ BAD = []
 def check(name, cond, extra=""):
     if not cond: BAD.append(f"{name}{': ' + str(extra) if extra else ''}")
 
-OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "groom", "labels")}
-def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "groom": None, "labels": {}, "roles": [], **kw}
+OK = {k: True for k in ("gh", "terms", "working", "cards", "roles", "labels")}
+def base(**kw): return {"ok": dict(OK), "workers": [], "prs": [], "lanes": {}, "roots": [], "chains": [], "cards": [], "labels": {}, "roles": [], **kw}
 def worker(now, **kw): return {"issue": 5068, "tab": "owner-task-5068", "status": "idle", "idle_s": now - T0, "state": "running", "where": "local", "open_items": True, "labels": ["owner-worker"], **kw}
 
 # one stuck item per rule, as a function of the pass time (an item with a known `since` keeps it; the others start at their first pass)
@@ -27,7 +28,6 @@ FAKE = {
     "held": lambda now: base(roots=[{"n": 4870, "blocks": [4871, 4872], "why": "manual", "labels": ["manual"]}]),
     "chain": lambda now: base(chains=[{"root": 4666, "members": [4667, 4668], "startable": False, "labels": []}]),
     "card": lambda now: base(cards=[{"ref": "card-77", "key": "q77", "age_s": now - T0}]),
-    "groom": lambda now: base(groom={"failed": True, "since": T0, "why": "the groomer run failed (exit 1)"}),
     "labels": lambda now: base(labels={"manual_no_card": [{"n": 4974, "since": T0}], "later_old": []}),
     "question": lambda now: base(roles=[{"name": "orchestrator", "status": "idle", "idle_s": now - T0, "tail": "Done with the plan.\napprove running tools/runner/foo.py now?"}]),
 }
@@ -186,7 +186,7 @@ GH = {"open": [iss(4870, ["manual"], "Hold: owner step"), iss(4871, ["ready-for-
       "open_complete": True, "prs": [{"headRefName": "lane/5068", "createdAt": "2026-12-21T16:00:00Z", "commits": [{"committedDate": "2026-12-21T16:30:00Z"}]}], "lanes": {}}
 WK = {"at": T0, "n": 0, "ready": 1, "ready_nums": [4871], "held": {"refused": [4870]}}
 src = {"gh": GH, "working": WK, "terms": [{"name": "owner-task-5068", "state": "live", "status": "working", "idle_s": 0}], "allowed": 1,
-       "workers": [{"issue": 5068, "state": "running", "where": "local", "pr": None}], "progress": lambda n: ("## Next\n- [ ] x\n", 1_000_000), "asked": set(), "cards": [], "roles": [], "groom": {"failed": False}, "labels": {}}
+       "workers": [{"issue": 5068, "state": "running", "where": "local", "pr": None}], "progress": lambda n: ("## Next\n- [ ] x\n", 1_000_000), "asked": set(), "cards": [], "roles": [], "labels": {}}
 F = S.build_facts(src, T0 + 10)
 check("facts: the held root and what it holds", [r["n"] for r in F["roots"]] == [4870] and F["roots"][0]["blocks"] == [4871, 4872], F["roots"])
 check("facts: the chain and its root", len(F["chains"]) == 1 and F["chains"][0]["root"] == 4665 and not F["chains"][0]["startable"], F["chains"])
@@ -196,6 +196,23 @@ check("facts: the worker: last change = newest of progress file / PR commit", F[
 check("facts: a stale working.json is not read (no lane claim)", not S.build_facts({**src, "working": {**WK, "at": T0 - 1000}}, T0 + 10)["ok"]["working"])
 check("facts: an unreadable cache reads nothing", not any(S.build_facts({**src, "gh": None}, T0)["ok"][k] for k in ("gh", "working")) and not S.readable(S.build_facts({**src, "terms": None}, T0)) & {"idle", "stalled"})
 check("facts: the findings of the built facts reach the table", {c["rule"] for c in S.candidates(F, RULES, T0 + 10)} >= {"held", "chain"}, S.candidates(F, RULES, T0 + 10))
+
+# 10. #5068 follow-up: a PR the merge approver approved is no longer hidden by the owner-merge guard; the alarm names the gate; a refused review is the red-PR rule
+def prow(**kw): return base(prs=[{"n": 4627, "kind": "green", "reason": "other", "since": T0, "labels": ["owner-merge"], "head": "ac38", **kw}])
+calls, ev, told = hit(prow())
+check("owner-merge, not approved: still a line only (the owner's)", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(prow(approved=True, gate="the owner gate of #3913 is CLOSED"))
+check("owner-merge but the approver approved this head: the ladder acts (the merge guard still decides) and ends in ONE alarm naming the gate", len(calls) == 2 and len(ev) == 1 and not told, (calls, ev))
+evs = []; runs = {}
+for t in range(T0, T0 + 6 * 3600, 60): S.tick(t, runs, prow(approved=True, gate="the owner gate of #3913 is CLOSED"), RULES, {"merge_gate": lambda f: (False, "REFUSED: the owner gate of #3913 is CLOSED")}, lambda k, x: evs.append(x))
+check("the green-PR alarm names the gate and the approval", len(evs) == 1 and "gate: the owner gate of #3913 is CLOSED" in evs[0] and "approved this head" in evs[0] and "REFUSED" in evs[0], evs)
+calls, ev, told = hit(prow(approved=True, labels=["owner-merge", "keep-owner"]))
+check("keep-owner still guards an approved head", not calls and not ev and len(told) == 1, (calls, ev, told))
+rf = lambda now: base(prs=[{"n": 5071, "kind": "refused", "since": None, "labels": [], "issue": 5068, "head": "abc"}])
+evs2, _ = run(rf, until=T0 + 3 * 3600)
+acts2 = sorted(t for t, k, _ in evs2 if k == "act"); al2 = [t for t, k, _ in evs2 if k == "alarm"]
+check("a refused review start is the red-PR rule: action at 1 h, second 1 h later, ONE alarm", len(acts2) == 2 and len(al2) == 1 and T0 + 3600 <= acts2[0] < T0 + 3720, (acts2, al2))
+check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071": T0})[0]["why"])
 
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)

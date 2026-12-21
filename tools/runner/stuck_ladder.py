@@ -6,14 +6,14 @@ The alarm names the item, the reason, the time stuck and the next action; it cle
 Rules (key -> limit key -> ladder: first rung, second rung):
   idle        10   worker tab idle with open items in its progress file      continue (the keep-going follow-up) -> restart (the tab, from its progress file)
   stalled     45   running, no commit / PR / progress-file change            status (ask for a status + progress update) -> restart (only when the tab is not busy)
-  pr_green   120   PR green and reviewed, not merged                         merge_gate (card_now: the merge-OK card or the approver) -> merge_gate again
-  pr_red      60   PR red (or review refused) and no fix run                 fix_round (red_stale's resume) -> fix_round again
+  pr_green   120   PR green and reviewed, not merged                         merge_gate (settle the review log first, then card_now: the merge-OK card or the approver; a PR the approver approved: the existing merge function, its guard decides) -> again; its alarm names the gate
+  pr_red      60   PR red, or its review start refused / failed, no fix run   fix_round (red_stale's resume; a refused review: clear its review-gap mark so the existing start runs again) -> again
   ready_free  15   lane allowed, ready and free issue, nothing started       pass (a runner pass; every gate stays) -> pass again; NO alarm of its own (idle_kind.check is the ONE idle alarm)
   held      1440   a held root blocker that holds others, no fix path        unpark (bare `blocked` label off, else the fix path to the orchestrator) -> line
   chain       60   a Blocked-by chain with no startable root                 unpark -> line
   card      1440   owner card unanswered                                     remind (the existing reminder path, only when none was sent); never an alarm, never a block
-  groom        0   the groomer run failed or missed its hour (area b)        rerun (once, on another provider) -> alarm
-  labels       0   `manual` with no owner card, `later` over 7 days (area c)  line (one line to the orchestrator) -> alarm
+  (the groomer: groom_health.py re-runs it once and raises GROOM-FAILED; not this table)
+  labels      60   `manual` with no owner card, `later` over 7 days (area c)  line (one line to the orchestrator) -> alarm
   question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: the standing rule if the asked action is on `allow`, else 'decide by the written rules') -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
@@ -24,18 +24,18 @@ import json, re, time
 from pathlib import Path
 
 STATE = "stuck_ladder.json"
-DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "groom_min": 0, "labels_min": 0,
+DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
             "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True, "allow": ["starts.py reset <n>"]}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
-         "card": "card_min", "groom": "groom_min", "labels": "labels_min", "question": "question_min"}
+         "card": "card_min", "labels": "labels_min", "question": "question_min"}
 SOURCES = {"idle": ("terms", "gh"), "stalled": ("terms", "gh"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
-           "card": ("cards",), "groom": ("groom",), "labels": ("labels",), "question": ("roles",)}
+           "card": ("cards",), "labels": ("labels",), "question": ("roles",)}
 LADDER = {"idle": ("continue", "restart"), "stalled": ("status", "restart"), "pr_green": ("merge_gate", "merge_gate"), "pr_red": ("fix_round", "fix_round"), "ready_free": ("pass", "pass"),
-          "held": ("unpark", "line"), "chain": ("unpark", "line"), "card": ("remind",), "groom": ("rerun",), "labels": ("line",), "question": ("reply",)}
+          "held": ("unpark", "line"), "chain": ("unpark", "line"), "card": ("remind",), "labels": ("line",), "question": ("reply",)}
 NEXT = {"idle": "restart the tab from its progress file, or read the tab (hc read) and say what blocks it", "stalled": "read the tab and its progress file; restart it from the file or replace the worker",
         "pr_green": "run python3 tools/runner/card_now.py <pr>, then see why the merge gate does not close it (card, approver, conflict, behind main)", "pr_red": "start the fix round for the red review, or review it on another provider",
         "ready_free": "read .runs/working.json (what the picker holds and why) and runner.log; start a pass by hand only if it is allowed", "held": "start it, unhold it, close it with evidence, or make ONE owner card",
-        "chain": "start the deepest root of the chain or unhold it", "card": "reminder only: the owner answers when he can", "groom": "re-run python3 tools/runner/groom.py on another provider and read why it failed",
+        "chain": "start the deepest root of the chain or unhold it", "card": "reminder only: the owner answers when he can",
         "labels": "convert the issue to a regular task, or post its owner card", "question": "answer the role through msg.py by the written rules, or route it to the inspector"}
 NO_ALARM = ("card", "ready_free")      # card: a reminder, never a block; ready_free: its alarm is the ONE idle alarm of idle_kind.check (STARVE / LANES IDLE, area e): no second alarm for one fault
 NEVER_LABELS = {"no-automerge", "owner-merge", "keep-owner", "hold-owner-design"}      # an issue / PR with one of these only ever gets a line
@@ -110,11 +110,13 @@ def candidates(facts, rules, now):
             elif "stalled" in ok and w.get("last_change"):
                 out.append(_item("stalled", name, "running, no commit, PR or progress-file change", w["last_change"], lab, n, issue=n, tab=w["tab"]))
     for p in f.get("prs") or []:
-        r = "pr_green" if p.get("kind") == "green" else "pr_red" if p.get("kind") == "red" else ""
+        r = "pr_green" if p.get("kind") == "green" else "pr_red" if p.get("kind") in ("red", "refused") else ""
         if r not in ok or p.get("reason") == "owner card" or (r == "pr_red" and p.get("fix_busy")): continue
-        guard = guard_of(p.get("labels"), p.get("n")) or ("the owner said 'not now' for this head" if p.get("owner_no") else "")
-        why = f"green and reviewed, not merged ({p.get('reason') or 'other'})" if r == "pr_green" else "red review (or refused) and no fix run is going"
-        it = _item(r, f"PR {p['n']}", why, p.get("since"), (), None, pr=p["n"], issue=p.get("issue"), head=p.get("head")); it["guard"] = guard or it["guard"]; out.append(it)
+        labs = set(p.get("labels") or ()) - ({"owner-merge", "no-automerge"} if p.get("approved") else set())      # the merge approver approved exactly this head: the owner-merge guard no longer hides it (the merge guard still decides)
+        guard = guard_of(labs, p.get("n")) or ("the owner said 'not now' for this head" if p.get("owner_no") else "")
+        why = (f"green and reviewed, not merged ({p.get('reason') or 'other'})" + ("; the merge approver approved this head" if p.get("approved") else "") + (f"; gate: {p['gate']}" if p.get("gate") else "")
+               if r == "pr_green" else "the review start was refused or failed: no logged verdict for this head, no review running" if p.get("kind") == "refused" else "red review and no fix run is going")
+        it = _item(r, f"PR {p['n']}", why, p.get("since"), (), None, pr=p["n"], issue=p.get("issue"), head=p.get("head"), red=p.get("red"), prkind=p.get("kind"), approved=bool(p.get("approved"))); it["guard"] = guard or it["guard"]; out.append(it)
     L = f.get("lanes") or {}
     if "ready_free" in ok and not L.get("waiting") and int(L.get("allowed") or 0) > int(L.get("working") or 0) and int(L.get("ready") or 0) > 0:
         held = ", ".join(f"{len(v)} {k}" for k, v in (L.get("held") or {}).items() if v)
@@ -131,8 +133,6 @@ def candidates(facts, rules, now):
         out.append(_item("chain", f"#{c['root']}", f"{len(c.get('members') or [])} issue(s) wait in a Blocked-by chain whose root #{c['root']} cannot start", None, c.get("labels") or (), c["root"], issue=c["root"]))
     for c in f.get("cards") or []:
         if "card" in ok and c.get("age_s") is not None: out.append(_item("card", c["ref"], "the owner card is unanswered", now - float(c["age_s"]), (), None, key_card=c.get("key"), reminded=bool(c.get("reminded"))))
-    g = f.get("groom")
-    if "groom" in ok and isinstance(g, dict) and g.get("failed"): out.append(_item("groom", "groomer", g.get("why") or "the groomer run failed or missed its hour", g.get("since")))
     lab = f.get("labels") or {}
     if "labels" in ok:
         for why, k in (("`manual` with no open owner card", "manual_no_card"), ("`later` for over 7 days", "later_old")):
@@ -249,15 +249,15 @@ def _chains(by, ready_nums):
 def build_facts(src, now):
     """src (None = that source could not be read): gh (the shared cache: open, prs, lanes), working (.runs/working.json), terms (hc ls terminals), workers (owner_task.workers_of), progress(issue) -> (text, mtime),
     asked (issues with an open owner question), allowed (governor lanes), waiting ('' or why starts are waiting: budget zero, week used up, ceiling), prs_green / prs_red (the PR rows the caller classified),
-    cards (open owner cards [{ref, key, age_s, reminded}]), groom ({failed, since, why} or None = not known), labels ({manual_no_card, later_old} or None), roles ([{name, status, idle_s, tail, addr}]), frozen. -> facts."""
+    cards (open owner cards [{ref, key, age_s, reminded}]), labels ({manual_no_card, later_old} or None), roles ([{name, status, idle_s, tail, addr}]), frozen. -> facts."""
     import blocker_hygiene as BH
     gh, w = src.get("gh"), src.get("working")
     w = w if isinstance(w, dict) and not w.get("unknown") and now - float(w.get("at") or 0) <= 300 else None
     terms = {t.get("name"): t for t in src["terms"] if t.get("state") == "live"} if src.get("terms") is not None else None
     ok = {"gh": gh is not None, "working": w is not None and gh is not None, "terms": terms is not None, "cards": src.get("cards") is not None, "roles": src.get("roles") is not None,
-          "groom": src.get("groom") is not None, "labels": src.get("labels") is not None}
+          "labels": src.get("labels") is not None}
     f = {"ok": ok, "frozen": bool(src.get("frozen")), "workers": [], "prs": list(src.get("prs_green") or []) + list(src.get("prs_red") or []), "lanes": {}, "roots": [], "chains": [],
-         "cards": src.get("cards") or [], "groom": src.get("groom"), "labels": src.get("labels") or {}, "roles": src.get("roles") or []}
+         "cards": src.get("cards") or [], "labels": src.get("labels") or {}, "roles": src.get("roles") or []}
     from owner_task import open_items
     for wk in (src.get("workers") or []) if terms is not None and gh is not None else []:
         t = terms.get(f"owner-task-{wk['issue']}")

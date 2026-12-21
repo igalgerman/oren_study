@@ -28,7 +28,7 @@ def idle_for(mem, terms, now):
     for n in [k for k in mem if k not in live]: mem.pop(n)
     return {n: now - v for n, v in mem.items()}
 
-def pr_rows(W, gh, now):
+def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
     import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
@@ -40,14 +40,57 @@ def pr_rows(W, gh, now):
         except Exception: pass
     def labels(p): return [l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []]
     def last(p): return max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
-    rows = []
+    R = W.R; rows, mem = [], mem if mem is not None else {}
+    try: why = json.loads((R.RUNS / "mergegap_why.json").read_text(encoding="utf-8"))      # the text MERGE-GAP used to alarm with (watchdog.merge_gap_note): which gate holds the PR
+    except (OSError, ValueError): why = {}
+    try: snap = {str(r["pr"]): r.get("reason") for r in json.loads((R.RUNS / "mergegap_prs.json").read_text(encoding="utf-8")).get("rows") or []}
+    except (OSError, ValueError): snap = {}
+    def approved(p):      # the merge approver approved exactly this head (one PR read at most every 10 min per head, only for a Tier R PR)
+        n, h = p["number"], p.get("headRefOid") or ""
+        tier_r = bool({"owner-merge", "no-automerge"} & set(labels(p))) or bool(R.tier_r_files(p.get("files")))
+        if not tier_r or not h: return False
+        old = mem.setdefault("appr", {}).get(n)
+        if old and old[0] == h and now - old[1] < 600: return old[2]
+        try: v = bool(R._approved_for(n, h, R.pr_issues(p.get("body"))))
+        except Exception: v = False
+        mem["appr"][n] = (h, now, v); return v
     for p in SA.waiting(gh.get("prs")):
-        rows.append({"n": p["number"], "kind": "green", "reason": SA.reason(p, owner_prs), "since": last(p), "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": p["number"] in held})
+        n = p["number"]; ap = approved(p)
+        rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": last(p), "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
+                     "approved": ap, "gate": " ".join(str(why.get(f"pr-{n}") or snap.get(str(n)) or "").split())[:240]})
+    try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
+        import hand_review, review_log, merge_rules
+        seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
+        live = {t.get("name") for t in terms or [] if t.get("state") == "live"}
+        for p in gh.get("prs") or []:
+            n, h = p["number"], p.get("headRefOid") or ""
+            if p.get("state") != "OPEN" or p.get("isDraft") or seen.get(str(n)) != h or n in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
+            if review_log.logged(n, h, R.RUNS) or f"review-{conflicts.issue_of(p)}" in live: continue
+            rows.append({"n": n, "kind": "refused", "since": None, "labels": labels(p), "issue": conflicts.issue_of(p), "head": h, "owner_no": n in held})
+    except Exception: pass
     for p in gh.get("prs") or []:
         r = red_stale.red_of(p)
         if r: rows.append({"n": p["number"], "kind": "red", "since": r[3] or None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
                            "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other()})
     return rows
+
+def label_state(W, gh, now):
+    """Area c's rule (label_rules.findings): `manual` with no open owner card, `later` over 7 days. The cards list unknown (to-do snapshot or owner questions unreadable) = no claim (None).
+    The first time a label was seen is kept in .runs/label_first_seen.json (label_rules.first_seen). -> {manual_no_card: [{n}], later_old: [{n}]} or None."""
+    try:
+        import label_rules, owner_todo, parked
+        cards = label_rules.open_cards(owner_todo.open_snapshot(now), parked.owner_q_issues())
+        if cards is None or not gh: return None
+        p = W.R.RUNS / "label_first_seen.json"
+        try: st = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError): st = {}
+        st = label_rules.first_seen(st if isinstance(st, dict) else {}, gh.get("open") or [], now)
+        try: p.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+        since = {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in st.items()}
+        out = label_rules.findings(gh.get("open") or [], cards, now, since)
+        return {"manual_no_card": [{"n": x["n"], "since": None} for x in out if x["rule"] == label_rules.RULE_MANUAL], "later_old": [{"n": x["n"], "since": None} for x in out if x["rule"] == label_rules.RULE_LATER]}
+    except Exception: return None
 
 def sources(W, now, mem):
     R = W.R
@@ -55,7 +98,7 @@ def sources(W, now, mem):
     gh = startup._cache()
     try: working = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): working = None
-    terms = terminals(R); idle = idle_for(mem, terms, now)
+    terms = terminals(R); idle = idle_for(mem.setdefault("idle", {}), terms, now)
     for t in terms or []: t["idle_s"] = idle.get(t.get("name"), 0)
     gv = R.governor_now(now)
     try: qs = owner_q.open_list()
@@ -75,23 +118,16 @@ def sources(W, now, mem):
             if role and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= 600)):
                 tail = _tail(R, t.get("address") or role)
                 if tail is not None: roles.append({"name": role, "status": t.get("status"), "idle_s": t.get("idle_s", 0), "tail": tail, "addr": t.get("address") or role})
-    prs = pr_rows(W, gh, now) if gh else []
-    hooks = {}
-    for k, mods in (("groom", ("groom", "groom_events")), ("labels", ("label_lint", "task_hygiene"))):      # areas b and c publish stuck_state(gh_cache, now) -> dict | None; none yet = not known = no claim
-        hooks[k] = None
-        for m in mods:
-            try:
-                mod = __import__(m); fn = getattr(mod, "stuck_state", None)
-                if fn: hooks[k] = fn(gh, now); break
-            except Exception: pass
+    prs = pr_rows(W, gh, now, mem, terms) if gh else []
+    labels = label_state(W, gh, now)
     return {"gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
             "asked": W.asked_issues(qs) if qs is not None else None, "allowed": gv["lanes"], "waiting": "budget zero" if gv.get("budget_zero") else "governor stop" if gv.get("stop") or gv.get("limit_hit") else "",
-            "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), **hooks,
-            "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] == "red"]}
+            "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
+            "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}
 
 def acts(W, now):
     """rung name -> fn(finding) -> (ok, one line). ok None = could not act safely."""
-    R = W.R; hc = os.environ.get("HC", "hc")
+    R = W.R; hc = R.HC
     def say(f, text):
         import owner_task as OT
         rc = R.hc(*OT.follow_up_cmd("hc", f["issue"], text)[1:], timeout=30)[0]; return rc == 0, f"hc send to the tab rc={rc}"      # the terminal seam, like every other send
@@ -107,13 +143,30 @@ def acts(W, now):
         if busy: return None, f"not restarted: {busy}"      # never a tab with background work or one that is working
         ok, why = OT.restart_tab(hc, f["issue"], row, lambda c: R.run(c, timeout=60)[0])
         return ok, "restarted from its progress file" if ok else f"restart failed: {why}"
+    def settle(f):      # the review log first: a PASS that is not logged yet is no review for the merge guard (PR 5071, 21 Dec); hand_review.settle_pending runs only inside review_gap_tick
+        import hand_review
+        rc, out = R.gh("pr", "view", str(f["pr"]), "--json", "comments,headRefOid")
+        if rc: return "review log not read"
+        d = json.loads(out); k = hand_review.settle(f["pr"], d.get("comments") or [], head_now=d.get("headRefOid") or "", runs=R.RUNS)
+        return f"review log settled ({k} row(s))" if k else "review log: nothing to settle"
     def merge_gate(f):
-        import card_now
-        import io, contextlib
+        import card_now, io, contextlib
+        try: first = settle(f)
+        except Exception as e: first = f"settle failed: {type(e).__name__}"
+        if f.get("approved"):      # the merge approver approved this head: the existing merge function; its own guard decides again (head pinned), nothing is loosened
+            import merge
+            code, line_ = merge.merge_pr(str(f["pr"]))
+            return code == 0, f"{first}; merge.merge_pr: " + " ".join(str(line_).split())[:160]
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf): rc = card_now.main([str(f["pr"])])
-        return rc == 0, " ".join(buf.getvalue().split())[:180] or f"card_now rc={rc}"
+        return rc == 0, f"{first}; " + (" ".join(buf.getvalue().split())[:140] or f"card_now rc={rc}")
     def fix_round(f):
+        if f.get("prkind") == "refused":      # the review start was refused or failed: clear the head's review-gap mark; review_gap_tick starts the review again through its own start (claim, cap, skip rules stay)
+            p = R.RUNS / "review_gap.json"
+            try:
+                d = json.loads(p.read_text(encoding="utf-8")); had = d.pop(str(f["pr"]), None); p.write_text(json.dumps(d), encoding="utf-8")
+            except (OSError, ValueError): return False, "review_gap.json not readable"
+            return had is not None, "cleared its review-gap mark: the existing review start runs again on its next pass" if had else "no review-gap mark to clear"
         import red_stale
         io_ = red_stale.real_io(R.gh, W.log, W.tell)
         if not f.get("issue") or not io_.resume(f["issue"], "fix", f.get("red") or "", f.get("head") or ""): return False, "the fix round could not be queued (issue held / manual / unreadable)"
@@ -139,17 +192,11 @@ def acts(W, now):
         import owner_push
         ok = owner_push.send(f"⏰ תזכורת (#5068): כרטיס {f['item']} ממתין לתשובה מעל 24 שעות. לא חוסם דבר.", silent=True)
         return bool(ok), "reminder through owner_push (console notice)"
-    def rerun(f):
-        try:
-            import groom; fn = getattr(groom, "rerun_once", None)
-            if fn: return fn(now)
-        except Exception as e: return False, f"{type(e).__name__}: {e}"[:150]
-        return None, "no re-run action published by the groomer yet (area b)"
     def reply(f):
         import msg
         r = msg.send("watchdog", f["item"], "ALARM", SL.reply_text(f, R.CFG.get("stuck", {}).get("allow") or SL.DEFAULTS["allow"]))
         return r.get("rc") == 0, f"one message to {f['item']} ({'allow list: ' + f['action'] if f.get('action') else 'nothing approved'})"
-    return {"continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "rerun": rerun, "reply": reply}
+    return {"continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 
 def note_on_item(W):
     """The one line ON the item: a comment on its issue / PR (gh write, at most 2 per item)."""
