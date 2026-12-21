@@ -507,8 +507,8 @@ stalled_min = 45           # a running task with no commit, PR or progress-file 
 pr_green_min = 120         # a PR green and reviewed, not merged: settle the review log, then the merge gate (card_now / the merge function for an approver-approved head), twice
 pr_red_min = 60            # a PR with a red review, or a review start that was refused / failed, and no fix run: start the fix round / the review again through its existing start
 ready_free_min = 15        # a lane is allowed, a ready free issue is not started: run a pass (every gate stays)
-held_min = 1440            # a held root blocker with no fix path: unpark, then the fix path to the orchestrator
-chain_min = 60             # a Blocked-by chain with no startable root: unpark the deepest root, then the line
+held_min = 1440            # a held root blocker with no fix path: a bare `blocked` label is taken off; a hold with a written reason gets ONE line to the orchestrator
+chain_min = 60             # a Blocked-by chain with no startable root: ONE line to the orchestrator that names the deepest root
 card_min = 1440            # an owner card unanswered: ONE reminder through the existing reminder path (never a block, never an alarm)
 # the groomer (failed run / missed hour) is not in this table: groom_health.py re-runs it once and raises GROOM-FAILED (#5068 b)
 labels_min = 60             # `manual` with no owner card, `later` over 7 days: one line to the orchestrator (area c)

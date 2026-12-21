@@ -61,7 +61,7 @@ jobs:
       - name: All Python tool tests (test_bench included)
         if: hashFiles('tools/runner/runner.py') != ''
         run: python3 tools/run_tool_tests.py --all
-      - name: Task tree check (#5068 h, read only; a backlog fault is a warning, never a red run: the watchdog's ladder alarms it once)
+      - name: "Task tree check (#5068 h, read only; a backlog fault is a warning, never a red run: the watchdog's ladder alarms it once)"
         if: hashFiles('tools/runner/tree_check.py') != ''
         env:
           GH_TOKEN: ${{ github.token }}
