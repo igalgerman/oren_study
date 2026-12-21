@@ -14,13 +14,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import groom as G
-import hygiene_flags as HF
+import hygiene_flags as HF, no_lane as NL
 
 MAX_SPLITS = 2
 BIG = {"effort:high", "effort:xhigh", "model:opus", "model:fable"}          # big work never joins a batch or another task (batch_plan.SKIP)
 GROUPS = ("ordinary", "careful")          # the groomer's own groups; owner, game and protected tasks are never touched here
 SKIP_LABELS = {"in-progress", "no-automerge", "owner-merge", "owner-worker", "owner-order", "owner-decision", "owner-reported", "owner-now", "keep-owner", "blocked", "held",
-               "parked", "needs-orchestrator", "manual", "later", "someday", "ready-for-human", "epic"}
+               "parked", "needs-orchestrator", *NL.NO_LANE, "later", "someday", "ready-for-human", "epic"}
 STAGES = ("nightly", "weekly")
 FILES_LINE = re.compile(r"^\W*files?\s*:", re.I)
 POINT = re.compile(r"\s*(?:-|\*|\d+[.)])\s+\S")
