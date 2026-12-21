@@ -89,6 +89,8 @@ Every code change is an issue the runner builds, reviews and merges. The executo
 
 **Task and report rule** (owner-approved wake table #2885 row 2; the one place, other docs link here; #1096, #1513, #3343): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor as `TASK <id> [mode]: ...`, with no copy to the orchestrator. The executor answers whoever asked. Code, PRs and runner work still go through the orchestrator. Send: `python3 tools/runner/msg.py send <to> <KIND> "<text>"` (#3345; no Enter).
 
+**Roles ask through msg.py, never in their own tab** (#5068, owner 21 Dec 2026): nobody reads a role tab. A question or an approval request goes to the role that decides (`python3 tools/runner/msg.py send <to> ASK "..."`), or to the owner only for a KEEP item (`owner_q.py`); never as text in your own tab. A control tab idle for 10 min whose last output asks something gets ONE watchdog message (the stuck ladder, `docs/agents/flow-runner.md`): it never approves an action (a cap reset too stays with the one who decides it); a real permission dialog of the harness is only reported, a person answers it.
+
 Runner internals (only when you work on them; read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949), spam gate. Always: background readers slow down or stop on a low GitHub budget, writes are never slowed; wake an agent only to act or answer now (#2885, #4162).
 
 ## System health (#1068)
