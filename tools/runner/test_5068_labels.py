@@ -6,6 +6,7 @@ Each rule builds a fake backlog with every case and fails with THE LIST of the b
   4. label_rules.findings: manual with no open owner card, later older than 7 days; unknown card list = no claim; markers and future plans are never findings.
   5. task_trigger.hand_pick: a ready `hand` issue nobody has goes to the executor, one at a time, priority first, never an owner step / blocked / due-dated / live owner worker."""
 import ast, os, re, sys, time
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
