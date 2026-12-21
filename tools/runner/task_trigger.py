@@ -71,6 +71,11 @@ def _live_workers(runs=None):
     except (OSError, ValueError): return set()
     return {w["issue"] for w in (d.get("workers") or []) if isinstance(w, dict) and isinstance(w.get("issue"), int) and w.get("state") not in ("gone", "resumed")} if isinstance(d, dict) else set()
 
+def taken(issues, runs=None):
+    """The `hand` issues somebody works on: owner workers with a live tab, and the runs of another provider (#5098, provider_run.has_it)."""
+    import provider_run
+    return _live_workers(runs) | {i["number"] for i in issues if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+
 def hand_pick(issues, st, now, workers=()):
     """#5068, pure: the ONE `hand` issue to hand the executor now, or None. Ready (ready-for-agent), open, no Due line (the due path owns those), none of HAND_STOP, no open Blocked-by, no live owner worker,
     not handed on before. One at a time: nothing while the last one handed on is still open (HAND_HOLD_S), and HAND_GAP_S since it. Order: priority P0..P3, then number. -> (issue, text) | None."""
@@ -127,6 +132,6 @@ def _pass(gh, send, alarm, now, cfg, st):
         if now - seen[key] > MISSED_S and key not in st.setdefault("alarmed", []):
             alarm("TASK-TRIGGER-MISSED", key, f"The task for {key} was not sent to the executor within 2 h. Send it by hand (msg.py send executor TASK ...) and check the watchdog.")
             st["alarmed"].append(key); ch = True
-    h = hand_pick(issues, st, now, _live_workers())        # #5068: a ready `hand` issue nobody has: the executor, one at a time
+    h = hand_pick(issues, st, now, taken(issues))        # #5068: a ready `hand` issue nobody has: the executor, one at a time
     if h and send("executor", h[1]) == 0: st["hand"][str(h[0])] = now; sent.append(f"hand:{h[0]}")
     return sent
