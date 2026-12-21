@@ -190,7 +190,7 @@ def workers(events, b, rule_he, now):
     w, a, cs = c.get("working"), c.get("allowed"), c.get("can_start")
     out = {"running": w, "allowed": a, "under": 0, "over": 0, "why_over": "", "why_suggested": "", "missing_since": "", "short": ""}
     if a is not None:
-        out["why_suggested"] = f"למה {a} מומלצים? {rule_he}." + (f" {cs} משימות מוכנות להתחיל." if cs is not None else "")
+        out["why_suggested"] = (f"למה {a} מומלצים? {rule_he}." if a != 1 else f"למה מומלץ אחד? {rule_he}.") + (f" {cs} משימות מוכנות להתחיל." if cs is not None else "")
     if w is None or a is None: return out
     out["under"], out["over"] = max(0, a - w) if cs != 0 else 0, max(0, w - a)
     if out["over"]:
