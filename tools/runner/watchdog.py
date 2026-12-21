@@ -202,6 +202,14 @@ def _alarm_send(rule, subject, text, info, every):
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
+def retain_event(event, key, detail=None):
+    """#3513: ONE neutral factory journal event per failure of a removed alarm that keeps its history (REVIEW-GAP -> review_start_failed, LIVE-BUILD ->
+    live_build_mismatch); the same key on later loops adds nothing (journal_events.note_once). Sends nothing, no alarm state. Never raises."""
+    try:
+        import journal_events as E
+        return E.note_once(R.RUNS, "watchdog", event, key, detail)
+    except Exception: return None
+
 def _gh_quiet(): return float(R.CFG.get("gh_cache_alert_minutes", 10))
 
 def gh_alert(text):
@@ -2250,7 +2258,10 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
-        else: res = "no issue number for the PR"
+            if not s.get("ok"): retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "start_failed"})   # #3513
+        else:
+            res = "no issue number for the PR"
+            retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
     seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
@@ -3054,7 +3065,7 @@ def pool_wait_tick():
 def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
-    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log)
+    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""

@@ -65,7 +65,7 @@ assert A.clean("run 12: Hello World!") == "run-12:-Hello-World"[:30].replace("!"
 # night line: one count per rule, reset after
 line = A.night_line(P)
 assert line.startswith("ALARMS") and "STUCK" in line and "IDLE 4" in line, line
-assert A.night_line(P) == "ALARMS (since last report, opened/acted on): none"
+assert A.night_line(P) == "ALARMS (since last report, opened/sent): none"
 
 # usage alarms move onto the same function (rules unchanged: still once per rule per 3 h in due())
 import usage_alarms as U
@@ -275,8 +275,8 @@ assert g3("STUCK", "a", T0, "STUCK #1: waits 1 min") == "told"
 for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k + 1} min") == "suppressed"
 assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
-assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
-A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/acted on): none")
+assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/sent):"), line
+A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/sent): none")
 for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
 
