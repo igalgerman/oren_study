@@ -221,7 +221,7 @@ t('3954 / 3726: needs you: the questions to decide, the steps to do now with the
   assert.equal(L({ ...full, owner_qs: [{ ...full.owner_qs[0], url: 'http://x.test' }] }).panel.needs.oneByOne, null, 'a non-https address is no link')
   const r = L(rdBoard()).panel.needs
   assert.equal(r.todo.length, 5); assert.deepEqual([r.todo[0].title, r.todo[0].cmd, r.todo[0].url, r.todo[0].age], ['צעד מספר 1', 'python x.py', 'https://github.com/o/r/issues/9', 'מחכה 60 דקות'])
-  assert.deepEqual(r.todo[0].facts, [['מחכה לזה', 'משימה #4'], ['כמה זמן', 'לא רשום']]); assert.equal(r.todo[1].facts[0][1], 'לא רשום מה מחכה לזה')
+  assert.deepEqual(r.todo[0].facts, [['מחכה לזה', 'משימה #4']], 'no field that is always unknown (review note)'); assert.equal(r.todo[1].facts[0][1], 'לא רשום מה מחכה לזה')
   assert.deepEqual(r.later, [], 'a board with no waiting item has no Later line')
   const w = L({ ...full, owner_later: [{ text: 'כרטיס', on: 'תיקון (#5)', when: 'בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' }] }).panel.needs.later
   assert.deepEqual(w[0], { title: 'כרטיס', chip: 'מחכה למשימה', dep: 'תיקון', ref: '(#5)', when: '· מתי: בערך מחר 10:00 (2 לפניה)', url: 'https://github.com/o/r/pull/1' })

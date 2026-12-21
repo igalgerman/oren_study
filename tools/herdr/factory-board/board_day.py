@@ -55,7 +55,8 @@ def steps(todos, gh, repo_url, now):
         n = _int(t.get("issue"))
         url = f"https://github.com/{t['repo']}/issues/{n}" if n and t.get("repo") else ""
         cmd = next((s.split(":", 1)[1].strip() for s in t.get("steps") or [] if str(s).startswith("להריץ:")), "")
-        waiting = sorted(k for k, i in op.items() if n and n in blockers(i.get("body")))
+        here = not t.get("repo") or not repo_url or str(repo_url).rstrip("/").lower().endswith("/" + str(t["repo"]).lower())      # a step of another repo: its number is not one of this repo's issues (review note)
+        waiting = sorted(k for k, i in op.items() if n and here and n in blockers(i.get("body")))
         at = t.get("at") if isinstance(t.get("at"), (int, float)) else None
         o = {"tap": t.get("auto") is False, "title": _clean(t.get("title") or "צעד פתוח", 120), "at": at, "url": url, "cmd": cmd[:160], "n": n,
              "waits": f"{_clean(op[waiting[0]].get('title'), 60)} · #{waiting[0]}" + (f", ועוד {len(waiting) - 1}" if len(waiting) > 1 else "") if waiting else ""}
@@ -200,7 +201,7 @@ def workers(events, b, rule_he, now):
         extra = ex
         out["over_express"], out["over_owner"] = ex, ow
         more = f" בנוסף {_pl(ow, 'עבודה אחת שלך', 'עבודות שלך')}, מחוץ לספירה." if ow else ""
-        out["why_over"] = (f"{_pl(out['over'], 'עובד אחד', 'עובדים')} מעל המומלץ: {_pl(ex, 'עבודה דחופה אחת', 'עבודות דחופות')}. היא לא נספרת בתקרה.{more}" if ex
+        out["why_over"] = (f"{_pl(out['over'], 'עובד אחד', 'עובדים')} מעל המומלץ: {_pl(ex, 'עבודה דחופה אחת', 'עבודות דחופות')}. {'היא לא נספרת' if ex == 1 else 'הן לא נספרות'} בתקרה.{more}" if ex
                            else f"הסיבה לא רשומה: כנראה התקרה ירדה אחרי שהם התחילו, וריצה לא נעצרת באמצע.{more}")
         out["short"] = "עבודה דחופה" if extra else "תקרה ירדה?"   # the few words the workers tile says
     if out["under"]:
@@ -242,7 +243,7 @@ def build(runs, b, gh, now, rule, todos=None):
     def part(fn):
         try: return fn()
         except Exception as e: print(f"board_day: {e!r}", file=sys.stderr); return None
-    held = (lambda r: r if isinstance(r, dict) else {})((_raw(runs, "owner_waiting.json") or {}).get("rows"))     # #3954: a waiting step is listed once, in the Later box (`owner_later`)
+    held = (lambda r: {k for k, v in r.items() if isinstance(v, dict)} if isinstance(r, dict) else set())((_raw(runs, "owner_waiting.json") or {}).get("rows"))      # a row that is not an object is no wait (same rule as board.waiting_of)     # #3954: a waiting step is listed once, in the Later box (`owner_later`)
     if isinstance(todos, list): todos = [t for t in todos if not (isinstance(t, dict) and t.get("key") in held)]
     st = part(lambda: steps(todos, gh, b.get("repo_url"), now))
     texts = {k: str((v or {}).get("text") or "") for k, v in (_raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}

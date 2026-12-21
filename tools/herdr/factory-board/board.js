@@ -391,7 +391,7 @@ function needsSec(b, now) {
     return { kind: merge ? 'אישור מיזוג:' : 'שאלה:', title, meta, action: merge ? 'אשר' : 'ענה', dialog: refOf(x, i) }
   })
   const steps = S ? S.do : qs.filter(x => x.todo).map(x => ({ title: x.text, at: x.since }))
-  const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ['כמה זמן', 'לא רשום'], ...(x.tap ? [['לסגירה', 'אין בדיקה אוטומטית: אחרי הביצוע ללחוץ "עשיתי" בקונסולה']] : [])], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
+  const todo = steps.map(x => ({ title: String(x.title || 'צעד פתוח'), facts: [['מחכה לזה', x.waits || 'לא רשום מה מחכה לזה'], ...(x.tap ? [['לסגירה', 'אין בדיקה אוטומטית: אחרי הביצוע ללחוץ "עשיתי" בקונסולה']] : [])], url: link(x.url), cmd: x.cmd || '', age: waitText(now, x.at) }))
   // #3954 (owner 13 Dec): a waiting line always says what it waits for and when (a date, an estimate with its basis, or why there is none)
   // the ONE Later list is `owner_later` (owner_todo's last tick, board.py): what each waits for and when, or why no date is known
   const later = (Array.isArray(b.owner_later) ? b.owner_later : []).filter(x => x && typeof x === 'object').map(x => laterRow(cut(x.text, 90) || 'פריט', String(x.on || '').trim() || 'לא ידוע', String(x.when || '').trim() || 'לא ידוע: אין תאריך רשום', link(x.url)))

@@ -423,6 +423,16 @@ class T(unittest.TestCase):
         d2 = mk({"inspector_mod.json": insp, "owner_waiting.json": {"ts": NOW, "rows": ["a", "b"]}}); self.assertEqual(B.build(d2, NOW)["owner_q"], 2)
         self.assertIsNotNone(B.build(mk({"inspector_mod.json": insp, "owner_waiting.json": {"rows": {"free": 7}}}), NOW)["redesign"], "the redesign data survives it too")
 
+        b3 = B.build(mk({"inspector_mod.json": insp, "owner_waiting.json": {"ts": NOW, "rows": {"free": 7}}}), NOW)["redesign"]["steps"]["do"]
+        self.assertEqual([x["title"] for x in b3], ["do it"], "a bad row hides no step from the do-now rows (same rule as waiting_of)")
+
+    def test_a_step_of_another_repo_is_never_matched_to_this_repos_issues(self):   # review note of PR 3984
+        import board_day as BD
+        gh = {"open": [{"number": 5, "title": "local five", "body": "Blocked by: #1"}]}
+        mine = BD.steps([{"title": "s", "issue": 1, "repo": "o/r"}], gh, "https://github.com/o/r", NOW)["do"][0]["waits"]
+        other = BD.steps([{"title": "s", "issue": 1, "repo": "other/repo"}], gh, "https://github.com/o/r", NOW)["do"][0]["waits"]
+        self.assertTrue(mine.startswith("local five"), mine); self.assertEqual(other, "", "other/repo#1 is not local #1")
+
     def test_waiting_for_you_is_the_same_rule_as_the_top_number(self):   # #3954: two different numbers were a complaint
         iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": ""}
         gh = {"ts": NOW, "open_prs": 0, "open_complete": True, "prs": [], "open": [iss(1, "ready-for-human"), iss(2, "ready-for-human"), iss(3)]}
