@@ -343,6 +343,13 @@ st7 = {}; H.probe_site(st7, T0, "http://x/", lambda u: 503); assert st7["probes"
 st8 = {}; H.probe_site(st8, T0, "http://x/", lambda u: (_ for _ in ()).throw(OSError("no network"))); assert not st8.get("probes"), "local network down: not counted"
 assert not st8.get("site_hist") and st8["probe_at"] == T0, "nothing recorded; the next probe waits its 5 min"
 st9 = {}; H.probe_site(st9, T0, "http://x/", lambda u: 503 if u == H.CONTROL_URL else (_ for _ in ()).throw(OSError("x"))); assert st9["probes"][-1]["ok"] is False, "control answered: site down counts"
+# G1 (#4766, 3rd path): the real _http (urllib) RAISES HTTPError on a 4xx/5xx answer; a control host answering 403/503 is still an answer
+# (network up), so the site failure must count, not be dropped as "PC offline"
+import urllib.error
+def _real_shape(u):
+    if u == H.CONTROL_URL: raise urllib.error.HTTPError(u, 403, "rate limited", {}, None)
+    raise urllib.error.HTTPError(u, 503, "down", {}, None)
+st10 = {}; H.probe_site(st10, T0, "http://x/", _real_shape); assert st10.get("probes") and st10["probes"][-1]["ok"] is False, "control 403 (HTTPError) = network up: site down counts"
 for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
 assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
 
