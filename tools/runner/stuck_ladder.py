@@ -23,7 +23,7 @@ owner said 'not now' to: those get ONE line (never an action, never an alarm); `
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
-import json, re, time
+import hashlib, json, re, time
 from pathlib import Path
 import tree_check as TC
 
@@ -155,8 +155,9 @@ def candidates(facts, rules, now):
             ents = [e for e in ents if not tree_skip(e)]      # guarded, running or owner-order issues are only counted by the tree: never an action, never in the alarm
             if not ents: continue
             nums = [e["n"] for e in ents]
+            key = f"tree:{fault}:" + hashlib.sha1(",".join(map(str, sorted(nums))).encode()).hexdigest()[:8]      # review of 5089: tries go with the issues; after a repair the rest is a new item with its own tries, a set nothing changes ends in ONE alarm
             out.append(_item("tree", fault, f"{len(ents)} open issue(s) where the tree says: {TC.TEXT[fault]}: " + ", ".join(f"#{n}" for n in nums[:8]) + (f" (+{len(nums) - 8} more)" if len(nums) > 8 else ""), None, (), None,
-                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault]))
+                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault], key=key))
     if "question" in ok:
         for r in f.get("roles") or []:
             kind, text = ask_of(r.get("tail"))

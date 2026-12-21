@@ -132,10 +132,10 @@ for fault, ladder in TC.LADDER.items():
     check(f"tree:{fault}: nothing before the limit", not [c for c in calls if c[0] < T0 + lim])
     check(f"tree:{fault}: its own ladder {ladder}", [c[1] for c in calls] == list(ladder), [c[1] for c in calls])
     if len(ladder) > 1: check(f"tree:{fault}: the second try only after the gap", calls[1][0] - calls[0][0] >= gap, calls)
-    check(f"tree:{fault}: ONE alarm for both issues, after the last try, naming them", len(al) == 1 and al[0][2] == f"tree:{fault}" and "#5076" in al[0][3] and "#5077" in al[0][3] and al[0][0] >= calls[-1][0], al)
+    check(f"tree:{fault}: ONE alarm for both issues, after the last try, naming them", len(al) == 1 and al[0][2].startswith(f"tree:{fault}:") and "#5076" in al[0][3] and "#5077" in al[0][3] and al[0][0] >= calls[-1][0], al)
 many = lambda t: facts({"no-state": [ent(6000 + k) for k in range(100)], "cycle": [ent(7000 + k, cycle=[7000, 7001]) for k in range(100)]})
 calls, ev, st = runs(many, END)
-check("a hundred faults give one alarm per fault class", sorted(e[2] for e in ev if e[1] == "alarm") == ["tree:cycle", "tree:no-state"], [e[2] for e in ev if e[1] == "alarm"])
+check("a hundred faults give one alarm per fault class", sorted(e[2].rsplit(":", 1)[0] for e in ev if e[1] == "alarm") == ["tree:cycle", "tree:no-state"], [e[2] for e in ev if e[1] == "alarm"])
 check("the alarm line lists at most 8 issues", all(len(re.findall(r"#\d+", e[3])) < 20 for e in ev if e[1] == "alarm"))
 calls, ev, st = runs(lambda t: facts({"cycle": [ent(70), ent(71)]}), END)
 check("a cycle is never edited: only the line", [c[1] for c in calls] == ["line"], calls)
@@ -143,7 +143,7 @@ state = {}
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(5076)]}), END, state=state)
 check("the alarm is up", [e[1] for e in ev if e[1] == "alarm"] == ["alarm"])
 S.tick(END + 100, state, facts({}), RULES, {}, lambda k, x: None, lambda k: ev.append((0, "resolved", k)))
-check("the alarm clears when the fault is gone", ev[-1][1:] == ("resolved", "tree:no-state") and not S._load(state)["items"], ev[-1])
+check("the alarm clears when the fault is gone", ev[-1][1] == "resolved" and ev[-1][2].startswith("tree:no-state:") and not S._load(state)["items"], ev[-1])
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(5076)]} if t < T0 + 600 else {}), T0 + lim + 3 * gap)
 check("a fault healed before the limit: no action, no alarm", not calls and not ev, (calls, ev))
 calls, ev, st = runs(lambda t: facts({"dead-root": [ent(80)], "manual-no-card": [ent(32)], "later-old": [ent(41)]}), END)
@@ -159,6 +159,13 @@ calls, ev, st = runs(lambda t: {**facts({"no-state": [ent(5076)]}), "ok": {**OKS
 check("an unreadable tree state gives no claim and no action", not calls and not ev, (calls, ev))
 calls, ev, st = runs(lambda t: facts({"blocker-closed": [ent(64, blockers=[900])]}), END, acts={"tree_fix": lambda f: (None, "no safe edit"), "line": lambda f: (True, "line")})
 check("an unsafe first rung still counts as a try; then the line; then one alarm", [c[1] for c in calls] == ["tree_fix", "line"] and len([e for e in ev if e[1] == "alarm"]) == 1, (calls, ev))
+# review of 5089: tries go with the issues. A repair of 5 at a time empties a class of 12 (each repair leaves a new set = a new item); a set the repair cannot change ends in ONE alarm
+left = list(range(800, 812))
+def cut5(f): del left[:5]; return True, "fixed 5"
+calls, ev, st = runs(lambda t: facts({"no-state": [ent(n) for n in left]} if left else {}), T0 + 6 * lim, acts={"tree_fix": cut5, "line": lambda f: (True, "line")})
+check("a class bigger than one repair is repaired to the end, with no alarm", not left and [c[1] for c in calls] == ["tree_fix"] * 3 and not [e for e in ev if e[1] == "alarm"], (left, calls, ev))
+calls, ev, st = runs(lambda t: facts({"no-state": [ent(n) for n in (820, 821)]}), END, acts={"tree_fix": lambda f: (True, "edit sent, nothing changed"), "line": lambda f: (True, "line")})
+check("a set the repair does not change: its ladder, then ONE alarm", len([e for e in ev if e[1] == "alarm"]) == 1, (calls, ev))
 f = S.build_facts({"gh": {"open": []}, "terms": [], "working": None, "tree": {"faults": {"cycle": [ent(70)]}}}, NOW)
 check("build_facts carries the tree state and its readability", f["tree"] == {"faults": {"cycle": [ent(70)]}} and f["ok"]["tree"] is True and S.build_facts({"gh": None}, NOW)["ok"]["tree"] is False)
 
@@ -205,4 +212,6 @@ check("tree edges are blocker_hygiene's live edges", BH.live_edges(by)[62] == [6
 if BAD:
     print("FAILED:\n- " + "\n- ".join(BAD)); sys.exit(1)
 assert [TC.read_state(*x) for x in ((0, "open\n"), (0, "closed"), (1, "gh: Not Found (HTTP 404)"), (1, "HTTP 502"), (1, ""), (0, ""), (1, None))] == ["OPEN", "CLOSED", "MISSING", None, None, None, None], "only GitHub's own 404 means missing"
+assert TC.read_state(1, "gh: This issue was deleted (HTTP 410)") == "MISSING", "review of 5089: a deleted issue is missing, not read again every pass"
+assert TC.read_state(1, "Post https://api.github.com/repos/x/y/issues/5404: dial tcp: i/o timeout") is None, "review of 5089: a 404 inside a URL is no answer"
 print("ok: test_tree_check")
