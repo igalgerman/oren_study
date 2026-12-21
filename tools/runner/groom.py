@@ -16,6 +16,7 @@ import json, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import hygiene_flags as HF
 import hygiene_log as HL
 import task_class as TC
@@ -39,7 +40,7 @@ SHELF = "someday"                            # rule 13: set aside without closin
 IMP = "importance:"                          # rule 17
 PRIOS = ("P0", "P1", "P2", "P3")
 MARK = "(groomer)"
-LEFT_ALONE = {"rolling-list", "standing", "retro-standing", "canary", "ai-observer", "health", "manual", "later", "run-cap", "ready-for-human"}   # their own scripts or the owner own them
+LEFT_ALONE = {"rolling-list", "standing", "retro-standing", "canary", "ai-observer", "health", *NL.NO_LANE, "later", "run-cap", "ready-for-human"}   # their own scripts or the owner own them
 GAME = TC.GAME_LABELS
 DAY, WEEK = 86400, 7 * 86400
 CEILING = 4_000_000                          # weighted tokens a day for every new model part together (skeptic, groomer, reviewer)
@@ -48,6 +49,7 @@ RUN_TOKENS = 600_000                         # rule 24: one run's limit; a run o
 PACKET_CHARS = 240_000                       # the packet's size limit (full bodies stop being added past it)
 TIMEOUT_S = 600                              # 10 minutes, then the run is cut and changes nothing
 MODEL, EFFORT = "opus", "medium"
+RETRY_MODEL = "sonnet"                       # #5068 (b): the ONE automatic re-run of a failed run uses this model (the executor default of config.toml); there is no provider router in the code yet (#5061): swap it here
 NIGHT_AT, WEEKLY_DOW = (2, 0), 5             # 02:00 Israel; Saturday (Monday = 0)
 GAP_S, DAY_RUNS = 1800, 12                   # day stages (intake, prestart): 30 min apart, 12 a day
 IDLE_ALARM_S = 26 * 3600                     # D7
@@ -356,6 +358,7 @@ def verify(p, ctx):
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost: {lost[0][:60]}"
     elif a == "REWRITE":
         if not isinstance(p.get("new_text"), str) or not p["new_text"].strip(): return False, "no new text"
+        if p.get("source") == "script" and p.get("kind") == "blocked-move": return __import__("split_blocked").verify_move(p, iss, ctx)      # #5068 (g): the reverse move
         lost = lost_points(points(iss.get("body")), p["new_text"])
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost or weakened: {lost[0][:60]}"
     elif a == "REPAIR":
@@ -365,6 +368,7 @@ def verify(p, ctx):
         if not 2 <= len(ch) <= CAPS["children"]: return False, "a split has 2 to 4 parts"
         lost = lost_points(points(iss.get("body")), "\n".join(str(c.get("body") or "") for c in ch))
         if lost: return False, f"{len(lost)} Acceptance point(s) are in no part: {lost[0][:60]}"
+        if p.get("source") == "script" and p.get("kind") == "blocked-split": return __import__("split_blocked").verify(p, iss, ctx)      # #5068 (g): exactly 2 parts, the free one names no file of the blocker
     elif a == "PRIORITY":
         if p.get("priority") not in PRIOS: return False, "no priority"
         if p.get("rule") == 32:                                                  # #4486: one step more urgent than now; P0 stays P0
@@ -615,6 +619,10 @@ def refuses(tool, tool_input=None):
     import owner_order
     return tool not in READ_TOOLS.split(",") or bool(owner_order.hook_refuses(tool, tool_input or {}))
 
+def _error_text(out):
+    try: d = json.loads(out or ""); return str(d.get("result") or d.get("error") or "") if isinstance(d, dict) else ""
+    except ValueError: return str(out or "")[:200]
+
 def ask(text, entity="groom", model=MODEL, effort=EFFORT, timeout=TIMEOUT_S):
     """-> (ok, reply text or error, tokens). One headless call, logged per caller; over the run's token limit the reply is dropped (rule 24)."""
     import usage_entities as UE, runner as R
@@ -623,7 +631,7 @@ def ask(text, entity="groom", model=MODEL, effort=EFFORT, timeout=TIMEOUT_S):
                  cwd=str(_io("root", lambda: R.MAIN_CHECKOUT)()), creationflags=R.no_window())
     except subprocess.TimeoutExpired: return False, f"cut after {timeout // 60} min", 0
     except OSError as e: return False, f"could not start claude: {e!r}", 0
-    if p.returncode: return False, f"claude exit {p.returncode}", 0
+    if p.returncode: return False, f"claude exit {p.returncode}: " + _one(_scrub((p.stderr or "").strip() or _error_text(p.stdout)), 160), 0      # #5068 (b): the reason stays in the run record (12:22 on 21 Dec it was thrown away)
     tok = 0
     try: tok = UE.usage_tokens((json.loads(p.stdout) or {}).get("usage"))
     except (ValueError, TypeError, AttributeError): pass
@@ -668,11 +676,13 @@ def model_parts_off(now):
     return t is not None and t >= CEILING
 
 # ---------- the run ----------
-def run(stage, now=None, runs=None, cache=None, check=False):
-    """One groom run: facts, proof rules, proposer, evidence check, groups and memory, reviewer (D2), apply or shadow. -> the run record (dict). Never raises."""
+def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
+    """One groom run: facts, proof rules, proposer, evidence check, groups and memory, reviewer (D2), apply or shadow. -> the run record (dict). Never raises.
+    retry (#5068 b): the ONE automatic re-run after a failed run (groom_health.step): the proposer runs on RETRY_MODEL; every budget gate above still applies."""
     now = time.time() if now is None else now; runs = _runs(runs)
     rec = {"ts": now, "run": f"{int(now)}-{stage}", "stage": stage, "scope": 0, "proposed": 0, "dropped": [], "questions": 0, "applied": 0, "rejected": 0, "shadow": 0,
            "tokens": 0, "line": ""}
+    if retry: rec["retry"] = RETRY_MODEL
     st = _read(runs / STATE, {}); base = json.loads(json.dumps(st))      # `base`: the file as this run read it; _end writes only what the run changed
     end = (lambda rec, *a, **k: rec) if check else _end                  # #4520 --check is a real dry run: no model session, nothing recorded (no state, no run log, no questions, no rejections, nothing judged)
     try:
@@ -702,10 +712,18 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             bprops, bst = _board(ctx, st, runs, now, m, check, rec)
             import board_rules as BR
             moved = [n for n in BR.moved_often(bst, ctx) if group_in(ctx, n) in ("ordinary", "careful", "game")]
-        if not scope and not stuck and not bprops and not moved: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
+        sbprops = []
+        if HF.on("split-blocked") and stage in ("nightly", "weekly"):          # #5068 (g): blocked tasks whose files differ from the blocker's (script only; the same two keys)
+            try:
+                import split_blocked as SB
+                sbprops, sbi = SB.proposals(ctx); rec["sb"] = {"candidates": sbi["candidates"], "proposed": len(sbprops), "refused": len(sbi["refused"]), "applied": 0, "would": 0, "log": [{**x, "state": "refused"} for x in sbi["costs"]]}
+                for n_, why_ in sbi["refused"]: rec["dropped"].append({"issue": n_, "action": "SPLIT", "why": "split-blocked: " + why_})
+            except Exception as e: rec["dropped"].append({"why": f"split-blocked failed: {e!r}"[:120]})
+        if not scope and not stuck and not bprops and not moved and not sbprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
+        props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
         proven = {p["issue"] for p in props}
         rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
         if rest and check: rec["line"] = f"check: {len(rest)} task(s) would go to the proposer (no model session started)"
@@ -723,10 +741,12 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
             ptext = prompt(pk)
             if len(ptext) // 3 > RUN_TOKENS: ok, text, tok = None, "", 0; rec["line"] = f"cut: the packet alone (about {len(ptext) // 3} tokens) is over the run's token limit; the proposer was not called"      # #4520: checked before the proposer spends
-            else: ok, text, tok = (_io("propose") or (lambda t: ask(t)))(ptext)
+            else:
+                prop = (_io("propose_retry") or _io("propose")) if retry else _io("propose")
+                ok, text, tok = (prop or (lambda t: ask(t, model=RETRY_MODEL if retry else MODEL)))(ptext)
             rec["tokens"] += tok or 0
             if ok is None: pass
-            elif not ok: rec["line"] = f"proposer failed: {text[:80]}"; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
+            elif not ok: rec["line"] = f"proposer failed: {text[:160]}"; rec["failed"] = rec["line"]; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
             elif (tok or 0) > RUN_TOKENS: rec["line"] = "cut: over the run's token limit; its decisions are dropped"
             else:
                 _write_decisions(runs, rec["run"], text)
@@ -785,18 +805,26 @@ def run(stage, now=None, runs=None, cache=None, check=False):
             if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
             if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
             if p["action"] in CLOSING and m == "on" and not check and (st.get("checked_closes") or 0) < CHECKED_MIN:      # #4715: the 30-checked-closes gate
-                st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "checked close", **_brief(p)})
+                st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1
+                if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
+                _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "checked close", **_brief(p)})
                 if not st.get("gate_alarm"): st["gate_alarm"] = now; _alarm("groom-gate", f"HYGIENE: the groomer holds its closes until {CHECKED_MIN} checked closes are listed (owner, 18 Dec); they are in .runs/groom_runs_would.jsonl. Owner: orchestrator. Action: read the listed closes; closes apply by themselves from the {CHECKED_MIN}th.")
                 continue
             if m != "on" or check or GL.level(lad, "two-key") == "shadow":
-                rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
+                rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)})
+                if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
+                continue
             res = GA.apply(p, ctx, rec["run"], now, runs)
-            if res.get("ok"): rec["applied"] += 1
+            if res.get("ok"):
+                rec["applied"] += 1
+                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["log"].append({"issue": p["issue"], **p["count"], "moves": p["moved"], "freed": p["freed"], "split": 1 - p["moved"], "state": "applied"})
             else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
-        waiting = {p["issue"] for p in pend}
+        if rec.get("sb"): rec["sb"]["refused"] += max(0, rec["sb"]["proposed"] - rec["sb"]["applied"] - rec["sb"]["would"])      # proposed but not done: the evidence check, the reviewer, a cap or a failed apply said no
+        waiting = {p["issue"] for p in pend} | (set(rest) if rec.get("failed") else set())      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
         for n in scope:
             if n not in waiting: st.setdefault("judged", {})[str(n)] = ctx["fp_of"](n)
-        for n in scope: (st.get("queue") or {}).pop(str(n), None)
+        for n in scope:
+            if n not in waiting: (st.get("queue") or {}).pop(str(n), None)
         if stage == "weekly":
             nn = len({p["issue"] for p in confirmed if p["action"] in ("CLOSE", "SHELF", "MERGE-INTO", "FOLD-LEFTOVER")})
             rec["not_needed"] = nn
@@ -807,7 +835,7 @@ def run(stage, now=None, runs=None, cache=None, check=False):
                 _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
         return end(rec, runs, st, True, base, ctx=ctx)
     except Exception as e:
-        rec["line"] = f"failed: {e!r}"[:200]
+        rec["line"] = f"failed: {e!r}"[:200]; rec["failed"] = rec["line"]
         return end(rec, runs, st, False, base)
 
 def _board(ctx, st, runs, now, m, check, rec):
@@ -844,7 +872,7 @@ def _board_tick(now, runs, c):
     for r in DC.unopened(runs):                                       # a fail opens its task; a failed gh write is retried on the next tick
         if DC.apply_fail(r, GA._gh()): DC.mark_opened(runs, r["issue"])
 
-def _brief(p): return {k: p.get(k) for k in ("issue", "action", "rule", "target", "group", "priority", "importance", "reason")}
+def _brief(p): return {**{k: p.get(k) for k in ("issue", "action", "rule", "target", "group", "priority", "importance", "reason")}, **({"kind": p["kind"], "blockers": p.get("blockers")} if p.get("kind") else {})}
 
 def _used_today(entries, now):
     used = {}
@@ -888,7 +916,7 @@ def _end(rec, runs, st, finished, base=None, ctx=None):
     """Rule 14: after each cleanup one short line (closed, reopened, merged); more than 1 in 10 reopened = closing stops until the rule is fixed."""
     try:
         st.pop("lock", None)
-        if finished:
+        if finished and not rec.get("failed"):       # #5068 (b): a run whose proposer failed is not finished work (the 26 h idle alarm D7 counts only real runs)
             st["last_finished"] = rec["ts"]
             import groom_review as GR
             r = GR.reopen_rate(HL.read(0, runs / HL.NAME), ctx, rec["ts"]) if ctx else None
@@ -935,8 +963,23 @@ def due(now, st, has_new=False, has_next=False, day_runs=DAY_RUNS):
     if has_next: return "prestart"
     return None
 
-def tick(now=None, runs=None, alarm=None, log=None, cache=None):
-    """The watchdog step. Mode off: nothing (no GitHub read or write). Never raises. -> the run record or None."""
+def _waiting(gv, now):
+    """#5068 (b): why model runs wait ON PURPOSE ('' = they do not): a budget 0, a stopped governor, the daily token ceiling. A failed call then is waiting, never a failure."""
+    import budget_zero as BZ
+    return "budget zero" if BZ.held(gv, now) else "governor stopped" if (gv or {}).get("stop") else "the daily token ceiling" if model_parts_off(now) else ""
+
+def health(now, runs, cache, alarm, log=None):
+    """#5068 (b): the groom stages' ladder (groom_health.step): a failed or missed run gets ONE re-run on RETRY_MODEL, then ONE alarm GROOM-FAILED. Never raises. -> {name: action}."""
+    try:
+        import groom_health as GH
+        runs = Path(runs); wait = _waiting(_read(runs / "governor.json", {}), now)
+        def stat(t): return GH.status(t, {}, _jsonl(runs / RUNLOG, t - 2 * DAY), _read(runs / STATE, {}).get("last_run") or {}, il, 0, True, wait)
+        def rerun(name): run(name.split(":")[1], now + 1, runs, cache=cache, retry=True); return stat(now + 1)[name]      # +1 s: the re-run's record is the newest of its stage
+        return GH.step(now, [n for n in GH.NAMES if n != "ticket_groom"], lambda n: stat(now)[n], rerun, alarm or (lambda n, t: None), runs, log or (lambda s: None), how=f"{RETRY_MODEL} proposer")
+    except Exception as e: (log or (lambda s: None))(f"groom health failed: {e!r}"); return {}
+
+def tick(now=None, runs=None, alarm=None, log=None, cache=None, failed_alarm=None):
+    """The watchdog step. Mode off: nothing (no GitHub read or write). Never raises. -> the run record or None. failed_alarm(name, text): the GROOM-FAILED alarm (#5068 b), default = alarm("groom-failed", text)."""
     try:
         now = time.time() if now is None else now; runs = _runs(runs)
         if mode() == "off": return None
@@ -966,9 +1009,11 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None):
         try: OC.protected_hit(HL.read(now - DAY, runs / HL.NAME), {}, now, runs, _io("alarm"))
         except Exception: pass
         stage = due(now, st, new, nxt, GL.events_per_day(GL.load(runs)))
-        if not stage: return None
-        rec = run(stage, now, runs, cache=c)
-        if log: log(f"groom {stage}: scope {rec['scope']}, proposed {rec['proposed']}, applied {rec['applied']}, questions {rec['questions']}, rejected {rec['rejected']}, shadow {rec['shadow']}; {rec['line']}")
+        rec = None
+        if stage:
+            rec = run(stage, now, runs, cache=c)
+            if log: log(f"groom {stage}: scope {rec['scope']}, proposed {rec['proposed']}, applied {rec['applied']}, questions {rec['questions']}, rejected {rec['rejected']}, shadow {rec['shadow']}; {rec['line']}")
+        health(now, runs, c, failed_alarm or (lambda n, t: _alarm("groom-failed", t)), log)      # #5068 (b): every pass, also when no run was due (a missed night run)
         return rec
     except Exception as e:
         try: (log or (lambda s: None))(f"groom tick failed: {e!r}")
@@ -993,7 +1038,17 @@ def status(now=None, runs=None):
     recs = _jsonl(runs / RUNLOG, now - DAY)
     return (f"groom {mode()}: {len(recs)} runs in 24 h, applied {sum(r.get('applied', 0) for r in recs)}, questions {sum(r.get('questions', 0) for r in recs)}, "
             f"rejected {sum(r.get('rejected', 0) for r in recs)}; queue {len(st.get('queue') or {})}; closes {'STOPPED: ' + st['closes_stopped'] if st.get('closes_stopped') else 'on'}; "
-            f"ladder {GL.describe(GL.load(runs))}")
+            f"ladder {GL.describe(GL.load(runs))}" + _sb_line(recs))
+
+def _sb_p(p): return p.get("kind") in ("blocked-split", "blocked-move")
+
+def _sb_line(recs):
+    """#5068 (g): the blocked-task splitter's part of the daily line: candidates, split, refused ('' when it never ran)."""
+    s = [r["sb"] for r in recs if isinstance(r.get("sb"), dict)]
+    if not s: return ""
+    import split_blocked as SB; t = SB._totals(recs)
+    return (f"; split-blocked: candidates {sum(x.get('candidates', 0) for x in s)}, split {sum(x.get('applied', 0) for x in s)}, refused {sum(x.get('refused', 0) for x in s)}, "
+            f"PRs saved {t['prs_saved']}, added {t['prs_added']}, refused for would-add {t['refused_cost']}, moves {t['moves']}, freed {t['freed']}")
 
 def note(now=None, runs=None):
     """The groomer part of the nightly HYGIENE line ('' while off and never run)."""

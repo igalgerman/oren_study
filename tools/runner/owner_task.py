@@ -4,6 +4,7 @@ Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_sp
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
+import no_lane as NL
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -22,11 +23,14 @@ def term_name(issue): return f"owner-task-{issue}"
 PROGRESS_DIR = "C:/work/Oren_study/reports"
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
+KEEP_GOING = ("Do not stop until the goal is met: every Acceptance line done and the PR merged or handed to the merge gate. A progress summary or a Next list is not a stopping point. "
+              "End your turn only when that is done, for the fresh restart at a context notice, or for a real owner question asked through owner_q.")      # #5069 (owner): in the start message and in every follow-up; CONTINUE below re-sends the short form to an idle worker
+
 def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
-            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
+            + KEEP_GOING + " When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -265,6 +269,7 @@ def workers_of(gh, runs=None):
         if "owner-worker" not in ls: continue
         n = i.get("number")
         prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        prs = [p for p in prs if str(p.get("state", "")).upper() == "OPEN" or not re.search(rf"(?i)\bpart of\s+(\S*#)?{n}\b", str(p.get("body") or ""))]      # #5068: a job in several PRs: a merged "Part of" PR does not finish the worker, its last PR says Fixes
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
@@ -393,6 +398,7 @@ def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
+CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."      # sent by stuck_wire (the stuck ladder)
 KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
@@ -548,7 +554,10 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
-    if label: label(n, ["manual"])
+    if label: label(n, [NL.HAND])
+    if model:      # #5061: the board's running row says who runs it; a plain start (no model named) stays without a record: nothing is invented
+        try: import providers; providers.note_record(n, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
+        except Exception: pass
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
@@ -572,6 +581,7 @@ def main(argv=None):
             print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        text += " " + KEEP_GOING
         if dry: print("would send:", text); return 0
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]

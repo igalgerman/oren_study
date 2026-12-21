@@ -14,6 +14,7 @@ import hashlib, json, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import no_lane as NL
 import tiers as TI
 import spam_gate as SG
 import term_adapter as TA
@@ -30,7 +31,7 @@ DENY = {
     "external_send": r"(?i)(send (an )?e-?mail|\bsmtp\b|\bwebhook\b|tweet|post to (twitter|facebook|reddit)|\bsms\b)",
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
-GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", "manual", "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
 DENY_RE = {k: re.compile(v) for k, v in DENY.items()}
 
 STATUS_OPS = {"status", "owner_todo_list", "handoff_show", "notes_board"}      # the T0 read ops (tiers.json dot_ops)

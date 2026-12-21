@@ -611,6 +611,15 @@
    "reason": "settings",
    "added": "2026-12-21T14:00:00Z",
    "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
+  },
+  {
+   "id": "5061",
+   "file": "5061_role_routing.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T16:15:00Z",
+   "note": "DO NOT RUN until the PR for 5098 is merged (Codex could replace a Claude lane). #5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   }
  ]
 }
