@@ -212,9 +212,10 @@ def _choose(R, refuse):
         by = {i["number"]: i["labels"] for i in issues}
         gv = {**gv, "lanes": gv["lanes"] + len(lane_count.fix_waiters(R.RUNS, time.time()))}      # a Claude fix round that waits for a Claude lane does not wait for this one
         why, held, quiet = R.PICK_WHY[:], R.FACTORY_HELD[:], R.count_only()
+        ref = getattr(R, "PICK_REFUSED", {}); ref0 = dict(ref)      # #5056: the refusals too: pass.json is written after this
         R._COUNT_ONLY.v = True
         try: return R.pass_now(issues, gv, lambda n: bool(refuse and refuse(n)) or stays(R, n, by.get(n, [])))
-        finally: R._COUNT_ONLY.v, R.PICK_WHY[:], R.FACTORY_HELD[:] = quiet, why, held
+        finally: R._COUNT_ONLY.v, R.PICK_WHY[:], R.FACTORY_HELD[:] = quiet, why, held; ref.clear(); ref.update(ref0)
     return go
 
 def after_pass(R, issues, pairs, gv, paused, refuse):

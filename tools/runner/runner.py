@@ -2128,7 +2128,9 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     if not out:
         ready_n = sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in pool)
         if not dropped and FACTORY_HELD: PICK_WHY.append(f"factory cap holds {len(FACTORY_HELD)} ready issue(s) ({', '.join('#' + str(n) for n in FACTORY_HELD[:5])}), limit {FACTORY_MAX:g}% factory starts (7 d): a game start frees them")      # #3873
-        elif capped and not dropped and not ready_n: PICK_WHY.append(f"run cap: {len(capped)} ready issue(s) parked or at the cap (" + ", ".join(f"#{n}" for n in sorted(capped)[:5]) + "): the planner's re-spec frees them")      # #4786
+        elif capped and not dropped and not ready_n:
+            if sum(1 for b in busy if not off(b)) < max(slots, 1): PICK_REFUSED.update({i["number"]: f"run cap ({capped[i['number']]})" for i in full if i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])})      # #5056: a free lane and only capped tasks: the run cap refused every pick
+            PICK_WHY.append(f"run cap: {len(capped)} ready issue(s) parked or at the cap (" + ", ".join(f"#{n}" for n in sorted(capped)[:5]) + "): the planner's re-spec frees them")      # #4786
         elif dropped: PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused: " + "; ".join(f"#{n} {PICK_REFUSED.get(n, 'refused')}" for n in sorted(dropped)[:5]))      # #5056: the rule per pick, never the generic list
         elif ready_n: PICK_WHY.append(f"select: {ready_n} ready, none chosen with {slots} slot(s), core limit {core_limit_now()} (core held {core_held_n}), pace hold {'on' if hold else 'off'}, factory share cap {FACTORY_MAX:g}%: core limit, open blocker, pace hold or factory share cap")
     before = out
@@ -5874,6 +5876,11 @@ def block(n, why, log):
 
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' (refused by the start checks in this pass)
 PICK_WHY, PICK_REFUSED = [], {}    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: the rule that refused it} of this pass's refused picks
+
+def refused_all():
+    """#5056: {issue: rule} when the last pass_choice refused every pick (start checks or run cap), else {}. A copy: the next pass_choice clears the original."""
+    return dict(PICK_REFUSED) if PICK_WHY and PICK_WHY[0].startswith(("start checks: all", "run cap:")) else {}
+
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 
 def skip_step(step, e):
@@ -7576,7 +7583,7 @@ def run_pass():
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:
-        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None, refused=PICK_REFUSED if not started and PICK_WHY and PICK_WHY[0].startswith("start checks: all") else None)      # #5056: all picks refused: the rule per pick + its clock; #2276, #3643: ready count + idle cause for board.json; #2747: + code
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None, refused=refused_all() if not started else None)      # #5056: all picks refused: the rule per pick + its clock; #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, send_notify, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

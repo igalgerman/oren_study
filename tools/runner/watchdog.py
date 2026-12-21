@@ -373,6 +373,17 @@ def refuse_unreadable(refuse, key="check_lanes", budget_s=None, clock=time.monot
         return asked[n]
     return f
 
+def note_all_refused(issues, now=None):
+    """#5056: this check found nothing to start, so no pass starts: record its refusals in pass.json for ALL-PICKS-REFUSED. A stop or a 0-lane hold is no refusal;
+    a live pass writes its own result (its issue locks are no refusal either)."""
+    try:
+        now = time.time() if now is None else now
+        if R.FileLock("pass").held_by_other(): return
+        gv = _gov_file()
+        held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
+        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else R.refused_all(), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+    except Exception as e: log(f"all-refused note failed: {e!r}")
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
@@ -383,6 +394,7 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()

@@ -110,7 +110,7 @@ def refused_alarm(runs, now=None):
         d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
         now = time.time() if now is None else now
         since, ref = d.get("refused_since"), d.get("refused") or {}
-        if not isinstance(since, (int, float)) or not ref or now - since < REFUSED_ALARM_S or now - d.get("at", 0) > MAX_AGE_S: return ""
+        if not isinstance(since, (int, float)) or not ref or now - since < REFUSED_ALARM_S or now - (d.get("refused_at") or d.get("at", 0)) > MAX_AGE_S: return ""
         return (f"ALL-PICKS-REFUSED (runner): every pick refused for {int((now - since) // 60)} min: " + "; ".join(f"#{n}: {w}" for n, w in sorted(ref.items(), key=lambda x: int(x[0])))
                 + ". Action: clear the rule that holds each pick (lock, PR wait, run cap, follow-up rule).")
     except (OSError, ValueError, TypeError, AttributeError): return ""

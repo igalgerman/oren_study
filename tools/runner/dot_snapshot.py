@@ -116,4 +116,22 @@ def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=N
                                   "refused": {str(n): _text(w, 120) for n, w in (refused or {}).items()} if since else {}, "refused_since": since}))     # #3643: what the pass picked, dropped (reason), free slots; #4098: the named step that emptied the picks, for the alarms)
     except Exception: pass
 
+def note_refused(runs, refused, ready=0, step="", now=None):
+    """#5056: the watchdog's lane check refused every pick, so no pass starts and none writes pass.json: record {issue: rule} there (same refused_since clock).
+    `at` stays the last real pass (the 'no runner pass' alarms read it); refused_at is this check's time. refused empty = the episode ended. Never raises."""
+    try:
+        p = Path(runs) / "pass.json"
+        now = time.time() if now is None else now
+        try: d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError): d = None
+        if not isinstance(d, dict):
+            if refused: write_pass(runs, ready, 0, step, now=now, code="NO-START", issues=refused, step=step, refused=refused)
+            return
+        if not refused and not d.get("refused_since"): return
+        old = d.get("refused_since")
+        d["refused_since"] = (old if isinstance(old, (int, float)) and old <= now else int(now)) if refused else None
+        d["refused"], d["refused_at"] = {str(n): _text(w, 120) for n, w in (refused or {}).items()}, int(now)
+        AW.write_text(p, json.dumps(d))
+    except Exception: pass
+
 if __name__ == "__main__": print(snapshot())

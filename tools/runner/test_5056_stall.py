@@ -67,5 +67,54 @@ DS.write_pass(RUNS, 2, 1, "x", now=T0 + 32 * M)      # a start ends the episode
 assert reason.refused_alarm(RUNS, T0 + 32 * M) == "" and json.loads((Path(RUNS) / "pass.json").read_text()).get("refused_since") is None
 DS.write_pass(RUNS, 2, 0, "x", now=T0 + 33 * M, code="NO-START", refused={})      # nothing refused: no episode
 assert json.loads((Path(RUNS) / "pass.json").read_text()).get("refused_since") is None
+
+# ---- 4. the watchdog's own check refuses every pick: no pass starts, so check_lanes itself records the refusals and the alarm fires
+import watchdog as W, starts, severity, provider_run
+WR = Path(tempfile.mkdtemp(prefix="runs-5056-")); R.RUNS = WR; PJ = WR / "pass.json"
+clock, spawned, alarms, pool, locks, waits = [T0], [], [], [], set(), set()
+class FakeTime:      # the watchdog's clock only
+    def __getattr__(s, k): return getattr(__import__("time"), k)
+    def time(s): return clock[0]
+W.time = FakeTime()
+GV = {"lanes": 2, "stop": False}
+R.stats.read_events = lambda *a, **k: []
+R.pass_now = lambda issues, gv=None, refuse=None: R.pass_choice(issues, 0, 2, GV, 0, lambda n: n in locks, off=lambda n: False, refuse=refuse)
+R.pr_waits = lambda n, *a, **k: n in waits
+R.run = lambda cmd, **k: (spawned.append(cmd), (0, ""))[1]
+R.hc_json = lambda *a, **k: {"address": "orch1"}
+provider_run.extra_ready = lambda R_, issues, refuse: (R_.PICK_REFUSED.clear(), [])[1]      # the extra slot's check runs pass_choice again
+W._gh_read = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in pool]))
+W.refresh_governor = lambda issues: None; W.log = lambda *a, **k: None; W.tell = lambda *a, **k: None
+W.alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, text))
+W.gh_stale_tick = lambda *a: True      # idle_tick: only its all-refused step
+def tick(t): clock[0] = t; W.check_lanes([])
+def rung(t): alarms.clear(); W.idle_tick(t); return [x for r, x in alarms if r == "ALL-PICKS-REFUSED"]
+def data(): return json.loads(PJ.read_text(encoding="utf-8"))
+starts._write(5, {"count": starts.limit() + 1, "stage": "replanned"})
+follow = {**it(8), "labels": it(8)["labels"] + [severity.FOLLOWUP_LABEL]}
+CASES = [("lock", [it(6)], {6}, set(), None, "#6: lock (another run holds the issue)"),
+         ("PR wait", [it(7)], set(), {7}, None, "#7: start check"),
+         ("run cap", [it(5)], set(), set(), None, "#5: run cap (at the cap"),
+         ("follow-up rule", [follow], set(), set(), {"budget_zero": {"until": 0}}, "#8: follow-up rule")]
+for with_pass in (False, True):      # no pass.json yet / an old one of the last real pass
+    for name, pool[:], lk, wt, fu, want in CASES:
+        locks, waits = lk, wt; GV.pop("budget_zero", None); GV.update(fu or {}); PJ.unlink(missing_ok=True)
+        if with_pass: DS.write_pass(WR, 1, 1, "", now=T0 - 60 * M, picked=[1])
+        for m in range(0, 30, 5): tick(T0 + m * M); assert rung(T0 + m * M) == [], (name, m)
+        tick(T0 + 31 * M); got = rung(T0 + 31 * M)
+        assert len(got) == 1 and want in got[0] and "31 min" in got[0], (name, got, data())
+        assert spawned == [], "no pass was started"
+        if with_pass: assert data()["at"] == T0 - 60 * M and data()["picked"] == [1], "the last real pass keeps its own time and picks"
+        assert rung(T0 + 50 * M) == [], "a record nobody refreshes for 15 min is no alarm"
+GV.pop("budget_zero", None)
+# a stop / 0-lane hold, or nothing refused any more, ends the episode
+pool[:] = [it(6)]; locks, waits = {6}, set()
+(WR / "governor.json").write_text(json.dumps({"at": T0, "lanes": 0, "stop": True})); tick(T0 + 32 * M)
+assert data()["refused_since"] is None and rung(T0 + 32 * M) == [], "a governor stop is no refusal"
+(WR / "governor.json").unlink(); tick(T0 + 33 * M); assert data()["refused_since"] == T0 + 33 * M, "a new episode starts its own clock"
+pool[:] = []; tick(T0 + 34 * M); assert data()["refused_since"] is None and data()["refused"] == {}
+# a real pass goes on with the clock the watchdog's check started
+pool[:] = [it(6)]; tick(T0 + 40 * M); DS.write_pass(WR, 1, 0, "x", now=T0 + 71 * M, code="NO-START", refused={6: "lock"})
+assert data()["refused_since"] == T0 + 40 * M and len(rung(T0 + 71 * M)) == 1
 import alarm_names; assert "ALL-PICKS-REFUSED" in alarm_names.RULE_HE
 print("ok #5056 owner-wait cards, WAITS-NO-CARD every 15 min, all-picks-refused alarm")
