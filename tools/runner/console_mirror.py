@@ -44,7 +44,7 @@ def http(method, url, key, body=None):
     req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"),
                                  headers={"x-console-key": key, "content-type": "application/json", "user-agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, json.loads(r.read().decode("utf-8") or "{}")
+        with R.ghcache.waiting(f"http {method} {url.split('?')[0].rsplit('/', 1)[-1]}"), urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, json.loads(r.read().decode("utf-8") or "{}")   # #5068: timed for the step's log line
     except urllib.error.HTTPError as e:
         raw = ""
         try:
