@@ -2433,7 +2433,8 @@ def owner_task_tick():
     for n in [k for k in idle if k not in live]: idle.pop(n)
     terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
-    ws = OT.workers_of(gh, R.RUNS) if gh else (OT._load(R.RUNS).get("workers") or [])
+    before = OT._load(R.RUNS).get("workers") or []
+    ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before
     try: OT.fill_usage(usage_entities.load())
     except Exception as e: log(f"owner_task usage: {e!r}")
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
@@ -2441,6 +2442,7 @@ def owner_task_tick():
     try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
     except Exception as e: log(f"owner_task asked: {e!r}")
     al = OT.reconcile(ws, terms, now) if gh else []
+    ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")

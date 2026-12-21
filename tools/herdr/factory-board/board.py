@@ -585,6 +585,19 @@ def _running(lanes, gh, base, prs_raw, proj=None):
                     "lane": next((x for x in LANES if x in _names(by.get(n))), None)})      # #3445 the lane label of the issue (core / pack / review), None when it has none
     return out
 
+OWN_STATES = ("running", "waiting")      # owner_task.WORKING (a test keeps them equal): a gone, resumed, finished or parked worker is no work going on
+
+def _own_rows(ow, seen, gh, base, proj=None):
+    """#5068, #4105: the owner's own workers that really run (owner_task.json panel_rows) as rows of Working now, marked `own`; one already listed as a lane, or finished, is no second row."""
+    by, out = _by_number(gh), []
+    for r in (ow or {}).get("panel_rows") or []:
+        n = r.get("issue") if isinstance(r, dict) else None
+        if not isinstance(n, int) or r.get("state") not in OWN_STATES or n in seen: continue
+        i = by.get(n) or {}; pr = re.fullmatch(r"#(\d+)", str(r.get("pr") or ""))
+        out.append({"n": n, "project": _side(proj, _names(i)), "title": str(r.get("title") or i.get("title") or ""), "url": _url(i, base, "issues", n), "state": r["state"],
+                    "pr": {"n": int(pr[1]), "url": _url(None, base, "pull", int(pr[1]))} if pr else None, "lane": None, "own": True})
+    return out
+
 def _epoch(iso):
     try: return calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
     except Exception: return None
@@ -1098,8 +1111,9 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{'≈' if c.get('est_note') else ''}{cn['working']} מתוך {cn['allowed']}",   # #3648: an estimated count carries ≈ on the tile itself, a verified one has none
-                           f"{cn['working']} עובדים{c.get('est_note', '')}, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
+        ex = cn.get("extra") or 0; more = f" ועוד {ex} מחוץ לנתיבים" if ex else ""      # #5068: the two numbers add up to the rows of the work screen
+        out.append(_known("workers", f"{'≈' if c.get('est_note') else ''}{cn['working']} מתוך {cn['allowed']}{more}",   # #3648: an estimated count carries ≈ on the tile itself, a verified one has none
+                           f"{cn['working']} עובדים{c.get('est_note', '')}{more}, {cn['allowed']} מותרים, נקבע ב־{_when(c['at_gov'], now)} ({reason}). {c['why_no']}", c["at_working"]))      # #5068: the age is the age of the COUNT; the allowed number is a decision and says when it was made
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -1241,6 +1255,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
+    ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
+    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg)    # #5068: the owner's workers are rows of the ONE working list
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     agent_alarms = _agent_alarms(runs, now)    # #3401: the journal's open alarm incidents, one folded line; never in the health number
@@ -1256,12 +1272,14 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     # #3591: the owner does not want "no data" while work is plainly running: when the lane line is stale but the lanes file, the held locks or the in-progress labels show running work, that count is shown as an estimate
     # (its tile says so); a stale lane line with NO running work stays unknown (0 and "not read" cannot be told apart)
     working_est = ll_mode == "stale" and lanes is not None and bool(lanes["issues"])
+    if own: running = (running or []) + own    # #5068: after the plan: it is about the lanes only
     working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(counted) if ll_mode == "ok" else len(lanes["issues"])   # #3960: with a fresh lane line its count is the tile's count; held / review / hand-started runs are listed, not counted
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
-    counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
+    counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start,
+              "extra": None if working_n is None or running is None else max(0, len(running) - working_n)}   # #5068: rows outside the lane count (owner workers, held runs): working + extra = the rows, on every screen
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {g for i in ny if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
     if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
@@ -1277,7 +1295,6 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
-    ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
