@@ -2346,19 +2346,6 @@ def merge_gap_note(rule, subject, text, *a, **k):
     except OSError: pass
     return "log"
 
-def merge_gap_note(rule, subject, text, *a, **k):
-    """#5068 (owner: one alarm for one fault): MERGE-GAP no longer alarms. A green, reviewed, unmerged PR has ONE alarm, the stuck ladder's STUCK-ITEM; this keeps the line in the log and the text of the
-    gate that holds the PR (.runs/mergegap_why.json {subject: text}) so that alarm can name it. The merge actions of mergegap and merge_ok stay as they were."""
-    log(f"merge gap (log only, #5068) {subject}: " + str(text)[:300])
-    try:
-        p = R.RUNS / "mergegap_why.json"
-        try: d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError): d = {}
-        d = d if isinstance(d, dict) else {}; d[str(subject)] = " ".join(str(text).split())[:300]
-        p.write_text(json.dumps(dict(list(d.items())[-100:])), encoding="utf-8")
-    except OSError: pass
-    return "log"
-
 _mergegap = {"last": 0.0}
 def mergegap_tick(now=None):
     """#1472: every 5 min, a PR with review PASS (+ TEST: PASS where needed), green checks and no conflict that waited 30+ min is merged
@@ -2832,21 +2819,6 @@ def tree_pass(c, log):
     now = time.time()
     try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
-
-_stuckl = {"last": 0.0, "idle": {}}
-def stuck_ladder_tick():
-    """#5068 area f: every minute ONE deterministic check of the [stuck] table of config.toml (stuck_ladder.py): an item stuck longer than its limit is unblocked by an automatic action first (at most
-    2 per item, one line on the item), and only when that did not help ONE alarm STUCK-ITEM to the inspector. Facts from the gh cache and state files (stuck_wire.py), no model call. Own step (#445)."""
-    now = time.time()
-    if R.DRY or now - _stuckl["last"] < 60: return
-    _stuckl["last"] = now
-    import types, stuck_ladder as SL, stuck_wire as SW; importlib.reload(SL); importlib.reload(SW)
-    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues)
-    def resolve(key):
-        try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
-        except Exception: pass
-    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
-            SW.note_on_item(W), lambda f, text: _send_orch(text), log)
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
