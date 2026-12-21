@@ -525,7 +525,7 @@ def i1(c):
 def i2(c):
     a = c.get("pass_age_min")
     if a is None: return None
-    return a if (c.get("ready") and not c.get("rate_limited")) else (a, "g")
+    return a if (c.get("ready") and not c.get("rate_limited") and not c.get("gov_zero")) else (a, "g")     # #3534: a governor 0 held on purpose (budget 0, pace brake, night 0) starts no pass: no wait
 
 @metric("I3", "INFRA", "control sessions alive (context share checked)", unit="")
 def i3(c):
@@ -839,6 +839,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["beat_age"] = {k: now - v for k, v in beats.items() if v is not None}
         ps = _json(runs / "pass_start.json")
         if ps and ps.get("ts"): ctx["pass_age_min"] = (now - max(ps["ts"], ps.get("live_at") or 0)) / 60      # #1808: a pass seen live is alive
+    def p_gov():      # #3534: the governor holds 0 lanes on purpose: the same excuse as the watchdog's check_lanes (pass_failed), only I2 reads it
+        Rr = R or __import__("runner"); gv = _json(runs / "governor.json") or {}
+        ctx["gov_zero"] = bool(gv) and bool(Rr.budget_zero.held(gv, now) or Rr.pace_brake_held(gv, now) or Rr.night_zero_held(gv, now))
     def p_lock():
         R_ = R or __import__("runner"); info = R_.FileLock("pass").info()      # pass.lock (#1067 pass_lock_tick), not the merge lock
         ctx["lock_min"] = (now - info[2]) / 60 if info and R_.pid_alive(info[0]) else 0.0
@@ -896,7 +899,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         if url: probe_site(st, now, url, http or _http)
         ctx["probes"] = st.get("probes") or []
         ctx["site_hist"] = st.get("site_hist") or []
-    for name, fn in (("events", p_events), ("cache", p_cache), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("lock", p_lock), ("budget", p_budget),
+    for name, fn in (("events", p_events), ("cache", p_cache), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("gov", p_gov), ("lock", p_lock), ("budget", p_budget),
                      ("canary", p_canary), ("owner", p_owner), ("git", p_git), ("gh", p_gh), ("deploy", p_deploy), ("site", p_site)):
         part(name, fn)
     ctx["sust"] = {k: v for k, v in (st.get("sust") or {}).items()}
