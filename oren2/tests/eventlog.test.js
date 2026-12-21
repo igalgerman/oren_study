@@ -157,6 +157,22 @@ function fakeD1() {
       const L2 = D1.log.length; await f('/api/log/summary?days=7', H); await f('/api/log/summary?days=7', H);
       ok('#2623 GET routes do not run the prune delete every call (throttled to hourly)', D1.log.slice(L2).filter(x => /^DELETE FROM evlog/.test(x)).length === 0); }
     D1.db.exec('DELETE FROM evlog'); }
+  // #5092 rows_read: a page or a since read must seek to its own first row, not walk there from the start of the window. visit() counts every row SQLite really looks at.
+  { const N = 2000, day = t0 - 5 * 864e5, ins = D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)');
+    D1.db.exec('BEGIN'); for (let i = 0; i < N; i++) ins.run('f', 'sess5092', day + i * 1000, 0, 1, JSON.stringify([{ i, t: day + i * 1000, k: 'tap' }])); ins.run('f', 'late5092', t0, 0, 1, JSON.stringify([{ i: N, t: t0, k: 'tap' }]));/* a row past to + 2 days */ D1.db.exec('COMMIT');
+    const lo = D1.db.prepare('SELECT MIN(id) m FROM evlog').get().m, W = 'from=' + day + '&to=' + (day + 864e5);
+    let seen = 0; D1.db.function('visit', { deterministic: false }, v => { seen++; return v; });
+    const DB = { ...D1, prepare: q => D1.prepare(/LIMIT 100/.test(q) ? q.replace(/ WHERE /, ' WHERE visit(at) IS NOT NULL AND ') : q) };
+    const read = async q => { seen = 0; const r = await (await f('/api/log/raw?' + q, H, { ...env, DB })).json(); return { ids: r.ev.map(e => e.i), next: r.next, top: r.top, seen }; };
+    const span = (r, a, b) => r.ids.length === Math.abs(b - a) + 1 && r.ids[0] === a && r.ids[r.ids.length - 1] === b;
+    const say = r => JSON.stringify({ seen: r.seen, n: r.ids.length, first: r.ids[0], last: r.ids[r.ids.length - 1], next: r.next });
+    const p1 = await read(W + '&n=100'); ok('#5092 raw: the first page of 100 looks at no more than 200 rows', span(p1, 0, 99) && p1.seen >= 100 && p1.seen <= 200, say(p1));
+    const late = await read(W + '&n=100&after=' + (lo + 1499) + '.0'); ok('#5092 raw: a late page of 100 looks at no more than 200 rows (not the rows before its cursor)', span(late, 1500, 1599) && late.seen <= 200, say(late));
+    const sn = await read(W + '&n=5000&since=' + (lo + N - 11)); ok('#5092 raw: since= looks only at the rows after it', span(sn, N - 10, N - 1) && sn.top === lo + N - 1 && sn.seen <= 20, say(sn));
+    const both = await read(W + '&n=100&since=' + (lo + 499) + '&after=' + (lo + 1499) + '.0'); ok('#5092 raw: since= with a page cursor starts at the later of the two', span(both, 1500, 1599) && both.seen <= 200, say(both));
+    const whole = await read(W + '&n=5000'); ok('#5092 raw: a whole window read looks at each row about once', span(whole, 0, N - 1) && whole.seen <= 2 * N, say(whole));
+    const back = await read('n=100&to=' + (day + 864e5) + '&before=' + (lo + 500) + '.0'); ok('#5092 raw: a late page of the newest-first read looks at no more than 200 rows', span(back, 499, 400) && back.seen <= 200, say(back));
+    D1.db.exec('DELETE FROM evlog'); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
     await post({ fam, sid: 'retry001', tz: 0, ev: [E(1, 'ss'), E(2, 'tap'), E(3, 'tap')] });
