@@ -265,7 +265,7 @@ const path = require('path');
         const all = (await (await td('todos?state=all', null, 'rk', 'GET')).json()).todos, open = (await (await td('todos?state=open', null, 'rk', 'GET')).json()).todos;
         ok('#4992 waits: the to-do list marks it waiting (the console page leaves it out), the runner read still has it', all.find(t => t.key === 'wt1').waiting && !all.find(t => t.key === 'wt2').waiting && open.some(t => t.key === 'wt1' && t.waiting));
         const page = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
-        ok('#4992 waits: the console page drops the waiting steps from its to-do list', /todos\|\|\[\]\)\.filter\(t=>!t\.waiting\)/.test(page));
+        ok('#4992 #3954 waits: the console page folds the waiting steps under "אחר כך" with what they wait for (not counted, not dropped)', /t\.waiting\?\{later:LATER_OPEN,wait:t\.waiting\}/.test(page) && /מחכה ל: /.test(page));
         ok('#4992 waits: a new list replaces the old one (the step counts again)', (await wt({ waits: [] })).status === 200 && (await card()).count === k0.count);
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
@@ -276,7 +276,7 @@ const path = require('path');
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
           const ql = async lite => (await (await td('questions?state=open' + (lite ? '&lite=1' : ''), null, 'rk', 'GET')).json()).questions;
           ok('#5017 waits: the page read marks the waiting card, the mirror read (lite) is unchanged', (await ql()).find(q => q.key === 'wq1').waiting && !(await ql(true)).find(q => q.key === 'wq1').waiting);
-          ok('#5017 waits: the console page drops the waiting cards from its list', /questions\|\|\[\]\)\.filter\(q=>!q\.waiting\)/.test(page));
+          ok('#5017 #3954 waits: the console page folds the waiting cards under "אחר כך" with what they wait for (not counted)', /q\.waiting\?\{\.\.\.q,later:LATER_OPEN,wait:q\.waiting\}/.test(page));
           sq.prepare("DELETE FROM questions WHERE key='wq1'").run(); }
         sq.prepare("DELETE FROM todos WHERE key LIKE 'wt%'").run(); sq.prepare('DELETE FROM con_waits').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
@@ -778,6 +778,11 @@ const path = require('path');
       const badNow = async st => (await api({ project: 'now', repo: 'o/r', state: st }, 'pk')).status;
       ok('now api: bad shapes are refused (400), more than 10 KB is refused (413)', (await badNow({ ...NOW, frozen: 'no' })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 1, t: 'x', s: 'running', p: 'P1' }] })) === 400
         && (await badNow({ ...NOW, running: new Array(13).fill({ n: 1, t: 'x', step: 's' }) })) === 400 && (await badNow({ ...NOW, junk: 'x'.repeat(11000) })) === 413);
+      { const PV = { ...NOW, running: [{ n: 7, t: 'רץ', step: 'building', min: 12, who: { p: 'codex', m: 'local', d: 'sol', e: 'low' } }, { n: 8, t: 'שני', step: 'x', min: null }], providers: [{ name: 'claude', mode: 'online', week: 28, state: 'working' }, { name: 'codex', mode: 'local', week: null, state: 'blocked' }] };
+        ok('now api #5061: a running row keeps who (provider, mode, model, effort) and the provider rows are stored; an unknown week stays null (never 0)', (await api({ project: 'now', repo: 'o/r', state: PV }, 'pk')).status === 200
+          && (n => n.running[0].who.d === 'sol' && n.running[1].who === null && n.providers.length === 2 && n.providers[0].week === 28 && n.providers[1].week === null && n.providers[1].state === 'blocked')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
+        ok('now api #5061: a bad who or provider row is refused (400); an older push with neither is still accepted', (await badNow({ ...PV, running: [{ n: 7, t: 'x', step: 's', who: { p: 'a b', m: 'x', d: 'y', e: 'z' } }] })) === 400 && (await badNow({ ...PV, running: [{ n: 7, t: 'x', step: 's', who: { p: 'codex' } }] })) === 400
+          && (await badNow({ ...PV, providers: [{ name: 'codex', mode: 'local', week: 'x', state: 'ok' }] })) === 400 && (await badNow({ ...PV, providers: new Array(7).fill({ name: 'codex', mode: 'local', week: 1, state: 'ok' }) })) === 400 && (await badNow(NOW)) === 200); }
       ok('now api #3397: the six tiles and the work breakdown are stored (value + why + time) and read back; an unknown tile carries no number', (t => t.tiles.length === 3 && t.tiles[0].value === 2 && t.tiles[1].value === '1 of 2' && t.tiles[2].value === null && t.tiles[2].unknown === true && t.tiles[0].at === 1800000000
         && t.work.total === 4 && t.work.parts.blocked.reasons[0].w === 'waits for #7 x' && t.blocked[0].w === 'waits for #7 רץ')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
       ok('now api #3397: a tile that is unknown but shows a number (or the reverse), an unknown key, a 7th tile or a work part that is missing are refused (400)',
