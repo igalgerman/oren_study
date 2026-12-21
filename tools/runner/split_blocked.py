@@ -4,12 +4,11 @@ block at intake), and PROPOSES in the groomer's schema (source script). Every pr
 blocker's files), the caps, the backup log and the undo (groom.run / groom_apply). Nothing here writes to GitHub. Switch: flag `split-blocked` (off | on), lands OFF; the groomer's
 own mode (`groom`: off | shadow | on) still decides shadow or apply, exactly as for board_rules.
 Classes per open, not running task with an open `Blocked by` (unknown files on either side = leave):
-  drop   a blocker shares no file with the task and the text never names it elsewhere: the block itself is wrong -> REWRITE without that number.
   split  some files shared, some not -> SPLIT in two: the free part (the Acceptance lines that name only files the blocker does not name; parent's P level, labels, ready-for-agent)
          and the remainder (everything else; keeps the `Blocked by` line). A line that names no file stays in the remainder.
-  leave  everything shared, a shared built output, the text names the blocker, others wait on the task, or the task is not ours to touch.
+  leave  a blocker that shares no file with the task (intake blocks only on shared files, so somebody wrote that block on purpose), everything shared, a shared built output, the text names the blocker, others wait on the task, or the task is not ours to touch.
 Never: owner, game, protected (money, privacy, secrets, kid safety), running, in-progress, no-automerge, owner-merge, owner-worker, owner-order, held or parked tasks, a task with an open PR,
-a batch or polish list, a groomer hold. At most 2 splits and 5 drops a run. Test: test_5068_split_blocked.py."""
+a batch or polish list, a groomer hold. At most 2 splits a run. Test: test_5068_split_blocked.py."""
 import re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -17,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import groom as G
 import hygiene_flags as HF
 
-MAX_SPLITS, MAX_DROPS = 2, 5
+MAX_SPLITS = 2
 GROUPS = ("ordinary", "careful")          # the groomer's own groups; owner, game and protected tasks are never touched here
 SKIP_LABELS = {"in-progress", "no-automerge", "owner-merge", "owner-worker", "owner-order", "owner-decision", "owner-reported", "owner-now", "keep-owner", "blocked", "held",
                "parked", "needs-orchestrator", "manual", "later", "someday", "ready-for-human", "epic"}
@@ -56,7 +55,7 @@ def says_needs(i, b):
     return re.search(rf"(?<![\w/])#{b}\b", rest) is not None
 
 def classify(n, ctx):
-    """-> {issue, kind: drop | split | leave, why, blockers, shared, free, mine}. Pure."""
+    """-> {issue, kind: split | leave, why, blockers, shared, free, mine}. Pure."""
     out = {"issue": n, "kind": "leave", "why": "", "blockers": [], "shared": [], "free": [], "mine": []}
     def leave(why): out["why"] = why; return out
     why = ineligible(n, ctx)
@@ -73,11 +72,9 @@ def classify(n, ctx):
         if built & (all_files(_text(bi)) - theirs): return leave(f"shares a built output with #{b}")
         if says_needs(iss, b): return leave(f"the text names #{b}")
         per[b] = theirs
-    drop = [b for b in bl if not (mine & per[b])]
     out["mine"] = sorted(mine)
-    if drop:
-        out.update(kind="drop", blockers=drop, why="no file in common with " + ", ".join(f"#{b}" for b in drop) + " and the text does not name it")
-        return out
+    apart = [b for b in bl if not (mine & per[b])]
+    if apart: return leave("no file in common with " + ", ".join(f"#{b}" for b in apart) + ": that block was written on purpose, not for a shared file")
     shared = set().union(*(mine & per[b] for b in bl)); free = mine - shared
     if not free: return leave("every file is shared")
     if G.helps(n, ctx["blockers"]): return leave("other tasks wait on it (a split would close the number they wait on)")
@@ -144,23 +141,16 @@ def _facts(c, ctx):
             + " ".join(f"Blocker #{b} ({G._scrub((ctx['issues'].get(b) or {}).get('title'), 100)}) names: {', '.join(sorted(files(_text(ctx['issues'].get(b) or {})))[:12])}." for b in c["blockers"]))
 
 def proposals(ctx):
-    """-> (proposals, {candidates, refused: [(issue, why)]}). At most MAX_SPLITS splits and MAX_DROPS drops; the lowest numbers first."""
-    props, cand, refused, n_split, n_drop = [], 0, [], 0, 0
+    """-> (proposals, {candidates, refused: [(issue, why)]}). At most MAX_SPLITS splits; the lowest numbers first."""
+    props, cand, refused = [], 0, []
     for n in sorted(ctx["open"]):
         c = classify(n, ctx)
         if c["kind"] == "leave": continue
         cand += 1; iss = ctx["issues"][n]
-        if c["kind"] == "drop":
-            if n_drop >= MAX_DROPS: continue
-            import groom_apply as GA
-            nt = iss.get("body") or ""
-            for b in c["blockers"]: nt = GA.release_text(nt, b)
-            p = G.proposal(n, "REWRITE", None, [], c["why"], source="script", new_text=nt); p["kind"] = "blocked-drop"; n_drop += 1
-        else:
-            if n_split >= MAX_SPLITS: continue
-            ch, why = plan_split(iss, c)
-            if not ch: refused.append((n, why)); continue
-            p = G.proposal(n, "SPLIT", None, [], c["why"], source="script", children=ch); p["kind"] = "blocked-split"; n_split += 1
+        if len(props) >= MAX_SPLITS: continue
+        ch, why = plan_split(iss, c)
+        if not ch: refused.append((n, why)); continue
+        p = G.proposal(n, "SPLIT", None, [], c["why"], source="script", children=ch); p["kind"] = "blocked-split"
         p["blockers"] = list(c["blockers"]); p["facts"] = _facts(c, ctx); props.append(p)
     return props, {"candidates": cand, "refused": refused}
 
@@ -174,12 +164,7 @@ def verify(p, iss, ctx):
     """-> (ok, why). Recomputes the class from the live facts; the proposal must say exactly what the script would."""
     try:
         n = p["issue"]; c = classify(n, ctx)
-        if c["kind"] != ("drop" if p["kind"] == "blocked-drop" else "split") or c["blockers"] != sorted(p.get("blockers") or []): return False, "the blocker facts changed or the class is not ours"
-        if p["kind"] == "blocked-drop":
-            import groom_apply as GA
-            nt = iss.get("body") or ""
-            for b in c["blockers"]: nt = GA.release_text(nt, b)
-            return (True, "") if p.get("new_text") == nt else (False, "the new text is more than the dropped Blocked-by number")
+        if c["kind"] != "split" or c["blockers"] != sorted(p.get("blockers") or []): return False, "the blocker facts changed or the class is not ours"
         ch = p.get("children") or []
         if len(ch) != 2: return False, "a blocked split has exactly 2 parts"
         free, rem = ch

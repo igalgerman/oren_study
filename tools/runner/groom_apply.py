@@ -99,8 +99,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         elif a == "REWRITE":
             body = owner_words(cur.get("body"), p["new_text"]) if p.get("group") == "owner" else p["new_text"]
             if not _edit_body(gh, n, body): return {"ok": False, "why": "edit failed"}
-            _comment(gh, n, (f"{head}: Blocked by " + ", ".join(f"#{b}" for b in p.get("blockers") or []) + f" was dropped: the two tasks name no file in common and this text does not say it needs it. The old text is saved. {undo_hint}")
-                     if str(p.get("kind")) == "blocked-drop" else f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
+            _comment(gh, n, f"{head}: the text was rewritten so each point can be checked; no point was dropped. The old text is saved. {undo_hint}")
         elif a == "NOTE":                                      # #4486 rule 34: the state note on top; no comment (a comment would count as a new comment and trigger the next update)
             if not _edit_body(gh, n, p["new_text"]): return {"ok": False, "why": "edit failed"}
         elif a == "REPAIR":                                    # #4347 4A: the text is made checkable (two keys already agreed); the owner's words stay in full
@@ -113,7 +112,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         elif a == "SPLIT":
             keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
                    [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
-            bs = str(p.get("kind") or "").startswith("blocked-")                  # #5068 (g): a blocked task split by its files: both parts keep the model and effort labels, the free part is ready at once
+            bs = p.get("kind") == "blocked-split"                  # #5068 (g): a blocked task split by its files: both parts keep the model and effort labels, the free part is ready at once
             if bs: keep = keep + [l for l in cur["labels"] if l.startswith(("model:", "effort:"))]
             asks = p.get("group") in ("owner", "owner-game", "game")      # D4: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
             def failed(why):                                                # #4520: the parts already filed are logged, so an undo closes them

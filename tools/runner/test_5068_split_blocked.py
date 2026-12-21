@@ -25,7 +25,7 @@ BLOCKER = T(1, "Files: oren2/talents.js, tools/a.py\n" + pts("a (tools/a.py)", "
 SPLITTABLE = lambda n, bl="#1", labels=LAB: T(n, f"Blocked by: {bl}\nIf never done: x\nFiles: oren2/talents.js, tools/b{n}.py, tools/c{n}.py\n" + pts(f"talents change (oren2/talents.js)", f"b works (tools/b{n}.py)", f"c works (tools/c{n}.py)", "the general line, no file named"), labels=labels)
 BACKLOG = [BLOCKER,
     SPLITTABLE(2),                                                                                                                        # split: b and c are free, talents and the general line stay
-    T(3, "Blocked by: #1\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)")),                                                # drop: no file in common, text does not name #1
+    T(3, "Blocked by: #1\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)")),                                                # leave: no file in common, so the block was written on purpose
     T(4, "Blocked by: #1\nFiles: oren2/talents.js\n" + pts("one (oren2/talents.js)", "two (oren2/talents.js)")),                           # leave: every file is shared
     T(5, "Blocked by: #1\n" + pts("no path named anywhere", "none here either")),                                                          # leave: unknown files
     T(6, "Blocked by: #9\nFiles: tools/q.py\n" + pts("q (tools/q.py)", "q2 (tools/q.py)")),                                                # leave: the blocker names no file
@@ -51,13 +51,13 @@ BACKLOG = [BLOCKER,
     T(26, "Blocked by: #99\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)")),                                              # leave: the blocker is closed or unknown (no open blocker)
     T(27, "Blocked by: #1\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)"), labels=LAB + ("blocked",)),                    # leave: held
     T(28, "Blocked by: #1 (groomer hold until 2027-01-16 10:00)\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)")),         # leave: a groomer hold
-    T(29, "Blocked by: #1\nFiles: tools/p.py\n## Acceptance\n- [ ] p (tools/p.py)\nloose prose line inside the list\n- [ ] p2 (tools/p.py)\n"),  # leave... drop (no file shared): it has an irregular list but a drop does not need to parse it
+    T(29, "Blocked by: #1\nFiles: tools/p.py\n## Acceptance\n- [ ] p (tools/p.py)\nloose prose line inside the list\n- [ ] p2 (tools/p.py)\n"),  # leave: no file in common (and an irregular list)
     T(30, "Blocked by: #1\nFiles: oren2/talents.js, tools/s30.py\nSee also tools/s30.py in the text.\n" + pts("t (oren2/talents.js)", "s (tools/s30.py)")),  # split candidate refused: a file is named outside the Acceptance and Files lines
     T(31, "Blocked by: #1\nFiles: tools/z.py\n" + pts("z (tools/z.py)", "z2 (tools/z.py)"), labels=LAB + ("someday",)),                         # leave: shelf
     T(32, "Blocked by: #1\nFiles: oren2/talents.js, tools/b.py\n" + pts("t (oren2/talents.js)"), title="Batch: tidy"),                      # leave: a batch
 ]
 WORLD = {"flow": {}, "runs": {"11": {"state": "running"}}}
-EXPECT = {2: "split", 3: "drop", 23: "split", 24: "split", 25: "split", 29: "drop", 30: "split"}      # everything else: leave
+EXPECT = {2: "split", 23: "split", 24: "split", 25: "split", 30: "split"}      # everything else: leave
 
 def ctx_of(issues, prs=(), world=None):
     gh = FakeGH(issues); K.setup(G, gh, prs=prs, world=world or WORLD)
@@ -69,15 +69,17 @@ got = {n: SB.classify(n, c) for n in c["open"]}
 wrong = [f"#{n}: expected {EXPECT.get(n, 'leave')}, got {g['kind']} ({g['why']})" for n, g in sorted(got.items()) if g["kind"] != EXPECT.get(n, "leave")]
 check("every class decided as expected: " + "; ".join(wrong), not wrong)
 check("a split names the shared and the free files", got[2]["shared"] == ["oren2/talents.js"] and got[2]["free"] == ["tools/b2.py", "tools/c2.py"], got[2])
-check("a drop names exactly the wrong blocker", got[3]["blockers"] == [1], got[3])
+check("a block with no file in common is left with the reason: somebody wrote it on purpose", got[3]["kind"] == "leave" and "on purpose" in got[3]["why"], got[3])
+two = dict(c, blockers={**c["blockers"], 2: [1, 60]}, issues={**c["issues"], 60: T(60, "Files: tools/other.py\n" + pts("o (tools/other.py)"))})
+check("one blocker shares a file and a second one does not: left", SB.classify(2, two)["kind"] == "leave" and "#60" in SB.classify(2, two)["why"], SB.classify(2, two))
 check("the blocker itself (no blocker) is left", got[1]["kind"] == "leave" and got[1]["why"] == "no open blocker", got[1])
 check("a task that blocks others is left with the reason", got[21]["kind"] == "leave" and "wait on it" in got[21]["why"], got[21])
 check("the task with a shared built output is a split candidate only through its real shared file", got[25]["shared"] == ["oren2/talents.js"] and got[25]["free"] == ["tools/h25.py"], got[25])
 
-# ---------- the proposals: at most 2 splits, drops, the refused ones listed ----------
+# ---------- the proposals: at most 2 splits, the refused ones listed ----------
 props, info = SB.proposals(c)
 kinds = {p["issue"]: p["kind"] for p in props}
-check("proposals: the 2 first cuttable splits and both drops (23 and 24 cannot be cut, 30 waits for the cap)", sorted(kinds.items()) == [(2, "blocked-split"), (3, "blocked-drop"), (25, "blocked-split"), (29, "blocked-drop")], kinds)
+check("proposals: the 2 first cuttable splits and nothing else (23 and 24 cannot be cut, 30 waits for the cap)", sorted(kinds.items()) == [(2, "blocked-split"), (25, "blocked-split")], kinds)
 check("proposals: the cap of 2 splits is never passed", sum(1 for v in kinds.values() if v == "blocked-split") <= SB.MAX_SPLITS, kinds)
 check("candidates counted", info["candidates"] == len(EXPECT), info)
 ref = dict(info["refused"])
@@ -94,12 +96,10 @@ check("remainder: keeps the Blocked-by line, the talents line and the file-less 
 check("both parts keep the shared text lines (If never done)", "If never done: x" in free["body"] and "If never done: x" in rem["body"])
 check("every Acceptance line in exactly one part", SB._count(G.points(c["issues"][2]["body"])) == SB._count(G.points(free["body"]) + G.points(rem["body"])))
 ok, why = G.verify(sp, c); check("the deterministic check accepts the good split", ok, why)
-dp = P[3]; ok, why = G.verify(dp, c)
-check("the drop: REWRITE of the body without the number, nothing else changed", ok and dp["action"] == "REWRITE" and "Blocked by" not in dp["new_text"] and "z2 (tools/z.py)" in dp["new_text"], (ok, why, dp["new_text"]))
 
 # ---------- every refusal of the deterministic check ----------
-def bad(name, mutate, want, key="split"):
-    p = json.loads(json.dumps(P[2] if key == "split" else P[3])); mutate(p)
+def bad(name, mutate, want):
+    p = json.loads(json.dumps(P[2])); mutate(p)
     ok, why = G.verify(p, c)
     check(f"refused for the right reason: {name}", not ok and want in why, why)
 bad("the free part names a file of the blocker", lambda p: p["children"][0].update(body=p["children"][0]["body"] + "- [ ] more (oren2/talents.js)\n"), "names a file of the blocker")
@@ -114,8 +114,6 @@ bad("both parts name the same file", lambda p: p["children"][1].update(body=p["c
 bad("three parts", lambda p: p["children"].append({"title": "x", "body": "- [ ] x"}), "exactly 2")
 bad("one part", lambda p: p["children"].pop(), "2 to 4")
 bad("the proposal names another blocker than the task has", lambda p: p.update(blockers=[1, 9]), "changed")
-bad("a drop that changes more than the number", lambda p: p.update(new_text=p["new_text"] + "\nextra"), "more than", key="drop")
-bad("a drop on a task whose files are shared", lambda p: p.update(issue=4), "", key="drop")
 # the facts changed between the proposal and the check: the task got an open PR / a label / is running now
 for what, mut in (("an open PR", lambda cc: cc["prs_open"].update({2: [801]})), ("running", lambda cc: cc["running"].add(2)), ("an owner label", lambda cc: cc["issues"][2]["labels"].append("owner-order")),
                   ("another task now waits on it", lambda cc: cc["blockers"].update({40: [2]}))):
@@ -137,28 +135,25 @@ def run_with(mode="on", flag="on", issues=BACKLOG, review=None, prs=(pr12,), run
 gh, rec, r = run_with(flag="off")
 check("flag off: nothing proposed, nothing written, no sb record", not rec.get("sb") and not gh.writes() and not K.FILED, rec)
 gh, rec, r = run_with(mode="shadow")
-check("groom shadow: proposals are logged as would-be, nothing written to GitHub", rec.get("sb", {}).get("proposed", 0) >= 3 and rec["sb"]["would"] >= 1 and not gh.writes() and not K.FILED, rec)
+check("groom shadow: proposals are logged as would-be, nothing written to GitHub", rec.get("sb", {}).get("proposed", 0) == 2 and rec["sb"]["would"] >= 1 and not gh.writes() and not K.FILED, rec)
 would = [json.loads(l) for l in (Path(r) / G.WOULD).read_text(encoding="utf-8").splitlines()] if (Path(r) / G.WOULD).exists() else []
 check("groom shadow: the would-be lines say the kind and the blockers", any(w.get("kind") == "blocked-split" and w.get("blockers") == [1] for w in would), would)
 gh, rec, r = run_with(review=K.reject_all)
 check("the second Opus check rejects: nothing changes, counted as refused", not gh.writes() and not K.FILED and rec["sb"]["applied"] == 0 and rec["sb"]["refused"] >= 1, rec)
 gh, rec, r = run_with(create=True)
 sb = rec.get("sb") or {}
-check("on: candidates, split, block dropped, refused are counted", sb.get("candidates") == len(EXPECT) and sb.get("split") == 2 and sb.get("unblocked") == 2 and sb.get("refused", 0) >= 2, rec)
+check("on: candidates, split, refused are counted", sb.get("candidates") == len(EXPECT) and sb.get("applied") == 2 and sb.get("refused", 0) >= 2, rec)
 check("on: the parent is closed, two parts filed per split", gh.issues[2]["state"] == "CLOSED" and gh.issues[25]["state"] == "CLOSED" and len(K.FILED) == 4, [(k, i["state"]) for k, i in gh.issues.items() if k in (2, 25)])
 free_k, rem_k = 9001, 9002
 check("on: the free part is ready-for-agent, keeps P level and model labels", {"ready-for-agent", "P2", "model:sonnet", "effort:medium", "pack"} <= set(gh.issues[free_k]["labels"]), gh.issues[free_k]["labels"])
 check("on: the parent number is taken off the free part's Blocked-by (intake had added it)", "Blocked by" not in gh.issues[free_k]["body"], gh.issues[free_k]["body"])
 check("on: the remainder keeps Blocked by #1", "Blocked by: #1" in gh.issues[rem_k]["body"] and "ready-for-agent" in gh.issues[rem_k]["labels"], gh.issues[rem_k])
-check("on: the drop edited the body (no Blocked-by) and the Acceptance is unchanged", "Blocked by" not in gh.issues[3]["body"] and G.points(gh.issues[3]["body"]) == G.points(BACKLOG[2]["body"]), gh.issues[3]["body"])
-check("on: ONE comment with the marker, the reason and the undo on a dropped block", sum(1 for x in gh.issues[3]["comments"] if "(groomer)" in x["body"] and "was dropped" in x["body"] and "Undo" in x["body"]) == 1, gh.issues[3]["comments"])
-check("on: tasks that must be left are untouched", all(gh.issues[n]["state"] == "OPEN" and gh.issues[n]["body"] == next(i for i in BACKLOG if i["number"] == n)["body"] for n in (4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 27, 28, 31, 32)), None)
+check("on: tasks that must be left are untouched", all(gh.issues[n]["state"] == "OPEN" and gh.issues[n]["body"] == next(i for i in BACKLOG if i["number"] == n)["body"] for n in (3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 27, 28, 29, 31, 32)), None)
 check("on: the daily line carries candidates, split, refused", "split-blocked: candidates" in G.status(NOW, r) and "split 2" in G.status(NOW, r) and "refused" in G.status(NOW, r), G.status(NOW, r))
-# undo: the parts close, the parent comes back exactly, the drop comes back
+# undo: the parts close, the parent comes back exactly
 res = GA.undo(run=rec["run"], gh=gh, runs=r)
 check("undo: the parts are closed again", all(gh.issues[k]["state"] == "CLOSED" for k in (9001, 9002, 9003, 9004)), res)
 check("undo: the parents are open with their exact old text", all(gh.issues[n]["state"] == "OPEN" and gh.issues[n]["body"] == next(i for i in BACKLOG if i["number"] == n)["body"] for n in (2, 25)), res)
-check("undo: the dropped Blocked-by line is back", gh.issues[3]["body"] == BACKLOG[2]["body"], gh.issues[3]["body"])
 check("undo: every undo step ok", all(ok for _, ok, _ in res), res)
 # a part that cannot be filed: the part already filed is closed again, nothing is left twice
 gh = FakeGH(BACKLOG); K.flags(groom="on", split_blocked="on", board_rules="off"); K.FILED.clear()

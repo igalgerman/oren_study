@@ -359,7 +359,6 @@ def verify(p, ctx):
         if not isinstance(p.get("new_text"), str) or not p["new_text"].strip(): return False, "no new text"
         lost = lost_points(points(iss.get("body")), p["new_text"])
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost or weakened: {lost[0][:60]}"
-        if p.get("source") == "script" and p.get("kind") == "blocked-drop": return __import__("split_blocked").verify(p, iss, ctx)      # #5068 (g): a Blocked-by whose files differ
     elif a == "REPAIR":
         return __import__("loops").verify(p, iss, group_in(ctx, p["issue"]), ctx.get("runs_dir") or _runs(), ctx.get("now"))
     elif a == "SPLIT":
@@ -816,7 +815,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             res = GA.apply(p, ctx, rec["run"], now, runs)
             if res.get("ok"):
                 rec["applied"] += 1
-                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["split" if p["kind"] == "blocked-split" else "unblocked"] = rec["sb"].get("split" if p["kind"] == "blocked-split" else "unblocked", 0) + 1
+                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1
             else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
         if rec.get("sb"): rec["sb"]["refused"] += max(0, rec["sb"]["proposed"] - rec["sb"]["applied"] - rec["sb"]["would"])      # proposed but not done: the evidence check, the reviewer, a cap or a failed apply said no
         waiting = {p["issue"] for p in pend} | (set(rest) if rec.get("failed") else set())      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
@@ -1039,13 +1038,13 @@ def status(now=None, runs=None):
             f"rejected {sum(r.get('rejected', 0) for r in recs)}; queue {len(st.get('queue') or {})}; closes {'STOPPED: ' + st['closes_stopped'] if st.get('closes_stopped') else 'on'}; "
             f"ladder {GL.describe(GL.load(runs))}" + _sb_line(recs))
 
-def _sb_p(p): return str(p.get("kind") or "").startswith("blocked-")
+def _sb_p(p): return p.get("kind") == "blocked-split"
 
 def _sb_line(recs):
-    """#5068 (g): the blocked-task splitter's part of the daily line: candidates, split, blocks dropped, refused ('' when it never ran)."""
+    """#5068 (g): the blocked-task splitter's part of the daily line: candidates, split, refused ('' when it never ran)."""
     s = [r["sb"] for r in recs if isinstance(r.get("sb"), dict)]
     if not s: return ""
-    return f"; split-blocked: candidates {sum(x.get('candidates', 0) for x in s)}, split {sum(x.get('split', 0) for x in s)}, block dropped {sum(x.get('unblocked', 0) for x in s)}, refused {sum(x.get('refused', 0) for x in s)}"
+    return f"; split-blocked: candidates {sum(x.get('candidates', 0) for x in s)}, split {sum(x.get('applied', 0) for x in s)}, refused {sum(x.get('refused', 0) for x in s)}"
 
 def note(now=None, runs=None):
     """The groomer part of the nightly HYGIENE line ('' while off and never run)."""
