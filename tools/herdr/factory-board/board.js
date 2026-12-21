@@ -125,7 +125,7 @@ function tilesOf(b, now) {
     const v = s.value
     let r
     if (key === 'needs') r = { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
-    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v).replace(/^(\d+) מתוך (\d+)$/, '$1/$2'), tone: 'run', sub: 'רצים' }
+    else if (key === 'workers') r = { ...o, value: !old && isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}${cn.extra > 0 ? `+${cn.extra}` : ''}` : String(v).replace(/^(\d+) מתוך (\d+)(?: ועוד (\d+) .*)?$/, (_, a, m, x) => `${a}/${m}${x ? `+${x}` : ''}`), tone: 'run', sub: 'רצים' }
     else if (key === 'start') r = { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
     else if (key === 'done') r = { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
     else if (key === 'health') r = typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
@@ -192,16 +192,16 @@ function needsOf(b, now) {
 
 // 4. Working now (N of M): rows with a state pill, then one sentence why not more
 const RUN_WORD = { running: ['בונה', 'run'], review: ['בבדיקה', 'run'], ci: ['מחכה לבדיקות', 'quiet'], merging: ['ממזג', 'done'], owner: ['מחכה לאישור שלך', 'need'], draft: ['טיוטה', 'quiet'],
-  blocked: ['חסומה', 'stuck'], conflict: ['התנגשות', 'stuck'], 'ci-red': ['הבדיקות נכשלו', 'stuck'] }
+  waiting: ['מחכה לך', 'need'], blocked: ['חסומה', 'stuck'], conflict: ['התנגשות', 'stuck'], 'ci-red': ['הבדיקות נכשלו', 'stuck'] }
 function workingOf(b, now) {
   const cn = b.counts || {}, done = new Set(Array.isArray(b.done) ? b.done : [])
   const at = b.input_at && b.input_at.lanes
   const known = isN(cn.working) && isN(cn.allowed)
-  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n)).length : 0   // finished work leaves the rows, so it leaves the count too
-  const title = known ? `עובדים עכשיו (${Math.max(0, cn.working - gone)} מתוך ${cn.allowed})` : 'עובדים עכשיו'
+  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n) && !r.own).length : 0   // finished work leaves the rows, so it leaves the count too
+  const title = known ? `עובדים עכשיו (${Math.max(0, cn.working - gone)} מתוך ${cn.allowed}${cn.extra > 0 ? ` ועוד ${cn.extra} מחוץ לנתיבים` : ''})` : 'עובדים עכשיו'
   if (!Array.isArray(b.running)) return { title, rows: [], why: seg('אין נתוני עבודה רצה', 'unknown'), hover: hov(now, at, 'אין נתון על המשימות שרצות') }
   const rows = b.running.filter(r => !done.has(r.n)).map(r => {
-    const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
+    const [w0, tone] = RUN_WORD[r.state] || RUN_WORD.running, w = r.own ? `שלך · ${w0}` : w0   // #5068: the owner's own worker
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
     const h = hov(now, at, nameOf(r.n, r.title, 60), `${w}${mins != null ? ` כבר ${plh(mins, 'דקה', 'דקות')}` : ''}`, r.pr ? 'ה-PR שלה כבר פתוח' : 'עוד אין לה PR')
     return { icon: tone === 'run' ? 'work' : 'play', text: nameOf(r.n, r.title), pill: pill(`${w}${mins != null && r.state === 'running' ? ` ${mins} דק'` : ''}`, tone, h), url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n), hover: h }

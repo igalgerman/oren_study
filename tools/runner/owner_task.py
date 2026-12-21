@@ -157,7 +157,7 @@ def warn(proj, base_proj, state, line=WARN_LINE):
     if not over: state["warned"] = False
     return "", state
 
-_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)"}
+_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)", "gone": "not running (its tab is gone, the issue is open)", "resumed": "finished (a later RESUME task ended it)"}
 def state_line(workers):
     """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
     if not workers: return "owner workers: none"
@@ -165,7 +165,7 @@ def state_line(workers):
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -225,6 +225,36 @@ def _progress_text(issue):
     try: return Path(progress_path(issue)).read_text(encoding="utf-8")
     except OSError: return None
 
+def resumes(issue):
+    """#5068: the older owner workers an owner task takes over: a title that starts 'RESUME' (after 'Owner task:') and names 'owner-task-<n>' or 'worker <n>'. [] for any other task."""
+    title, body = str(issue.get("title") or ""), str(issue.get("body") or "")
+    if not re.match(r"\s*(Owner task:\s*)?RESUME\b", title): return []
+    ns = [int(a or b) for a, b in re.findall(r"(?i)\bowner-task-(\d+)|\bworker\s+#?(\d+)", title + "\n" + body)]
+    return [n for i, n in enumerate(ns) if n != issue.get("number") and n not in ns[:i]]
+
+ENDED = ("merged", "closed", "reported", "finished", "waiting-owner", "resumed")      # nothing of the worker's own runs any more
+WORKING = ("running", "waiting")      # #5068: the only states a screen may show as work going on
+
+def mark_resumed(workers):
+    """#5068: a worker whose RESUME task has ended is finished too, even with its own issue still open (4909 -> 4822 -> 4789). Newest first, so a chain ends in one pass."""
+    by = {w["issue"]: dict(w) for w in workers}
+    for n in sorted(by, key=lambda n: n or 0, reverse=True):
+        if by[n]["state"] in ENDED:
+            for old in by[n].get("resumes") or []:
+                if old in by and old < n and by[old]["state"] not in ENDED: by[old]["state"] = "resumed"
+    return [by[w["issue"]] for w in workers]
+
+def mark_gone(workers, terminals, before=()):
+    """#5068: a local worker with no herdr tab is not running, whatever its issue says. terminals None (herdr unknown) = the last known answer stays (`before` = the saved workers); a tab that is back = running."""
+    was = {w.get("issue") for w in before or [] if w.get("state") == "gone"}
+    out = []
+    for w in workers:
+        if w.get("where") == "local" and w["state"] in (*WORKING, "gone"):
+            gone = w["issue"] in was if terminals is None else term_name(w["issue"]) not in terminals
+            w = {**w, "state": "gone" if gone else "running" if w["state"] == "gone" else w["state"]}
+        out.append(w)
+    return out
+
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
@@ -246,7 +276,7 @@ def workers_of(gh, runs=None):
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st,
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
                     "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
@@ -260,7 +290,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed", "reported", "waiting-owner", "finished"): continue
+        if w["state"] in ENDED: continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") == "cloud":      # #2978: no herdr tab for it, so never 'tab gone'; no run record 15 min after start = one 'never started' alarm
