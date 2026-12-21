@@ -44,7 +44,7 @@ Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effo
 
 ## Size rule
 
-An estimate above ~500 changed lines, or a batch of 8+ items, is split before it gets a model. A bigger model does not rescue a too-big task.
+An estimate above ~200 changed lines, or a batch of 8+ items, is split before it gets a model, at plan or filing time (#4340): into parts of at most ~200 changed lines each, in order, part k with `Blocked by: #<part k-1>`, the Acceptance points dealt out in their order (`python3 tools/runner/split_plan.py plan --title T --est N --point ... [--file]`). A task that cannot be split says why in one line on the issue: `Cannot split: <why>`. A bigger model does not rescue a too-big task. Why 200: first-pass rate by PR size was 72% under 50 lines, 57% for 50-150, 56% for 150-300, 41% for 300-600, 0 of 3 above 600. Measure after 14 days: `python3 tools/runner/split_plan.py measure` (first-pass by size, share of PRs above 200).
 
 ## Fable
 

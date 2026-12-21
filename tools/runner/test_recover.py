@@ -55,7 +55,7 @@ assert started == [], started
 _head = lambda r, a: a[:9] == ["claude", "--settings", a[2], "--model", "sonnet", "--disallowedTools", a[6], "--remote-control", rc.rc_name(r)]
 cwd, a = rc.control_argv("inbox", "C:/work/Or" + "en_study/a", "P")
 assert cwd == "C:/work/Or" + "en_study/a" and _head("inbox", a) and "INBOX" in a[9]
-assert "effort:" in a[9] and "split" in a[9] and "500 lines" in a[9]   # #718
+assert "effort:" in a[9] and "split" in a[9] and "200 lines" in a[9]   # #718
 cwd, a = rc.control_argv("inspector", "C:/work/Or" + "en_study/a", "P")
 assert Path(cwd) == Path("C:/work/Or" + "en_study") and _head("inspector", a) and "INSPECTOR_HANDOFF.md" in a[9]
 cwd, a = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")
