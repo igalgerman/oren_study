@@ -21,7 +21,7 @@ def lane_busy(busy, off=None):
     return [n for n in busy or [] if not (off and off(n))]
 
 def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None):
-    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
+    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
@@ -42,6 +42,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if kinds == {"start-gate"}: return out("START-GATE", "the start gate holds ready issues (clock hold or script close, #4344): " + " ".join(f"#{n}" for n in iss))
     if "start-guard" in kinds: return out("START-GUARD", "the start guard refused: " + " ".join(f"#{n}" for n in iss))
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
+    if "same-file" in kinds: return out("SAME-FILE", "ready issues name the same file as an issue in progress: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
     free = busy is not None and isinstance(lanes, int) and lanes > busy

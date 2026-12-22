@@ -953,6 +953,19 @@ function fakeD1() {
       await np.click('#tmore');
       ok('#3410 today: "עוד 2" shows all 9 and goes away; the details of a row hold its number', (await np.locator('.mrow').count()) === 9 && (await np.locator('#tmore').count()) === 0 && (await np.locator('.mrow summary').last().click(), /#98\b/.test(await np.locator('.mrow').last().innerText())));
       await snapN('today');
+      // #3842.8 the headline is GitHub's count and the rows are the journal's: when they differ the page says so
+      const doneN = async v => { await pushNow({ ...nowRow, tiles: FULL.map(t => t.key === 'done_today' ? { ...t, value: v } : t), deploy: { at: nowS - 3600, ok: true } }); freshAt(); await reopen(); await screen(np, 'today'); await np.waitForSelector('.mrow'); return (await np.locator('#app').innerText()); };
+      ok('#3842 today: the count and the rows agree = no note', (await doneN(9), (await np.locator('#tdiff').count()) === 0));
+      ok('#3842 today: 12 done, 9 in the journal = the note says 3 are not in the journal', /ועוד 3 שלא נרשמו ביומן/.test(await doneN(12)));
+      ok('#3842 today: 5 done, 9 in the journal = the note says the journal holds more', /ביומן רשומות 9, יותר מהמספר שלמעלה/.test(await doneN(5)));
+      // one task merged once: a second merge event of the same task is not a second row
+      { const m1 = FXM.__diary.find(e => e.e === 'work_merged' || e.e === 'pr_merged');
+        await jput({ ...FXM, __diary: [...FXM.__diary, { ...m1, id: m1.id + '-twin', c: 'twin', e: m1.e === 'work_merged' ? 'pr_merged' : 'work_merged' }] });
+        D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
+        await doneN(9); await np.click('#tmore');
+        ok('#3842 today: two merge events of one task are one row', (await np.locator('.mrow').count()) === 9 && (await np.locator('#tdiff').count()) === 0, String(await np.locator('.mrow').count())); }
+      await jput(FXM); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4);
+      await pushNow({ ...nowRow, tiles: FULL, deploy: { at: nowS - 3600, ok: true } }); freshAt(); await reopen(); await screen(np, 'today'); await np.waitForSelector('.mrow');
       D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen(); await screen(np, 'today'); await np.waitForFunction(() => /הסתיימו היום/.test(document.querySelector('#h').innerText) && !document.querySelector('.mrow'));   // #4470: wait for the redrawn state, then read
       ok('#3410 today: without the journal the headline stays (the tile) and the list says "אין נתונים", never an empty "nothing merged"', (await np.locator('#h').innerText()) === '9 משימות הסתיימו היום' && /אין נתונים/.test(await vis()) && (await np.locator('.mrow').count()) === 0); }
     await pushNow({ ...nowRow, tiles: FULL.map(t => t.key === 'done_today' ? { ...t, value: 0, why: 'אתמול 11; מיזוג אחרון לא רשום; לא ידוע אם זה באוויר' } : t) }); freshAt(); await reopen(); await screen(np, 'today');
@@ -992,6 +1005,12 @@ function fakeD1() {
       ok('#3735 every section says how old its data is ("נתונים מ-HH:MM")', ages.length === 5 && ages.every(a => /נתונים/.test(a)) && ages.some(a => /3 דק׳/.test(a)), JSON.stringify(ages));
       ok('#3735 no money amount outside the credit section and no key anywhere on the page', !/\$\d/.test(pt.replace(ct, '')) && !/sk-ant|Bearer|api[_-]?key/i.test(await np.content()));
       await snapN('projects');
+      // #3942.1 the projects and PR parts say when GitHub was read, not when the page was pushed
+      await pushNow({ ...PJS, gh_at: nowS - 7200 }); freshAt(); await reopen(); await screen(np, 'projects');
+      for (const id of ['pjs', 'prs']) { const a = await np.locator('#' + id + ' .age').innerText();
+        ok('#3942 #' + id + ': the age is the GitHub read (2 hours ago), marked old', a.includes(await np.evaluate(t => hm(t), (nowS - 7200) * 1000)) && /ישן/.test(a) && (await np.locator('#' + id + ' .age.old').count()) === 1, a); }
+      await pushNow(PJS); freshAt(); await reopen(); await screen(np, 'projects');
+      ok('#3942 no GitHub read time in the push: the two parts say the age is unknown, never the push time', /גיל לא ידוע/.test(await np.locator('#pjs .age').innerText()) && /גיל לא ידוע/.test(await np.locator('#prs .age').innerText()));
       // the usage reading older than 10 minutes is amber and says it is old
       await pushNow({ ...PJS, usage: { ...USG, age_min: 25 } }); freshAt(); await reopen(); await screen(np, 'projects');
       ok('#3735 usage: a reading older than 10 minutes says "ישן" in the amber class', /ישן/.test(await np.locator('#usage').innerText()) && (await np.locator('#usage .old').count()) >= 1);
