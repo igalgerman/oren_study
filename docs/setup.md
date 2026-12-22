@@ -10,3 +10,4 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 - Safe to run again ("nothing to do"); `-DryRun` only prints the plan (CI runs it with mocks, #868); the repo name comes from `repo` in `tools/runner/config.toml` (or `-Repo owner/name`).
 - Stays manual: `gh auth login`, the two herdr spaces (`control_space`, `herdr_space`), secrets (checked by a separate `-Check`), Claude Code settings and plugins.
 - `-Check` (#867): lists every secret as present / missing / empty (key names only, never a value); the Hebrew checklist is `docs/setup-secrets.he.md`.
+- Backup of what GitHub does not hold (#5316): `python3 tools/backup/backup.py size | make FILE | restore FILE`, one encrypted file; the list and the key file live in the private folder (example: `tools/backup/backup.example.toml`). Keep a copy of the key off the machine; stop the runner and watchdog before a restore. No upload or schedule yet (#5321).

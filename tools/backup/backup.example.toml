@@ -1,0 +1,12 @@
+# #5316 what tools/backup/backup.py packs. Copy to backup.toml in the private folder (~/.oren/) and set this machine's paths; the copy is never committed.
+# name = "folder or file" ("~" works, use / also on Windows). The names are the archive's: keep them the same on every machine, only the paths differ.
+# The play log, anything about the child and session transcripts are left out by the tool, whatever this list says; `size` shows what was left out.
+# key = "~/.oren/backup.key"      # the default; never inside a git checkout
+
+[pack]
+runs = "/path/to/checkout/tools/runner/.runs"                       # runner state
+private = "~/.oren/"                                                 # private settings, keys, role notes, private reports
+config = "/path/to/checkout/tools/runner/config.local.toml"         # the owner's config
+handoff = "/path/to/INSPECTOR_HANDOFF.md"                           # config.toml: inspector_handoff
+reports = "/path/to/reports"
+claude = "~/.claude"                                                # only settings, agents, commands, skills, hooks and memory are taken
