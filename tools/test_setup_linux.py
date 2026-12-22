@@ -31,10 +31,9 @@ esac
 '''
 FAKES = {
     "git": FAKE_GIT,
-    "gh": '[ -e "$FAKE/logged-out" ] && { echo "' + SECRET + '"; exit 1; }; echo "' + SECRET + '"',
-    "claude": '[ -e "$FAKE/logged-out" ] && exit 1; echo "' + SECRET + '"',
+    "gh": "exit 0", "claude": "exit 0",
     "node": 'cat "$FAKE/node-version" 2>/dev/null || echo v22.3.0',
-    "python3": 'case "$1" in --version) echo "Python 3.12.4" ;; -c) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac',
+    "python3": 'case "$1" in --version) echo "Python 3.12.4" ;; -B) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac',
     "openssl": "exit 0", "hc": "exit 0",
 }
 
@@ -50,6 +49,8 @@ class Machine:
             if name not in without: self.add(name, body)
         for name in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid"): self.add(name, "exit 0")
         self.root = self.home / "factory"
+        self.logins = [self.home / ".config" / "gh" / "hosts.yml", self.home / ".claude" / ".credentials.json"]
+        for f in self.logins: f.parent.mkdir(parents=True); f.write_text(SECRET, encoding="utf-8")
         self.local = self.root / "a" / "tools" / "runner" / "config.local.toml"
 
     def add(self, name, body):
@@ -82,11 +83,12 @@ def owner_part(out):
 m = Machine()
 for bad in (["--nope"], ["--check", "extra"]):
     m.run(*bad, code=2)
-assert not m.calls() and not m.snapshot()
+assert not m.calls() and not m.root.exists()
 
 # --check on an empty machine changes nothing and says what is missing
+before = m.snapshot()
 out = m.run("--check", code=1)
-assert not m.snapshot(), m.snapshot()
+assert m.snapshot() == before, m.snapshot()
 assert "MISSING" in states(out) and "FIXED" not in states(out), out
 
 # a first run: folders, checkout, settings file; a second run: nothing to do
@@ -125,10 +127,10 @@ m.run()
 assert (m.root / "a" / ".git" / "url").read_text().strip() == f"https://github.com/{REPO}.git"
 
 # logged out: the script never logs in, it lists the logins for the owner
-(m.fake / "logged-out").touch()
+for f in m.logins: f.unlink()
 own = owner_part(m.run(code=1))
 assert "gh auth login" in own and "claude" in own, own
-assert not [c for c in m.calls() if re.match(r"(gh|claude) (?!auth status)", c)], m.calls()
+assert not [c for c in m.calls() if c.startswith(("gh ", "claude "))], m.calls()      # run, they write into the home folder
 
 # no factory process, no service
 assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c)], m.calls()

@@ -49,7 +49,7 @@ program() {
 }
 node_ok()   { local v; have node || return 1; v=$(node --version 2>/dev/null); v=${v#v}; v=${v%%.*}; [ "${v:-0}" -ge 22 ] 2>/dev/null; }
 python_ok() { local v; have python3 || return 1; v=$(python3 --version 2>&1); v=${v#Python 3.}; v=${v%%.*}; [ "${v:-0}" -ge 12 ] 2>/dev/null; }
-psutil_ok() { have python3 && python3 -c 'import psutil' >/dev/null 2>&1; }
+psutil_ok() { have python3 && python3 -B -c 'import psutil' >/dev/null 2>&1; }
 hc_path()   { command -v hc 2>/dev/null || { local p; p=$(conf_value hc "$LOCAL"); [ -x "$p" ] && echo "$p"; }; }
 hc_ok()     { [ -n "$(hc_path)" ]; }
 
@@ -142,10 +142,9 @@ elif mkdir -p "$(dirname "$LOCAL")" && template > "$LOCAL"; then done_ "settings
 else missing "settings file $LOCAL: cannot write it"
 fi
 
-# 5 what only the owner can do: state only, no value is read out
-logged_in() { have "$1" && "$1" auth status >/dev/null 2>&1; }
-logged_in gh || OWNER+=("log in to GitHub: gh auth login, then gh auth setup-git")
-logged_in claude || OWNER+=("log in to Claude Code: claude /login")
+# 5 what only the owner can do: is the file there, nothing is read. gh / claude are not run: they write into the home folder.
+[ -s "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || OWNER+=("log in to GitHub: gh auth login, then gh auth setup-git")
+[ -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ] || OWNER+=("log in to Claude Code: claude /login")
 [ -s "${PRIV}app.pem" ] || OWNER+=("put the GitHub App key in ${PRIV}app.pem, then chmod 600 it")
 [ -s "${PRIV}private_names.txt" ] || OWNER+=("put the private names list in ${PRIV}private_names.txt")
 
