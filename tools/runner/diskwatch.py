@@ -8,6 +8,7 @@ a daily sweep removes wt-* of merged/closed PRs older than a day. Never one with
 #5229: the same tick rotates the runner logs (rotate_logs): above log_rotate_mb (10) the lines older than 72 h go to <name>.<time>.gz (nothing deleted)."""
 import gzip, json, os, re, shutil, subprocess, time
 from pathlib import Path
+import atomic_io as AW
 
 HERE = Path(__file__).parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # no runner import: the runner imports this file
@@ -84,7 +85,7 @@ def rotate_log(p, limit, now=None):
     try:
         gz.write_bytes(gzip.compress(data[:cut])); tmp.write_bytes(data[cut:])
         if p.stat().st_size != len(data): return None
-        os.replace(tmp, p); done = True
+        AW.replace(tmp, p); done = True
         return gz
     finally:
         for f in (tmp,) if done else (tmp, gz):         # our own half-made copies only; the log itself is untouched
