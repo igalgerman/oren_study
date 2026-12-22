@@ -38,6 +38,8 @@ REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
+from runner_resume import *   # #5149: pr_resume_info, carried_test
+from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -2154,18 +2156,18 @@ def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
-    fx, fin = lane_fix_state()
+    fx, fin = lane_fix_state(issues)
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), gv["lanes"] if gv.get("provider") else lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
-def lane_fix_state():
+def lane_fix_state(issues=None):
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
     start gate and the over-cap alarm count the same lanes. A read that fails = nothing extra (the gate stays as it was)."""
     try:
         import lane_count, ghcache
         c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         heads = lane_count.pr_heads((c or {}).get("prs")) if c else None
-        return lane_count.fix_rounds(RUNS, time.time(), heads=heads), (lambda n: lane_count.finished(RUNS, n))
+        return lane_count.fix_rounds(RUNS, time.time(), heads=heads, issues=issues), (lambda n: lane_count.finished(RUNS, n))
     except Exception: return (), None
 
 def wait_fix_lane(n, labels, log=None, ended=None):
@@ -2663,7 +2665,7 @@ def reopen_note(n, closed):
     """#4416: reopen n when closed; '' when it is open now, else the note that replaces 'The issue stays open' (the failure is logged)."""
     if not closed: return ""
     rc, out = gh("issue", "reopen", str(n))
-    if not rc: return ""
+    if not rc: return stats.mark_reopen(n, RUNS) or ""
     log_line(f"#{n}: reopen failed (rc {rc}): {str(out)[:200]}")
     return f"The runner's reopen failed (rc {rc}): this issue is CLOSED but is not done; reopen it. "
 
@@ -2705,7 +2707,7 @@ def finish_issue(n, text, live=None):
             body_c = redact(text + "\n" + line_c)
             return gh("issue", "comment", str(n), "--body", body_c)[0] == 0 if closed else gh("issue", "close", str(n), "--comment", body_c)[0] == 0
         note = reopen_note(n, closed)
-        gh("issue", "comment", str(n), "--body", ("" if ok_c is None else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
+        gh("issue", "comment", str(n), "--body", ("" if ok_c is None and "program not found:" not in line_c else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
         tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
@@ -3312,16 +3314,6 @@ def head_verdict(comments, head_time, head_sha=""):
     head_time, ISO UTC); '' = the head has no review."""
     return remote.verdict_from([c.get("body", "") for c in trust.only(comments) if _on_head(c.get("body", ""), c.get("createdAt", ""), head_time, head_sha)])[0]
 
-def pr_resume_info(pj):
-    """Pure: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
-    review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line."""
-    head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
-    since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if _on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
-    line, body = remote.verdict_from(since)
-    return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0],
-            "ci_red": merge_rules.red_checks(gate_checks(pj.get("statusCheckRollup"), cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
-
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
     verdict, never at merge (the merge step itself runs the tester gate when the head has no TEST: PASS). -> (step, stored verdict).
@@ -3826,12 +3818,13 @@ def stale_session_note(n, why, tell=None):
     return True
 
 def refuse_logged(n):
-    """#1167: fresh_probe as a pass_choice refusal: logs and counts the refusal once per pass, True = do not start n."""
+    """#1167: fresh_probe as a pass_choice refusal: logs and counts the refusal once per pass. -> '' = free, else the REFUSED reason code
+    ('same-file' #5047, or 'stale-session')."""
     why = fresh_probe(n)
     if why:
         log_line(f"{now()} #{n}: not started: {why} (#843: one session per issue)"); doublework.log_double(RUNS, n, "skipped start")
         stale_session_note(n, why)
-    return bool(why)
+    return "" if not why else "same-file" if doublework.SAME_FILE in why else "stale-session"
 
 def hold_fresh(chosen, probe=None, log=None, record=None):
     """#843: drop the chosen issues that already have fresh work (fresh_probe): no new worker; the branch/session continues, or the issue waits."""
@@ -5060,7 +5053,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model
+    rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else read_rung(n) or label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
     try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"])
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
@@ -5842,7 +5835,7 @@ def block(n, why, log):
     gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: {why}\n\nLast log lines:\n```\n{tail[-2500:]}\n```"))
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
-REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' (refused by the start checks in this pass)
+REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
 PICK_WHY = []    # #4098: the one step that emptied this pass's picks (pass_choice)
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 
@@ -5869,38 +5862,10 @@ def read_ok_each(step, chosen, fn, dropped=None, fresh=None, local=None):
             if dropped is not None: dropped.setdefault(c["number"], f"{step}: {why}" if why else f"{step}: GitHub read refused")
     return out
 
-def spent_fresh(n, fresh=None, local=None):
-    """#4707: the one rule for a start check whose GitHub read was refused (spent budget), at all three call sites (start-checks, open-pr, fresh-work):
-    -> (True, '') start: the gh cache proves n fresh (fresh(n)) AND the read-free local checks (local(n) -> reason code or '') pass;
-    (False, reason) a local check refuses it; (False, '') unknown (not cache-fresh): not started this pass (#4643). Only the GitHub reads are skipped."""
-    try:
-        if not (fresh and fresh(n)): return False, ""
-        why = local(n) if local else ""
-    except Exception: return False, ""
-    return (False, why) if why else (True, "")
-
-def local_refuse(n, issues=(), hh=None, lg=None):
-    """#4707: the start checks that need no GitHub read, run when a spent budget skips the reads: the start gate (HH.refuse, #4344 hold or script close),
-    the Acceptance quality gate (lg, #4324), the issue lock held by another runner process (a live session, #843) and the same-file rule (overlap_probe,
-    #2881) answered from the pass's own issue list (bodies and labels, no read). -> REFUSED reason code, '' = free. hh/lg errors count as a refusal here:
-    on a spent budget nothing else can say the issue is free."""
-    def safe(f):
-        try: return bool(f and f(n))
-        except Exception: return True
-    if safe(hh): return "start-gate"
-    if safe(lg): return "acceptance-quality"
-    if safe(lambda k: FileLock(f"issue-{k}").held_by_other()): return "stale-session"
-    try:
-        me = next((i for i in issues if i.get("number") == n), None)
-        why = doublework.overlap_why(n, (me or {}).get("body") or "", [(i["number"], i.get("body") or "") for i in issues if "in-progress" in (i.get("labels") or [])])
-    except Exception: why = "overlap unknown"
-    if why or me is None: return "stale-session"
-    return ""
-
 def refuse_safe(step, refuse, fresh=None, local=None):
     """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once.
     #4707: fresh(n) True (cache_fresh) = the read budget is spent but the gh cache shows no PR and no branch: not refused (a fresh issue starts),
-    unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule) refuses it; one rule: spent_fresh."""
+    unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule, claude branch, cached live session) refuses it; one rule: spent_fresh."""
     def f(n):
         try: return refuse(n)
         except remote.ReadRefused as e:
@@ -5910,22 +5875,6 @@ def refuse_safe(step, refuse, fresh=None, local=None):
             REFUSED.setdefault(n, why or "budget-spent")     # #4643: unknown, not 'PR waits': named as a spent read budget, retried next pass
             return True
     return f
-
-def cache_fresh(n, now=None):
-    """#4707: True when issue n is provably fresh without a live read: the gh cache is usable (not older than MAX_AGE), complete for open PRs and lane
-    branches, has no open PR of n (lane/<n> head or a Fixes line) and no lane/<n> branch in any repo, no write to n since it was read, and n has no local
-    resume step, merge-OK hold or pending owner answer. Anything unknown -> False (a spent budget still refuses it, #4643)."""
-    try:
-        if any(_resume_file(n, k).exists() for k in ("resume", "merge_ok_hold")) or pending_answer(n): return False
-        c = ghcache._usable(time.time() if now is None else now)
-        if not c or {str(n), f"g:{n}", "*", "?", "new", "g:new", "@pr", "g:@pr"} & ghcache._dirty_since(c["ts"]): return False      # a PR created since the read
-        for repo, sec in [(REPO, c)] + ([(remote.repos.GAME, c["game"])] if c.get("game") and remote.repos.GAME else []):
-            prs = sec.get("prs") or []
-            if not (sec.get("prs_complete") or sum(p.get("state") == "OPEN" for p in prs) >= sec.get("open_prs", 0)): return False
-            if not sec.get("lanes_complete") or any(b == str(n) or b.startswith(f"{n}-") for b in (sec.get("lanes") or {})): return False      # lane/<n>, lane/<n>-<k>, lane/<n>-redo
-            if any(p.get("state", "OPEN") == "OPEN" and remote.belongs(n, p.get("headRefName"), p.get("body"), repo) for p in prs): return False
-        return True
-    except Exception: return False
 
 def resume_lookup_safe(n):
     """#2185: auto_resume's lookup: a refused read ends the lookups of this pass (one log line), the issue stays blocked as it was."""
@@ -6534,10 +6483,10 @@ def process(issue, where="local"):
     if fast_ok(issue.get("labels", [])):
         try:
             out = fast_path.finish(issue["number"], res, issue["labels"], MAIN_CHECKOUT, fast_files(issue["number"]))
-            if "owner-now" in issue["labels"]:      # #2655: the owner worker's end: end log line + tab closed (finish already ran: not twice)
+            if "owner-now" in issue["labels"]:      # #2655: the owner worker's end: end log line + tab closed (finish already ran: not twice); #5224 the tab is the owner task's (its `cloud` label), not the poller's `where`
                 import owner_task
                 pr = remote.find_pr(issue["number"], state="all", fields="number") or {}
-                owner_task.end(issue["number"], res, f"#{pr['number']}" if pr.get("number") else None, where, issue.get("title", ""), now(), issue["labels"], MAIN_CHECKOUT, finish=lambda *a: out)
+                owner_task.end(issue["number"], res, f"#{pr['number']}" if pr.get("number") else None, "cloud" if "cloud" in issue["labels"] else "local", issue.get("title", ""), now(), issue["labels"], MAIN_CHECKOUT, finish=lambda *a: out)
             if out in ("reverted", "revert-failed"): tell_orchestrator(f"FAST PATH #{issue['number']}: check failed, live change {out}" + (" (revert FAILED: look at the main checkout)" if out == "revert-failed" else ""))
         except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
     return res
@@ -7485,7 +7434,7 @@ def run_pass():
         elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
         elif HH.refuse(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif _lg_hold(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
-        elif refuse_logged(n): REFUSED[n] = "stale-session"
+        elif (why := refuse_logged(n)): REFUSED[n] = why if isinstance(why, str) else "stale-session"
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
     early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
@@ -7507,7 +7456,7 @@ def run_pass():
                 st = note_stack(c)
                 if st: log_line(f"{now()} #{c['number']}: started stacked on " + ", ".join(f"#{b} (PR {v['pr']})" for b, v in sorted(st.items())) + " (waits for the owner, #3047)")
             except Exception as e: log_line(f"{now()} #{c['number']}: stack note failed: {e!r}")
-        dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
+        dedupe_open_prs(); __import__("provider_run").unpicked(RUNS, picked, chosen)      # #843: two PRs for one issue: keep one, draft the other; #5113: a dropped pick frees the extra slot
     cutoff = CFG["stuck_hours"] * 3600
     import lanes
     handed = {q.get("number") for q in lanes.queued(RUNS)}  # #1209: an orphan just handed to the poller is not stuck (the poller holds no lock yet)
@@ -7538,7 +7487,7 @@ def run_pass():
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
     import reason, ready_hold
-    _fx, _fin = lane_fix_state()                             # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
+    _fx, _fin = lane_fix_state(issues)                           # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
     lbusy = reason.lane_busy(sorted(set(busy) | set(_fx)), lambda n: (off_lane(n) or bool(_fin and _fin(n))) and n not in _fx)
     if not started:                                          # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it
         import reason

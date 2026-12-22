@@ -810,10 +810,11 @@ function todayHead(){const t=tf('done_today');if(!nowD)return SCREENS.today;cons
 function drawToday(app){
  if(!nowD){app.insertAdjacentHTML('beforeend',NOD);return;}
  const t=tileOf('done_today'),y=t&&!projFilter&&cut(t.why,/אתמול (\d+)/),dp=nowD.deploy,d=journal&&journal.s;jItems=d&&d.items||null;
- const ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&inE(e)&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t):[],shown=todayAll?ev:ev.slice(0,7);
+ const seen=new Set(),ev=d?d.events.filter(e=>(e.e==='work_merged'||e.e==='pr_merged')&&inE(e)&&dayIL(e.t)===dayIL(Date.now()/1000)).sort((a,b)=>b.t-a.t).filter(e=>e.k==null||!seen.has(String(e.k))&&seen.add(String(e.k))):[],shown=todayAll?ev:ev.slice(0,7);      /* #3842 one row per task */
+ const tn=tf('done_today'),n=tn&&!tn.unknown&&Number.isFinite(+tn.value)?+tn.value:null,diff=!d||n==null||n===ev.length?'':n>ev.length?'ועוד '+(n-ev.length)+' שלא מופיעים כאן':'ביומן רשומות '+ev.length+', יותר מהמספר שלמעלה';      /* #3842 the headline is GitHub's count, the rows are the journal's: a difference is said */
  const live=e=>!dp?'לא ידוע אם באוויר':dp.at>=e.t?(dp.ok?'באוויר':'הפריסה האחרונה נכשלה'):'עוד לא באוויר';
  const tt=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k));return i&&i.f!=='missing'&&i.t?noNum(i.t):'משימה בלי שם';};
- app.insertAdjacentHTML('beforeend',OLD()+(y?'<p class="sm" id="yest">אתמול: <bdi>'+y+'</bdi></p>':'')+(d?'<section class="row">'+(shown.length?shown.map(e=>rowH('mrow','<svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg><span class="tx">'+esc(tt(e))+'</span><span class="sm"><bdi>'+hmS(e.t)+'</bdi> · '+live(e)+'</span>','משימה '+num(e.k)+' · '+dtS(e.t))).join(''):'<p class="sm">לא נרשם מיזוג היום</p>')+(!todayAll&&ev.length>7?'<button type="button" class="more" id="tmore">עוד '+(ev.length-7)+'</button>':'')+'</section>':'<p class="sm">'+(jLoad?'טוען…':'אין נתונים')+'</p>'));
+ app.insertAdjacentHTML('beforeend',OLD()+(y?'<p class="sm" id="yest">אתמול: <bdi>'+y+'</bdi></p>':'')+(d?'<section class="row">'+(shown.length?shown.map(e=>rowH('mrow','<svg class="ico" aria-hidden="true"><use href="#i-merge"/></svg><span class="tx">'+esc(tt(e))+'</span><span class="sm"><bdi>'+hmS(e.t)+'</bdi> · '+live(e)+'</span>','משימה '+num(e.k)+' · '+dtS(e.t))).join(''):'<p class="sm">לא נרשם מיזוג היום</p>')+(diff?'<p class="sm" id="tdiff">'+diff+'</p>':'')+(!todayAll&&ev.length>7?'<button type="button" class="more" id="tmore">עוד '+(ev.length-7)+'</button>':'')+'</section>':'<p class="sm">'+(jLoad?'טוען…':'אין נתונים')+'</p>'));
  const m=app.querySelector('#tmore');if(m)m.onclick=()=>{todayAll=true;draw();};
 }
 const HS={ok:['תקין','green','heart'],failing:['נכשל','red','warn'],unknown:['אין נתון','grey','q']};
@@ -848,10 +849,11 @@ const secHead=(t,age,old)=>'<b>'+t+'</b>'+'<div class="sm age'+(old?' old':'')+'
 function drawProjects(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  const snap='נתונים מ-<bdi>'+hm(d.at)+'</bdi>',bp=d.by_project,sh=(l,all)=>all?l:l.slice(0,MAXR);
+ const gh=isNum(d.gh_at),ghOld=!gh||Date.now()-d.gh_at*1000>12e5,ghAge=gh?'נתונים מ-<bdi>'+hm(d.gh_at*1000)+'</bdi>'+(ghOld?' · ישן':''):NOAGE;      /* #3942 the projects and the PRs come from GitHub: their age is the GitHub read, not the push; old past 20 min, as the board accepts that cache (board.py LOOP_STALE_S) */
  let h=OLD()+(projFilter?'<p class="sm" id="pshared">השימוש והקרדיט משותפים לכל הפרויקטים</p>':'');
  /* the projects: open tasks = the five parts of the snapshot added (unknown when one is), stuck = something blocked */
  const names=(d.projects||[]).filter(n=>!projFilter||n===projFilter),P=['working','can_start','waits_for_you','blocked','parked'];
- h+='<section class="row" id="pjs">'+secHead('פרויקטים',snap);
+ h+='<section class="row" id="pjs">'+secHead('פרויקטים',ghAge,ghOld);
  if(!bp||!names.length)h+='<p class="sm">אין נתונים</p>';
  else{h+=sh(names,pjAll).map(n=>{const x=bp[n]||{},tot=P.every(k=>isNum(x[k]))?P.reduce((a,k)=>a+x[k],0):null,st=!isNum(x.blocked)?['grey','לא ידוע','q']:x.blocked>0?['red','תקוע','warn']:['green','לא תקוע','check'];
    return '<button type="button" class="pjrow" data-p="'+esc(n)+'"><span class="kd"><svg class="ico c-'+st[0]+'" aria-hidden="true"><use href="#i-'+st[2]+'"/></svg><b><bdi>'+esc(n)+'</bdi></b><span class="sp"></span><span class="pill st-'+st[0]+'">'+st[1]+'</span></span>'
@@ -860,7 +862,7 @@ function drawProjects(app){
  h+='</section>';
  /* the open PRs: the title, the panel's one-word why; the number only in the details */
  const pl=d.prs,rs=(pl||[]).filter(inP),tot=projFilter?(bp&&bp[projFilter]&&isNum(bp[projFilter].prs)?bp[projFilter].prs:null):(isNum(d.open_prs)?d.open_prs:null),rest=tot==null?0:Math.max(0,tot-rs.length);
- h+='<section class="row" id="prs">'+secHead('בקשות מיזוג פתוחות',snap);
+ h+='<section class="row" id="prs">'+secHead('בקשות מיזוג פתוחות',ghAge,ghOld);
  if(pl==null)h+='<p class="sm">אין נתונים</p>';
  else if(!rs.length&&!rest)h+='<p class="sm">אין בקשות פתוחות</p>';
  else{h+=sh(rs,prAll).map(x=>rowH('prrow','<span class="tx">'+esc(x.t)+'</span><span class="pill">'+esc(x.w)+'</span>','בקשה '+num(x.n)+(x.project?' · <bdi>'+esc(x.project)+'</bdi>':''))).join('');

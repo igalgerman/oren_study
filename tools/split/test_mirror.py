@@ -323,6 +323,7 @@ def world(cmd, path, repo):
     return 1, "HTTP 404: Not Found " + path
 def vgh(cmd, input=None):
     path = next(x for x in cmd if x.startswith("repos/")); repo = "/".join(path.split("/")[1:3])
+    if path == f"repos/{repo}": return 0, json.dumps({"permissions": {"push": True}})       # #5085: the owner login's role
     if "/actions/variables" not in path: return world(cmd, path, repo)
     if "-X" in cmd:
         val = next(x for x in cmd if x.startswith("value="))[6:]
@@ -420,8 +421,13 @@ _GL.main_check = lambda infra, game, lag0, run, watch, now=None: 0 if lag0() els
 try: assert F.main(["--check"]) == 0 and seen == [Path(tmp)], seen      # --check with no --game reads the mirror of config game_checkout
 finally: F.game_checkout, F.mirror_lag0, _GL.main_check = _gc, _ml, _mc
 # #4984: a wait that ends green and then an early refusal (switch unreadable) still releases the hold
-fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept.clear(); READ403.add("o/i")
-rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=finish, wait_s=600); READ403.clear()
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1"); slept.clear(); green_reads = []
+def late403(cmd, input=None):      # #5085: the preconditions read the switch too, so it turns unreadable only after they passed
+    if len(slept) >= 2 and "repos/o/i/actions/variables/DEPLOY_ENABLED" in cmd and "-X" not in cmd:
+        green_reads.append(1)
+        if len(green_reads) > 1: return 1, "HTTP 403: Resource not accessible by integration"
+    return vgh(cmd)
+rc, line = F.flip("o/i", "o/g", run=late403, runs=R0, sleep=finish, wait_s=600)
 assert rc == 1 and "cannot read" in line and slept and not G.load(R0)["hold"], line
 # a failed GAME deploy: exactly ONE switch on, and the line says which (INFRA, as before the switch)
 for why, setup in (("job failed", lambda: W.update(conclusion="failure")), ("could not start", lambda: W.update(dispatch_rc=1)), ("job skipped", lambda: W.update(conclusion="skipped"))):

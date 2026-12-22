@@ -651,6 +651,11 @@ class Install(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertEqual(b["running"][0]["state"], "ci")
+    def test_5219_a_pr_on_a_suffixed_lane_branch_belongs_to_its_issue(self):
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}],
+              "prs": [{"number": 50, "state": "OPEN", "url": U + "/pull/50", "headRefName": "lane/5-part", "body": "Part of #5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
+        row = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5]}}), NOW)["running"][0]
+        self.assertEqual((row["state"], row["pr"]), ("ci", {"n": 50, "url": U + "/pull/50"}))
     def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
         import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
@@ -1111,6 +1116,30 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
         self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
 
+    def own_listed(self, state, windows=None, branch=None, lane=False):
+        """#5090: an owner task (#5) whose first PR merged: the numbers of the running rows, and the done list."""
+        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own"}
+        gh = {"ts": NOW - 10, "open": [{"number": 5, "title": "own", "labels": [{"name": "in-progress"}] if lane else []}], "closed": [],
+              "prs": [{"number": 906, "state": "OPEN", "headRefName": branch, "labels": []}] if branch else []}
+        d = mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row]}})
+        (d / "stats.jsonl").write_text(self.ev("merged", 5, 600), encoding="utf-8")
+        b = B.build(d, NOW, windows=windows)
+        return [r["n"] for r in b["running"]], b["done"]
+
+    def test_live_owner_task_terminal_is_not_finished(self):
+        live = [{"name": "owner-task-5", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", live, lane=lane), ([5], []), lane)
+
+    def test_open_pr_on_a_suffixed_lane_branch_is_not_finished(self):
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", branch="lane/5-board", lane=lane), ([5], []), lane)
+
+    def test_finished_owner_task_still_leaves(self):
+        gone = [{"name": "owner-task-5", "state": "gone"}, {"name": "owner-task-55", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", gone, "lane/55-board", lane=lane), ([], [5]), lane)
+
     def test_counts_follow_github_for_the_israel_day_and_carry_their_age(self):
         day = B._midnight(NOW)
         self.assertEqual(B._il().fmt(day)[11:], "00:00")
@@ -1158,6 +1187,16 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.view_sync(runs, home), ["icon-cloud.svg"]); self.assertTrue((dest / "icon-cloud.svg").is_file())
         _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
         self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
+
+    def test_written_board_has_the_lane_numbers(self):   # #5100: fresh sources -> running and allowed are numbers in the file the panel reads
+        runs = mk({"governor.json": {"at": NOW, "lanes": 3, "stop": False, "line": "rule: pace"},
+                   "working.json": {"at": NOW, "labels": [11, 12], "ready_nums": [13]}})
+        B.write(runs, runs / "board.json", NOW)
+        b = json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8"))
+        self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 3))
+        if "redesign" in b:   # the redesigned panel (PR 3984) reads its own copy of the two numbers
+            w = (b["redesign"] or {}).get("workers") or {}
+            self.assertEqual((w.get("running"), w.get("allowed")), (2, 3))
 
     def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
@@ -1392,6 +1431,15 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertNotIn(6, w["no_card"])
         m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
         self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
+
+    def test_5191_a_task_stacked_on_a_carded_task_is_covered_by_that_card(self):
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג", "en": "", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / "stacked_on").write_text(json.dumps({"5": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])      # #5 has no record and no card yet
+        (d / "5").mkdir(exist_ok=True); (d / "5" / "stacked_on").write_text(json.dumps({"6": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        w = B.build(d, NOW)["work"]                                # two steps: #3 -> #5 -> #6 (has the card)
+        self.assertNotIn(3, w["no_card"])
+        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}[3])
 
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])

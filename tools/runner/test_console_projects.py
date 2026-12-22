@@ -69,15 +69,15 @@ bp = CN.payload("o/x", big, "g" * 300, True, "m" * 60)["state"]
 assert len(json.dumps(bp, ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES
 assert bp["usage"] is not None and bp["credit"] is not None and bp["open_prs"] == 15, "usage, credit and the PR total are never cut away"
 # ---- ONE builder for the panel and the console: the panel's own view model (board.js layout) of the SAME snapshot says the same usage and credit numbers
-if shutil.which("node"):
-    js = ("import {layout} from '" + (HERE.parent / "herdr" / "factory-board" / "board.js").as_uri() + "';"
-          "const b=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(layout(b," + str(NOW) + ")))")
-    out = subprocess.run(["node", "--input-type=module", "-e", js.replace("require('fs')", "(await import('node:fs'))")], input=json.dumps(b), capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr[-400:]
-    lay = json.loads(out.stdout)["panel"]; budget = next(f for f in lay["folds"] if f["id"] == "budget"); lines = " ".join(l["t"] for l in budget["lines"])      # #3954: the new panel: the budget fold
-    assert f"{s['usage']['week']}%" in lines, (s["usage"], lines)
-    assert f"{round(s['credit']['left'])} דולר" in lines and f"{s['credit']['per_day']:.2f} דולר" in lines and f"{s['credit']['need_per_day']:.2f} דולר" in lines, lines      # #3954: the new panel writes the amount in words, same numbers
-    assert [t["name"] for t in lay["table"]["extra"]] == [t["title"] for t in s["topics"]], "the panel's topic rows = the console's"      # #3954: no area rows here, so every topic is a row of its own
+assert shutil.which("node"), "node is needed to compare with the panel (#3942.3: never skipped in silence)"
+js = ("import {layout} from '" + (HERE.parent / "herdr" / "factory-board" / "board.js").as_uri() + "';"
+      "const b=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(layout(b," + str(NOW) + ")))")
+out = subprocess.run(["node", "--input-type=module", "-e", js.replace("require('fs')", "(await import('node:fs'))")], input=json.dumps(b), capture_output=True, text=True)
+assert out.returncode == 0, out.stderr[-400:]
+lay = json.loads(out.stdout)["panel"]; budget = next(f for f in lay["folds"] if f["id"] == "budget"); lines = " ".join(l["t"] for l in budget["lines"])      # #3954: the new panel: the budget fold
+assert f"{s['usage']['week']}%" in lines, (s["usage"], lines)
+assert f"{round(s['credit']['left'])} דולר" in lines and f"{s['credit']['per_day']:.2f} דולר" in lines and f"{s['credit']['need_per_day']:.2f} דולר" in lines, lines      # #3954: the new panel writes the amount in words, same numbers
+assert [t["name"] for t in lay["table"]["extra"]] == [t["title"] for t in s["topics"]], "the panel's topic rows = the console's"      # #3954: no area rows here, so every topic is a row of its own
 # ---- no money amount or key on a public page: the page file holds none (the numbers arrive from the private API only), and neither does this fixture's source of real data
 page = (HERE.parent / "console" / "console_page.html").read_text(encoding="utf-8")
 import re
@@ -85,3 +85,20 @@ assert not re.search(r"\$\s?\d", page), "a money amount in the page source"
 assert not re.search(r"(sk-ant|api[_-]?key\s*[:=]\s*['\"][A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._-]{12,})", page), "a key in the page source"
 assert "api_credit.json" not in Path(__file__).read_text(encoding="utf-8").replace('"api_credit.json" not in', ""), "no real credit file is read by this test"
 print("ok: console_projects")
+
+# ---- #3842.3: the health sentences on the Hebrew page carry no commit sha and no CI run name
+sha = "abc1234"
+hb = snap()
+hb["health"] = [{"key": k, "label": k, "state": "failing", "text": t, "since_local": "10:00"} for k, t in (
+    ("main_tests", "לא בשבילך: הבדיקה tests/shard 2 נכשלה בענף הראשי מאז 10:00; אין עדיין משימת תיקון"),
+    ("deploy", f"לא בשבילך: הפריסה האחרונה ב-10:00 ({sha}) נכשלה"),
+    ("game_site", f"לא בשבילך: הפריסה {sha} עוד לא נבדקה באתר (הבדיקה האחרונה השוותה את def5678); השומר של המחשב הזה אחראי והמתאם בודק"),
+    ("usage", f"האתר באוויר תואם לפריסה {sha}"),
+    ("this_pc", f"הפריסה החדשה {sha} עוד לא נבדקה באתר; הבדיקה האחרונה (def5678) הייתה תקינה"))]
+txt = [r["text"] for r in CN.payload("o/x", hb, "", False, "")["state"]["health"]]
+assert not re.search(r"[0-9a-f]{7}|tests/shard", " ".join(txt)), txt
+assert txt[0] == "לא בשבילך: בדיקה נכשלה בענף הראשי מאז 10:00; אין עדיין משימת תיקון" and txt[1] == "לא בשבילך: הפריסה האחרונה ב-10:00 נכשלה" and txt[3] == "האתר באוויר תואם לפריסה האחרונה", txt
+# ---- #3942.1: the age of the GitHub data goes with the push, so the page can say it for the projects and PR parts
+assert b["gh_at"] is not None and s["gh_at"] == b["gh_at"], (b.get("gh_at"), s.get("gh_at"))
+assert CN.stable(CN.payload("o/x", b, "", False, "")) == CN.stable(CN.payload("o/x", {**b, "gh_at": b["gh_at"] + 60}, "", False, "")), "only the read time moved: no push"
+print("ok: console_projects health and GitHub age")

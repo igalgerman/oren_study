@@ -450,7 +450,7 @@ def why_kind(why):
     return "unknown"
 
 PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
-            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
+            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
 
 def why_of_pass(kind, runs, now):
     """#5061 a missing-worker sample whose lane factor names no cause ('governor', 'unknown') takes the reason the last runner pass saved (.runs/pass.json, reason.saved);

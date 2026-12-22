@@ -338,14 +338,23 @@ import seen_in_play as _SP, time as _t                                     # the
 _h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
 assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
-# #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
+# #1899/#5224: slack-dot-ids = the flag dot:ids-missing is gone: dot_id + dot_channel, and a bot id (file, else auth.test) that differs from dot_id
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:
     assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "nothing yet"
     (_h / "slack").mkdir()
-    for _n in ("dot_id", "bot_id"): (_h / "slack" / _n).write_text("X\n")
+    (_h / "slack" / "dot_id").write_text("UDOT\n"); (_h / "slack" / "bot_id").write_text("UBOT\n")
     assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "dot_channel missing"
-    (_h / "slack" / "dot_channel").write_text("X\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is True
+    (_h / "slack" / "dot_channel").write_text("C1\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is True
+    (_h / "slack" / "bot_id").write_text("UDOT\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "same ids: the bridge still flags"
+    import slack_io as _SIO; _api = _SIO.api; (_h / "slack" / "bot_id").unlink()
+    try:
+        for _n, _v in (("bot_token", "xoxb-fake"), ("app_token", "xapp-fake"), ("owner_id", "UOWN")): (_h / "slack" / _n).write_text(_v + "\n")
+        _SIO.api = lambda m, tok, **kw: {"ok": True, "user_id": "UBOT", "bot_id": "BBOT"}; assert T.run_check("slack-dot-ids", "o/a", lctx()) is True, "bot id from auth.test"
+        def _down(*a, **k): raise OSError("down")
+        _SIO.api = _down; assert T.run_check("slack-dot-ids", "o/a", lctx()) is None, "Slack unreadable = stays open"
+    finally:
+        _SIO.api = _api
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 

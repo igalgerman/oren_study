@@ -5,7 +5,8 @@ Allowed (no shell: the line is split with shlex and run as a list; ; | & < > $ a
   grep [-n -i -E -F -w -l -q -x -o -r -c ...] <pattern> <repo file>...   a line is in a file on main (exit 0 = found)
   curl -s[SfLI] https://<url>                                            a page answers (use -f so an HTTP error fails)
   python3 tools/owner_scripts/<x>.py ... --check                         an owner script's dry run (they refuse unknown flags, #1673)"""
-import re, shlex
+import re, shlex, shutil
+from pathlib import Path
 
 LINE_RE = re.compile(r"^\s*LIVE-CHECK:\s*`?([^`\r\n]+?)`?\s*$", re.M)
 SHELL = set(";|&<>$`\r\n")
@@ -13,6 +14,8 @@ GREP_FLAGS = set("nicEFwlLqxorsvhHc")
 CURL_FLAGS = set("sSfLI")
 CURL_LONG = {"--silent", "--show-error", "--fail", "--location", "--head"}
 SCRIPT_RE = re.compile(r"^tools/owner_scripts/[A-Za-z0-9_\-]+\.py$")
+
+MISSING = "LIVE-CHECK not run: program not found: "
 
 def line(body):
     """The first `LIVE-CHECK:` command of a PR body, or ''."""
@@ -48,13 +51,24 @@ def argv(cmd):
         return a, ""
     return None, f"{prog}: not on the allow-list (grep, curl, python3 tools/owner_scripts/<x>.py --check)"
 
+def _grep():
+    """#5159: the PC's PATH has Git\\cmd but not Git\\usr\\bin: when `grep` is not on PATH, use the one that ships with Git."""
+    git = None if shutil.which("grep") else shutil.which("git")
+    for up in list(Path(git).resolve().parents)[1:3] if git else []:      # <Git>/cmd/git.exe or <Git>/mingw64/bin/git.exe
+        g = up / "usr" / "bin" / "grep.exe"
+        if g.is_file(): return str(g)
+    return "grep"
+
 def run_check(cmd, run, cwd, py, day, timeout=60):
-    """-> (ok, text). ok True: text is the `LIVE:` line to post; False: the check ran and failed; None: no line or refused.
+    """-> (ok, text). ok True: text is the `LIVE:` line to post; False: the check ran and failed; None: no line, refused, or the program is missing.
     run(argv, cwd=..., timeout=...) -> (rc, out) (the runner's run); py = the python used for python3/python."""
     a, why = argv(cmd)
     if a is None: return None, f"LIVE-CHECK not run: {why}"
     if a[0] in ("python3", "python"): a = [py, *a[1:]]
+    prog = a[0]
+    if prog == "grep": a = [_grep(), *a[1:]]
     try: rc, out = run(a, cwd=str(cwd), timeout=timeout)
+    except FileNotFoundError: return None, f"{MISSING}{prog}"
     except Exception as e: return False, f"LIVE-CHECK failed ({day}): {str(e)[:150]}"
     tail = " ".join((out or "").strip().split())[-160:]
     if rc == 0: return True, f"LIVE: LIVE-CHECK ok on main ({day}): `{cmd}` exit 0" + (f"; output: {tail}" if tail else "")

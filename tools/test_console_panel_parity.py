@@ -37,7 +37,8 @@ def check(sections, rows, screens):
         cell = rows.get(k, "")
         if not cell: none.append(k); continue
         named = [w for w in ALL if w in cell]
-        if not named and not (cell.startswith("אין בקונסולה:") and len(cell) > 20) and "בכל מסך" not in cell: noreason.append(k)
+        starts = cell.startswith("בכל מסך:") or any(re.match(re.escape(w) + r"($|[:;,])", cell) for w in ALL)      # #3942.2: the cell OPENS with its screen
+        if not starts and not (cell.startswith("אין בקונסולה:") and len(cell) > 20): noreason.append(k)
         missing |= {w for w in named if w not in screens}
     return none, noreason, sorted(missing)
 
@@ -48,6 +49,9 @@ if __name__ == "__main__":
     # the check itself: a made-up panel section with no row must be reported, a reason or a screen must pass
     t_none, t_nr, _ = check(["zz_new", "zz_why", "zz_bad"], {"zz_why": "אין בקונסולה: סיבה כתובה ארוכה מספיק", "zz_bad": "x"}, screens)
     assert t_none == ["zz_new"] and t_nr == ["zz_bad"], (t_none, t_nr)
+    # #3942.2: a screen name somewhere inside a cell is not a screen: the cell starts with one (or "בכל מסך:", or "אין בקונסולה:" and a reason)
+    _, t_nr, _ = check(["a", "b", "c", "d"], {"a": "לא פרויקטים", "b": "בריאות: שורה", "c": "ראשי; נגיעה", "d": "בכל מסך: כותרת"}, screens)
+    assert t_nr == ["a"], t_nr
     none, noreason, missing = check(secs, rows, screens)
     assert not none and not noreason and not missing, f"panel sections with no console screen and no written reason in DESIGN.md: {none + noreason}; screens named but missing from the page: {missing}"
     print("ok: console_panel_parity (%d sections)" % len(secs))
