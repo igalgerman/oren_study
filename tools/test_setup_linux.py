@@ -1,0 +1,158 @@
+"""#5320: tools/setup/setup.sh (a new Linux factory machine) run in a temp folder with fake commands. Linux only.
+Run: python3 tools/test_setup_linux.py"""
+import os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+if not sys.platform.startswith("linux"):
+    print("setup.sh test skipped (Linux only)"); sys.exit(0)
+
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS / "runner"))
+import localcfg
+
+SCRIPT = TOOLS / "setup" / "setup.sh"
+CONFIG = localcfg.CONFIG
+REPO = localcfg.load_file(CONFIG)["repo"]
+BASH = shutil.which("bash")
+REAL = ("bash", "sed", "mkdir", "chmod", "cat", "dirname", "id", "grep", "cp")   # the plain tools; everything else is a fake
+PRIVATE = "~/.oren/"[2:]      # the private folder, under the temp home
+SECRET = "SECRET-MARKER-do-not-print"
+
+FAKE_GIT = r'''
+dir=.; if [ "$1" = -C ]; then dir=$2; shift 2; fi
+case "$1 $2" in
+  "clone "*) [ -e "$FAKE/clone-fails" ] && exit 128
+     mkdir -p "$3/.git" "$3/tools/runner"; cp "$FAKE/config.toml" "$3/tools/runner/"; echo "$2" > "$3/.git/url" ;;
+  "remote get-url") cat "$dir/.git/url" 2>/dev/null ;;
+  "remote set-url"|"remote add") echo "$4" > "$dir/.git/url" ;;
+  "config --local") if [ $# -ge 4 ]; then echo "$4" > "$dir/.git/email"; else cat "$dir/.git/email" 2>/dev/null; fi ;;
+  *) exit 1 ;;
+esac
+'''
+FAKES = {
+    "git": FAKE_GIT,
+    "gh": '[ -e "$FAKE/logged-out" ] && { echo "' + SECRET + '"; exit 1; }; echo "' + SECRET + '"',
+    "claude": '[ -e "$FAKE/logged-out" ] && exit 1; echo "' + SECRET + '"',
+    "node": 'cat "$FAKE/node-version" 2>/dev/null || echo v22.3.0',
+    "python3": 'case "$1" in --version) echo "Python 3.12.4" ;; -c) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac',
+    "openssl": "exit 0", "hc": "exit 0",
+}
+
+class Machine:
+    """A temp home + a PATH that holds only the plain tools and the fakes; every fake call is logged."""
+    def __init__(self, without=()):
+        self.top = Path(tempfile.mkdtemp(prefix="su-"))
+        self.home, self.bin, self.fake = self.top / "home", self.top / "bin", self.top / "fake"
+        for d in (self.home, self.bin, self.fake): d.mkdir()
+        shutil.copy(CONFIG, self.fake / "config.toml")
+        for t in REAL: (self.bin / t).symlink_to(shutil.which(t))
+        for name, body in FAKES.items():
+            if name not in without: self.add(name, body)
+        for name in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid"): self.add(name, "exit 0")
+        self.root = self.home / "factory"
+        self.local = self.root / "a" / "tools" / "runner" / "config.local.toml"
+
+    def add(self, name, body):
+        p = self.bin / name
+        p.write_text(f'#!{BASH}\necho "{name} $*" >> "$FAKE/calls"\n{body}\n', encoding="utf-8"); p.chmod(0o755)
+
+    def run(self, *args, code=0):
+        p = subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=self.top,
+                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8"})
+        out = p.stdout + p.stderr
+        assert p.returncode == code, f"exit {p.returncode}, wanted {code} ({args}):\n{out}"
+        assert SECRET not in out, f"a secret was printed:\n{out}"
+        return out
+
+    def calls(self):
+        f = self.fake / "calls"
+        return f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+
+    def snapshot(self):
+        return {str(p.relative_to(self.home)): (p.read_bytes() if p.is_file() else None) for p in self.home.rglob("*")}
+
+def states(out):
+    return [l.split()[0] for l in out.splitlines() if re.match(r"(OK|FIXED|MISSING) ", l)]
+
+def owner_part(out):
+    assert "Only the owner can do:" in out, out
+    return out.split("Only the owner can do:")[1]
+
+# an unknown flag: exit 2, nothing run
+m = Machine()
+for bad in (["--nope"], ["--check", "extra"]):
+    m.run(*bad, code=2)
+assert not m.calls() and not m.snapshot()
+
+# --check on an empty machine changes nothing and says what is missing
+out = m.run("--check", code=1)
+assert not m.snapshot(), m.snapshot()
+assert "MISSING" in states(out) and "FIXED" not in states(out), out
+
+# a first run: folders, checkout, settings file; a second run: nothing to do
+out = m.run(code=1)      # the key files are the owner's, so they are still MISSING
+assert "FIXED" in states(out), out
+for d in ("bin", "shots", "reports"): assert (m.root / d).is_dir(), d
+assert (m.root / "a" / ".git" / "url").read_text().strip() == f"https://github.com/{REPO}.git"
+assert (m.root / "a" / ".git" / "email").read_text().strip() == localcfg.load_file(CONFIG)["git_email"]
+assert not list((m.home / PRIVATE).iterdir()), "the script created a secret file"
+own = owner_part(out)
+assert "app.pem" in own and "private_names.txt" in own and "gh auth login" not in own, own
+
+# the settings file replaces every PC path of config.toml with a path of this machine
+shutil.copy(CONFIG, m.top / "merged.toml"); shutil.copy(m.local, m.top / "config.local.toml")
+cfg = localcfg.load_file(m.top / "merged.toml")
+left = {k: v for k, v in cfg.items() if isinstance(v, str) and re.match(r"[A-Za-z]:[/\\]|/c/", v)}
+assert not left, f"PC paths left on the new machine: {left}"
+assert cfg["main_checkout"] == str(m.root / "a") and cfg["extra_path"] == str(m.root / "bin") and cfg["hc"] == str(m.bin / "hc"), cfg
+
+for f in ("app.pem", "private_names.txt"): (m.home / PRIVATE / f).write_text(SECRET, encoding="utf-8")
+before = m.snapshot()
+out = m.run()
+assert set(states(out)) == {"OK"} and "nothing to do" in out, out
+assert m.snapshot() == before and owner_part(out).strip() == "nothing", out
+assert set(states(m.run("--check"))) == {"OK"}
+
+# the owner's own edits of the settings file are kept; a missing path key is reported, not overwritten
+m.local.write_text('worktree_prefix = "/srv/mine/wt-"\n', encoding="utf-8")
+out = m.run(code=1)
+assert m.local.read_text(encoding="utf-8") == 'worktree_prefix = "/srv/mine/wt-"\n' and "main_checkout" in out, out
+
+# an old origin is fixed and its URL (it may hold a token) is never printed
+(m.root / "a" / ".git" / "url").write_text(f"https://x:{SECRET}@github.com/old/name.git\n", encoding="utf-8")
+m.local.unlink()
+m.run()
+assert (m.root / "a" / ".git" / "url").read_text().strip() == f"https://github.com/{REPO}.git"
+
+# logged out: the script never logs in, it lists the logins for the owner
+(m.fake / "logged-out").touch()
+own = owner_part(m.run(code=1))
+assert "gh auth login" in own and "claude" in own, own
+assert not [c for c in m.calls() if re.match(r"(gh|claude) (?!auth status)", c)], m.calls()
+
+# no factory process, no service
+assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c)], m.calls()
+assert not [c for c in m.calls() if c.startswith("hc ")], m.calls()
+
+# a failed clone: MISSING, and no settings file in an empty folder
+m = Machine(); (m.fake / "clone-fails").touch()
+out = m.run(code=1)
+assert re.search(r"MISSING .*clone", out) and not (m.root / "a").exists(), out
+
+# missing programs: reported, installed only with --install, never with --check
+m = Machine(without=("gh", "openssl", "claude"))
+(m.fake / "node-version").write_text("v18.19.0\n"); (m.fake / "no-psutil").touch()
+m.add("sudo", '[ "$1" = -n ] && shift; "$@"')
+m.add("apt-get", r'''for a in "$@"; do case "$a" in
+  gh|openssl) cp "$FAKE/../bin/hc" "$FAKE/../bin/$a" ;;
+  python3-psutil) : > "$FAKE/psutil-installed" ;;
+esac; done''')
+m.add("npm", 'cp "$FAKE/../bin/hc" "$FAKE/../bin/claude"')
+out = m.run(code=1)
+for name in ("gh", "openssl", "claude", "node", "psutil"): assert re.search(rf"MISSING .*{name}", out), (name, out)
+m.run("--check", "--install", code=1)
+assert not [c for c in m.calls() if c.startswith(("apt-get", "npm", "sudo"))], m.calls()
+out = m.run("--install", code=1)
+for name in ("gh", "openssl", "claude", "psutil"): assert re.search(rf"FIXED .*{name}", out), (name, out)
+assert re.search(r"MISSING .*node", out), out      # the distribution's node is too old: not installed by apt
+print("setup.sh OK")
