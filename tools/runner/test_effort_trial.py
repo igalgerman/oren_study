@@ -5,7 +5,7 @@ from pathlib import Path
 
 cfg = localcfg.load(Path(E.__file__).resolve().parent)
 assert cfg["factory_max_pct"] == 100, "owner 19 Dec: no factory cap"
-assert E.medium_now(cfg["control_models"]), "orchestrator and inbox on effort medium"
+assert not E.medium_now(cfg["control_models"]), "#5205: trial reverted, orchestrator and inbox on the default effort"
 assert R.factory_over({"game": 0, "infra": 50}, 100) is False, "100 = never over"
 R.FACTORY_MAX = 100
 iss = [{"number": 1, "labels": ["ready-for-agent", "infra"], "body": "", "createdAt": "2026-12-07T00:00:00Z"}]
