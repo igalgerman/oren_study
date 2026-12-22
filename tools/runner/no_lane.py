@@ -1,6 +1,6 @@
 """#5068 (owner, 21 Dec 2026): the ONE place that names the labels `manual` and `hand`. Before this the label `manual` meant four things (a step only the owner can do, an owner worker's live task,
 hand work of the executor / codex / the orchestrator, "no lane takes it"), so an issue that carried it looked handled and nobody owned it.
-  OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual.
+  OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual (a task held by a future Due or an open Blocked by is not flagged, #5195).
   HAND       = 'hand'  : an agent outside the lanes works on it (owner worker tab, executor, codex, the orchestrator's parked run). Never the owner.
   no_lane(labels): no lane may start it = either of the two. Every lane-skip test in tools/ calls this (test_5068_labels.py fails with the list of files that test the bare literal).
 Live issues still carry `manual` until the change-over (reports/5068-label-golive.md), so every reader accepts both: lane(), no_lane(), is_hand_work()."""

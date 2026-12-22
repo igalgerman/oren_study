@@ -44,6 +44,7 @@ b = D.issue_body(st, 0)
 assert "https://claude.ai/code/s1" in b and "https://claude.ai/code/s2" in b
 assert D.INBOX_TITLE in b and D.ASK_TITLE in b and "1970-01-01T00:00:00Z" in b and D.MARK in b
 assert "```" not in b and "Live status" not in b
+assert "Label `standing`" in b and "manual" not in b   # #5162
 SECRET = "Fix SECRET-TITLE stuck: SECRET-REASON"
 assert "SECRET" not in D.issue_body(st, 0)
 assert not hasattr(D, "status_text")                   # the dashboard call is gone from desks.py
