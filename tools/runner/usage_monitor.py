@@ -78,14 +78,19 @@ _NUM = r"(\d[\d,_.]*)"
 _TOK_LINE = re.compile(r"TOKENS\W{0,4}[ \t]*:(.*)$", re.M)       # #2051: the line may be wrapped in `code`, **bold** or a list dash
 _TOK_KEY = {"input": re.compile(r"\binput\W*=\W*" + _NUM), "output": re.compile(r"\boutput\W*=\W*" + _NUM), "cache_read": re.compile(r"\bcache[_-]?read\W*=\W*" + _NUM)}
 
+_TOK_MODEL = re.compile(r"\bmodel\W*=\W*(claude-[a-z0-9]+(?:[.-][a-z0-9]+)*(?:\[1m\])?)")   # #5110: the full id the session ran on
+
 def parse_tokens(bodies):
-    """pure: comment bodies -> {input, output, cache_read} of the LAST complete TOKENS line, or None. Tolerant (#2051: only 166 of 790 runs
+    """pure: comment bodies -> {input, output, cache_read} (+ model, #5110, when the line names it) of the LAST complete TOKENS line, or None. Tolerant (#2051: only 166 of 790 runs
     had numbers): any wrapper, field order, `,`/`_` inside a number, `cache-read`; a line with a field missing does not count."""
     found = None
     for b in bodies or []:
         for m in _TOK_LINE.finditer(str(b or "")):
             got = {k: r.search(m.group(1)) for k, r in _TOK_KEY.items()}
-            if all(got.values()): found = {k: int(re.sub(r"[,_.]", "", v.group(1)) or 0) for k, v in got.items()}
+            if not all(got.values()): continue
+            found = {k: int(re.sub(r"[,_.]", "", v.group(1)) or 0) for k, v in got.items()}
+            model = _TOK_MODEL.search(m.group(1))
+            if model: found["model"] = model.group(1)
     return found
 
 def run_fields(event, tokens=None):
@@ -93,7 +98,7 @@ def run_fields(event, tokens=None):
     role = RUN_ROLE.get(event)
     if not role: return {}
     t = tokens or {}
-    return {"role": role, **{k: int(t.get(k) or 0) for k in TOK_FIELDS}}
+    return {"role": role, **{k: int(t.get(k) or 0) for k in TOK_FIELDS}, **({"model_id": t["model"]} if t.get("model") else {})}
 
 def token_coverage(events, since=0):
     """pure (#2051): ONE line, how many run lines carry real numbers: 'Token coverage: 166 of 790 runs reported (21%); worker a/b, ...'."""

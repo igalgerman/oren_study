@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import model_pins
 import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -145,7 +146,7 @@ def _claude_hebrew(text):
     if os.environ.get("OREN_TEST"): return None
     import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
     try:
-        p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
+        p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""]),   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
                                  "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT), creationflags=R.no_window())

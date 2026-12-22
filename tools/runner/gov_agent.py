@@ -8,6 +8,7 @@ The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a He
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
 import atomic_io as AW
+import model_pins
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -336,8 +337,8 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
 # ---------- the run ----------
 def command(c):
     import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--output-format", "json"]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
+            "--strict-mcp-config", "--output-format", "json"])
 
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
@@ -468,9 +469,9 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
         run_cmd = lambda cmd: R.run(cmd, timeout=30)
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = model_pins.pin([os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
-           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
+           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))])
     rc = run_cmd(cmd)[0]
     return (True, "the governor is open in the Herdr tab `governor`") if rc == 0 else (False, f"could not open the tab (hc run rc={rc}); is one already open?")
 

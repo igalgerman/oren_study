@@ -9,6 +9,7 @@ KEEP (owner only): this gives an automatic run its own tool permissions, so the 
   A run that fails, times out or ends with no answer: fallback(reason) is called once (the caller sends the request to the inspector with the reason).
 The run's usage is logged under the entity `dot_answerer` (usage_entities.unwrap), so the usage table and the governor's burn_by_role show it under its own name."""
 import json, re, subprocess, sys, threading, time
+import model_pins
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -114,8 +115,8 @@ def run_tools(p, rid):
 
 def command(p, rid):
     import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", p["model"], "--effort", "medium", "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *run_tools(p, rid), "--disallowedTools", *DENY, *read_denials()]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", p["model"], "--effort", "medium", "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *run_tools(p, rid), "--disallowedTools", *DENY, *read_denials()])
 
 def ask_claude(p, prompt, rid, cwd=None):
     """-> (ok, text or why). ONE headless read-only run; its usage is recorded under the entity dot_answerer."""

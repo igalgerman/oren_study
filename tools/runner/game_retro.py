@@ -12,6 +12,7 @@ Helpers:
   due / run_once / tick                the watchdog step: start the run when the slot is due, write the drop, idle alarm; old-issue checks
 """
 import re, subprocess, sys
+import model_pins
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -49,8 +50,8 @@ def build_prompt(date):
 
 def command(model="opus", effort="medium"):
     import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--no-session-persistence",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--no-session-persistence",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
 
 def ask_claude(prompt, cwd=None):
     """-> (ok, text). One headless read-only run on the PC (the subscription, like nightly.py)."""

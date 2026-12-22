@@ -9,6 +9,7 @@ question or message: this module never imports an owner channel. A flag on the o
   script-flagged issues (`narrow`, 7 days); over 20 percent of 20 owner orders doubtful = owner orders flagged only on script-found conflicts (task_class.owner_flags_narrowed).
 - Switch: flag `skeptic` (off | on), lands `off`. Hands-off tasks get no call and no flag."""
 import difflib, hashlib, json, os, re, shutil, subprocess, sys, time
+import model_pins
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -143,7 +144,7 @@ def prompt(items):
     return head + "\n".join(out)
 
 def command():
-    return [shutil.which("claude") or "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "json", "--no-session-persistence", "--tools", ""]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "json", "--no-session-persistence", "--tools", ""])
 
 def ask(text):
     """-> (ok, reply text or the error). One headless call, 60 s; logged per caller (headless_starts.jsonl) and its usage in usage_headless.jsonl."""

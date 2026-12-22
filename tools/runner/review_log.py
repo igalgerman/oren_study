@@ -27,7 +27,9 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if level: row["level"] = str(level).upper()
         if why: row["why"] = str(why)[:200]
-        if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
+        if isinstance(tokens, dict):
+            row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
+            if tokens.get("model"): row["model_id"] = str(tokens["model"])      # #5110: `model` stays the short name the merge gate reads
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         try:
             if kind != "gate": import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises; #4324: a loop-gate row is no finished review

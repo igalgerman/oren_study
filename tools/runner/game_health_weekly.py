@@ -9,6 +9,7 @@ read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private d
 This replaces the old 'silent' note: a week with a report sends no note at all.
 """
 import re, subprocess, sys
+import model_pins
 from datetime import timedelta
 from pathlib import Path
 
@@ -78,8 +79,8 @@ def build_prompt(week, date):
 
 def command():
     import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "high", "--no-session-persistence",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "high", "--no-session-persistence",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"])
 
 def ask_claude(prompt, cwd=None):
     """-> (ok, text). One headless read-only run on the PC (the subscription, like game_retro.py)."""

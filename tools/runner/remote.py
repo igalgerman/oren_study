@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -81,7 +81,7 @@ def start_command(model=None, effort=None):
     """#778: the bash -c line of every cloud start ($0 = claude, $1 = task). The mode is explicit: without it the CLI forwards the
     owner's settings default ('auto') to the cloud session and the classifier's asks land on the owner's phone (many lanes = many asks).
     The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
-    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
+    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model_pins.model_id(model)} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
 def one_line(text):

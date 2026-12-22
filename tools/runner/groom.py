@@ -13,6 +13,7 @@ D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm. Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
 import json, re, shutil, subprocess, sys, time
+import model_pins
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -611,8 +612,8 @@ def private_denies():
 def command(model=MODEL, effort=EFFORT):
     """The headless proposer or reviewer: a fresh session with ONLY read tools; every write tool is disallowed, and so is any read of the private data folder;
     the prompt (first line LANE_A_MARK) goes on stdin."""
-    return [shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json", "--no-session-persistence",
-            "--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json", "--no-session-persistence",
+            "--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()])
 
 def refuses(tool, tool_input=None):
     """The read-only guard of a groom session: True = refused. Only Read, Grep and Glob pass; the repo guard hook (LANE_A_MARK) refuses every write too."""

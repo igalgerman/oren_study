@@ -26,6 +26,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner as R
+import model_pins
 import creator   # #4315
 
 STATE = R.RUNS / "nightly.state.json"
@@ -256,8 +257,8 @@ def build_prompt(now):
 
 def command():
     m, eff = R.floors("retro", MODEL)    # #714
-    return [shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
 
 def ask_claude(prompt):
     import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482

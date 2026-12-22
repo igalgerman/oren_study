@@ -17,6 +17,7 @@ Spend: one ledger row per run in credit_review_ledger.jsonl (`job` field, issue 
 #2480: no scheduled starts by default (`[credit_jobs] scheduled = false`): `tick` starts nothing; a job runs only when started by name (`credit_jobs.py run <job> <target>`).
 Run the tests: python3 tools/runner/test_credit_jobs.py"""
 import atomic_io as AW
+import model_pins
 import asyncio, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
@@ -196,8 +197,8 @@ def _options(cwd, model, effort, key, s, env=None, tail=None):
         import scrub, playlog
         deny += [A.read_deny(Path(h) / "**") for h in dict.fromkeys([scrub.HOME, playlog.HOME])]        # the private data folder (play log, names): never readable
     except Exception: deny += [A.read_deny(Path.home() / ".oren" / "**")]
-    return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=deny, permission_mode="dontAsk",
-                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key}, stderr=keep)
+    return ClaudeAgentOptions(model=model_pins.model_id(model), effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=deny, permission_mode="dontAsk",
+                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key, **model_pins.env()}, stderr=keep)
 
 async def _collect(stream, key=""):
     texts, err, res = [], None, None

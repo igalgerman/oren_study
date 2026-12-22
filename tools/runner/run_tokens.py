@@ -2,6 +2,7 @@
 Sums the usage of every assistant message (one count per message id) of THIS session's transcript (CLAUDE_CODE_SESSION_ID, found under
 ~/.claude/projects) plus the transcripts of its sub-agents (<session>/subagents/*.jsonl). Without a session id it takes the newest main transcript
 (never a sub-agent file). Zeros when nothing is found.
+#5110: ` model=<full id>` of the main session's newest message is added when the transcript names it.
 Usage: python3 run_tokens.py [transcript.jsonl]
        python3 run_tokens.py --codex <rollout.jsonl>   (#4086: a Codex run: the same line from its rollout file under ~/.codex/sessions, via run_facts.codex_run; unknown = zeros like a missing transcript)"""
 import json, os, sys
@@ -36,11 +37,25 @@ def session_files(root, sid):
     main = next(iter(sorted(_root(root).glob(f"*/{sid}.jsonl"))), None) if sid else None
     return [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))] if main else []
 
+def main_model(path):
+    """#5110: the full model id of the newest assistant message of a transcript ('' when none says one)."""
+    found = ""
+    try:
+        for l in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+            try: d = json.loads(l)
+            except ValueError: continue
+            m = d.get("message") if isinstance(d, dict) and d.get("type") == "assistant" else None
+            v = str((m or {}).get("model") or "")
+            if v.startswith("claude-"): found = v
+    except OSError: pass
+    return found
+
 def line(path=None, root=None, sid=None):
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "") if sid is None else sid
     files = [Path(path)] if path else session_files(root, sid) or ([newest(root)] if newest(root) else [])
     t = sum_usage(*files)
-    return f"TOKENS: input={t['input']} output={t['output']} cache_read={t['cache_read']}"
+    model = main_model(files[0]) if files else ""
+    return f"TOKENS: input={t['input']} output={t['output']} cache_read={t['cache_read']}" + (f" model={model}" if model else "")
 
 def codex_line(rollout):
     import run_facts
