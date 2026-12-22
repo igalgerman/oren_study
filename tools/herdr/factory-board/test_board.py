@@ -1043,6 +1043,16 @@ class Panel2786(unittest.TestCase):
         _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
         self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
 
+    def test_written_board_has_the_lane_numbers(self):   # #5100: fresh sources -> running and allowed are numbers in the file the panel reads
+        runs = mk({"governor.json": {"at": NOW, "lanes": 3, "stop": False, "line": "rule: pace"},
+                   "working.json": {"at": NOW, "labels": [11, 12], "ready_nums": [13]}})
+        B.write(runs, runs / "board.json", NOW)
+        b = json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8"))
+        self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 3))
+        if "redesign" in b:   # the redesigned panel (PR 3984) reads its own copy of the two numbers
+            w = (b["redesign"] or {}).get("workers") or {}
+            self.assertEqual((w.get("running"), w.get("allowed")), (2, 3))
+
     def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
         (dest / "main.js").write_text(((dest / "main.js").read_text(encoding="utf-8")) + "\n// old", encoding="utf-8")
