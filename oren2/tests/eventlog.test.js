@@ -673,6 +673,16 @@ function fakeD1() {
       const o8 = await fetch(BASE + '/api/log', { method: 'OPTIONS' });
       ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
       await c8.close(); }
+    // #5186 (PR #1611) a file:// copy opened by a person logs to the family site; the same file under automation logs nothing. The person is played by hiding navigator.webdriver (isAuto); every send is answered by the in-test worker
+    for (const person of [true, false]) { const cf = await b.newContext(L.VIEWPORT); await cf.addInitScript(person => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; if (person) Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }); }, person);
+      const seen = []; await cf.route('https://oren-game.pages.dev/**', async r => { const q = r.request(), path = new URL(q.url()).pathname; seen.push(q.method() + ' ' + path);
+        const x = await fetch(BASE + path, { method: q.method(), body: q.method() === 'OPTIONS' ? undefined : q.postData() || undefined, headers: { 'content-type': 'application/json' } }); const h = {}; x.headers.forEach((v, k) => { h[k] = v; }); await r.fulfill({ status: x.status, headers: h, body: Buffer.from(await x.arrayBuffer()) }); });
+      const pf = await cf.newPage(); await pf.goto(L.URL); await pf.waitForFunction(() => window.OREN && window.OREN.evlog().sid, null, { timeout: 20000 });
+      if (person) await pf.waitForFunction(() => window.OREN.evlog().ss === 1, null, { timeout: 20000 }).catch(() => {}); else await sleep(2000);
+      const sid = await pf.evaluate(() => window.OREN.evlog().sid), stored = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=ss&n=10', H)).json()).ev || []).length;
+      if (person) ok('#5186 a file:// copy opened by a person logs its session start to the family site', seen.includes('POST /api/log') && stored === 1, JSON.stringify({ seen: seen.slice(0, 4), stored }));
+      else ok('#5186 an automated file:// page sends no play log at all', !seen.length && !stored, JSON.stringify({ seen: seen.slice(0, 4), stored }));
+      await cf.close(); }
     await c3.close(); }
   // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it)
   { for (let k = 0; k < 50 && (await p.evaluate(() => window.OREN.evlog().busy)); k++) await sleep(100);   // let the sends of the blocks above settle first (a batch put back under load is not tracked by this page)
