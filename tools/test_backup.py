@@ -87,8 +87,19 @@ never = [put(P["private"] / f, t) for f, t in {
     "renamed/monday.json": EVENTS, "renamed/chat.txt": TALK, "roles/a.md": f"{KID} was happy today", "roles/d.md": KID_HEB[0] + "\u05b8" + KID_HEB[1:], "roles/b.json": json.dumps({"q": f"line\n{KID_HEB}"}),
     "roles/c.md": f"line one {KID_HEB}".encode("utf-16"), f"roles/{KID}_week.md": "x", "roles/photo.png": b"\x89PNG\x00\xff\xfe"}.items()]
 never += [put(P["runs"] / f, "x") for f in ("77/worker1.log", "77/review2.log", "77/worker1.screen.txt", "game_health_weekly.json", "shots/a.txt")]
+never += [put(P["runs"] / f, "x") for f in ("77/worker1.out", "77/review1.out", "77/test1.out", "77/rereview.out", "codex/77-1201-101500/result.json", "codex/77-1201-101500/stderr.txt")]
+CODEX = '{"type":"thread.started","thread_id":"t"}\n{"type":"item.completed","item":{"type":"agent_message","text":"hi"}}\n'       # what `codex exec --json` prints
+never += [put(P["runs"] / "codex/77-1201-101500/events.jsonl", CODEX), put(P["notes"] / "kept.jsonl", CODEX), put(P["notes"] / "turn.txt", '{"type": "turn.completed", "usage": {}}'),
+          put(P["notes"] / "rollout.jsonl", '{"type": "session_meta", "payload": {}}')]
+put(P["runs"] / "journal/events.jsonl", '{"id": "1", "kind": "merge", "type": "pr.merged"}\n'); put(P["runs"] / "codex/sessions/77.json", '{"thread": "t"}')      # factory state with a like name
 never += [put(P["claude"] / f, TALK) for f in ("projects/c-work/0a1b.jsonl", "projects/c-work/0a1b/subagents/x.jsonl", "history.jsonl", "todos/a.json")]
 never += [put(P["claude"] / ".credentials.json", '{"t": 1}')]
+# Claude names a memory folder after the checkout path, so it can carry the project's name; the files in it are still checked
+SLUGS = [f"C--work-{KID}-study-a", f"-home-user-{KID.lower()}-study", f"C--Users-{KID}-work-x"]
+memory = [f"claude/projects/{s}/memory/{f}" for s in SLUGS for f in ("MEMORY.md", "sub/lanes.md")]
+for f in memory: put(bad.dir / "user" / f.replace("claude", ".claude", 1), "- the kid has a new lane rule\n")
+for s in SLUGS: never += [put(P["claude"] / "projects" / s / f, t) for f, t in {"0a1b.jsonl": TALK, "memory/said.md": f"{KID} was happy", f"memory/{KID}_week.md": "x"}.items()]
+never += [put(P["notes"] / f"projects/{SLUGS[0]}/a.md", "x")]       # only Claude's own folder, not any `projects`
 n = KID.lower()                                              # the project carries the same name: window, task and folder names are factory state, not the child
 ours = [put(P["runs"] / "tabs.json", json.dumps({"space": n, "where": f"{n} / issue-12", "task": f"{KID} beatcheck", "cwd": f"C:/work/{KID}_study"})),
         put(P["runs"] / f"{n}-lanes/a.json", "{}"), put(P["runs"] / "prompts/orchestrator.md", f"You run the {KID} game backlog in space {n}. Open the {KID} lanes.")]
@@ -97,12 +108,17 @@ if os.name != "nt": os.symlink(P["private"] / "playlog", P["notes"] / "innocent"
 arc2 = bad.dir / "all.backup"; out = bad.ok("make", arc2); got = packed(bad, arc2)
 assert "runs/77/run.log" in got and "private/app.pem" in got and "claude/projects/c-work/memory/MEMORY.md" in got, sorted(got)
 assert all(k in got for k in ("runs/tabs.json", f"runs/{n}-lanes/a.json", "runs/prompts/orchestrator.md")), f"factory state left out: {out}"
+assert "runs/journal/events.jsonl" in got and "runs/codex/sessions/77.json" in got, f"factory state left out: {out}"
+assert set(memory) <= set(got) and "claude/projects/*/memory/said.md" in out and "claude/projects/*/memory/MEMORY.md" in out, f"Claude memory: {sorted(set(memory) - set(got))} {out}"
 left = {n: next(f"{k}/{f.relative_to(v).as_posix()}" for k, v in P.items() if v in f.parents) for n, f in enumerate(never)}
 assert not set(left.values()) & set(got), f"packed but must never be: {sorted(set(left.values()) & set(got))}"
 assert sorted(got) == sorted(set(got) - {"private/private_names.txt"}) and not [k for k in got if "innocent" in k], sorted(got)
 assert "roles/a.md" in out and "photo.png" in out and KID not in out and KID_HEB not in out and (os.name == "nt" or "notes/innocent\n" in out), "what is left out is said, never with the name: " + out
 direct = {"one": P["private"] / "playlog", "two": P["private"] / "playlog/2026-12-01.json", "three": P["claude"] / "projects/c-work/0a1b.jsonl", "fine": P["config"]}
 bad.settings(places=direct); bad.ok("make", bad.dir / "direct.backup"); assert list(packed(bad, bad.dir / "direct.backup")) == ["fine"]
+for n, (top, rel) in enumerate({P["claude"].parent: ".claude/projects/", P["claude"] / "projects": "", P["claude"] / "projects" / SLUGS[0]: None}.items()):      # the same from an entry above or below .claude
+    bad.settings(places={"mem": top}); bad.ok("make", bad.dir / f"mem{n}.backup"); got = packed(bad, bad.dir / f"mem{n}.backup")
+    assert {f"mem/{'' if rel is None else rel + SLUGS[0] + '/'}memory/{f}" for f in ("MEMORY.md", "sub/lanes.md")} <= set(got) and not [f for f in got if "said" in f or "_week" in f or f.endswith(".jsonl")], sorted(got)
 put(P["private"] / "playlog/sums/a.txt", "x"); bad.settings(places={"sums": P["private"] / "playlog/sums", "fine": P["config"]}); bad.ok("make", bad.dir / "sums.backup")
 assert list(packed(bad, bad.dir / "sums.backup")) == ["fine"], "a list entry inside the play log is still the play log"
 (bad.home / "private_names.txt").unlink(); bad.settings()

@@ -109,11 +109,12 @@ def unseal(private, blob):
 # never packed, whatever the list says (owner rule: the play log, anything about the child, session transcripts); matched on the folder and file names of the real path, from the listed entry down
 CHILD = re.compile(r"playlog|private_names|dbexport|^diag\.key|^digest$|^shots|^recordings?$|^game[-_ ]?(health|retro|canary)|(^|[-_. ])(play|kid|child|children|family)([-_. ]|$)", re.I)
 TRANSCRIPT = re.compile(r"transcript|\.screen\.txt$", re.I)
-SESSION_LOG = re.compile(r"/\d+/(?!run\.log$)[^/]+\.log$")                    # .runs/<issue>/worker1.log, review2.log: what a session printed
+# what a session printed: .runs/<issue>/worker1.log, review2.out (run.log is the runner's own), and the record of one Codex run, .runs/codex/<issue>-<time>/
+SESSION_LOG = re.compile(r"/(\d+/(?!run\.log$)[^/]+\.(log|out)|codex/\d+-[^/]+/.+)$")
 CLAUDE_OK = re.compile(r"(settings[^/]*\.json|CLAUDE\.md|keybindings\.json|plugins/[^/]+\.json|(agents|commands|skills|hooks|rules|output-styles)/.+|projects/[^/]+/memory/.+)$")
 PLAY_TEXT = (re.compile(r'"sid"\s*:'), re.compile(r'"(k|kd|dur_s)"\s*:\s*["\d]'))                                          # the shape of a play event / session row
 TALK_TEXT = (re.compile(r'"(sessionId|session_id)"\s*:'), re.compile(r'"type"\s*:\s*"(user|assistant)"'), re.compile(r'"message"\s*:'))
-CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item)"')
+CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item|thread\.started|(turn|item)\.(started|updated|completed|failed))"')      # its own session file, and `codex exec --json`
 NIKUD = re.compile(r"[\u0591-\u05c7]")
 KID_WORD = re.compile(r"\b(?:the|my|our) (?:kid|child)\b|(?<!\w)[ולבכמש]{0,2}ה?ילד(?!\w)", re.I)      # sessions write this and not the name: only a person can tell
 ABOUT_CHILD, TALK, NOT_TEXT = "play data or about the child", "session transcripts and session data", "not text, so it cannot be checked"
@@ -158,6 +159,17 @@ def names_child(text, names):
 def path_names_child(rel, names):
     return any(names_child(re.sub(r"[-_.]+", " ", _less_project(x, names, PROJECT_PATH)), names) for x in rel.split("/"))
 
+def less_claude_folder(f, rel):
+    """Pure: rel (the end of the path f) without the one folder name right after .claude/projects/: Claude makes it from the checkout's path, so it says nothing about the files in it."""
+    parts, r = f.parts, rel.split("/"); first = len(parts) - len(r)
+    return "/".join(x for i, x in enumerate(r, first) if i < 2 or parts[i - 2:i] != (".claude", "projects") or i == len(parts) - 1)
+
+def shown(arc, names):
+    """Pure: the archive name as it may be printed: never with the child's name."""
+    for x in (arc, re.sub(r"(^|/)projects/[^/]+/", r"\1projects/*/", arc)):
+        if not path_names_child(x, names): return x
+    return "(a file name with the child's name)"
+
 def decode(data): return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
 
 def by_content(data, mark, names):
@@ -183,7 +195,7 @@ def collect(pack, mark=b""):
         for f in [top] if top.is_file() else sorted(p for d, ds, fs in os.walk(top) for p in [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]):
             rel = "" if f == top else f.relative_to(top).as_posix()
             why, data = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real), b""
-            if not why and path_names_child(rel or f.name, names): why = ABOUT_CHILD
+            if not why and path_names_child(less_claude_folder(f, rel or f.name), names): why = ABOUT_CHILD
             if not why:
                 try: data = f.read_bytes(); why = by_content(data, mark, names)
                 except OSError as e: why = f"could not be read ({e.strerror})"
@@ -199,10 +211,11 @@ def some(title, arcs):
     if len(arcs) > SHOW: print(f"  and {len(arcs) - SHOW} more")
 
 def report(files, left):
+    names = scrub.names()
     print(f"{len(files)} files, {sum(len(d) for _, _, d in files) / 1e6:.1f} MB before packing")
     for why in dict.fromkeys(w for w, _ in left):
-        some(f"left out, {why}", ["(a file name with the child's name)" if path_names_child(a, scrub.names()) else a for w, a in left if w == why])
-    ask = [a for a, _, d in files if KID_WORD.search(NIKUD.sub("", plain(decode(d))))]
+        some(f"left out, {why}", [shown(a, names) for w, a in left if w == why])
+    ask = [shown(a, names) for a, _, d in files if KID_WORD.search(NIKUD.sub("", plain(decode(d))))]
     if ask: some("PACKED, but the text speaks of the kid: look at these; to leave one out, list narrower folders in the settings file", ask)
     make_again()
 
