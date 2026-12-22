@@ -47,7 +47,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
-| F5 | time per state | ghcache sampled each tick | minutes spent per state (ready, running, review, blocked, waiting-owner) accumulated per hour; shown as a stacked series; red = oldest age in `blocked` (not owner) | < 6 h | < 24 h | >= 24 h | A: runner re-evaluates blocked reason (`trends`); else E |
+| F5 | time per state | ghcache sampled each tick | minutes spent per state (ready, running, review, blocked, waiting-owner) accumulated per hour; shown as a stacked series; red = oldest age in `blocked` (not owner); not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | A: runner re-evaluates blocked reason (`trends`); else E |
 | F6 | review fix rate | stats | `review_fix` runs / `review_pass+review_fix` runs, 24 h (>= 5 reviews) | <= 0.25 | <= 0.40 | > 0.40 | E (existing trends rule `FIX_MAX` is this metric: reused, no second alarm) |
 | F7 | CI duration | PR `statusCheckRollup` started/completed | median of `tests` check wall time, 24 h | < 10 min | < 18 | >= 18 | E (`test_garden` proposal) |
 | F8 | worker time | stats | median `worker_done - start` per `model:` label (#717) | < 45 min | < 90 | >= 90 | E |
@@ -87,7 +87,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
 | S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
-| S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human` | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
+| S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human`; not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 
 ### INFRA
 | ID | Metric | Source | Formula | G | Y | R | Action |
