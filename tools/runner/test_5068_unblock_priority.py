@@ -44,7 +44,7 @@ assert json.dumps(q) == before
 os.environ["HYGIENE_UNBLOCK_PRIORITY"] = "off"; assert order(q, pool) == [50, 1] and UP.effective(q) == {}, "undo: the flag restores the old order"
 del os.environ["HYGIENE_UNBLOCK_PRIORITY"]
 src = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
-assert "order=order_key(full)" in src and "key=queue_key)" not in src, "the runner orders every queue by the effective priority, from the full list"
+assert "pick_order = order_key(full)" in src and "order=pick_order)" in src and "key=queue_key)" not in src, "the runner orders every queue by the effective priority, from the full list"
 
 # the log: one line per change, none while nothing changes, one when the blocked task is gone
 runs = Path(tempfile.mkdtemp()); logs = []
@@ -53,4 +53,14 @@ assert logs == ["priority: #1 P3 -> P1 in the queue (blocks #2 (P1))"], logs
 UP.tick(220, runs, [q[0], q[2]], logs.append); UP.tick(280, runs, [q[0], q[2]], logs.append)
 assert len(logs) == 2 and logs[1].startswith("priority: #1 raise removed"), logs
 assert [json.loads(l)["to"] for l in (runs / UP.LOG).read_text(encoding="utf-8").splitlines()] == [1, None]
+# review of 5086: outside authors never lift a task (public repo); an issue with no author in the data still counts; the watchdog passes the open owner questions; a failed raise is logged
+import trust
+OUT = lambda n, body: {**T(n, "P1", body), "author": {"login": "someone-else"}}
+base = [T(60, "P3", "", R)]
+assert UP.raises(base + [OUT(61, "#60"), OUT(62, "#60"), OUT(63, "#60")]) == {}, "three outside issues lift nothing"
+assert UP.raises(base + [{**T(64, "P1", "#60"), "author": {"login": trust.OWNER}}])[60]["to"] == 1, "the owner's issue lifts it"
+assert UP.raises(base + [T(65, "P1", "#60")])[60]["to"] == 1, "no author in the data: counts as before"
+wsrc = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert 'UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))' in wsrc, "the watchdog passes the open owner questions"
+assert "log_line(msg)" in (Path(__file__).resolve().parent / "runner_rungs.py").read_text(encoding="utf-8"), "a failed raise is one line in runner.log"
 print("ok: test_5068_unblock_priority")

@@ -79,7 +79,8 @@ def _events(issues, cfg, now, done=(), open_only=False):
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
-            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it carries 'Due-task: executor'. Do what the issue says." + _how(key, cfg)))
+            why = "the label hand" if NL.is_hand_work(i.get("labels")) else "Due-task: executor"
+            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _how(key, cfg)))
     return ev
 
 def _live_workers(runs=None):

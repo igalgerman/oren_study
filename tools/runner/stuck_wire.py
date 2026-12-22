@@ -38,6 +38,12 @@ def idle_for(mem, terms, now):
     for n in [k for k in mem if k not in live]: mem.pop(n)
     return {n: now - v for n, v in mem.items()}
 
+def gate_text(why, n, since):
+    """review of 5082: the merge-gap text of PR n (mergegap_why.json {"pr-<n>": {text, at}}) only when it was written at or after `since` (the PR's head / verdict): never an older head's gate.
+    An old plain-text entry has no time: not shown. Pure."""
+    v = (why or {}).get(f"pr-{n}")
+    return str(v.get("text") or "") if isinstance(v, dict) and float(v.get("at") or 0) >= float(since or 0) else ""
+
 def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
     import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap
@@ -69,9 +75,9 @@ def pr_rows(W, gh, now, mem=None, terms=None):
         except Exception: v = False
         mem["appr"][n] = (h, now, v); return v
     for p in SA.waiting(gh.get("prs")):
-        n = p["number"]; ap = approved(p)
-        rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": last(p), "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
-                     "approved": ap, "card": card(p), "gate": " ".join(str(why.get(f"pr-{n}") or snap.get(str(n)) or "").split())[:240]})
+        n = p["number"]; ap = approved(p); since = last(p)
+        rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": since, "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
+                     "approved": ap, "card": card(p), "gate": " ".join(str(gate_text(why, n, since) or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
         seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
@@ -197,7 +203,7 @@ def acts(W, now):
         if f.get("prkind") == "refused":      # the review start was refused or failed: clear the head's review-gap mark; review_gap_tick starts the review again through its own start (claim, cap, skip rules stay)
             p = R.RUNS / "review_gap.json"
             try:
-                d = json.loads(p.read_text(encoding="utf-8")); had = d.pop(str(f["pr"]), None); p.write_text(json.dumps(d), encoding="utf-8")
+                d = json.loads(p.read_text(encoding="utf-8")); had = d.pop(str(f["pr"]), None); p.write_text(json.dumps(d), encoding="utf-8")      # review_gap_tick re-reads the file before it saves (review of 5082): this clear is kept
             except (OSError, ValueError): return False, "review_gap.json not readable"
             return had is not None, "cleared its review-gap mark: the existing review start runs again on its next pass" if had else "no review-gap mark to clear"
         import red_stale
