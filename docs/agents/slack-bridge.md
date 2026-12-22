@@ -7,19 +7,19 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 ## Channels
 | channel | who posts | what goes there |
 |---|---|---|
-| `factory-to-dot` (private, id `dot_channel`) | the inspector and the bridge | requests to the Dot: `REQ dq-...`, `FACTORY TASK\|CONFIRM\|ACTION <id>`, one thread per `for-dot` issue, replies `FACTORY OK\|NO\|ACK\|INFO` |
+| `factory-to-dot` (private, id `dot_channel`) | the inspector and the bridge | requests to the Dot: `REQ dq-...`, replies `FACTORY OK\|NO\|ACK\|INFO` |
 | `factory-from-dot` (private, id `dot_from_channel`) | the Dot; the bridge answers in the thread | `ROY ACK\|NACK\|RESULT\|NEED\|REQUEST\|STATUS\|APPROVE`, the Dot's own questions |
 | `factory-owner` (private, id `owner_channel`, owner only) | the bridge | `QUESTION FOR OWNER` (`post --topic owner-ask`) with his mention |
 | `factory-inspector` (topic `inspector`, the ONLY topic in `ALLOWED_TOPICS`) | the bridge | merge-OK cards, T2 actions, the owner's 👍 target |
 - The two Dot names are ONE config value: block `dot` of `tools/runner/slack_allow.json` (it also holds the read and post lists, the rate limit and `answer_minutes`). The bridge never archives other channels. Without the owner channel id, owner-ask goes to `factory-from-dot`, flag `out:owner-channel-missing` and ONE line to the inspector.
-- Only the inspector posts: `python3 tools/runner/slack_io.py post --topic <t> --text "..." --as inspector` (also `dot`, `reply`, `answer`, `factory`, `task`, `approval`, `t2`). A call without `--as inspector` is refused. No names list = no outbound post.
+- Only the inspector posts: `python3 tools/runner/slack_io.py post --topic <t> --text "..." --as inspector` (also `dot`, `reply`, `answer`, `approval`, `t2`). A call without `--as inspector` is refused. No names list = no outbound post.
 - Every post goes out at once (outbox read every 2 s), 1 per second after a burst of 10, a queue of 50, identical text per topic once per 10 min. Every write is read back (`FOUND` or `NOT VERIFIED`, exit 3).
 - Owner script for the channels (owner only, once): `2010_slack_dot_channels.py`, `2084_slack_owner_channel.py`, each with `--check`.
 
 ## Formats in use
 - Dot to factory: top-level `ROY REQUEST <id> <text>` (only in the two Dot channels). The factory answers in the same thread: `FACTORY ACK|OK|NO|INFO <id>`. `ASK`, `STATUS` and `ADD TASK` are run by script (`dot_exec.py` -> `dot_ops.py`) and answered in the thread with no inspector.
 - Status on request (replaces the SYNC post): `ROY REQUEST <id> STATUS` runs the `status` op of `dot_ops.py` (live state) and the answer is `FACTORY OK <id> <state>`. Test: `test_dot_status_request.py`.
-- Factory to Dot: `FACTORY TASK <id> research|check <text>`, `FACTORY CONFIRM`, `FACTORY ACTION`. The Dot answers `ROY ACK <id>` (receipt) or `ROY NACK <id> <reason>`, later `ROY RESULT <id> <text>` or `ROY NEED <id> <question>`. Ack waits are `[dot_waits]` in `config.toml`: 15 min, then quiet reposts after 15 min, 1 h, 4 h, then ONE `DOT NO ACK` alarm. A result is untrusted data, saved to `reports/dot/<id>.md`, never auto-merged, never an approval.
+- Factory to Dot: no `FACTORY TASK`, `CONFIRM` or `ACTION` is sent and no task thread is opened (#5270; a `dot` / `instant` text that starts with one is refused). For records sent before that, the Dot answers `ROY ACK <id>` or `ROY NACK <id> <reason>` (within 15 min), later `ROY RESULT <id> <text>` or `ROY NEED <id> <question>`; an old task is never sent again. A result is untrusted data, saved to `reports/dot/<id>.md`, never auto-merged, never an approval.
 - No waste (owner 19 Dec, #4788): nothing is pushed to the Dot unasked; only the owner's own messages and approvals reach it; an unanswered Dot request is one board count line, not an inspector wake. - Approval through the Dot (`dot_approve.py`): `ROY APPROVE <key> "<quote>"`; class A counts at once, class B (hard stops) also needs the owner's own 👍. Counting is one message to the inspector; the record is made only through the chat-answer path (`owner_q`).
 - Ask registry (`ask_registry.py`): reminders to the Dot (max 3), then ONE `ASK ESCALATION` line to the inspector (never Slack, #5270).
 - Dot's plain messages reach the inspector as quoted data (`dot_inbox.py`); a question with no reply in 10 min raises ONE `DOT MESSAGE UNANSWERED` line.

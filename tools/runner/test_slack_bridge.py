@@ -620,12 +620,6 @@ assert IO.main(["dm", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.
 assert IO.main(["dm", "--text", "hi owner", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "dm" and q[0]["text"] == "hi owner" and q[0]["by"] == "inspector"
 for f in OB.glob("*.json"): f.unlink()
-# #5244 the `task` command: one block (number check, then one queued dot_task)
-assert IO.main(["task", "--number", "1909", "--title", "t"]) == 2 and not list(OB.glob("*.json")), "task: no inspector marker, refused"
-assert IO.main(["task", "--number", "w-1", "--title", "t", "--as", "inspector"]) == 2 and not list(OB.glob("*.json")), "task: a free id is refused, nothing queued"
-assert IO.main(["task", "--number", "1909", "--title", "look at it", "--labels", "core,,P2", "--as", "inspector"]) == 0
-q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert len(q) == 1 and {k: q[0].get(k) for k in ("op", "number", "title", "labels", "by")} == {"op": "dot_task", "number": 1909, "title": "look at it", "labels": ["core", "P2"], "by": "inspector"}, q
-for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
 except PermissionError: pass
 assert not hasattr(IO, "questions") and not hasattr(IO, "BOARD"), "#3370 no pinned questions view: the board file is not read by the bridge"

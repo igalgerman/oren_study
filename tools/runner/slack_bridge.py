@@ -36,6 +36,7 @@ OUTBOX_POLL_S = 2      # #1884 the loop reads the outbox after every recv: a que
 DM_PER_HOUR = 10      # #1905 direct messages to the owner: at most this many per hour, extra ones dropped with ONE flag per hour
 RT_RATE_S, RT_BURST, RT_QUEUE_MAX, DEDUPE_S = 1.0, 10, 50, 600      # #1889 every post goes out at once: 1 per second after a burst of 10, a wait queue (none lost), identical text per topic once per 10 min
 _MENTION = re.compile(r"<[@!][^>]*>|@(?:here|channel|everyone)\b")
+_WORK_RE = re.compile(r"(?i)\s*(?:\(\d+/\d+\)\s*)?FACTORY\s+(?:TASK|CONFIRM|ACTION)\b")
 LINE_MAX = 200
 
 # ---------- filters ----------
@@ -237,7 +238,7 @@ class Bridge:
         self.stats = {"last_event": 0, "last_out": 0, "last_roy": 0}
         self.dot = None              # #1857 slack_threads.DotLink (set by the glue only when both ids are known)
         self.tiers = None            # #1867 tiers.Tiers: every inbound event gets a sender role and a tier (set by the glue; None = the old plain filter)
-        self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in factory-to-dot, the dot's replies, idle alarm
+        self.tasks = None            # #1867 tiers.DotTasks: old for-dot task threads: the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private factory-to-dot channel (the factory and the owner ask the dot; set by the glue from the private folder, never committed)
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
         self.cutover_reads = lambda: ()      # #2194 channels read after a switch (slack_cutover.read_channels per switched topic: the new one, the old one for 24 h)
@@ -250,7 +251,7 @@ class Bridge:
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.answerer = None         # #3354 dot_answerer.start (set by the glue): a free-text ASK / non-verb request is answered by ONE read-only run; None = the inspector as before
         self.intake_home = None      # #2354 the private folder intake_trace.json lives in (None = OREN_HOME, the same one dot_exec writes)
-        self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
+        self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): ROY ACK/RESULT/NEED back
         self.inbox = None            # #2588 dot_inbox.DotInbox (set by the glue): the dot's plain messages reach the inspector, no reply in 10 min = one alarm
         self.proto = None            # #2076 dot_protocol.RoyProtocol (set by the glue): receipt, ETA, nudge, status answers, own-request ack alarm
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
@@ -658,6 +659,11 @@ class Bridge:
             try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__} {e}); look in slack_bridge.log")
             except Exception: pass
 
+    def _starts_work(self, text):
+        """#5270 nothing is started toward the Dot on our own: a `dot` / `instant` text that starts a TASK, CONFIRM or ACTION is refused."""
+        if not _WORK_RE.match(_MENTION.sub("", clean(text))): return False
+        self.flag("out:dot-work"); self._refuse("out:dot-work (no FACTORY TASK, CONFIRM or ACTION is sent to the dot)"); return True
+
     def _outbox(self, item):
         """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post goes out at once (#1889), rate limited.
         -> queued|created|archived|dropped|refused."""
@@ -669,13 +675,6 @@ class Bridge:
             r = self.correct(str(item.get("id") or ""), str(item.get("text") or "")); self.save(); return r
         if self.api_topics is None: return "refused"
         try:
-            if op == "dot_task":                                               # #1867 a for-dot issue = one thread in factory-to-dot (the title is filtered)
-                title = clean(item.get("title") or "task").replace("\n", " ")
-                if self.tasks is None or scan(title, self.names) or not isinstance(item.get("number"), int) or not isinstance(item.get("labels"), list): return "refused" if self.tasks is None else "dropped"
-                r = self.tasks.open_task(item["number"], [str(x) for x in item["labels"]], title); self.save(); return "queued" if r else "dropped"
-            if op == "factory_task":                                            # #1887 one command creates a dot task (research|check)
-                if self.factory is None: return "refused"
-                return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "factory_close":                                           # #4221 close a stuck dot task record + its ack; nothing is posted
                 return "queued" if self.factory is not None and self.factory.close_task(str(item.get("id") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
@@ -695,6 +694,7 @@ class Bridge:
                 ch = self.api_topics.ensure("inspector"); ts = self.post(ch, f"Action {r['action_id']}: {item['action']}. React 👍 on THIS message to approve (only your reaction counts, one time).")
                 self.tiers.bind(r["action_id"], ts); self.tiers.pending[r["action_id"]]["channel"] = ch; return "queued"
             if op == "dot":                                                     # #1857 a request for the dot: queued, posted top-level by flush()
+                if self._starts_work(item.get("text")): return "refused"
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
                 rid = self.dot.request(item.get("text") or ""); self._dot_rid = rid
                 if rid and item.get("rid"):      # #2626 the CLI waits: post now (rate limit permitting), the read-back verdict is its proof
@@ -732,6 +732,7 @@ class Bridge:
             if op == "instant":                                                 # #1884 inspector only (marker checked above): top-level post in the dot channel at once, no digest
                 if topic != "dot" or not self.post or not self.dot_channel:
                     self.flag("out:instant-not-configured"); self.send("inspector", "SLACK instant post to the dot REFUSED (instant-not-configured); nothing was posted, see .runs/slack_flags.log"); return "refused"
+                if self._starts_work(item.get("text")): return "refused"
                 body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", _P.tidy(item.get("text")))).strip()      # plain text: no mention, no wake ...
                 pre = f"<@{self.owner_id}> " if self.owner_id and re.match(r"QUESTION FOR OWNER\b", body) else ""      # #2074 ... except ONE real owner mention on a question for him
                 rs = [self._realtime("dot", part, prefix=pre if k == 0 else "") for k, part in enumerate(_P.split_parts(body))]      # #2076 a long text is numbered parts, never cut
