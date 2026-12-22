@@ -209,6 +209,19 @@ check("--would: a bad cache exits 2 and claims nothing", cli("--would", "--cache
 
 # ---------- the filing warning of tools/file.py (pure) ----------
 sys.path.insert(0, str(HERE.parent))
+# review of 5093: what the task says it does not touch is never read as its files ("Out of scope" line or section); the symbol is tried instead
+oos = {"number": 99, "title": "Fix `render_board`", "body": "Out of scope: watchdog.py\n## Out of scope\n- tools/a.py\n## Acceptance\n- [ ] board.py works"}
+txt = GF._body_text(oos)
+check("finder: Out of scope line and section are skipped, the other text is kept", "watchdog.py" not in txt and "tools/a.py" not in txt and "render_board" in txt and "## Acceptance" in txt and "board.py works" in txt, txt)
+
+# review of 5093: an undone guess does not come back on the same facts, and the owner's keep holds it, like any other rewrite; new facts free it
+gu, cu = ctx_of(BACKLOG); pu = prop(2, ctx=cu); pu["fp"] = cu["fp_of"](2)
+check("memory: a fresh guess is not blocked", G.memory_block(pu, cu, {}, []) == "", G.memory_block(pu, cu, {}, []))
+cu["immune"] = {2}
+check("memory: after an undo the same guess is blocked", "undo" in G.memory_block(pu, cu, {"immune_fp": {"2": pu["fp"]}}, []), G.memory_block(pu, cu, {"immune_fp": {"2": pu["fp"]}}, []))
+check("memory: after an undo, new facts free it", G.memory_block(pu, cu, {"immune_fp": {"2": "other"}}, []) == "")
+check("memory: the owner kept it on the same facts: blocked", "kept" in G.memory_block(pu, {**cu, "immune": set()}, {"kept": {"2": pu["fp"]}}, []))
+
 import file as F
 W = lambda **kw: F.files_warning(kw.get("title", "t"), kw.get("body", ""), kw.get("labels", ()), kw.get("kind", "infra"))
 check("file.py: a task that names no file gets the warning (it asks for a Files line and says why)", "Files:" in W(body="Do the thing.\n## Acceptance\n- [ ] x") and "shares only a part" in W(body="x"), W(body="x"))

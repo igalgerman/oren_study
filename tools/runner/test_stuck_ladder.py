@@ -294,7 +294,23 @@ why = {"pr-7": {"text": "the owner gate is CLOSED", "at": 1000.0}, "pr-8": "old 
 check("gate text written after the head: shown", SW.gate_text(why, 7, 900) == "the owner gate is CLOSED")
 check("gate text of an older head: not shown", SW.gate_text(why, 7, 1100) == "" and SW.gate_text(why, 8, 0) == "" and SW.gate_text({}, 9, 0) == "")
 
-# 12. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+# 12. review of 5093: the labels list item has a stable key; an issue that JOINS after the alarm starts its tries again (a line, then ONE more alarm); one that leaves changes nothing
+def joins(extra_at, leave_at=None):
+    acts4, al4, res4 = [], [], []
+    def facts(t):
+        ns = [4974, 4975] + ([4976] if t >= extra_at else [])
+        if leave_at and t >= leave_at: ns = [4974]
+        return base(labels={"manual_no_card": [{"n": n, "since": T0} for n in ns], "later_old": []})
+    st = {}
+    for t in range(T0, T0 + 4 * 86400, 600):
+        S.tick(t, st, facts(t), RULES, {r: (lambda f, t=t: (acts4.append((t, f["key"])) or (True, "x"))) for r in set(sum(S.LADDER.values(), ()))}, lambda k, x: al4.append((t, k)), lambda k: res4.append((t, k)))
+    return acts4, al4, res4
+a4, l4, r4 = joins(T0 + 2 * 86400)
+check("labels list: a later issue gets a line and ONE more alarm, the old alarm is cleared first", len(l4) == 2 and len(r4) == 1 and l4[0][1] == l4[1][1] == "labels:manual_no_card" and any(t >= T0 + 2 * 86400 for t, _ in a4), (a4, l4, r4))
+a4, l4, r4 = joins(T0 + 9 * 86400, leave_at=T0 + 2 * 86400)
+check("labels list: an issue that leaves changes nothing (no new line, no new alarm)", len(l4) == 1 and not r4 and not [t for t, _ in a4 if t >= T0 + 2 * 86400], (a4, l4, r4))
+
+# 13. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
 import label_rules as LR
 held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
         iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]

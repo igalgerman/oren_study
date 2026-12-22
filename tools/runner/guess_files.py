@@ -76,9 +76,21 @@ def symbol_index(files, read):
         for m in DEF.finditer(read(f) or ""): out.setdefault(m.group(1) or m.group(2), set()).add(f)
     return out
 
+OUT_OF_SCOPE = re.compile(r"(?:out of scope|not in scope|non-goals?)\b", re.I)
+
 def _body_text(i):
-    """The text a guess reads: the title and the body without its Blocked-by lines and without a guessed line."""
-    return f"{i.get('title') or ''}\n" + "\n".join(l for l in CH.strip_guess(i.get("body")).split("\n") if not l.lstrip(" \t-*>").lower().startswith("blocked by"))
+    """The text a guess reads: the title and the body without its Blocked-by lines, without a guessed line, and (review of 5093) without what the task says it does NOT touch: an
+    "Out of scope" line, or the lines under an "Out of scope" heading up to the next heading."""
+    keep, skip = [], False
+    for l in CH.strip_guess(i.get("body")).split("\n"):
+        head = l.lstrip(" \t-*>")
+        if l.lstrip().startswith("#"):
+            skip = bool(OUT_OF_SCOPE.match(l.lstrip("# \t")))
+            if not skip: keep.append(l)
+            continue
+        if skip or head.lower().startswith("blocked by") or OUT_OF_SCOPE.match(head): continue
+        keep.append(l)
+    return f"{i.get('title') or ''}\n" + "\n".join(keep)
 
 def _sentence(text, token):
     return next((s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if token in s and s.strip()), "")[:220]

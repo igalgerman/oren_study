@@ -485,6 +485,10 @@ def h0_fallback(p, group):
 def memory_block(p, ctx, st, log_entries):
     """-> why it is blocked, or ''."""
     n, fp = p["issue"], ctx["fp_of"](p["issue"])
+    if p.get("kind") == "guess-files":      # review of 5093: the owner's keep and an undo hold a guessed Files line too (the undo text says: not again without new evidence)
+        kept = (st.get("kept") or {}).get(str(n))
+        if kept and kept == fp: return "rule 22: the owner kept or reopened it, and it did not change"
+        if n in ctx.get("immune", set()) and (st.get("immune_fp") or {}).get(str(n)) in (None, fp): return "immune after a reopen or an undo"
     if p["action"] == "NOTE" or p.get("kind") == "guess-files":                    # #4486 rule 34: the note follows every new comment; only a rejection on the same facts blocks it (#5068 g4: a guessed Files line too)
         rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
         return "the reviewer rejected the same action on the same facts" if (n, p["action"], fp) in rej else ""

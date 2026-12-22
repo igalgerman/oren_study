@@ -202,6 +202,13 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         _save(p, st); return out
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
     for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
+    for c in cand:      # review of 5093: a list item (labels) starts its tries again when an issue JOINS it, so a later issue still gets its line and, if nothing helps, the ONE alarm; one that leaves changes nothing
+        if c["rule"] != "labels" or "issues" not in c: continue
+        e, now_s = items[c["key"]], {n for n in c["issues"]}; was = e.get("issues")
+        if was is not None and now_s - set(was) and (e["tries"] or e["alarmed"]):
+            if e["alarmed"]: resolve(c["key"]); out["resolved"].append(c["key"])
+            e.update(tries=0, last=0, alarmed=False); e.pop("dry", None); log(f"stuck: {c['key']} has new issue(s) {sorted(now_s - set(was))}: its tries start again")
+        e["issues"] = sorted(now_s)
     for k in [k for k in items if k not in live and k.split(":", 1)[0] in ok]:         # resolved (its source was read and the condition is gone): forget it, clear its alarm
         e = items[k]
         if e.get("tries") and not e.get("alarmed") and now - e["last"] < float(e.get("keep_s") or 0):
