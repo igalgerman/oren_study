@@ -133,12 +133,12 @@ def data(): return json.loads(PJ.read_text(encoding="utf-8"))
 starts._write(5, {"count": starts.limit() + 1, "stage": "replanned"})
 follow = {**it(8), "labels": it(8)["labels"] + [severity.FOLLOWUP_LABEL]}
 CASES = [("lock", [it(6)], {6}, set(), None, "#6: lock (another run holds the issue)"),
-         ("PR wait", [it(7)], set(), {7}, None, "#7: start check"),
+         ("PR wait", [it(7)], set(), {7}, None, "#7: start check (pr-wait)"),
          ("run cap", [it(5)], set(), set(), None, "#5: run cap (at the cap"),
          ("follow-up rule", [follow], set(), set(), {"budget_zero": {"until": 0}}, "#8: follow-up rule")]
 for with_pass in (False, True):      # no pass.json yet / an old one of the last real pass
     for name, pool[:], lk, wt, fu, want in CASES:
-        locks, waits = lk, wt; GV.pop("budget_zero", None); GV.update(fu or {}); PJ.unlink(missing_ok=True)
+        locks, waits = lk, wt; GV.pop("budget_zero", None); GV.update(fu or {}); PJ.unlink(missing_ok=True); R.REFUSED.clear()
         if with_pass: DS.write_pass(WR, 1, 1, "", now=T0 - 60 * M, picked=[1])
         for m in range(0, 30, 5): tick(T0 + m * M); assert rung(T0 + m * M) == [], (name, m)
         tick(T0 + 31 * M); got = rung(T0 + 31 * M)
