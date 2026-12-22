@@ -11,7 +11,7 @@ A card whose recommendation goes ahead WITHOUT a question, when it is in one cla
 settings and permissions, CLAUDE.md / FLOW.md / HOWTO.md, secrets / keys / logins, money or paid limits, irreversible deletes, force pushes, stable release, hardware, external sends, the kid's privacy, merge OK of a merge-system PR. Checked on the card text, its keep kind and its file paths; a match always wins over a class.
 
 ## Digest and metric
-Every applied item is one line in the ONE daily digest: what, why, how to undo (`owner_auto.py digest`). The same digest shows `questions asked today` (target: under 3; `OVER TARGET` when 3 or more).
+Every applied item is one line in the ONE daily digest: what, why, how to undo (`owner_auto.py digest`). The same digest shows `questions asked today` (target: under 3; `OVER TARGET` when 3 or more). The digest is not sent anywhere (#5270: no report to Slack); read it with that command.
 
 
 ## One round a day (wired, #4597)

@@ -34,6 +34,7 @@ OPEN = [
     iss(80, ["blocked"]), iss(81, [], body="Blocked by: #80"),                                       # dead root: a bare `blocked` root that holds 81
     iss(82, ["ready-for-agent", *LM]), iss(83, [], body="Blocked by: #82"),                          # a ready root is the next step
     iss(84, ["blocked"], body="Waits for the vendor's answer"), iss(85, [], body="Blocked by: #84"),   # a written reason is a next step
+    iss(86, ["blocked"]),                                                                              # blocked-bare: the label alone, nothing waits on it (review of 5089)
     iss(90, ["ready-for-agent", *LM]),
     iss(91, ["ready-for-agent", "blocked", *LM]),                                                    # unpickable: ready + a hold label
     iss(92, ["ready-for-agent", "model:sonnet"]), iss(93, ["ready-for-agent", "pack"]),              # no lane label / no model label
@@ -49,14 +50,14 @@ R = chk()
 check("the check is known", not R.get("unknown"), R)
 want_class = {10: "system", 11: "system", 12: "system", 13: "system", 20: "running", 21: "running", 23: "running", 30: "hand", 31: M, 32: M, 40: "later", 41: "later",
               50: "ready", 51: "batch", 52: "batch", 53: "waiting", 54: "batch", 55: "ready", 60: "blocked", 61: "ready", 62: "blocked", 63: "ready", 64: "ready", 65: "ready", 70: "blocked", 71: "blocked",
-              72: "blocked", 73: "blocked", 74: "blocked", 76: "blocked", 75: "ready", 80: "blocked", 81: "blocked", 82: "ready", 83: "blocked", 84: "blocked", 85: "blocked", 90: "ready", 91: "blocked",
+              72: "blocked", 73: "blocked", 74: "blocked", 76: "blocked", 75: "ready", 80: "blocked", 81: "blocked", 86: "blocked", 82: "ready", 83: "blocked", 84: "blocked", 85: "blocked", 90: "ready", 91: "blocked",
               92: "ready", 93: "ready", 100: "waiting", 101: "pr", 102: "no-state"}
 check("the fake backlog lists every open issue", set(want_class) == {i["number"] for i in OPEN}, set(want_class) ^ {i["number"] for i in OPEN})
 check("every state class has an example", set(want_class.values()) == set(TC.CLASSES), set(TC.CLASSES) ^ set(want_class.values()))
 check("every open issue is in exactly ONE class: the counts add up to the open count", sum(R["counts"].values()) == len(OPEN) == R["total"] == len(R["class_of"]), (R["counts"], len(OPEN)))
 check("class: wrong decisions", all(R["class_of"].get(n) == c for n, c in want_class.items()), {n: (R["class_of"].get(n), c) for n, c in want_class.items() if R["class_of"].get(n) != c})
 
-want_fault = {"no-state": {102}, "blocker-closed": {64}, "cycle": {70, 71, 72, 73, 74, 75}, "dead-root": {80}, "ready-unpickable": {91, 92, 93}, "batch-orphan": {53, 55}, "batch-duplicate": {54},
+want_fault = {"no-state": {102}, "blocker-closed": {64}, "cycle": {70, 71, 72, 73, 74, 75}, "dead-root": {80}, "ready-unpickable": {91, 92, 93}, "batch-orphan": {53, 55}, "batch-duplicate": {54}, "blocked-bare": {86},
               "manual-no-card": {32}, "no-files": {60, 61, 62, 63, 70, 71, 72, 73, 74, 76, 80, 81, 82, 83, 84, 85}}      # every blocked task with a live blocker, and every blocker: this backlog names no file anywhere
 got_fault = {f: {e["n"] for e in v} for f, v in R["faults"].items()}
 check("fault: wrong decisions", got_fault == want_fault, {f: (got_fault.get(f), want_fault.get(f)) for f in set(got_fault) | set(want_fault) if got_fault.get(f) != want_fault.get(f)})
@@ -132,10 +133,10 @@ for fault, ladder in TC.LADDER.items():
     check(f"tree:{fault}: nothing before the limit", not [c for c in calls if c[0] < T0 + lim])
     check(f"tree:{fault}: its own ladder {ladder}", [c[1] for c in calls] == list(ladder), [c[1] for c in calls])
     if len(ladder) > 1: check(f"tree:{fault}: the second try only after the gap", calls[1][0] - calls[0][0] >= gap, calls)
-    check(f"tree:{fault}: ONE alarm for both issues, after the last try, naming them", len(al) == 1 and al[0][2].startswith(f"tree:{fault}:") and "#5076" in al[0][3] and "#5077" in al[0][3] and al[0][0] >= calls[-1][0], al)
+    check(f"tree:{fault}: ONE alarm for both issues, after the last try, naming them", len(al) == 1 and al[0][2] == f"tree:{fault}" and "#5076" in al[0][3] and "#5077" in al[0][3] and al[0][0] >= calls[-1][0], al)
 many = lambda t: facts({"no-state": [ent(6000 + k) for k in range(100)], "cycle": [ent(7000 + k, cycle=[7000, 7001]) for k in range(100)]})
 calls, ev, st = runs(many, END)
-check("a hundred faults give one alarm per fault class", sorted(e[2].rsplit(":", 1)[0] for e in ev if e[1] == "alarm") == ["tree:cycle", "tree:no-state"], [e[2] for e in ev if e[1] == "alarm"])
+check("a hundred faults give one alarm per fault class", sorted(e[2] for e in ev if e[1] == "alarm") == ["tree:cycle", "tree:no-state"], [e[2] for e in ev if e[1] == "alarm"])
 check("the alarm line lists at most 8 issues", all(len(re.findall(r"#\d+", e[3])) < 20 for e in ev if e[1] == "alarm"))
 calls, ev, st = runs(lambda t: facts({"cycle": [ent(70), ent(71)]}), END)
 check("a cycle is never edited: only the line", [c[1] for c in calls] == ["line"], calls)
@@ -143,7 +144,7 @@ state = {}
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(5076)]}), END, state=state)
 check("the alarm is up", [e[1] for e in ev if e[1] == "alarm"] == ["alarm"])
 S.tick(END + 100, state, facts({}), RULES, {}, lambda k, x: None, lambda k: ev.append((0, "resolved", k)))
-check("the alarm clears when the fault is gone", ev[-1][1] == "resolved" and ev[-1][2].startswith("tree:no-state:") and not S._load(state)["items"], ev[-1])
+check("the alarm clears when the fault is gone", ev[-1][1:] == ("resolved", "tree:no-state") and not S._load(state)["items"], ev[-1])
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(5076)]} if t < T0 + 600 else {}), T0 + lim + 3 * gap)
 check("a fault healed before the limit: no action, no alarm", not calls and not ev, (calls, ev))
 calls, ev, st = runs(lambda t: facts({"dead-root": [ent(80)], "manual-no-card": [ent(32)], "later-old": [ent(41)]}), END)
@@ -159,13 +160,18 @@ calls, ev, st = runs(lambda t: {**facts({"no-state": [ent(5076)]}), "ok": {**OKS
 check("an unreadable tree state gives no claim and no action", not calls and not ev, (calls, ev))
 calls, ev, st = runs(lambda t: facts({"blocker-closed": [ent(64, blockers=[900])]}), END, acts={"tree_fix": lambda f: (None, "no safe edit"), "line": lambda f: (True, "line")})
 check("an unsafe first rung still counts as a try; then the line; then one alarm", [c[1] for c in calls] == ["tree_fix", "line"] and len([e for e in ev if e[1] == "alarm"]) == 1, (calls, ev))
-# review of 5089: tries go with the issues. A repair of 5 at a time empties a class of 12 (each repair leaves a new set = a new item); a set the repair cannot change ends in ONE alarm
+# review of 5089 (rounds 1 and 2): ONE item per fault class (a stable key); a repair that changed something is no try (stuck_wire.tree_fix keeps 2 tries per issue), so a class of 12
+# is repaired 5 at a time to the end; a class the repair cannot change: its ladder, then ONE alarm, and no second alarm while issues come and go
 left = list(range(800, 812))
-def cut5(f): del left[:5]; return True, "fixed 5"
+def cut5(f): del left[:5]; return True, "fixed 5", "progress"
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(n) for n in left]} if left else {}), T0 + 6 * lim, acts={"tree_fix": cut5, "line": lambda f: (True, "line")})
 check("a class bigger than one repair is repaired to the end, with no alarm", not left and [c[1] for c in calls] == ["tree_fix"] * 3 and not [e for e in ev if e[1] == "alarm"], (left, calls, ev))
 calls, ev, st = runs(lambda t: facts({"no-state": [ent(n) for n in (820, 821)]}), END, acts={"tree_fix": lambda f: (True, "edit sent, nothing changed"), "line": lambda f: (True, "line")})
 check("a set the repair does not change: its ladder, then ONE alarm", len([e for e in ev if e[1] == "alarm"]) == 1, (calls, ev))
+moving = lambda t: facts({"no-state": [ent(830)] + [ent(840 + (t - T0) // 1200)]})      # one stuck issue, and another one that changes every 20 min
+calls, ev, st = runs(moving, T0 + 6 * lim, acts={"tree_fix": lambda f: (None, "nothing left to try"), "line": lambda f: (True, "line")})
+al = [e for e in ev if e[1] == "alarm"]
+check("a class whose issues come and go keeps ONE item: one alarm, never a second; one line; each joining issue still gets its repair (review of 5332)", len(al) == 1 and al[0][2] == "tree:no-state" and [c[1] for c in calls].count("line") == 1 and calls[0][1] == "tree_fix" and [c[1] for c in calls].count("tree_fix") > 2, (calls, al))
 f = S.build_facts({"gh": {"open": []}, "terms": [], "working": None, "tree": {"faults": {"cycle": [ent(70)]}}}, NOW)
 check("build_facts carries the tree state and its readability", f["tree"] == {"faults": {"cycle": [ent(70)]}} and f["ok"]["tree"] is True and S.build_facts({"gh": None}, NOW)["ok"]["tree"] is False)
 
