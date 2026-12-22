@@ -953,6 +953,7 @@ function conNowClean(o){
  if(o.prs!=null){if(!Array.isArray(o.prs)||o.prs.length>10)return null;out.prs=[];
   for(const x of o.prs){if(!x||!Number.isInteger(x.n)||x.n<0||!sx(x.t||'',120)||!sx(x.w||'',20)||!pj(x.project))return null;out.prs.push({n:x.n,t:x.t||'',w:x.w||'',project:x.project||''});}}
  if(o.open_prs!=null){if(!nn(o.open_prs))return null;out.open_prs=o.open_prs;}
+ if(o.gh_at!=null){if(!Number.isInteger(o.gh_at)||o.gh_at<0||o.gh_at>1e11)return null;out.gh_at=o.gh_at;}      /* #3942 when GitHub was read (epoch s) */
  if(o.usage!=null){const u=o.usage;if(typeof u!=='object'||Array.isArray(u)||!nl(u.five_h,num)||!nl(u.week,num)||!nl(u.five_h_reset,x=>sx(x,20))||!nl(u.week_reset,x=>sx(x,20))||!nl(u.age_min,nn))return null;
   out.usage={five_h:u.five_h==null?null:u.five_h,week:u.week==null?null:u.week,five_h_reset:u.five_h_reset||null,week_reset:u.week_reset||null,age_min:u.age_min==null?null:u.age_min};}
  if(o.credit!=null){const c=o.credit;if(typeof c!=='object'||Array.isArray(c)||!sx(c.status,20)||!['left','per_day','need_per_day','days'].every(k=>num(c[k]))||!nl(c.unused,num)||!nl(c.runs_out_days,num)||!sx(c.ends||'',20))return null;
