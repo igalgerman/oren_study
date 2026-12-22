@@ -110,6 +110,16 @@ def busy(runs=None, now=None):
     d = load(runs)
     return bool(d.get("busy")) and (now or time.time()) - float(d.get("at", 0)) < FRESH_S
 
+def codex_block(runs=None, now=None, ram_min=None):
+    """#5346: why a LOCAL Codex run may not start now ('' = it may), from the watchdog's fresh sample. Only the free-RAM floor is Codex's own
+    (config [codex_limits] ram_min_pct, owner 22 Dec: 10); CPU, chrome and claude counts refuse as for all local work, each one named."""
+    d, ram_min = load(runs), RAM_MIN if ram_min is None else ram_min
+    if (now or time.time()) - float(d.get("at", 0)) >= FRESH_S: return ""
+    why, free = d.get("why") or {}, d.get("ram_free")
+    out = [why.get(k) or f"{k} busy" for k in d.get("causes") or [] if k != "ram"]
+    if free is not None and float(free) < ram_min: out.insert(0, f"RAM {float(free):.0f}% free (floor {ram_min:g}%)")
+    return "; ".join(out)
+
 def pc_not_cloud(error, is_busy):
     """#293 (14:52): a cloud start that failed with NO output while the PC is overloaded was the PC, not the cloud: no cloud pause."""
     return bool(is_busy) and (error or "").strip().lower() in ("", "no output", "?")
@@ -209,7 +219,7 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     at = float(fail.get("at", 0))
     alarm = since is not None and now - since > RAM_LOW_S and at >= since and now - at <= RAM_LOW_S
     runs.mkdir(parents=True, exist_ok=True)
-    (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "alarm": alarm, "ram_since": since,
+    (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "why": dict(found), "alarm": alarm, "ram_since": since,
                                               "at": now, "counts": cnt, "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}), encoding="utf-8")   # #1222: cpu + ram_free are read by health I4
     if not alarm or now - float(_read(runs / "pc_alarm.json").get("at", -ALARM_EVERY_S)) < ALARM_EVERY_S: return False
     try: (runs / "pc_alarm.json").write_text(json.dumps({"at": now}), encoding="utf-8")
