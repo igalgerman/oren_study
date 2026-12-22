@@ -62,7 +62,7 @@ def fix_share_line(events):
     n = sum(1 for e in fixes if e.get("ci_rule"))
     return f"FIX-SHARE: {n} of {len(fixes)} review FIX rounds came from a CI rule ({round(100 * n / len(fixes))} percent; target under 30 for 3 days, #2061)"
 
-HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/run.sh", "check": "python3 oren2/ci/buildcheck.py after python3 build_talents.py"}   # #2455: the local command that reproduces a red CI job   # game-tree-ok: message text only
+REPRODUCE = {"tools": "python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py", "shard": "bash oren2/tests/run.sh", "console": "bash tools/console/tests/run.sh"}   # #2455: the local command per red CI job of tests.yml (`tests` only sums them up)   # game-tree-ok: message text only
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
@@ -79,7 +79,7 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
     out = []
     bad = failed_names(pr)
-    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
+    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {REPRODUCE.get(b.split(' (')[0], GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
