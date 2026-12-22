@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""#1635 (move end T3, plan 4b): move script; agents run it only via script_gate after an independent Opus approver (#4666, owner order in PR 4661).
-Points `origin` of this PC's checkouts to the fresh INFRA repo and keeps the old one as the read-only remote `old` (push URL disabled).
+"""#1635 (move end T3, plan 4b): OWNER script (#1486): agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661)
+approves (#2422); a script the gate refuses stays an owner to-do card. Points `origin` of this PC's checkouts to the fresh INFRA repo
+and keeps the old one as the read-only remote `old` (push URL disabled).
   python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--check]
 Worktrees share the .git/config of their main checkout, so one path per checkout (default: the current directory).
 Any unknown flag stops with exit 2 before any change. --check = dry run (changes nothing, #3366). Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, or its origin is not the old repo

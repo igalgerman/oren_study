@@ -126,3 +126,8 @@ for mod in (C, W):
     doc = " ".join(mod.__doc__.split())
     assert rule in doc and "never run" not in doc, (mod.__name__, rule)
 print("ok #5140 docstrings")
+# #5085 (#5140): the approver reads the docstring, so it states the three-repos rule, not "agents never run it"
+for m in (C, W):
+    d = " ".join(m.__doc__.split())
+    assert "never run it" not in d and "script_gate.py after an independent Opus approver" in d, (m.__name__, d[:200])
+print("ok #5085 docstrings")

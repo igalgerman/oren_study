@@ -6,7 +6,7 @@ os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import health as H
 
-T0 = 1_800_000_000; M = 60; HR = 3600
+T0 = 1_800_000_000; M = 60; HR = 3600; DAY_S = 86400
 iso = lambda t: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(t))
 def val(id, ctx):
     """-> (value, colour) of one collector on a ctx (the same path tick() uses)."""
@@ -154,6 +154,21 @@ assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 -
 assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
+# #5078: an issue held on purpose is not stuck: a hold label, or a Due line still in the future (due.due_of)
+def held(*labels_, body=""): return {"open": [{"number": 1, "labels": lab("blocked", *labels_), "body": body}]}
+due = lambda t: "Due: " + __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(t))
+old = {1: T0 - 90 * HR}
+for hold in ("manual", "later", "parked-final", "owner-merge", "no-automerge"):
+    for id in ("F5", "S4"):
+        assert val(id, {**base, "cache": held(hold), "blocked_seen": old}) == (0.0, "g"), (id, hold)
+for id in ("F5", "S4"):
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 + 2 * DAY_S)), "blocked_seen": old}) == (0.0, "g"), (id, "future Due")
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 - 2 * DAY_S)), "blocked_seen": old}) == (5400.0, "r"), (id, "passed Due counts")
+mix = {"open": [{"number": 1, "labels": lab("blocked", "manual")}, {"number": 2, "labels": lab("blocked", "needs-orchestrator")},
+                {"number": 3, "labels": lab("blocked"), "body": due(T0 + 2 * DAY_S)}]}
+for id in ("F5", "S4"):
+    for x, col in ((359, "g"), (360, "y"), (1439, "y"), (1440, "r")):
+        assert val(id, {**base, "cache": mix, "blocked_seen": {1: T0 - 90 * HR, 2: T0 - x * M, 3: T0 - 90 * HR}}) == (float(x), col), (id, x)
 # F6 review fix rate
 def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] + [ev(T0 - 3600 - 100 - i, 50 + i, "review_fix") for i in range(f)]
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
@@ -587,32 +602,30 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling 
 assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
 print("test_health #1865 ok")
 
-# #2028: the runner's own reopen of an issue GitHub closed at merge (`Fixes #n`, no LIVE proof yet, finish_issue #1343): tick 1 sees it closed WITH
-# in-progress, tick 2 sees it open without labels (the runner removed in-progress meanwhile). Q5 ignores it; a plain closed-then-open issue counts.
-_st = {}
-H.track(_st, {"cache": {"open": [], "closed": [{"number": 5, "title": "Add a mission", "labels": [{"name": "in-progress"}]},
-                                              {"number": 6, "title": "Fix the thing", "labels": [{"name": "bug"}]}]}}, 100000)
-_ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": []}, {"number": 6, "title": "Fix the thing", "labels": []}], "closed": []}}, 100100)
-assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-print("test_health #2028 ok")
-
-# #2028 round 2: Q5 stayed red (35). More runner-made reopens: an issue closed WITHOUT in-progress (runner closed it, or a later tick) and then reopened by
-# the runner (finish_issue no-proof / CAUSES, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
-# trends.py and main_red.py reopen their own titled issues. None of these is a regression; a plain reopen without flow labels still counts.
-_st = {}
-_closed = [{"number": n, "title": t, "labels": []} for n, t in ((10, "A"), (11, "B"), (12, "C"), (13, "Repeated runner failure: x"), (14, "Main red for 30+ minutes"), (15, "D"))]
-H.track(_st, {"cache": {"open": [], "closed": _closed}}, 200000)
+# #2028 / #4213: the runner's own reopens (finish_issue, logkey_check, game-health filer) are told apart by the `reopen` marker they write in stats.jsonl
+# (stats.mark_reopen), never by labels. trends.py and main_red.py reopen their own titled issues. Any other closed-then-open issue counts, whatever its labels.
 _L = lambda *a: [{"name": x} for x in a]
-_ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _L("blocked", "needs-orchestrator")}, {"number": 11, "title": "B", "labels": _L("ready-for-agent")},
-                                          {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
-                                          {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
-assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-# round 3: logkey_check keeps #1567 open with ready-for-human; the game-health filer reopens with needs-orchestrator / ready-for-agent
-_st = {}
-H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
-_ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
-assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
-print("test_health #2028 round 2 ok")
+_mk = lambda n, ts: {"ts": ts, "issue": n, "event": "reopen"}
+def _reopened(closed, open_, events, t0=200000, t1=200100):
+    st = {}
+    H.track(st, {"cache": {"open": [], "closed": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in closed]}}, t0)
+    return H.track(st, {"events": events, "cache": {"open": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in open_], "closed": []}}, t1)["reopened"]
+# closed at merge while the runner still works on it, reopened by finish_issue: the marker drops it
+assert _reopened([(5, "A", ["in-progress"])], [(5, "A", [])], [_mk(5, 200050)]) == []
+# a stale cache: health first saw it closed just after the runner's reopen
+assert _reopened([(5, "A", [])], [(5, "A", ["ready-for-agent"])], [_mk(5, 199900)]) == []
+# a real reopen counts even with a flow label (kept at close, or added by triage before the tick) or closed while in-progress
+for _l in ("ready-for-agent", "blocked", "needs-triage", "needs-orchestrator", "in-progress", "ready-for-human"):
+    assert len(_reopened([(6, "B", [_l])], [(6, "B", [_l])], [])) == 1, _l
+# a marker of another issue, or of an earlier reopen (long before this close), hides nothing
+assert len(_reopened([(6, "B", [])], [(6, "B", [])], [_mk(7, 200050), _mk(6, 100000)])) == 1
+# by-design titled reopens
+for _t in ("Repeated runner failure: x", "Main red for 30+ minutes"):
+    assert _reopened([(8, _t, [])], [(8, _t, [])], []) == []
+# stats.mark_reopen writes the line health reads
+_md = tempfile.mkdtemp(prefix="mark-"); H.stats.mark_reopen(9, _md); _ev = H.stats.read_events(os.path.join(_md, "stats.jsonl"))
+assert [(e["issue"], e["event"]) for e in _ev] == [(9, "reopen")] and _ev[0]["ts"] > 0, _ev
+print("test_health #2028/#4213 ok")
 
 # ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
 class _R3658:
