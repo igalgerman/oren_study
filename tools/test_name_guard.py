@@ -53,12 +53,12 @@ with tempfile.TemporaryDirectory() as d:
     rc, out = run("main..paths", names=NAMES, env={}, cwd=d)
     assert all(x in out for x in ("tools/helper.py: 1", ".github/workflows/w.yml: 1", "docs/a.md: 1")) and "Zivo" not in out and "זיבו" not in out, out
 # #5254: like the pre-push hook, a finding on a commit GitHub already has on this branch does not block the next push
-with tempfile.TemporaryDirectory() as d:
-    git(d, "init", "-q", "-b", "main"); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
+with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as origin:
+    git(origin, "init", "-q", "--bare"); git(d, "init", "-q", "-b", "main"); git(d, "remote", "add", "origin", origin); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
     commit(d, "sw.js", "var a = 1;\n", "base")
     git(d, "checkout", "-q", "-b", "lane/9")
     commit(d, "old.md", "Zivo\n", "already pushed")
-    git(d, "update-ref", "refs/remotes/origin/lane/9", "HEAD")
+    git(d, "push", "-q", "origin", "lane/9")
     commit(d, "new.md", "clean\n", "not pushed yet")
     rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
     assert rc == 0 and "old.md: 1" in out and "already on GitHub" in out and "Zivo" not in out, (rc, out)
@@ -72,10 +72,21 @@ with tempfile.TemporaryDirectory() as d:
     # a private project name still blocks, also in an already pushed commit (CI --strict may not know the list)
     git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "lane/10")
     commit(d, "proj.md", "Acmeproj\n", "already pushed project name")
-    git(d, "update-ref", "refs/remotes/origin/lane/10", "HEAD")
+    git(d, "push", "-q", "origin", "lane/10")
     commit(d, "clean.md", "clean\n", "not pushed yet")
     rc, out = run("main..HEAD", names=NAMES, project_names=["Acmeproj"], env={}, cwd=d)
     assert rc == 1 and "proj.md: 1 (private project name)" in out and "Acmeproj" not in out, (rc, out)
+    # the local origin/<branch> is stale: the branch was rewritten or deleted on the server to take the name off -> block
+    git(d, 'checkout', '-q', 'lane/9'); git(d, 'reset', '-q', '--hard', 'main')
+    commit(d, 'old.md', 'Zivo\n', 'leak, pushed then removed')
+    git(d, 'push', '-q', '-f', 'origin', 'lane/9')
+    assert run('main..HEAD', names=NAMES, env={}, cwd=d)[0] == 0
+    git(origin, 'update-ref', 'refs/heads/lane/9', 'refs/heads/lane/9~1')          # rewritten on the server
+    assert run('main..HEAD', names=NAMES, env={}, cwd=d)[0] == 1
+    git(origin, 'update-ref', '-d', 'refs/heads/lane/9')                            # deleted on the server
+    assert run('main..HEAD', names=NAMES, env={}, cwd=d)[0] == 1
+    git(d, 'push', '-q', '-f', 'origin', 'lane/9'); git(d, 'remote', 'set-url', 'origin', origin + '/gone')
+    assert run('main..HEAD', names=NAMES, env={}, cwd=d)[0] == 1                    # origin does not answer
 # #2131: CI runs the same guard on every lane push and every PR, with full history
 wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
 assert "lane/**" in wf and "tools/name_guard.py" in wf and "fetch-depth: 0" in wf and "secrets.KID_NAME" in wf, "kidname.yml misses the branch guard"

@@ -8,7 +8,7 @@ private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never fro
 Usage: python3 tools/name_guard.py [--check] [--hook] [--strict] [RANGE]    RANGE default origin/main..HEAD
        as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
 No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
-#5254: a kid's-name finding in a commit that origin's copy of the current branch already has is printed but does not block (same
+#5254: a kid's-name finding in a commit that origin's copy of the current branch holds now (asked live) is printed but does not block (same
 range as the pre-push hook); --strict blocks on the whole range. Private project names block on the whole range either way.
 Exit 0 clean, 1 name found, 2 unknown flag."""
 import json, os, re, subprocess, sys
@@ -73,15 +73,23 @@ def git_log(rng, cwd=ROOT):
     return r.stdout
 
 def pushed_commits(rng, cwd=ROOT):
-    """#5254: short ids in `a..HEAD` that origin's copy of this branch already holds (the pre-push hook does not check them either).
-    No such copy, or another kind of range: none."""
+    """#5254: short ids in `a..HEAD` that origin's copy of this branch holds NOW. Origin is asked live (ls-remote): the local
+    origin/<branch> can be stale after the branch was deleted or rewritten on GitHub to take the name off. Anything unsure
+    (no branch there, no answer, a commit we do not have, another kind of range): none, so the finding blocks."""
     def git(*a):
-        r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
-        return r.stdout.split() if r.returncode == 0 else []
+        try:
+            r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, creationflags=(0x08000000 if os.name == "nt" else 0))
+        except subprocess.TimeoutExpired: return None
+        return r.stdout.split() if r.returncode == 0 else None
     br = git("symbolic-ref", "--short", "-q", "HEAD")
-    ref = br and git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + br[0])
-    if not ref or not rng.endswith("..HEAD"): return set()
-    return set(git("log", "--format=%h", rng)) - set(git("log", "--format=%h", rng, "--not", ref[0]))
+    if not br or not rng.endswith("..HEAD"): return set()
+    ref = "refs/heads/" + br[0]
+    out = git("ls-remote", "origin", ref) or []                  # [sha, ref, sha, ref, ...]
+    live = next((sha for sha, name in zip(out[::2], out[1::2]) if name == ref), None)
+    if not live: return set()
+    held, new = git("log", "--format=%h", rng), git("log", "--format=%h", rng, "--not", live)
+    return set() if held is None or new is None else set(held) - set(new)
 
 def ranges_from_hook(stdin, base="origin/main"):
     out = []
