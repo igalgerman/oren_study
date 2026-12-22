@@ -6,7 +6,7 @@ os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import health as H
 
-T0 = 1_800_000_000; M = 60; HR = 3600
+T0 = 1_800_000_000; M = 60; HR = 3600; DAY_S = 86400
 iso = lambda t: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(t))
 def val(id, ctx):
     """-> (value, colour) of one collector on a ctx (the same path tick() uses)."""
@@ -154,6 +154,21 @@ assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 -
 assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
+# #5078: an issue held on purpose is not stuck: a hold label, or a Due line still in the future (due.due_of)
+def held(*labels_, body=""): return {"open": [{"number": 1, "labels": lab("blocked", *labels_), "body": body}]}
+due = lambda t: "Due: " + __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(t))
+old = {1: T0 - 90 * HR}
+for hold in ("manual", "later", "parked-final", "owner-merge", "no-automerge"):
+    for id in ("F5", "S4"):
+        assert val(id, {**base, "cache": held(hold), "blocked_seen": old}) == (0.0, "g"), (id, hold)
+for id in ("F5", "S4"):
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 + 2 * DAY_S)), "blocked_seen": old}) == (0.0, "g"), (id, "future Due")
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 - 2 * DAY_S)), "blocked_seen": old}) == (5400.0, "r"), (id, "passed Due counts")
+mix = {"open": [{"number": 1, "labels": lab("blocked", "manual")}, {"number": 2, "labels": lab("blocked", "needs-orchestrator")},
+                {"number": 3, "labels": lab("blocked"), "body": due(T0 + 2 * DAY_S)}]}
+for id in ("F5", "S4"):
+    for x, col in ((359, "g"), (360, "y"), (1439, "y"), (1440, "r")):
+        assert val(id, {**base, "cache": mix, "blocked_seen": {1: T0 - 90 * HR, 2: T0 - x * M, 3: T0 - 90 * HR}}) == (float(x), col), (id, x)
 # F6 review fix rate
 def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] + [ev(T0 - 3600 - 100 - i, 50 + i, "review_fix") for i in range(f)]
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
@@ -360,7 +375,10 @@ assert val("C1", cb(5, {"active": [], "state": {}})) == (1.0, "g")
 assert val("C1", cb(1, {"active": [], "state": {}})) == (0.2, "g"), "low use alone is not red: IDLE has not fired"
 assert val("C1", cb(1, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (0.2, "y"), "the IDLE clock runs = yellow"
 assert val("C1", cb(1, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (0.2, "r"), "IDLE active = red"
-assert val("C1", cb(5, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "the decision wins over the shown value"
+assert val("C1", cb(4, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "a free lane: the decision wins over the shown value"
+# #3574 (2nd red, shown 1.0): the stored decision is older than the live count (usage_alarm_tick runs in a tail group); IDLE needs a free lane, so full lanes are never red/yellow
+assert val("C1", cb(5, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (1.0, "g"), "lanes full now = the old IDLE decision has ended"
+assert val("C1", cb(6, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (1.2, "g"), "over the cap is not idle either"
 assert val("C1", cb(1, None)) == (0.2, "n") and val("C1", cb(None, None, allowed=None)) == (None, "n"), "no decision file = grey"
 assert val("C1", cb(None, {"active": ["IDLE"]}, allowed=None)) == (0.0, "r")
 assert "total_lanes" not in __import__("inspect").getsource(H.c1), "C1 never recomputes IDLE"

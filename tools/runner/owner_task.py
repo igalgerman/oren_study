@@ -546,7 +546,8 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
     title = "Owner task: " + " ".join(task.split())[:70]
-    n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), list(LABELS))
+    named = [f"model:{model}", f"effort:{effort}"] if where == "cloud" and model else []      # #5130: the runner starts a cloud order from the labels
+    n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), [*LABELS, *named])
     if where == "cloud":
         if label: label(n, ["cloud"])      # #2978: listed as cloud from the first second, before any run record exists
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
@@ -614,7 +615,8 @@ def main(argv=None):
         except SystemExit: return 2
         import runner as R, fast_path as F
         def mk(title, body, labels):
-            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner"], timeout=120)
+            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner",
+                             *[x for l in labels if l.startswith(("model:", "effort:")) for x in ("--label", l)]], timeout=120)      # #5130: at filing, so no default is added
             m = re.search(r"/issues/(\d+)", out or "")
             if rc != 0 or not m: raise SystemExit(f"issue not created ({rc}): {(out or '')[-200:]}")
             R.gh("issue", "edit", m.group(1), "--add-label", ",".join(["ready-for-agent", "pack", *labels]))

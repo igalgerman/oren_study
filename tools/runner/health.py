@@ -26,6 +26,7 @@ CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the sit
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
+HELD_LABELS = {NL.OWNER_STEP, "later", "parked-final"} | OWNER_ONLY   # #5078: put aside on purpose, nobody can act on it
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
 
 def hdir(runs=None):
@@ -192,6 +193,13 @@ def _chain(i, open_nums):
         if any(int(n) in open_nums for n in re.findall(r"#(\d+)", m[1])): return True
     return False
 
+def _held(i, now):
+    """#5078: True when the issue is held on purpose: a hold label, or a Due line still in the future."""
+    if labels(i) & HELD_LABELS: return True
+    import due                     # lazy: due imports the runner
+    d = due.due_of(i.get("body"))
+    return bool(d) and d[1] > now
+
 def _blocked_age(c):
     if "open" not in (c.get("cache") or {}): return None          # no issue list = no data (grey), not "nothing blocked"
     seen, ages = c["blocked_free"] if "blocked_free" in c else (c.get("blocked_seen") or {}), []   # #1832: same free-lane rule as F1
@@ -199,6 +207,7 @@ def _blocked_age(c):
     for i in c["cache"]["open"] or []:
         l = labels(i)
         if _chain(i, opn): continue    # #1833: waits behind an open blocker = a chain, not stuck
+        if _held(i, c["now"]): continue
         if "blocked" in l and "ready-for-human" not in l: ages.append((c["now"] - seen.get(i["number"], c["now"])) / 60)
     return max(ages) if ages else 0.0
 
@@ -395,10 +404,12 @@ def _sustained(c, key, bad):
 @metric("C1", "CAPACITY", "lanes busy / allowed (colour = the #1067 IDLE decision)", dir="high", unit="")
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
-    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is only the shown value."""
+    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
+    out of date (written by an earlier tick) and the colour is green."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
+    if v is not None and v >= 1: return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 

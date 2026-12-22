@@ -7,14 +7,22 @@ sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" /
 import pre_push_rules as P
 
 # the files a diff touches decide: nothing under tools/ = nothing to run (a game-only PR stays as fast as before)
-assert P.touches_tools(["oren2/talents.js", "README.md"]) is False
+assert P.touches_tools(["oren2/talents.js", "oren2/README.md"]) is False
 assert P.touches_tools(["oren2/talents.js", "tools/runner/pool_wait.py"]) is True
 assert P.touches_tools([]) is False
+# #3985: the size caps of the start-up files fail on a docs-only diff too (FLOW.md, CLAUDE.md, a role file), so such a diff runs the rules
+for f in ("FLOW.md", "CLAUDE.md", "docs/roles/EXECUTOR.md"):
+    assert P.touches_tools([f]) is True, f"{f}: over its cap fails in CI, the rules must run before the push"
 
 # the rules are real files, and the top cause of the last 24 h (a new state file with no fixture) is among them
 assert "tools/runner/test_state_formats.py" in P.RULE_TESTS
 # the 8 Dec CI failures found only after the push (new watchdog step without a D1 budget, non-idempotent migration, step-order assertion)
 for t in ("tools/runner/test_d1_budget.py", "tools/test_console_path.py", "tools/runner/test_journal_view.py"):
+    assert t in P.RULE_TESTS, f"{t}: failed in a PR's own CI, must run before the push"
+# #3985: the rule tests that failed in the PR runs of 13-14 Dec and 20-21 Dec and were not on the list
+for t in ("tools/runner/test_three_repos.py", "tools/test_owner_scripts_caps_3537.py", "tools/runner/test_repos.py", "tools/runner/test_runner_split.py",
+          "tools/runner/test_atomic_tmp_cleanup.py", "tools/runner/test_3420_rate_log.py", "tools/test_localcfg_readers.py", "tools/runner/test_no_telegram.py",
+          "tools/runner/test_term_adapter_4647.py", "tools/split/test_owner_scripts.py"):
     assert t in P.RULE_TESTS, f"{t}: failed in a PR's own CI, must run before the push"
 for t in P.RULE_TESTS: assert (ROOT / t).is_file(), f"{t}: listed in RULE_TESTS but missing"
 
@@ -45,4 +53,7 @@ assert P.main(["--check", "--files", "oren2/x.js"]) == 0
 import runner as R
 assert "tools/pre_push_rules.py" in R.GIT_PUSH and R.GIT_PUSH.endswith("&& git push"), R.GIT_PUSH
 assert R.GIT_PUSH.index("name_guard") < R.GIT_PUSH.index("pre_push_rules")
+# #3985: a worker without a runner prompt (owner task, hand work) reads the push step in these two files: both name the rules, not only the name guard
+for f in ("FLOW.md", "docs/agents/worker-sheet.md"):
+    assert "tools/pre_push_rules.py" in (ROOT / f).read_text(encoding="utf-8"), f"{f}: the push step does not name pre_push_rules.py"
 print("test_pre_push_rules OK")
