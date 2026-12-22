@@ -114,6 +114,15 @@ t('3954: workers now: the count, a row per running task with its state and link,
     assert.deepEqual((r => [r.pill.text, r.pill.tone])(L({ ...full, running: [{ ...full.running[1], state }] }).panel.workers.rows[0]), [word, tone], state)
   const unk = L({ ...full, running: null, counts: null, why_no_more: null }).panel.workers; assert.deepEqual([unk.num, unk.of, unk.pill.text, unk.rows.length, unk.why], ['?', 'אין ספירה של העובדים', 'לא ידוע', 0, null])
 })
+t('5272: the number and the Working now list agree; rows that only wait sit under their own heading', () => {
+  const row = (n, state, waits) => ({ n, title: 'T', url: '', state, pr: null, since: null, waits })
+  const b = { ...full, counts: { working: 1, allowed: 4, can_start: 1, extra: 0 }, running: [row(1, 'ci', true), row(2, 'ci', true), row(3, 'running', false)] }
+  const w = L(b).panel.workers
+  assert.equal(w.num, '1'); assert.equal(w.rows.length, Number(w.num), 'the counter and the running list disagree')
+  assert.deepEqual(w.rows.map(r => r.ref), ['(#3)'])
+  assert.equal(w.waiting.title, 'ממתינות, בלי עובד (2)'); assert.deepEqual(w.waiting.rows.map(r => [r.ref, r.pill.text]), [['(#1)', 'מחכה לבדיקות'], ['(#2)', 'מחכה לבדיקות']])
+  assert.equal(L().panel.workers.waiting, null, 'no empty heading')
+})
 const RD = (at, hours = []) => ({ workers: { running: 2, allowed: 3, under: 1, over: 0, why_over: '', why_suggested: 'למה 3 מומלצים? כלל.', reason: 'אין תקציב', missing_since: '20:05', short: 'סיבה למטה' },
   steps: { do: Array.from({ length: 5 }, (_, i) => ({ title: `צעד מספר ${i + 1}`, waits: i ? '' : 'משימה #4', url: 'https://github.com/o/r/issues/9', cmd: i ? '' : 'python x.py', at: at - 3600 })) },   // #5060: a step that waits is not here at all: it is `owner_later` (owner_todo's list), the one Later
   day: { hours, below: { minutes: 70, hours: 2 }, summary: { done: 3, live: 2, prob: 2, prob_open: 1, ans: 1, wait: 1 } }, health_who: { main_tests: { who: 'תקלה #12', expected: '21:00' } } })
@@ -144,9 +153,11 @@ t('4105: a running owner worker is a marked row in "working now"; the lane count
   const b0 = L(full).panel.workers
   const w = L({ ...full, owner_workers: { rows: [ow(4087, 'running', 'Owner task'), ow(4088, 'waiting'), ow(4089, 'merged'), ow(4090, 'closed'), ow(4091, 'reported')], warn: '' } }).panel.workers
   const mine = w.rows.filter(r => r.pill.text.startsWith('שלך'))
+  assert.deepEqual(mine.map(r => r.ref), ['(#4087)'], '#5272: a worker that waits for the owner is not under Working now')
+  mine.push(...w.waiting.rows)
   assert.deepEqual(mine.map(r => [r.ref, r.title, r.pill.text]), [['(#4087)', 'Owner task', 'שלך · רץ'], ['(#4088)', 'משימה 4088', 'שלך · מחכה לך']])
   assert.deepEqual([w.num, w.of, w.slots, w.pill.text], [b0.num, b0.of, b0.slots, b0.pill.text], 'the N of M lane count is unchanged')
-  assert.equal(w.outside, 'עבודות שלך לא נספרות במספר המומלץ'); assert.equal(b0.outside, ''); assert.equal(b0.rows.length, w.rows.length - 2)
+  assert.equal(w.outside, 'עבודות שלך לא נספרות במספר המומלץ'); assert.equal(b0.outside, ''); assert.equal(b0.rows.length, w.rows.length - 1)
   assert.equal(L({ ...full, owner_workers: { rows: [ow(4087, 'running')] }, done: [4087] }).panel.workers.rows.length, b0.rows.length, 'a finished one leaves')
 })
 t('4104 review: the running hour with no reading is hatched; 5 minutes reads as minutes; the cap of a mostly-working hour is in minutes', () => {
@@ -166,7 +177,7 @@ t('4104 review: the running hour with no reading is hatched; 5 minutes reads as 
 t('4105 review: a blocked owner task says blocked, not waiting for the owner; a waiting-for-owner worker whose PR merged stays when its issue is in done', () => {
   const ow = (issue, state, o = {}) => ({ kind: 'owner-worker', issue, state, title: `t${issue}`, where: 'local', pr: null, ...o })
   const w = L({ ...full, done: [4091, 4092], owner_workers: { rows: [ow(4090, 'parked', { blocked: true }), ow(4093, 'parked'), ow(4091, 'waiting-owner', { pr: '#7' }), ow(4092, 'running')] } }).panel.workers
-  const m = Object.fromEntries(w.rows.filter(r => r.pill.text.startsWith('שלך')).map(r => [r.ref, r.pill.text]))
+  const m = Object.fromEntries(w.waiting.rows.filter(r => r.pill.text.startsWith('שלך')).map(r => [r.ref, r.pill.text]))   // #5272: none of them is working
   assert.deepEqual(m, { '(#4090)': 'שלך · תקוע', '(#4093)': 'שלך · מחכה לך', '(#4091)': 'שלך · מחכה לך' }, 'done hides a running owner row, never a waiting-owner one')
 })
 t('4104 over: more workers than allowed is a third colour (not red, not normal) in the strip, the day list and the now line, with the count; express and owner counted apart', () => {

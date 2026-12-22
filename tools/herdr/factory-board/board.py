@@ -669,6 +669,31 @@ def _epoch(iso):
     try: return calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
     except Exception: return None
 
+BUSY_STATES = ("running", "draft", "review")      # #5272: a row in one of these words has a worker on it; the others (a PR waiting for checks, a merge, the owner...) only wait
+
+def _waits(runs, r, fixing):
+    """#5272: True when the row only waits and uses no worker. A fix or review round (stage-<n>, live fix lock) is a worker again, whatever its PR says."""
+    if r.get("own"): return r.get("state") != "running"
+    n = r["n"]
+    try: stage = (Path(runs) / f"stage-{n}").read_text(encoding="utf-8").strip()
+    except OSError: stage = ""
+    if stage in ("review", "fix") or n in fixing: return False
+    try:
+        _il(); import remote
+        if remote.waiting_core(n, Path(runs)): return True      # #277: waits for a core slot, nothing runs yet
+    except Exception: pass
+    return r.get("state") not in BUSY_STATES
+
+def _working_count(runs, rows, counted, now, gh, by):
+    """#5272: marks every row `waits` and -> the number of lane workers in the list: rows that use a worker, without the owner's own and hand-started runs (they are `extra`).
+    With a fresh lane line (`counted` not None, #3960) a row it does not list counts only when it is a cloud worker (.runs/<n>/where): just started, the line not there yet."""
+    _il(); import lane_count, no_lane as NL
+    fixing = set(lane_count.fix_rounds(runs, now, heads=lane_count.pr_heads((gh or {}).get("prs")), issues=_open_lane_issues(gh)))
+    for r in rows: r["waits"] = _waits(runs, r, fixing)
+    mine = [r["n"] for r in rows if not r["waits"] and not r.get("own") and not _names(by.get(r["n"])) & set(NL.NO_LANE)]
+    cloud = set(lane_count.cloud_nums(runs, mine, fixing))
+    return sum(counted is None or n in counted or n in cloud for n in mine)
+
 def pr_why(p):
     """One word for why an open PR waits."""
     labels = {(l.get("name") if isinstance(l, dict) else l) for l in p.get("labels") or []}
@@ -1401,11 +1426,13 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     if own: running = (running or []) + own    # #5068: after the plan: it is about the lanes only
     for r in running or []:
         if r["n"] in still: r["still_on"] = True    # #5204: kept on purpose (#5090): board_check.py does not call it finished or closed
-    working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(counted) if ll_mode == "ok" else len(lanes["issues"])   # #3960: with a fresh lane line its count is the tile's count; held / review / hand-started runs are listed, not counted
+    # #5272: the number is counted from the rows themselves, so it cannot disagree with the list
+    busy_n = _working_count(runs, running or [], counted if ll_mode == "ok" else None, now, gh, _by_number(gh))
+    working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else busy_n
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start,
-              "extra": None if working_n is None or running is None else max(0, len(running) - working_n)}   # #5068: rows outside the lane count (owner workers, held runs): working + extra = the rows, on every screen
+              "extra": None if working_n is None or running is None else sum(not r["waits"] for r in running) - working_n}   # #5068, #5272: busy rows outside the lane count (owner workers, hand-started runs): working + extra = the rows that use a worker
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"} | {g for i in ny + not_yet if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny + not_yet if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs)
     if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
