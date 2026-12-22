@@ -40,6 +40,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
+from runner_resume import *   # #5149: pr_resume_info, carried_test
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 
 POLISH_TITLE = "Polish backlog ("
@@ -2711,7 +2712,7 @@ def finish_issue(n, text, live=None):
             body_c = redact(text + "\n" + line_c)
             return gh("issue", "comment", str(n), "--body", body_c)[0] == 0 if closed else gh("issue", "close", str(n), "--comment", body_c)[0] == 0
         note = reopen_note(n, closed)
-        gh("issue", "comment", str(n), "--body", ("" if ok_c is None else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
+        gh("issue", "comment", str(n), "--body", ("" if ok_c is None and "program not found:" not in line_c else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
         tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
@@ -3303,16 +3304,6 @@ def head_verdict(comments, head_time, head_sha=""):
     """Pure: last VERDICT line of the PR comments that belong to the head (its sha when the comment names one, else made at/after
     head_time, ISO UTC); '' = the head has no review."""
     return remote.verdict_from([c.get("body", "") for c in trust.only(comments) if _on_head(c.get("body", ""), c.get("createdAt", ""), head_time, head_sha)])[0]
-
-def pr_resume_info(pj):
-    """Pure: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
-    review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line."""
-    head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
-    since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if _on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
-    line, body = remote.verdict_from(since)
-    return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0],
-            "ci_red": merge_rules.red_checks(gate_checks(pj.get("statusCheckRollup"), cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red

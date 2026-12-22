@@ -205,6 +205,27 @@ e.tick(NOON + 900); assert e.tick(NOON + 1200)["mode"] == "EXPLAINED"
 e.world = {**snap(wanted=4, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
 assert e.tick(NOON + 1500)["mode"] == "OK" and G.governor_cap(e.runs, NOON + 1500) is None
 
+# ---------- #5165: a free lane that waits for a running or next pass: its own reason WAIT-PASS, never UNKNOWN / HELD, never a cap ----------
+ex = G.explain(snap(tasks={1: {}, 2: {"same_file": True}}, pass_wait=True))
+assert ex["per_task"] == {1: "WAIT-PASS", 2: "SAME-FILE"} and not ex["bad"], ex
+assert G.explain(snap(tasks={1: {}}, pass_wait=True, poller_dead=True))["per_task"][1] == "POLLER-DEAD"      # a real fault still wins
+e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {"same_file": True}}, pass_wait=True)
+for k in range(4): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "OK" and "WAIT-PASS" in st["codes"] and not e.alerts and not e.remedies, (st, e.alerts)
+assert st["request"] is None and G.governor_cap(e.runs, NOON + 900) is None                  # a cap would hold back the very pass it waits for
+assert len(e.logs) == 1 and "WAIT-PASS" in e.logs[0], e.logs
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})                                           # the pass is over and nothing explains it: two checks in a row again
+assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
+assert e.tick(NOON + 1500)["mode"] == "HELD" and len(e.alerts) == 1
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}, pass_wait=True)                           # a HELD incident already running stays (no second alarm)
+assert e.tick(NOON + 1800)["mode"] == "HELD"
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+assert e.tick(NOON + 2100)["mode"] == "HELD" and len(e.alerts) == 1, e.alerts
+G.clear(e.runs); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}, pass_wait=True)
+assert e.tick(NOON + 2400)["mode"] == "OK"                                                   # a manual clear still ends it
+e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)                       # lanes just raised (#5151): the same reason
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}); assert e.tick(NOON + 300)["codes"] == ["WAIT-PASS"]
+
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
@@ -232,6 +253,23 @@ c = G.collect(R, now, runs); assert c["running"] == 2 and 13 not in c["tasks"], 
 (runs / "12").mkdir(exist_ok=True); (runs / "12" / "worker1.out").write_text("RESULT: DONE x\n")
 assert G.collect(R, now, runs)["running"] == 1
 (runs / "fixlock" / "13-nohead.json").unlink(); (runs / "12" / "worker1.out").unlink()
+# #5165: pass_wait = a pass is running, the last pass started work, or a run freed its lane after the last pass; each at most RAISE_GRACE_S long
+wait = lambda: G.collect(R, now, runs)["global"]["pass_wait"]
+pj = lambda age, idle="": (runs / "pass.json").write_text(json.dumps({"at": now - age, "idle_cause": idle}))
+assert not wait()                                                  # no pass.json, no lock, nothing freed
+lock = runs / "pass.lock"
+lock.write_text(f"{os.getpid()}\n\n{now - 30}"); assert wait()      # a running pass
+lock.write_text(f"{os.getpid()}\n\n{now - 3600}"); assert not wait()      # a hung pass is no excuse
+lock.write_text(f"999999999\n\n{now - 30}"); assert not wait()      # a dead holder is no pass
+lock.unlink()
+pj(120); assert wait()                                             # the last pass started work: the next one takes the rest
+pj(3600); assert not wait()
+pj(120, "NO-START"); assert not wait()                             # it judged the lanes and started nothing
+(runs / "14").mkdir(exist_ok=True); post = runs / "14" / "post_pass"; post.write_text("")
+os.utime(post, (now - 60, now - 60)); assert wait()                # a lane freed after that pass: the next pass has not seen it
+os.utime(post, (now - 600, now - 600)); assert not wait()          # freed before it
+pj(7200, "NO-START"); os.utime(post, (now - 3600, now - 3600)); assert not wait()      # freed too long ago
+post.unlink(); (runs / "pass.json").unlink()
 (runs / "frozen").write_text("1"); assert G.collect(R, now, runs)["global"]["frozen"]; (runs / "frozen").unlink()
 os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now - 3600})
 assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)

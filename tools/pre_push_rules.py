@@ -28,18 +28,18 @@ RULE_TESTS = [
     "tools/test_owner_scripts_caps_3537.py",    # CLAUDE.md stays under its cap also after the waiting owner scripts
     "tools/runner/test_repos.py",               # no hard-coded repo name outside config.toml
     "tools/runner/test_runner_split.py",        # runner.py does not grow past its line ceiling (#4912)
-    "tools/runner/test_atomic_tmp_cleanup.py",
+    "tools/runner/test_atomic_tmp_cleanup.py",    # atomic writes remove their temp file on failure (#3379)
     "tools/runner/test_3420_rate_log.py",       # a test that reaches budget sets RUNNER_RUNS
     "tools/test_localcfg_readers.py",           # config.toml is read through localcfg (#1837)
-    "tools/runner/test_no_telegram.py",
-    "tools/runner/test_term_adapter_4647.py",
+    "tools/runner/test_no_telegram.py",           # no Telegram path comes back (#896)
+    "tools/runner/test_term_adapter_4647.py",     # herdr calls go through term_adapter (#4647)
     "tools/split/test_owner_scripts.py",        # an owner script has its registry entry
 ]
 
 def no_window():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-def touches_tools(files):
+def needs_rules(files):
     """tools/, and the docs the size caps cover (#3985): docs/ or a .md file in the root."""
     return any(f.startswith(("tools/", "docs/")) or ("/" not in f and f.endswith(".md")) for f in files)
 
@@ -64,7 +64,7 @@ def main(argv):
         else: rng = a
     if files is None and not (ROOT / "tools" / "runner" / "runner.py").is_file(): return 0     # game-only checkout
     if files is None: files = changed_files(rng)
-    if not touches_tools(files): print("pre-push rules: no tools/ or docs change, nothing to run"); return 0
+    if not needs_rules(files): print("pre-push rules: no tools/ or docs change, nothing to run"); return 0
     if check: print("pre-push rules would run:\n  " + "\n  ".join(RULE_TESTS)); return 0
     bad = run_rules(RULE_TESTS)
     for t, out in bad: print(f"PRE-PUSH RULE FAILED: {t} (CI would fail on it)\n{out}", file=sys.stderr)

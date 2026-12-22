@@ -101,8 +101,8 @@ assert "none" in P.fix_share_line([]) and "0 of 1" in P.fix_share_line([{"event"
 assert P.ci_rule_fix("VERDICT: FIX pre-check (no review was started): CI check failed: tools") and not P.ci_rule_fix("VERDICT: FIX the PR body has no Fixes")
 # #2455 (round 2): a red check names the local command that reproduces it, and a conflict with main is its own line (#2588, #2595 lost rounds to both)
 assert any("python3 tools/run_tool_tests.py" in x for x in bad(statusCheckRollup=[{"name": "tools", "conclusion": "FAILURE"}]))
-assert any("tests/run.sh" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
-assert any("buildcheck.py" in x for x in bad(statusCheckRollup=[{"name": "check", "conclusion": "FAILURE"}]))
+assert any("tests/run.sh" in x for x in bad(statusCheckRollup=[{"name": "shard (2)", "conclusion": "FAILURE"}]))
+assert any("buildcheck.py" in x for x in bad(statusCheckRollup=[{"name": "tools", "conclusion": "FAILURE"}]))
 assert any("conflict" in x and "main" in x for x in bad(mergeable="CONFLICTING")) and not any("conflict" in x for x in bad(mergeable="UNKNOWN")) and not any("conflict" in x for x in bad(mergeable="MERGEABLE"))
 # #2455: the worker runs the same pre-check on its own PR before DONE (`precheck.py --pr <n> <issue>`), so a bounce costs no fix round
 assert "precheck.py --pr" in R.ACCEPT, "the worker prompt names the self pre-check"
@@ -143,7 +143,7 @@ assert P.failed_names({**GOOD, "statusCheckRollup": [{"conclusion": "CANCELLED"}
 assert P.failed_names({**GOOD, "statusCheckRollup": [{"name": "tests", "conclusion": "CANCELLED"}]}) == ["tests"], "a named CANCELLED stays red"
 u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
-assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
+assert P.GENERIC_HINT in ci({"name": "check", "conclusion": "FAILURE"})[0], "#4553: tests.yml has no check job since #2468 (buildcheck is a tools step): generic hint"
 assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
 
 # ---- #4037: a PR for an issue with a live or owner step, or a main-red issue, says `Refs`, never a closing word ----

@@ -36,6 +36,17 @@ def _get(gh, path):
     try: return 0, json.loads(out)
     except ValueError: return 1, f"issue_rest: not JSON from {path}"
 
+def is_pr(cmd, gh, default_repo):
+    """#5041: True when this `gh issue view <n>` names a pull request (one REST read)."""
+    c = [str(x) for x in cmd]
+    if c[:3] != ["gh", "issue", "view"]: return False
+    p = _opts(c[3:], {"--json", "--repo", "-R"})
+    if p is None or len(p[1]) != 1 or not p[1][0].lstrip("#").isdigit(): return False
+    repo = _repo(p[0], default_repo)
+    if not repo: return False
+    rc, d = _get(gh, f"repos/{repo}/issues/{p[1][0].lstrip('#')}")
+    return not rc and isinstance(d, dict) and "pull_request" in d
+
 def read(cmd, gh, default_repo):
     """`gh issue view <n> --json ...` / `gh issue list [--state s] [--label l]... [--limit n] --json ...` -> (rc, json text) from REST, or None."""
     c = [str(x) for x in cmd]

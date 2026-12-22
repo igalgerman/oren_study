@@ -324,12 +324,12 @@ def merge(old, new):
 
 def fetch_day(get, day):
     """The day's events through the private copy ~/.oren/playlog/<day>.json, merged with it (#1059) -> (path, events, fetched, local count before, whole).
-    #5092 D1 rows_read: <day>.top keeps the newest row id read, so only the first read of a day is whole; the next ones ask for the newer rows only.
+    #5092 D1 rows_read: <day>.top keeps the newest row id read and its site (#5085: another site's ids mean nothing), so only the first read of a day is whole; the next ones ask for the newer rows only.
     No readable copy = a whole read. The copy is written before its .top, so a cut run reads a row again and never skips one."""
     d = HOME / "playlog"; p, tp = d / f"{day}.json", d / f"{day}.top"
     try: old = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): old = None
-    try: since = int(tp.read_text(encoding="utf-8")) if isinstance(old, list) else 0
+    try: n, site = tp.read_text(encoding="utf-8").split(); since = int(n) if isinstance(old, list) and site == SITE else 0
     except (OSError, ValueError): since = 0
     if not isinstance(old, list): old = []
     ev, top = fetch_new(get, *day_range(day), since)
@@ -338,7 +338,7 @@ def fetch_day(get, day):
     except OSError: pass
     merged = merge(old, ev) if old else ev
     p.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-    if top is not None: tp.write_text(str(top), encoding="utf-8")
+    if top is not None: tp.write_text(f"{top} {SITE}", encoding="utf-8")
     return p, merged, len(ev), len(old), not since
 
 
