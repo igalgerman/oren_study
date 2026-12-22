@@ -213,12 +213,13 @@ def fresh_pass(now=None, st=None):
     try: f = json.loads(FRESH_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError): f = {}
     f = f if isinstance(f, dict) else {}
-    if now - f.get("read", 0) < FRESH_EVERY_S or now - f.get("failed", 0) < FRESH_FAIL_S: return False
+    wait = FRESH_FAIL_S if f.get("fails", 0) > 1 else FRESH_EVERY_S      # one failed read is tried again after a minute, so the card still shows within 2
+    if now - f.get("read", 0) < FRESH_EVERY_S or now - f.get("failed", 0) < wait: return False
     def keep(d): FRESH_FILE.parent.mkdir(parents=True, exist_ok=True); FRESH_FILE.write_text(json.dumps(d), encoding="utf-8")
     try:
         st = _load() if st is None else st
         qs = OQ.open_list()
-        if qs is None: keep({**f, "failed": now}); return False      # GitHub did not answer: the next try is FRESH_FAIL_S later
+        if qs is None: keep({**f, "failed": now, "fails": f.get("fails", 0) + 1}); return False      # GitHub did not answer: see `wait` above
         have = {q.get("key") for q in st.get("listed") or []}
         bad = unlisted(qs, declined_set(st)); held = set(st.get("held", []))
         new = [q for q in qs if q.get("key") and q["key"] not in have and q["key"] not in bad and q["key"] not in held and not QW.is_note(q) and merge_ref(q.get("text") or "")]
