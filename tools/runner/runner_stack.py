@@ -5,7 +5,7 @@ import json, re, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['note_stack', 'stacked_on', 'stack_note', 'stack_pr_merged', 'stack_refusal', 'STACK_WAIT_RE', 'stack_wait', '_STACK_CACHE', 'STACK_TTL_S', 'stack_waits']
+__all__ = ['note_stack', 'stacked_on', 'stack_note', 'stack_pr_merged', 'stack_refusal', 'STACK_WAIT_RE', 'stack_wait', '_STACK_CACHE', 'STACK_TTL_S', 'stack_waits', 'base_why', 'stack_why']
 
 def note_stack(issue, waiting=None):
     """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
@@ -21,6 +21,27 @@ def stacked_on(n):
     try: d = json.loads(_R()._resume_file(n, "stacked_on").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
     return {int(b): v for b, v in d.items()} if isinstance(d, dict) else {}
+
+PR_NAMES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)")
+
+def stack_holders(n, prs, open_, runs):
+    """#5191, pure (health, board): the open issues (`open_`) that hold issue n's PR as a stack: the stacked_on records of n AND of every issue its open PR in `prs`
+    names, followed through those issues' open PRs to any depth (a PR two or three steps up has no record of its own). A record whose PR `prs` shows merged holds
+    nothing (#5066: a rolling list's issue stays open)."""
+    import conflicts
+    names, todo, merged = {n}, [n], {p.get("number") for p in prs or [] if p.get("mergedAt") or p.get("state") == "MERGED"}
+    while todo:
+        at = todo.pop()
+        for p in prs or []:
+            if p.get("state") in (None, "OPEN") and conflicts.issue_of(p) == at:
+                new = {int(x) for x in PR_NAMES.findall(p.get("body") or "")} - names
+                names |= new; todo += new
+    out = set()
+    for i in names:
+        try: d = json.loads((runs / str(i) / "stacked_on").read_text(encoding="utf-8"))
+        except (OSError, ValueError): continue
+        if isinstance(d, dict): out |= {int(b) for b, v in d.items() if int(b) in open_ and int(b) != n and not (isinstance(v, dict) and v.get("pr") in merged)}
+    return out
 
 def stack_note(n):
     """#3047: the prompt part for a stacked worker ('' for any other issue)."""
@@ -65,3 +86,14 @@ def stack_waits(n, info):
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n]))
     return bool(hit[1])
+
+def base_why(info):
+    """#5222: '' or why only a merge is left and it cannot run: the PR's base is not main (stacked on an unmerged, e.g. held, PR; the merge step raises for it, #3615)."""
+    base = (info or {}).get("base")
+    if not base or base == _R().BRANCH or _R().resume_of(info)[0] != "merge": return ""
+    return f"its PR sits on {base}, not merged into {_R().BRANCH}"
+
+def stack_why(n, lookup):
+    """#5222: '' or why the pass refuses issue n as stacked: the SAME two checks as pr_waits (stack_waits, base_why), so the start counters name it."""
+    if stacked_on(n) and stack_waits(n, lookup(n)): return "stacked on " + ", ".join(f"#{b}" for b in sorted(stacked_on(n))) + ", its PR is not merged"
+    return base_why(lookup(n))

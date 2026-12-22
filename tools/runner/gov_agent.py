@@ -110,7 +110,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -281,7 +281,8 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += ["PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+            "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
 def _expect(d):

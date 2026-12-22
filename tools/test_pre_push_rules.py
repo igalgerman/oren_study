@@ -1,18 +1,18 @@
 """#2027: the repo-rule tests that fail most often in a PR's own CI (state-file fixture, no_window lint, infra/game split, utf8, projects, watchdog guard) run BEFORE
-every worker push (GIT_PUSH), when the diff touches tools/. Run: python3 tools/test_pre_push_rules.py"""
+every worker push (GIT_PUSH), when the diff touches tools/, docs/ or a root .md file. Run: python3 tools/test_pre_push_rules.py"""
 import os, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
 import pre_push_rules as P
 
-# the files a diff touches decide: nothing under tools/ = nothing to run (a game-only PR stays as fast as before)
-assert P.touches_tools(["oren2/talents.js", "oren2/README.md"]) is False
-assert P.touches_tools(["oren2/talents.js", "tools/runner/pool_wait.py"]) is True
-assert P.touches_tools([]) is False
+# the files a diff touches decide: nothing under tools/, docs/ or a root .md = nothing to run (a game-only PR stays as fast as before)
+assert P.needs_rules(["oren2/talents.js", "oren2/README.md"]) is False
+assert P.needs_rules(["oren2/talents.js", "tools/runner/pool_wait.py"]) is True
+assert P.needs_rules([]) is False
 # #3985: the size caps of the start-up files fail on a docs-only diff too (FLOW.md, CLAUDE.md, a role file), so such a diff runs the rules
 for f in ("FLOW.md", "CLAUDE.md", "docs/roles/EXECUTOR.md"):
-    assert P.touches_tools([f]) is True, f"{f}: over its cap fails in CI, the rules must run before the push"
+    assert P.needs_rules([f]) is True, f"{f}: over its cap fails in CI, the rules must run before the push"
 
 # the rules are real files, and the top cause of the last 24 h (a new state file with no fixture) is among them
 assert "tools/runner/test_state_formats.py" in P.RULE_TESTS
@@ -56,4 +56,6 @@ assert R.GIT_PUSH.index("name_guard") < R.GIT_PUSH.index("pre_push_rules")
 # #3985: a worker without a runner prompt (owner task, hand work) reads the push step in these two files: both name the rules, not only the name guard
 for f in ("FLOW.md", "docs/agents/worker-sheet.md"):
     assert "tools/pre_push_rules.py" in (ROOT / f).read_text(encoding="utf-8"), f"{f}: the push step does not name pre_push_rules.py"
+# #5085: FLOW.md says the same as the worker sheet and GIT_PUSH: the name guard runs before EVERY push
+assert "Before the first push run `python3 tools/name_guard.py`" not in (ROOT / "FLOW.md").read_text(encoding="utf-8")
 print("test_pre_push_rules OK")

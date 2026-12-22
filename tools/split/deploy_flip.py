@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when ALL preconditions hold (#796 part C,
 #1372; one refusal line names every failed one, nothing changed): the mirror is at lag 0 (#854), the newest `tests` run on main is green for the
-current main in BOTH repos, the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
+current main in BOTH repos, the login of the flip may read and write the switch in both repos (#5128, switch_access), the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
 GAME's current main, and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
 (guards.py; released at the end on success AND failure, and it expires by itself after 15 min; the wait below renews it) -> INFRA off -> read back
 -> GAME on -> read back -> start the GAME deploy (workflow_dispatch of deploy.yml: the newest main) and wait until its `deploy` job (build, deploy,
@@ -14,7 +14,8 @@ which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the login cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub);
-only the DEPLOY_ENABLED reads and writes run as the owner's gh login (#5128: the App gets a 403 on Actions variables), and --check tests that access."""
+only the DEPLOY_ENABLED reads and writes and the plain `repos/<owner>/<repo>` read (that login's role) run as the owner's gh login
+(#5128: the App gets a 403 on Actions variables); --check and the flip's preconditions test that access."""
 import argparse, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -46,10 +47,11 @@ def default_run(cmd):
 
 def read_switch_why(repo, run):
     """#1346: -> (True on | False off or not set | None unreadable, why): why is 'forbidden' for a 403 (the login cannot read Actions variables; a rate limit is not that),
-    'unreadable' for any other failed read, '' when read."""
+    'logged out' for a missing or expired login (#5085: HTTP 401, or gh asking for `gh auth login`), 'unreadable' for any other failed read, '' when read."""
     rc, out = run(["gh", "api", f"repos/{repo}/actions/variables/{VAR}"])
     if rc:
         if "HTTP 404" in (out or ""): return False, ""
+        if "HTTP 401" in (out or "") or "gh auth login" in (out or ""): return None, "logged out"
         return None, "forbidden" if "HTTP 403" in (out or "") and "rate limit" not in out.lower() else "unreadable"
     try: return str(json.loads(out).get("value", "")).strip() == "1", ""
     except (ValueError, AttributeError): return None, "unreadable"
@@ -63,6 +65,7 @@ def switch_access(repo, run):
     (the role, not the token's scopes: a token limited to reading variables is only found by the flip itself, which then puts the switch back). -> '' or why not."""
     v, why = read_switch_why(repo, run)
     if why == "forbidden": return f"{VAR} of {repo} is forbidden for the login of the flip (HTTP 403)"
+    if why == "logged out": return f"{VAR} of {repo}: the login of the flip is missing or expired (HTTP 401)"
     if v is None: return f"{VAR} of {repo} could not be read"
     d = _api(run, f"repos/{repo}")
     perm = d.get("permissions") if isinstance(d, dict) else None
@@ -92,9 +95,10 @@ def init(infra, game, run=None, todo=None):
     run = run or default_run
     (a, wa), (b, wb) = read_switch_why(infra, run), (read_switch_why(game, run) if game and game != infra else (False, ""))
     if a is None or b is None:
-        if "forbidden" in (wa, wb):         # #1346: a 403 on Actions variables: never treated as unset/set; the owner sets it (ONE item, de-duplicated by the to-do list)
-            repo = infra if wa == "forbidden" else game
-            return 1, f"refused: cannot read the deploy switch of {repo} (HTTP 403: the login cannot read Actions variables); nothing changed; owner to-do item: {(todo or default_todo)(infra)}"
+        for why, note in (("forbidden", "HTTP 403: the login cannot read Actions variables"), ("logged out", "HTTP 401: the login is missing or expired")):
+            if why in (wa, wb):             # #1346: a 403 / 401 on Actions variables: never treated as unset/set; the owner sets it (ONE item, de-duplicated by the to-do list)
+                repo = infra if wa == why else game
+                return 1, f"refused: cannot read the deploy switch of {repo} ({note}); nothing changed; owner to-do item: {(todo or default_todo)(infra)}"
         return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
     if b: return 1, f"refused: {VAR} is on in {game}; {infra} left as it is (move it with --back); nothing changed"
     if a: return 0, f"nothing to do: {VAR}=1 in {infra} (read back)"
@@ -161,7 +165,8 @@ def preconditions(infra, game, lag0, run):
     """#1372 (#796 part C): every failed precondition, named. [] = the switch may start."""
     bad = []
     if not lag0(): bad.append("the mirror is not at lag 0 (#854)")
-    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run)) if w]
+    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run),
+                        switch_access(infra, run), switch_access(game, run)) if w]     # #5085: a missing write right is named before anything is switched
     return bad
 
 def game_deploy(game, run, runs=None, sleep=time.sleep, clock=time.time):

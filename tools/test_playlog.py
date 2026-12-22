@@ -81,6 +81,10 @@ except OSError: pass
 ok("#5092 a failed read moves nothing: the next one still gets the missed row", len(P.fetch_day(g5, D5)[1]) == 4)
 D6 = "2026-11-19"; c6 = []; g6 = rows_site([(3, [{"sid": "d6", "i": 1, "t": P.day_range(D6)[0] + 5000, "k": "ss"}])], c6, top=False)
 P.fetch_day(g6, D6); ok("#5092 an older worker without top: whole reads, no duplicates", len(P.fetch_day(g6, D6)[1]) == 1 and [c["since"] for c in c6] == [0, 0], str(c6))
+# #5085 the newest row id belongs to ONE site: another site (OREN_SITE, its own database) reads the day whole
+site0, P.SITE = P.SITE, "https://other.example"; c5.clear(); P.fetch_day(g5, D5); P.fetch_day(g5, D5); P.SITE = site0
+ok("#5085 another site's row ids are never used as since", [c["since"] for c in c5] == [0, 15], str(c5))
+P.fetch_day(g5, D5)
 o5 = io.StringIO()
 with contextlib.redirect_stdout(o5): P.main(["day", D5], get=g5)
 ok("#5092 main reads through the private copy and does not call a small read a loss", "4 events" in o5.getvalue() and "local copy has" not in o5.getvalue(), o5.getvalue())

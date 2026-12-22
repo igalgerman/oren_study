@@ -58,7 +58,7 @@ finally:
 b = FakeHerdr({"ls": (124, "timed out after 30s")})        # outside a tick: no skip
 TA.raw(("ls",), b, RUNS); TA.raw(("ls",), b, RUNS); assert len(b.calls) == 2
 
-# 4 a missing hc binary: the herdr backend answers rc 127 (no crash); `available` is False so the runner keeps the old claude -p path
+# 4 a missing hc binary: the herdr backend answers rc 127 (no crash)
 def no_binary(argv, timeout=None): raise FileNotFoundError(2, "No such file or directory", argv[0])
 h = TA.Herdr(lambda: "/no/such/hc", no_binary)
 rc, out = h.call(("send", "x", "y"))
@@ -66,9 +66,6 @@ assert rc == 127 and "cannot start hc" in out, (rc, out)
 def too_long(argv, timeout=None):
     e = FileNotFoundError(2, "The filename or extension is too long"); e.winerror = 206; raise e
 assert "too long" in TA.Herdr(lambda: "hc", too_long).call(("send", "x", "y"))[1]
-assert not TA.available("") and not TA.available("/no/such/hc")
-ok_hc = Path(tempfile.mkdtemp()) / "hc"; ok_hc.write_text("")
-assert TA.available(str(ok_hc))
 import runner as R
 R.USE_HERDR = False
 took, hidden = [], []
