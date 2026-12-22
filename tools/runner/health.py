@@ -26,7 +26,7 @@ CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the sit
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
-HELD_LABELS = {"manual", "later", "parked-final"} | OWNER_ONLY   # #5078: put aside on purpose, nobody can act on it
+HELD_LABELS = {NL.OWNER_STEP, "later", "parked-final"} | OWNER_ONLY   # #5078: put aside on purpose, nobody can act on it
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
 
 def hdir(runs=None):
