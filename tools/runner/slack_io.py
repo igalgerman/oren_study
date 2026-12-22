@@ -258,15 +258,16 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.outlog = _outlog      # #1950
     br.history = msgs.history if hasattr(msgs, "history") else None; br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
-    except Exception: br.own_ids = set()
+    except Exception: me, br.own_ids = {}, set()
+    bot_id = conf.bot_id or me.get("user_id") or ""      # #5224 the private file wins; without it our own user id from auth.test
     br.private_channels = tuple(getattr(conf, "private_channels", ()) or ())      # #2425 allow-list; the live check below decides at post time
     br.chan_names = {n: i for n, i in (("factory-to-dot", conf.dot_channel), ("factory-from-dot", conf.dot_from_channel), ("factory-owner", getattr(conf, "owner_channel", "")), ("owner", getattr(conf, "owner_channel", ""))) if i}
     def _is_private(ch):
         c = api("conversations.info", conf.bot, channel=ch)["channel"]
         return bool(c.get("is_private") or c.get("is_im") or c.get("is_mpim"))
     br.is_private = _is_private
-    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
-        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
+    if names and conf.dot_id and bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
+        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
         br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines); br.dot.alarm_dot = lambda m: msgs.post(conf.dot_channel, m)      # #2626 read back; the alarm is posted INTO the dot channel (br.send serves only the inspector pane)
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
@@ -275,7 +276,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if not names: _flag("no-names-list: outbound off")
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
-    br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.home = home; br.bot_id = conf.bot_id
+    br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.home = home; br.bot_id = bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: import dot_exec, dot_answerer; br.dot_run = dot_exec.execute; br.answerer = dot_answerer.start      # #2034; #3354
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887

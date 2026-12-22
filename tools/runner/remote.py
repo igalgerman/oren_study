@@ -232,13 +232,18 @@ import pr_read, issue_rest
 RETRY_S = 3
 
 def rest(run, kind, sub, *args, tries=2):
-    """#2438: a GitHub read as REST calls only (`gh api repos/...` through run), never GraphQL: the same answer shape gh prints (pr_read / issue_rest).
-    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out)."""
+    """#2438: a GitHub read as REST calls (`gh api repos/...` through run): the same answer shape gh prints (pr_read / issue_rest).
+    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out).
+    #5041: a call REST cannot answer (None) runs the plain gh command once; a PR number read as an issue that gh does not answer either
+    is (0, "{}") = not an issue, never a failed read."""
     cmd = (["gh", "pr"] if kind == "pr" else ["gh", "issue"]) + [sub, *map(str, args)]
-    rc, out = 1, "REST cannot answer: " + " ".join(cmd)[:100]
     for k in range(tries):
         r = (pr_read if kind == "pr" else issue_rest).read(cmd, run, REPO)
-        if r is not None: rc, out = r
+        if r is None:
+            rc, out = run(cmd)
+            if rc and issue_rest.is_pr(cmd, run, REPO): return 0, "{}"
+            return rc, out
+        rc, out = r
         if rc == 0: break
         if k + 1 < tries: _sleep(RETRY_S)
     return rc, out

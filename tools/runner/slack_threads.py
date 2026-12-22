@@ -15,6 +15,10 @@ def dot_channels(a=None):
 def can_read(channel, a=None): return channel in (a or allow())["read"]
 def can_post(channel, a=None): return channel in (a or allow())["post"]
 
+def ids_ok(dot_id, bot_id):
+    """The one rule behind the flag dot:ids-missing (#5224: the owner to-do done check uses it too)."""
+    return bool(dot_id and bot_id and dot_id != bot_id)
+
 class DotLink:
     REPLY = re.compile(r"^FACTORY (OK|NO) (dq-[0-9a-f]{6})\b")
     TOP = re.compile(r"ROY (ACK|NACK|RESULT) (dq-[0-9a-f]{6}):?(?: (\S.*))?", re.S)      # #1990 the dot's own top-level answer (it never sends FACTORY OK/NO)
@@ -28,7 +32,7 @@ class DotLink:
         self.n = st.get("dot_n", 0); self.log = lambda line: None      # #1959 log(line): the glue writes it to the bridge log (result + ts or failure reason, never the text)
     def ids_ok(self):
         """Both bot ids are known and different before anything is posted or believed."""
-        return bool(self.dot_id and self.bot_id and self.dot_id != self.bot_id)
+        return ids_ok(self.dot_id, self.bot_id)
     def request(self, text):
         """Queue a request (-> its id); flush() posts it. Text is filtered; refused when the ids or the channel permission are not in order."""
         if not self.ids_ok() or not can_post(self.cfg["to_channel"]) or B.scan(B.clean(text)): return None

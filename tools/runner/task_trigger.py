@@ -56,10 +56,11 @@ def _how(key, cfg):
             "Then close this task: python3 tools/runner/msg.py send watchdog RESULT \"done\" --re <this task id>. "
             "Do not message the inspector, and do not ask anyone to relay it, unless the owner himself must act or answer.")
 
-def _events(issues, cfg, now, done=()):
-    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not). done = keys already sent; text None = nothing new to report."""
+def _events(issues, cfg, now, done=(), open_only=False):
+    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not). done = keys already sent; text None = nothing new to report.
+    open_only (#4971): `issues` are the open ones only (the watchdog's shared read): a group number not among them is closed."""
     state = {i["number"]: i.get("state", "OPEN") for i in issues}
-    closed = lambda n: state.get(n) == "CLOSED"
+    closed = (lambda n: n not in state) if open_only else (lambda n: state.get(n) == "CLOSED")
     groups = cfg.get("groups", {})
     ev, reported = [], {n for name, nums in groups.items() if f"group:{name}" in done for n in nums}
     all_done = bool(groups) and all(nums and all(closed(n) for n in nums) for nums in groups.values())
@@ -134,15 +135,16 @@ def _deliver_reports(st, cfg, deliver):
             if text: deliver(p.stem, text); out.append(key)
         except Exception: pass
 
-def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, deliver=None):
-    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests)."""
+def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, deliver=None, issues=False):
+    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests).
+    issues (#4971): the open issues the watchdog already read this pass (due.read_open; None = unreadable); left out -> one list of all issues."""
     send, alarm, now = send or _send, alarm or _alarm, now or time.time()
     disk = st is None; st = _load_state() if disk else st
     try:
         if gh is None: import runner as R; gh = R.gh
         cfg = cfg or load_cfg()
         _deliver_reports(st, cfg, deliver or _deliver)
-        res = _pass(gh, send, alarm, now, cfg, st)
+        res = _pass(gh, send, alarm, now, cfg, st, issues)
         if res is not None: st.pop("fail_since", None); st.pop("fail_alarmed", None)      # a good pass clears the failure state
         else: _pass_failed(st, alarm, now, st.pop("_why", "issue list unreadable"))
     except Exception as e:
@@ -150,12 +152,15 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, deliver=No
     if disk: _save_state(st)
     return res
 
-def _pass(gh, send, alarm, now, cfg, st):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
-    if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+def _pass(gh, send, alarm, now, cfg, st, issues=False):
+    if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
+    shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
+    if not shared:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
+        if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+        issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
-    issues = json.loads(out or "[]")
-    for key, ready, text in _events(issues, cfg, now, done):
+    for key, ready, text in _events(issues, cfg, now, done, open_only=shared):
         if key in done: continue
         if text is None: done[key] = now; continue      # covered by the final report or an earlier one
         if key not in seen: seen[key] = ready if ready is not None else now; ch = True
