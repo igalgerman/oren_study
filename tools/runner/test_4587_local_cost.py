@@ -83,3 +83,65 @@ assert len(sent) == 1 and sent[0][0] == 1000 + i and MO.OK in sent[0][1], sent
 # console proof but no bot ANSWERED line for that key: nothing is reposted (the line is still required)
 assert OQ.repost_lost(qcs=qcs[:-1], read=lambda n: [], post=lambda n, t: sent.append((n, t)), log=lambda m: None) == [] and len(sent) == 1
 print("ok #4587 repost_lost linear")
+
+# ---------- 3. orphan_tick (first in the loop to read the open-PR list): the per-PR reads of one refill run a few at once ----------
+# A refill asks one `gh pr view` per PR whose heavy fields are not reusable, one after another: with ~25 open PRs over 100 s, paid by the first
+# step that reads (and waited for by the next reader). Same reads, same data; only the waiting overlaps.
+import threading, ghcache, repos, remote, pr_list as PL
+FIELDS = "number,updatedAt,headRefOid,comments,statusCheckRollup"
+
+class Hub:
+    """a GitHub that refuses the heavy list and answers each `pr view`; counts the views open at the same time and notes each worker's context"""
+    def __init__(self, n, bad=()):
+        self.n, self.bad, self.lock, self.now, self.peak, self.views, self.ctx = n, set(bad), threading.Lock(), 0, 0, [], set()
+    def __call__(self, *a):
+        if a[:2] == ("pr", "list"):
+            f = a[a.index("--json") + 1].split(",")
+            if "comments" in f: return 1, "GraphQL: exceeds the maximum limit of 500,000 nodes"
+            return 0, json.dumps([{**{x: [] for x in f}, "number": i, "updatedAt": "T", "headRefOid": f"{i:040x}", "mergeStateStatus": "CLEAN"} for i in range(1, self.n + 1)])
+        with self.lock: self.now += 1; self.peak = max(self.peak, self.now); self.views.append(int(a[2]))
+        self.ctx.add((ghcache.tick_cap(), repos.pr_repo(), ghcache.in_merge_reads(), remote.step_cancelled()))
+        time.sleep(0.05)
+        with self.lock: self.now -= 1
+        if int(a[2]) in self.bad: return 1, "boom"
+        return 0, json.dumps({x: [{"of": int(a[2])}] for x in a[a.index("--json") + 1].split(",")})
+
+def fresh(): PL._heavy.clear(); PL._small["until"] = 0.0
+
+fresh(); hub = Hub(12); t0 = time.time()
+with R.tick_mode(33), repos.in_repo("o/game"), ghcache.merge_reads(): got = PL.read(hub, FIELDS)
+assert [p["number"] for p in got] == list(range(1, 13)) and all(p["comments"] == [{"of": p["number"]}] for p in got), "each PR keeps its own data, list order kept"
+assert sorted(hub.views) == list(range(1, 13)), ("one view per PR, no more", hub.views)
+assert 2 <= hub.peak <= PL.WORKERS, ("views open at once", hub.peak)
+assert time.time() - t0 < 12 * 0.05, "the waits overlap"
+assert hub.ctx == {(33, "o/game", True, False)}, ("each worker reads with the caller's tick bound, PR repo and merge mark", hub.ctx)
+# an abandoned watchdog step: its workers see the cancel flag too
+fresh(); hub = Hub(6); ev = threading.Event(); ev.set(); ghcache._TICK.cancel = ev
+try: PL.read(hub, FIELDS)
+finally: ghcache._TICK.cancel = None
+assert {c[3] for c in hub.ctx} == {True}, hub.ctx
+# one PR unreadable -> the whole read is unreadable (never "no data"), and the rest is not asked for
+fresh(); hub = Hub(40, bad={1})
+assert PL.read(hub, FIELDS) is None and len(hub.views) < 40, (len(hub.views),)
+print("ok #4587 pr_list refill runs a few views at once")
+
+# ---------- 4. orphan_tick: an unreadable open-PR list is tried ONCE per run, not once per in-progress issue ----------
+import watchdog as W, lanes
+PL._heavy.clear(); PL._small["until"] = 0.0
+listed = []
+def refused(cmd, *a, **k):
+    if "list" in [str(x) for x in cmd[:4]] or "/pulls?" in " ".join(map(str, cmd)): listed.append(cmd)
+    return 1, "refused (test)"
+R.run = refused
+def orphan_reads(count):
+    issues = [{"number": n, "labels": [{"name": "in-progress"}], "title": "t", "createdAt": "2030-01-01T00:00:00Z", "comments": []} for n in range(200, 200 + count)]
+    ghcache.load = lambda *a, **k: {"open": issues}
+    for n in range(200, 200 + count): (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (R.RUNS / str(n) / "where").write_text("remote")
+    looked = []; R.resume_lookup = lambda n: looked.append(n)
+    W._pr_snap_reset(); W._in_tick["on"] = True; W._orphan["last"] = 0; listed.clear()
+    W.orphan_tick([])
+    assert looked == list(range(200, 200 + count)), ("every issue is still looked up (unknown is never 'no PR')", looked)
+    return len(listed)
+one, ten = orphan_reads(1), orphan_reads(10)
+assert one >= 1 and ten == one, f"the failed list was read {ten} times for 10 issues, {one} for 1"
+print("ok #4587 orphan_tick: a failed snapshot read is not repeated per issue")
