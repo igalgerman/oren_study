@@ -15,7 +15,7 @@ TIER_OF = {"haiku": "small", "sonnet": "standard", "opus": "strong", "fable": "s
 TIERS = ("small", "standard", "strong")
 EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
 TIE_POINTS = 3.0
-BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10}
+BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
 # what each launcher really passes, per provider + mode (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
@@ -197,13 +197,43 @@ def journal(runs, event, sev, n, detail):
         JE.note(Path(runs or RUNS), "providers", event, sev, task=n, detail={k: v for k, v in detail.items() if v})      # an empty value would read as the next word in the one-line detail
     except Exception: pass
 
+def gated(c, runs=None, now=None):
+    """#5346: {provider: why} of the local providers this PC refuses to start now (pcload.codex_block): no try and no block while it lasts."""
+    if not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return {}
+    import pcload
+    why = pcload.codex_block(runs or RUNS, now, (c.get("codex_limits") or {}).get("ram_min_pct"))
+    return {"codex": why} if why else {}
+
+WHY_HE = {"limit": "מגבלת שימוש", "error": "שגיאה", "outage": "תקלה בשירות", "login": "צריך להתחבר מחדש", "timeout": "ריצה לא הסתיימה", "pc": "המחשב עמוס"}
+
+def refusal(c, st, name, now, runs=None):
+    """#5346: why provider `name` is refused now ('' = it is not): the PC gate, else an active block ('busy' = its own other task is running: work, not a refusal)."""
+    if why := gated(c, runs, now).get(name): return why
+    for m in modes(c["providers"][name]):
+        b = blocked(st, name, m, "", now)
+        if b and b.get("kind") not in ("busy", "governor"): return b.get("why") or b.get("kind", "")
+    return ""
+
+def board_why(c, st, name, now, runs=None):
+    """#5346: the board's short Hebrew reason of a refused provider ('' = none). A running task of its own may fill the RAM: that is no refusal."""
+    import provider_run
+    if name == "codex" and provider_run.extras(runs): return ""
+    if why := gated(c, runs, now).get(name):
+        m = re.match(r"RAM (\d+)%", why)
+        return f"זיכרון פנוי {m[1]}% בלבד" if m else "המחשב עמוס"
+    for md in modes(c["providers"][name]):
+        b = blocked(st, name, md, "", now)
+        if b and b.get("kind") in WHY_HE: return WHY_HE[b["kind"]]
+    return ""
+
 def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
     only busy with another task is no alarm). quiet (#5098) = nothing fits is no news: another way takes the task."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, skip)
+    closed = gated(c, runs, now)
+    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, {*skip, *closed})
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):
@@ -211,7 +241,7 @@ def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None,
         if bad and alarm: alarm(f"PROVIDERS: {', '.join(bad)} is switched on without a permission setup that works unattended: the router does not use it.")
     if e is None:
         if quiet: return None
-        if not st.get("stuck") and not any(b.get("kind") == "busy" and b.get("until", 0) > now for b in (st.get("blocks") or {}).values()):
+        if not st.get("stuck") and not closed and not any(b.get("kind") in ("busy", "pc") and b.get("until", 0) > now for b in (st.get("blocks") or {}).values()):
             st["stuck"] = {"at": now, "issue": n, "role": role}; save_state(st, runs)
             journal(runs, "provider_stuck", "warn", n, {"role": role})
             if alarm: alarm(f"PROVIDERS: no provider can take #{n} ({role}): every one that is good enough is blocked or at its limit. The task waits and starts by itself when one is free.")
@@ -251,7 +281,8 @@ def view(c=None, runs=None, now=None, usage=None):
     c = c or cfg(); now = time.time() if now is None else now
     usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
     pct = lambda v: v if isinstance(v, (int, float)) and 0 < v <= 100 else None
-    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now),
+    why = {k: board_why(c, st, k, now, runs) for k, p in (c.get("providers") or {}).items() if p.get("enabled") and modes(p)}
+    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": "blocked" if why.get(k) else word(c, st, usage, k, now), "why": why.get(k, ""),
              "stop": pct(p.get("stop_pct")) or (pct(c.get("governor_week_stop")) if k == "claude" else None), "limit": pct(p.get("limit_pct"))}      # owner 21 Dec: the week's stop (no new task) and end (every run ends) lines; Claude's stop = the governor's week stop
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")

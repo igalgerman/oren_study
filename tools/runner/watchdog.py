@@ -389,6 +389,7 @@ def check_lanes(ts):
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
