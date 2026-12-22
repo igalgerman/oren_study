@@ -115,10 +115,9 @@ sent.clear(); st = {}
 assert run(local("2026-12-25 10:00"), st) == [] and sent == [], "a live owner worker has it"
 extra[:] = []
 
-# --- #5203: no task asks for a relay or a NEEDS YOU line; the report is a private file the watchdog delivers; the executor closes to the watchdog ---
-issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"}); sent.clear(); st = {}; got = []
-deliver = lambda rid, text: got.append((rid, text))
-def run_d(t): return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st, deliver=deliver)
+# --- #5203: no task asks for a relay or a NEEDS YOU line; the report is a private file, sent nowhere (#5270); the executor closes to the watchdog ---
+issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"}); sent.clear(); st = {}
+def run_d(t): return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
 d0 = local("2026-12-26 10:00")
 extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
 issues[1] = issues[2] = "CLOSED"
@@ -128,39 +127,29 @@ for _, t in sent:
     assert "NEEDS YOU:" not in t and "NEEDS OWNER:" not in t, t
 reports = os.path.join(HOME, "reports")
 assert all(os.path.join(reports, f) in t for f, (_, t) in zip(("partial-a.md", "due-9-2026-12-26.md"), sent)), sent
-assert got == [], "nothing written yet: nothing delivered"
-os.makedirs(reports, exist_ok=True)
-open(os.path.join(reports, "partial-a.md"), "w", encoding="utf-8").write("done: #1, #2")
 extra[:] = []
-run_d(d0 + 60); assert got == [("partial-a", "done: #1, #2")], got
-run_d(d0 + 120); assert len(got) == 1, "delivered once"
-# the report the owner asked for (the final one) still reaches him
+# the final report task still comes, and no report text is queued for Slack
 issues[3] = "CLOSED"; assert run_d(d0 + 180) == ["final"], sent
-open(os.path.join(reports, "owner-done-1216.md"), "w", encoding="utf-8").write("all done")
-run_d(d0 + 240); assert got[-1] == ("owner-done-1216", "all done") and len(got) == 2, got
-# a failed delivery is retried
-st.pop("delivered"); got.clear()
-def boom(rid, text): raise OSError("no outbox")
-T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0 + 300, cfg=CFG, st=st, deliver=boom)
-run_d(d0 + 360); assert sorted(r for r, _ in got) == ["owner-done-1216", "partial-a"], got
+assert "never to Slack" in sent[-1][1], sent
+os.makedirs(reports, exist_ok=True); open(os.path.join(reports, "owner-done-1216.md"), "w", encoding="utf-8").write("all done")
+import slack_io as SIO
+run_d(d0 + 240); assert SIO._outbox() == [], "no report is queued for Slack"
 # a partial report does not repeat an issue an earlier report already covered
 CFG2 = {"final_report": "x/f.md", "groups": {"a": [1, 2], "c": [2, 4], "d": [1]}}
 issues.update({1: "CLOSED", 2: "CLOSED", 4: "OPEN", 5: "OPEN"}); CFG2["groups"]["z"] = [5]; sent.clear(); st = {"sent": {"group:a": d0}}
-assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st, deliver=deliver) == [] and sent == [], (sent, "d holds only reported issues")
+assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st) == [] and sent == [], (sent, "d holds only reported issues")
 assert "group:d" in st["sent"]
 issues[4] = "CLOSED"
-assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st, deliver=deliver) == ["group:c"]
+assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st) == ["group:c"]
 assert "#4" in sent[0][1] and "#2" not in sent[0][1], sent
 del issues[4], issues[5]
 
-# two reports ready in one pass, through the real _deliver: two outbox items, even within one millisecond
-import slack_io as SIO
-for f, text in (("partial-a.md", "report one"), ("owner-done-1216.md", "report two")): open(os.path.join(reports, f), "w", encoding="utf-8").write(text)
-real_time = time.time; time.time = lambda: d0      # the same file-name millisecond for both
-try: T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG, st={"sent": {"group:a": d0, "final": d0}})
+# #5203 two items queued within one millisecond (two Dot replies) never share a file name
+real_time = time.time; time.time = lambda: d0
+try:
+    for n in ("one", "two"): SIO.queue_as({"op": "reply", "text": n}, "inspector")
 finally: time.time = real_time
-box = SIO._outbox()
-assert sorted((i["id"], i["text"]) for i in box) == [("owner-done-1216", "report two"), ("partial-a", "report one")], box
+assert sorted(i["text"] for i in SIO._outbox()) == ["one", "two"]
 
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN

@@ -186,6 +186,10 @@ assert not M.inspector_refused("inbox", "inspector", "ALARM", "p0 down")
 assert not M.inspector_refused("orchestrator", "inspector", "RESULT", "done")      # a reply is never refused
 assert not M.inspector_refused("orchestrator", "executor", "TASK", "do Y")
 assert not M.inspector_refused("inspector", "orchestrator", "TASK", "do Z")
+# #5286 one overdue batch = ONE alarm to the sender, naming every id
+RUNS5 = Path(tempfile.mkdtemp()); al5 = []
+ids = [M.send("inspector", "executor", "ASK", "q", runs=RUNS5, hc=hc, now=1000.0)["id"] for _ in range(3)]
+assert sorted(M.tick(RUNS5, lambda *a: al5.append(a), now=1000.0 + 31 * 60)) == sorted(ids) and len(al5) == 1 and all(i in al5[0][2] for i in ids), al5
 print("ok #4909")
 
 # #5203: "watchdog" is a script, not a window: a reply to it closes the ask and sends nothing, so a task it started never needs the inspector

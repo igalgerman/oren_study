@@ -122,6 +122,7 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "isDraft": False
 R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "")
 R.ISSUE_LABELS = lambda n, log=None: []
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
 R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
@@ -192,6 +193,7 @@ R.MERGE_OK = lambda pr, head, issues: "open"
 m2 = R._approver_mark(7, "c" * 40, [5]); m2.write_text(K, encoding="utf-8"); COMMENTS[:] = [ap(7, "c" * 40)]
 assert R._approver_notice(7, "c" * 40) is False and len(sent) == 1               # the owner tapped OK himself
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 m3 = R._approver_mark(7, "d" * 40, [5]); m3.write_text(K, encoding="utf-8"); COMMENTS[:] = [ap(7, "d" * 40, "REJECT")]
 assert R._approver_notice(7, "d" * 40) is False and len(sent) == 1               # rejected: nothing to tell
 # #2991: an owner-labelled PR with no owner-only reason: the approver run is started, then NO owner card while it works (the card used to go out at once);
@@ -201,6 +203,7 @@ R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "owner-merge"}], "bod
 R.with_patches = lambda pr, d, log=None: d
 R.effective_labels = lambda d, f, log=None: (d.get("labels"), "")
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 R.AUTO_OK = lambda *a, **k: False; R.APPROVER_OK = lambda *a, **k: False
 R.MERGE_OK_POST = lambda pr, sha, issues, title="", log=None, why=None: posted.append(why) or "x"
 R.pr_issues = lambda body: [5]
@@ -383,6 +386,44 @@ assert started == [41], started      # the approver of the new head started (nam
 R._approver_files = _files_real
 mechsync.only_main_moved = _real_omm
 print("ok #4962 an OWNER-ONLY approver REJECT carries across main-only merges: no new approver run")
+
+# #5267: the carried REJECT posts exactly ONE rejection card, with the approver's reason, from the sweep and from the held-head check
+import owner_q as OQ5267
+_cards = []
+_saved = (OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST)
+OQ5267.post = lambda target, text, **kw: _cards.append(text) or "url-%d" % len(_cards)
+OQ5267.question_comments = lambda *a, **k: []
+_MO4962.pr_live = lambda pr, repo=None: ("OPEN", RB); _MO4962.pr_conflicting = lambda pr, repo=None: False
+_MO4962.FINAL = lambda pr, head: ""; _MO4962.log_verdict = lambda *a, **k: "VERDICT: PASS"; _MO4962.auto_carry_live = lambda *a, **k: None
+R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
+mechsync.only_main_moved = lambda git, old, new, ref: old == RA
+_cs9["v"] = [rej(RA), {"body": f"VERDICT: PASS head {RB[:7]}", "author": {"login": "x"}}]
+_checks = json.dumps([{"name": "t", "bucket": "pass"}])
+_view = lambda *a, **k: (0, _checks) if a[:2] == ("pr", "checks") else (0, json.dumps({"comments": _cs9["v"], "headRefName": "lane/41", "headRefOid": RB, "body": "Fixes #41", "labels": [], "title": "t", "mergeable": "MERGEABLE"}))
+R.gh = _view
+_pr9 = {"number": 9, "title": "t", "labels": [{"name": "no-automerge"}], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": RB, "body": "Fixes #41",
+        "statusCheckRollup": [{"name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}], "comments": _cs9["v"], "commits": [{"oid": RB}], "files": [{"path": "tools/x.py"}]}
+def _forget():
+    st = OQ5267._state(); st.get("merge_ok", {}).pop(f"9:{RB}", None); OQ5267._save(st); _cards.clear()
+def _one_card(path):
+    assert len(_cards) == 1 and _MO4962.is_rejection(_cards[0]) and A.reason_sentence(rej(RA)).rstrip(".") in _cards[0], (path, _cards)
+for first in (True, False):      # an approver-first kind and any other Tier R PR
+    R.APPROVER_FIRST = lambda *a, **k: first
+    _forget()
+    R.merge_ok_sweep([_pr9], issue_labels=lambda n: []); R.merge_ok_sweep([_pr9], issue_labels=lambda n: [])
+    _one_card(("sweep", first))
+    _forget()
+    hold = R._resume_file(41, "merge_ok_hold"); hold.parent.mkdir(parents=True, exist_ok=True)
+    hold.write_text(json.dumps({"pr": 9, "sha": RB, "issues": [41]}), encoding="utf-8")
+    assert R.held_merge_ok(41, {"sha": RB}) is True and R.held_merge_ok(41, {"sha": RB}) is True
+    _one_card(("held", first))
+    R.merge_ok_sweep([_pr9], issue_labels=lambda n: [])
+    _one_card(("held then sweep", first))
+    hold.unlink()
+(OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST) = _saved
+mechsync.only_main_moved = _real_omm
+print("ok #5267 a carried REJECT gets exactly one rejection card (sweep and held head)")
 
 # #4840: the approver reports its real tokens: the prompt asks for the TOKENS line; reading its verdict writes ONE approver_done row with the tokens;
 # the owner's plain words never show the TOKENS line

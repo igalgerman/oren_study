@@ -1,7 +1,7 @@
 """#4352 task trigger: the watchdog starts an executor task by itself (owner order 16 Dec: one report when all asked tasks are done).
 - tools/runner/task_watch.json names watched groups of issues. The last issue of a group closes -> ONE TASK (partial report) to the executor;
   all groups closed -> ONE TASK for the final report only (no partial in the same pass; a partial never lists an issue an earlier report covered).
-- #5203 reports need nobody in between: the executor writes a private file (report_path), this pass delivers it to the private Dot channel (ONE time), and the executor
+- #5203 reports need nobody in between: the executor writes a private file (report_path), nothing sends it (#5270: no report to Slack), and the executor
   closes the task to "watchdog". No TASK asks for a relay through the inspector or for a NEEDS YOU line.
 - An open issue with a 'Due:' line and a line 'Due-task: executor' -> ONE TASK to the executor when the time has passed (next pass if the PC was off).
   #5068: an issue labelled `hand` (no_lane.HAND: an agent outside the lanes works on it) with a 'Due:' line is the same without the extra line: before the Due time it is WAITING (not idle), at the Due time
@@ -52,7 +52,7 @@ def report_path(key, cfg):
     return playlog.HOME / "reports" / name.replace(" ", "-")
 
 def _how(key, cfg):
-    return (f" If there is a report for the owner, write it to {report_path(key, cfg)} (plain Hebrew); the watchdog delivers that file to him by itself. "
+    return (f" If there is a report for the owner, write it to {report_path(key, cfg)} (plain Hebrew); the file is the report: it is not sent anywhere, never to Slack (#5270). "
             "Then close this task: python3 tools/runner/msg.py send watchdog RESULT \"done\" --re <this task id>. "
             "Do not message the inspector, and do not ask anyone to relay it, unless the owner himself must act or answer.")
 
@@ -79,7 +79,8 @@ def _events(issues, cfg, now, done=(), open_only=False):
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
-            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({'the label hand' if NL.is_hand_work(i.get('labels')) else 'Due-task: executor'}). Do what the issue says." + _how(key, cfg)))
+            why = "the label hand" if NL.is_hand_work(i.get("labels")) else "Due-task: executor"
+            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _how(key, cfg)))
     return ev
 
 def _live_workers(runs=None):
@@ -122,20 +123,7 @@ def _pass_failed(st, alarm, now, reason):
         alarm("TASK-TRIGGER-PASS-FAILED", "pass", f"The task-trigger pass could not run for over 2 h: {str(reason)[:200]}. Due or finished tasks are not being sent; check gh and the watchdog.")
         st["fail_alarmed"] = True
 
-def _deliver(rid, text):
-    import usage_report; usage_report.to_private(rid, text)      # the script route to the private Dot channel (#2440)
-
-def _deliver_reports(st, cfg, deliver):
-    """Each report file written for a sent task goes out ONCE; a failed delivery is retried next pass."""
-    out = st.setdefault("delivered", [])
-    for key in st.get("sent", {}):
-        if key in out: continue
-        try:
-            p = report_path(key, cfg); text = p.read_text(encoding="utf-8").strip()
-            if text: deliver(p.stem, text); out.append(key)
-        except Exception: pass
-
-def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, deliver=None, issues=False):
+def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, issues=False):
     """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests).
     issues (#4971): the open issues the watchdog already read this pass (due.read_open; None = unreadable); left out -> one list of all issues."""
     send, alarm, now = send or _send, alarm or _alarm, now or time.time()
@@ -143,7 +131,6 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, deliver=No
     try:
         if gh is None: import runner as R; gh = R.gh
         cfg = cfg or load_cfg()
-        _deliver_reports(st, cfg, deliver or _deliver)
         res = _pass(gh, send, alarm, now, cfg, st, issues)
         if res is not None: st.pop("fail_since", None); st.pop("fail_alarmed", None)      # a good pass clears the failure state
         else: _pass_failed(st, alarm, now, st.pop("_why", "issue list unreadable"))
