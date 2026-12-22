@@ -338,6 +338,11 @@ import seen_in_play as _SP, time as _t                                     # the
 _h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
 assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
+# #5250: the slack-dot-link card told the owner to run a removed script: it is gone, or every script its steps name exists
+_card = next((s for s in _json.loads(REAL_SEED.read_text(encoding="utf-8")) if s["slug"] == "slack-dot-link"), {"steps_he": []})
+_gone = [n for n in re.findall(r"tools/[\w/]+\.py", " ".join(_card["steps_he"])) if not (T.HERE.parents[1] / n).exists()]
+assert not _gone, ("slack-dot-link names a removed script", _gone)
+
 # #1899/#5224: slack-dot-ids = the flag dot:ids-missing is gone: dot_id + dot_channel, and a bot id (file, else auth.test) that differs from dot_id
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:
