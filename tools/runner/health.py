@@ -458,7 +458,7 @@ def ready_split(cache, R=None):
         R = R or __import__("runner")
         open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
         issues, _ = R.gate(open_)
-        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R)
+        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(cache))
     except Exception: return None
 
 def idle_split(c):
