@@ -2873,7 +2873,7 @@ def stuck_ladder_tick():
         try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
         except Exception: pass
     SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
-            SW.note_on_item(W), lambda f, text: _send_orch(text), log)
+            SW.note_on_item(W), lambda f, text: _send_orch(text), log, stop=R.step_cancelled)
 
 _fwatch = {"last": 0.0}
 def findwork_tick():

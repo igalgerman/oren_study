@@ -199,13 +199,16 @@ def _save(p, st):
 def alarm_text(f, now, e):
     return (f"STUCK {f['item']} ({f['rule']}): {f['why']}; stuck {_m(now - f['since'])}; {e.get('tries', 0)} automatic action(s) tried: " + " | ".join((e.get("log") or [])[-2:]) + f". Next: {f['next']}. Who acts: {'the inspector' if f['rule'] == 'question' else 'the orchestrator (the inspector hands it over)'}.")
 
-def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=lambda f, line: None, tell=lambda f, text: None, log=lambda t: None, state_file=None):
+def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=lambda f, line: None, tell=lambda f, text: None, log=lambda t: None, state_file=None, stop=lambda: False, budget_s=90):
     """One pass. acts = {rung name: fn(finding) -> (ok, one line)} (ok None = could not act safely, still a try); alarm(key, text); resolve(key) when an alarmed item is solved;
-    note(finding, line) = the one line on the item; tell(finding, text) = the one line for a guarded item. -> {actions, alarms, resolved, planned, told}."""
+    note(finding, line) = the one line on the item; tell(finding, text) = the one line for a guarded item. -> {actions, alarms, resolved, planned, told}.
+    Review of 5351: the pass ends early (the rest waits for the next pass, no try counted) once stop() is true (the watchdog abandoned the step) or budget_s have passed;
+    the state is saved after every action, so a pass cut in the middle never repeats what it did."""
     p = state_file if isinstance(state_file, dict) else runs if isinstance(runs, dict) else Path(state_file or Path(runs) / STATE); st = _load(p); items = st["items"]; out = {"actions": [], "alarms": [], "resolved": [], "planned": [], "told": []}
     if not isinstance(facts, dict): return out
     if facts.get("frozen"):
         for e in items.values(): e["first"] = now                       # frozen: nothing is done, every clock starts again
+        st["at"] = now                                                  # review of 5351: the first pass after a freeze gets no 15 minutes' worth at once
         _save(p, st); return out
     cap = pass_cap(rules, now, st.get("at")); st["at"] = now
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
@@ -229,7 +232,9 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         items.pop(k)
         if not e.get("gone"): log(f"stuck: {k} resolved")
     todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(0, int(rules.get("tries", DEFAULTS["tries"]))), 0
+    t0 = time.monotonic()
     for f in todo:
+        if stop() or time.monotonic() - t0 > budget_s: log("stuck: the pass ends early (step time limit); the rest waits for the next pass"); break      # review of 5351: never a try spent on a skipped command
         e = items[f["key"]]; rule = f["rule"]; lim = 0.0 if f.get("immediate") else limit_s(rule, rules)
         lad, rj = f.get("ladder") or LADDER.get(rule, ()), e.pop("rejoin", None)
         if rj and not f["guard"] and "tree_fix" in lad and e["tries"] > list(lad).index("tree_fix") and rules.get("act", True) and acts.get("tree_fix"):      # review of 5332: the joined issues get the repair the class already had
@@ -242,6 +247,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
                     e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], "tree_fix", line)); log(line)
                     try: note(f, line)
                     except Exception: pass
+                    _save(p, st)
         if f["guard"]:                                                  # SAFETY: only ONE line, never an action, never an alarm
             if not e.get("told"): e["told"] = True; tell(f, f"{f['item']} ({rule}) stuck {_m(now - f['since'])}: {f['why']}. No automatic action ({f['guard']}). Next: {f['next']}"); out["told"].append(f["key"])
             continue
@@ -264,6 +270,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)
             except Exception: pass
+            _save(p, st)      # review of 5351: a pass cut after this point does not repeat this action
         elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(lim, float(rules.get("retry_min") or 60) * 60):
             e["alarmed"] = True; txt = alarm_text(f, now, e); alarm(f["key"], txt); out["alarms"].append((f["key"], txt))
     _save(p, st)

@@ -177,6 +177,26 @@ S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["ke
 S.tick(T0 + 4000 + 3 * 60, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
 check("a pass 3 min after the last may do 3 x max_actions (a slow PC does not starve the newest item)", len(n) == 2 + 6 and len(set(n)) == 8, n)
 check("the cap grows with the gap, at most 15 minutes' worth", S.pass_cap(RULES, 10000, 10000 - 3600) == 15 * RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, None) == RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, 90) == RULES.get("max_actions", 2), None)
+# review of 5351: a pass stops at the step time limit (no try for the rest), saves after every action, and a frozen pass sets `at`
+runs = {}; n = []; cut = {"on": False}
+def act_cut(f):
+    n.append(f["key"]); cut["on"] = len(n) >= 3; return (True, "x")
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None)
+S.tick(T0 + 4000 + 10 * 60, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None, stop=lambda: cut["on"])
+untouched = [k for k, v in S._load(runs)["items"].items() if not v["tries"]]
+check("5351: the pass ends when the step is abandoned; the rest has no try spent", len(n) == 3 and len(untouched) == 6, (n, untouched))
+S.tick(T0 + 4000 + 11 * 60, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None, budget_s=-1)
+check("5351: past budget_s nothing more starts", len(n) == 3, n)
+runs = {}; n = []
+def act_die(f):
+    n.append(f["key"])
+    if len(n) == 3: raise SystemExit("loop restarted")
+    return (True, "x")
+try: S.tick(T0 + 4000, runs, many9(0), {**RULES, "max_actions": 9}, {"fix_round": act_die}, lambda k, x: None)
+except SystemExit: pass
+check("5351: the state is saved after each action (a pass cut at action 3 keeps the first 2)", sum(1 for v in S._load(runs)["items"].values() if v["tries"]) == 2, S._load(runs))
+runs = {"at": T0 - 3600, "items": {}}; S.tick(T0, runs, {"frozen": True}, RULES, {}, lambda k, x: None)
+check("5351: a frozen pass sets at", S._load(runs).get("at") == T0, runs)
 ev = []; runs = {}
 for t in range(T0, T0 + 4 * 3600, 60): S.tick(t, runs, FAKE["pr_red"](t), RULES, {"fix_round": lambda f: (_ for _ in ()).throw(OSError("gh down"))}, lambda k, x: ev.append(x))
 check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and "failed" in ev[0] and "gh down" in ev[0], ev)
