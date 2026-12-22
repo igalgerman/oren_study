@@ -156,7 +156,7 @@ later["closed"] = later["closed"][:1] + [ti(22, [], NOW - 3600)]
 l2 = M.done_ledger(l1, later, NOW + 3600, A); assert set(l2["closed"]) == {"20", "21", "22"} and l2["since"] == l1["since"], l2
 gap = M.done_ledger(l1, {"ts": NOW + 86400, "open": [], "closed": [ti(30, [], NOW + 80000)], "closed_total": 900}, NOW + 86400, A); assert gap["since"] == NOW + 80000, "a gap restarts the window"
 assert "30" not in M.done_ledger(gap, {"ts": NOW, "open": [op(30, [])], "closed": [], "closed_total": 9}, NOW + 86400, A)["closed"], "a reopened issue is not done"
-assert M.area_goals({}, NOW, _cfg) == {"credit": [0, 3], "3-repos": [0, 6], "dot": [0, 6]}
+assert M.area_goals({}, NOW, _cfg) == {"credit": [0, 3], "3-repos": [0, 6], "dot": [0, 5]}
 print("test_mission tags ok")
 
 # ---------- #3957 level 2: sub-projects (a FAKE list here; the real one is checked for shape only) ----------
