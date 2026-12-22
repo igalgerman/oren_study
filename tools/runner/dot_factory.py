@@ -67,7 +67,7 @@ class FactoryTasks:
             self.acks[m.group(2)] = {"kind": m.group(1), "text": text, "at": self.clock(), "first_at": self.clock(), "state": "sent", "reposted": False}      # #2076 first_at: the 15-min ack alarm counts from the first post
             self.br.save()
     @staticmethod
-    def is_thread_ack(text):
+    def ack_allowed_in_thread(text):
         """#2701 a `ROY ACK|NACK <id>` line posted as a thread reply (not top-level) still closes that request; dq- ids are the DotLink's and keep their own top-level rule."""
         m = ACK_RE.fullmatch((text or "").strip())
         return bool(m) and not m.group(2).startswith("dq-")
