@@ -1432,8 +1432,8 @@ OQ.CACHE.write_text(json.dumps(_c), encoding="utf-8")
 _calls.clear(); _reads_graphql.clear()
 OQ.retire_merge_ok(_g4745)
 _ilists = [c for c in _calls if c[:2] == ("issue", "list")]
-_ns = [a[a.index("-F") + 1] for a in _reads_graphql]      # the questions issue (7) is read live once a pass: an owner thumbs-up does not change an issue's updatedAt
-assert _ns in ([], ["n=7"]) and len(_ilists) == 1, ("nothing changed: no per-issue comment read, one shared updated-issues read", _reads_graphql, _ilists)
+_ns = [a[a.index("-F") + 1] for a in _reads_graphql]      # #4870: exact, nothing changed = no comment read at all (the cards here gate only PRs 100-105)
+assert _ns == [] and len(_ilists) == 1, ("nothing changed: no per-issue comment read, one shared updated-issues read", _reads_graphql, _ilists)
 _upd = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
 _g_old = _g4745
 def _g4745(*a, **k):

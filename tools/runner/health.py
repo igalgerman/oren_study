@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
+import runner_stack       # #5191: stack_holders only (runner itself is not imported)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 import stats, localcfg, pc_down as PD   # localcfg: #1837
 
@@ -482,7 +483,7 @@ def s1(c):
     if not ca or "open" not in ca: return None          # no list = no data (grey)
     for i in ca.get("open") or []:
         l = labels(i)
-        if "in-progress" not in l or NL.no_lane(l): continue
+        if "in-progress" not in l or NL.no_lane(l) or _waits_on_stack(ca, i.get("number")): continue
         t = _issue_signs(i, ca.get("prs") or [])
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
@@ -499,12 +500,17 @@ def _owner_waiting(ca, p):
 
 def _stacked_owner(ca, n):
     """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
-    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too.
+    #5191: also through an issue the PR names (a stack on a stack), see runner_stack.stack_holders."""
     if not n: return False
-    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return False
-    open_ = {i.get("number") for i in ca.get("open") or []}
-    return isinstance(st, dict) and any(int(b) in open_ for b in st)
+    return bool(runner_stack.stack_holders(n, ca.get("prs"), {i.get("number") for i in ca.get("open") or []}, RUNS))
+
+def _waits_on_stack(ca, n):
+    """#5191: issue n's only step left is the merge of its open PR, and the stack holds that merge: no run to be silent. A draft, a conflict or a red check is still work."""
+    import conflicts
+    mine = [p for p in ca.get("prs") or [] if _open_pr(p) and conflicts.issue_of(p) == n]
+    busy = any(p.get("isDraft") or conflicts.is_dirty(p) or any((c.get("conclusion") or "") in ("FAILURE", "ERROR") for c in p.get("statusCheckRollup") or []) for p in mine)
+    return bool(mine) and not busy and _stacked_owner(ca, n)
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
