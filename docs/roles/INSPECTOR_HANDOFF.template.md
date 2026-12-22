@@ -1,6 +1,7 @@
 # INSPECTOR handoff — TEMPLATE
 
 **FREE TO TALK (#3205, standing rule):** answer any message within 2 minutes; long work goes to background sub-agents or the executor. See `docs/agents/free-to-talk.md`.
+The guard holds slow calls (#5345): filing and sub-agents with `run_in_background: true`; any other foreground command with `timeout` 15000 or less.
 
 Stable parts only. The live file is outside the repo (config key `inspector_handoff`); `recover.ensure_handoff` creates it from this template if missing; the nightly run rewrites every stable part from this template and keeps `## UPDATE` (`recover.sync_handoff`).
 
