@@ -2856,16 +2856,6 @@ def tree_pass(c, log):
     try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
 
-def tree_pass(c, log):
-    """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
-    board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
-    import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
-    def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
-        return TC.read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
-    now = time.time()
-    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
-    except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
-
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
     """#5068 area f: every minute ONE deterministic check of the [stuck] table of config.toml (stuck_ladder.py): an item stuck longer than its limit is unblocked by an automatic action first (at most
