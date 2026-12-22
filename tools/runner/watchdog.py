@@ -2844,7 +2844,7 @@ def stuck_ladder_tick():
     if R.DRY or now - _stuckl["last"] < 60: return
     _stuckl["last"] = now
     import types, stuck_ladder as SL, stuck_wire as SW; importlib.reload(SL); importlib.reload(SW)
-    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues)
+    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues, mem=_stuckl)      # mem: kept across passes (stuck_wire.tree_fix's per-issue tries)
     def resolve(key):
         try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
         except Exception: pass
