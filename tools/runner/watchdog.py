@@ -1354,26 +1354,46 @@ def local_modules(here=None):
         except OSError: pass
     return sorted(out)
 
+_IMPORTS = {}      # #5068: path -> ((mtime, size), answer): only a changed file is parsed again (all 229 took about 8 s at every reload)
+
 def _imports(path):
-    """Local-looking module names a file imports (top level and inside functions)."""
+    """-> (top, late): the module names a file imports at its top level, and only inside functions. #5068: only the first kind must be loaded before the file itself."""
     import ast
-    try: tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
-    except (OSError, SyntaxError, ValueError): return set()
-    out = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import): out |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: out.add(node.module.split(".")[0])
-    return out
+    try:
+        st = Path(path).stat(); key = (st.st_mtime_ns, st.st_size); old = _IMPORTS.get(str(path))
+        if old and old[0] == key: return old[1]
+        tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError): return set(), set()
+    def names(node): return ({x.name.split(".")[0] for x in node.names} if isinstance(node, ast.Import) else
+                             {node.module.split(".")[0]} if isinstance(node, ast.ImportFrom) and node.module and not node.level else set())
+    top, every, todo = set(), set(), [(tree, True)]
+    while todo:
+        node, outer = todo.pop(); found = names(node); every |= found
+        if outer: top |= found
+        outer = outer and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+        todo += [(c, outer) for c in ast.iter_child_nodes(node)]
+    _IMPORTS[str(path)] = (key, (top, every - top))
+    return top, every - top
 
 def dep_order(names, here=None):
-    """#300: names sorted so a module comes after the local modules it imports (cycles: file order)."""
-    here, names, done, seen = Path(here or HERE), list(names), [], set()
+    """#300: names sorted so a module comes after the local modules it imports. #5068: a top-level import always comes first; an import inside a function comes first too, unless that module itself
+    needs one that is still waiting (a cycle). Before, both kinds counted the same: a new runner.py ran about 45 s with the old ghcache.py while the other modules were reloaded."""
+    here, names, done, seen, open_ = Path(here or HERE), list(names), [], set(), set()
+    known = set(names); deps = {n: [sorted((k & known) - {n}) for k in _imports(here / f"{n}.py")] for n in names}
+    def needs(n):
+        out, todo = set(), [n]
+        while todo:
+            for d in deps[todo.pop()][0]:
+                if d not in out: out.add(d); todo.append(d)
+        return out
+    need = {n: needs(n) for n in names}
     def visit(n):
         if n in seen: return
-        seen.add(n)
-        for d in sorted(_imports(here / f"{n}.py")):
-            if d in names and d != n: visit(d)
-        done.append(n)
+        seen.add(n); open_.add(n)
+        for d in deps[n][0]: visit(d)
+        for d in deps[n][1]:
+            if not need[d] & open_: visit(d)
+        open_.discard(n); done.append(n)
     for n in names: visit(n)
     return done
 
@@ -2303,8 +2323,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     import review_log
     todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS)) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
+    mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
-        seen[str(pr)] = sha
+        seen[str(pr)] = mine[str(pr)] = sha
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
@@ -2324,7 +2345,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
-    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
     except OSError: pass
 
@@ -2337,17 +2358,11 @@ def main_only_carry_tick(seen_path=None):
     path = seen_path or MAIN_ONLY_CARRY_SEEN
     rc, out = _pl_read("number,isDraft,headRefName,headRefOid,body")
     if rc: return
-    seen = read_state(path)
-    for p in json.loads(out):
-        sha = p.get("headRefOid") or ""
-        if p.get("isDraft") or not sha or seen.get(str(p["number"])) == sha: continue
-        seen[str(p["number"])] = sha
-        if (why := R.skip_model_run(p["number"], sha)):
-            log(f"#4633 main-only carry: PR #{p['number']} head {sha[:7]}: {why}: no model run, the Opus PASS carries")
-    open_nums = {str(p["number"]) for p in json.loads(out)}
-    seen = {k: v for k, v in seen.items() if k in open_nums}
-    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
-    except OSError: pass
+    def save(seen):
+        try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+        except OSError: pass
+    import review_cut
+    review_cut.carry_new_heads(json.loads(out), read_state(path), R.skip_model_run, save, R.step_cancelled, log)
 
 def merge_gap_note(rule, subject, text, *a, **k):
     """#5068 (owner: one alarm for one fault): MERGE-GAP no longer alarms. A green, reviewed, unmerged PR has ONE alarm, the stuck ladder's STUCK-ITEM; this keeps the line in the log and the text of the
@@ -2357,7 +2372,7 @@ def merge_gap_note(rule, subject, text, *a, **k):
         p = R.RUNS / "mergegap_why.json"
         try: d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError): d = {}
-        d = d if isinstance(d, dict) else {}; d[str(subject)] = " ".join(str(text).split())[:300]
+        d = d if isinstance(d, dict) else {}; d[str(subject)] = {"text": " ".join(str(text).split())[:300], "at": time.time()}      # review of 5082: with its time, so a later head never shows an older head's gate
         p.write_text(json.dumps(dict(list(d.items())[-100:])), encoding="utf-8")
     except OSError: pass
     return "log"
@@ -2828,7 +2843,8 @@ def blockers_tick():
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
-        import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+        try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
+        except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
