@@ -191,3 +191,11 @@ RUNS5 = Path(tempfile.mkdtemp()); al5 = []
 ids = [M.send("inspector", "executor", "ASK", "q", runs=RUNS5, hc=hc, now=1000.0)["id"] for _ in range(3)]
 assert sorted(M.tick(RUNS5, lambda *a: al5.append(a), now=1000.0 + 31 * 60)) == sorted(ids) and len(al5) == 1 and all(i in al5[0][2] for i in ids), al5
 print("ok #4909")
+
+# #5203: "watchdog" is a script, not a window: a reply to it closes the ask and sends nothing, so a task it started never needs the inspector
+W = tempfile.mkdtemp(prefix="runs-wd-"); calls = []
+ok_hc = lambda *a, **k: (calls.append(a) or (0, ""))
+t = M.send("watchdog", "executor", "TASK", "report x", runs=W, hc=ok_hc, now=T)
+r = M.send("executor", "watchdog", "RESULT", "done", re=t["id"], runs=W, hc=lambda *a, **k: (1, "no such window"), now=T + 60)
+assert r["rc"] == 0 and t["id"] not in M.load(W)["open"] and len(calls) == 1, (r, M.load(W), calls)
+print("ok #5203 reply to watchdog")
