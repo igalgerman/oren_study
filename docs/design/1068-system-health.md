@@ -66,7 +66,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR (exists in the FIX loop); E |
 | Q3 | main red minutes | actions runs on `main` | minutes the newest `main` commit has been red | 0 | <= 30 | > 30 or red now > 15 | A: rerun-failed-jobs once; still red: E P0 "main is red" (canary P0 mechanism); regression path (section 7) can propose a revert |
 | Q4 | reverts | git log of main | commits with `Revert` in the subject, 7 days | 0 | 1 | >= 2 | E |
-| Q5 | reopened issues | ghcache (closed then open again, own seen-closed set) | count, 7 days | <= 1 | <= 3 | > 3 | E |
+| Q5 | reopened issues | ghcache (closed then open again, own seen-closed set; not the by-design titles or the runner's own reopens, marked in stats.jsonl) | count, 7 days | <= 1 | <= 3 | > 3 | E |
 | Q6 | flaky tests | actions runs: same SHA, attempt 1 failed, attempt 2 passed | distinct tests, 7 days | 0 | <= 2 | >= 3 | A: add the test to `oren2/tests/quarantine.txt` (existing mechanism, `test_garden` reads it) in a PR with a showstopper issue; limit: 1 per day; never edits the test |
 | Q7 | canary | `canary` state | last 3 canary runs | all pass | 1 fail, recovered | last failed, or none for 3 h | the canary opens its own P0 (exists); health shows it |
 | Q8 | deploy success | `deploy` / `deployed` events + deploy workflow | last deploy result | ok | ok after one retry | failed or cancelled | A: rerun the deploy workflow once; E if it fails again |
