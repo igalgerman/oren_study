@@ -1,6 +1,6 @@
 """#5316 tools/backup/backup.py through its command line, on made-up folders only (no real private folder is read).
 Run: python3 tools/test_backup.py"""
-import json, os, re, subprocess, sys, tempfile
+import io, json, os, re, shutil, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,7 +8,7 @@ TOOL = ROOT / "tools" / "backup" / "backup.py"
 KID = "Dummykid"                                             # a made-up name
 KID_HEB = "\u05d3\u05de\u05d9\u05d9\u05dc\u05d3"             # a made-up Hebrew name
 TMP = Path(tempfile.mkdtemp(prefix="backup-test-"))
-OUTPUTS = []                                                 # everything the tool ever printed: the key must not be in it
+OUTPUTS = []                                                 # everything the tool ever printed: no key may be in it
 
 
 def put(p, text):
@@ -27,6 +27,7 @@ class Machine:
         self.dir = TMP / name; self.home = self.dir / "private"; self.home.mkdir(parents=True)
         self.places = {"runs": self.dir / "checkout/.runs", "private": self.home, "notes": self.dir / "reports",
                        "claude": self.dir / "user/.claude", "config": self.dir / "checkout/config.local.toml"}
+        self.key = TMP / "usb" / f"{name}.pem"              # the private key: off the machine
         self.settings()
         put(self.home / "private_names.txt", f"{KID}\n{KID_HEB}\n")
         if fill:
@@ -57,19 +58,19 @@ class Machine:
 
 
 def packed(m, archive, name="look"):
-    d = TMP / f"{name}-{len(OUTPUTS)}"; m.ok("restore", archive, "--to", d); return tree(d)
+    d = TMP / f"{name}-{len(OUTPUTS)}"; m.ok("restore", archive, "--key", m.key, "--to", d); return tree(d)
 
 
 # 1. make -> one encrypted file; restore --to an empty folder tree -> identical files
 pc = Machine("pc")
-pc.ok("new-key")
-key = (pc.home / "backup.key").read_text(encoding="utf-8").strip()
+pc.ok("new-key", pc.key)
+key = pc.key.read_text(encoding="utf-8"); BODY = "".join(key.split("-----")[2].split())      # the private key without its BEGIN / END lines
 arc = pc.dir / "out" / "factory.backup"; arc.parent.mkdir()
 pc.ok("make", arc)
 raw = arc.read_bytes()
 assert b"SECRET-PEM-TEXT" not in raw and b"app.pem" not in raw and b"owner_q" not in raw, "contents and names are encrypted"
 new = TMP / "new"; (new / "runs" / "77").mkdir(parents=True)      # folders without files are still an empty tree
-pc.ok("restore", arc, "--to", new)
+pc.ok("restore", arc, "--key", pc.key, "--to", new)
 got0 = got = tree(new)
 for f in ("runs/owner_q.json", "runs/77/run.log", "private/roles/inspector-private.md", "private/app.pem", "notes/10-owner-load.md",
           "claude/settings.json", "claude/projects/c-work/memory/MEMORY.md", "config"):
@@ -77,7 +78,7 @@ for f in ("runs/owner_q.json", "runs/77/run.log", "private/roles/inspector-priva
     assert got.get(f) == (pc.places[name] / rel if rel else pc.places[name]).read_bytes(), f"{f} is not identical"
 
 # 2. the play log, anything about the child and session transcripts are never packed, even when an entry covers them or points straight at them
-bad = Machine("bad"); bad.ok("new-key"); P = bad.places
+bad = Machine("bad"); bad.ok("new-key", bad.key); P = bad.places
 EVENTS = '[{"k": "ans", "sid": "s1", "t": 1, "ok": 1}]'
 TALK = '{"type": "user", "sessionId": "a", "message": {"role": "user", "content": "hi"}}\n'
 never = [put(P["private"] / f, t) for f, t in {
@@ -102,52 +103,90 @@ assert sorted(got) == sorted(set(got) - {"private/private_names.txt"}) and not [
 assert "roles/a.md" in out and "photo.png" in out and KID not in out and KID_HEB not in out and (os.name == "nt" or "notes/innocent\n" in out), "what is left out is said, never with the name: " + out
 direct = {"one": P["private"] / "playlog", "two": P["private"] / "playlog/2026-12-01.json", "three": P["claude"] / "projects/c-work/0a1b.jsonl", "fine": P["config"]}
 bad.settings(places=direct); bad.ok("make", bad.dir / "direct.backup"); assert list(packed(bad, bad.dir / "direct.backup")) == ["fine"]
+put(P["private"] / "playlog/sums/a.txt", "x"); bad.settings(places={"sums": P["private"] / "playlog/sums", "fine": P["config"]}); bad.ok("make", bad.dir / "sums.backup")
+assert list(packed(bad, bad.dir / "sums.backup")) == ["fine"], "a list entry inside the play log is still the play log"
 (bad.home / "private_names.txt").unlink(); bad.settings()
 bad.refused("make", bad.dir / "blind.backup", says="names list"); assert not (bad.dir / "blind.backup").exists(), "no names list = the child's files cannot be told apart"
+
+# 2b. only the listed entry and what is under it is checked for such names, not the machine's folders above it; an archive with no files is refused
+up = Machine("family/kid/pc"); up.ok("new-key", up.key); up.ok("make", up.dir / "a.backup"); got = packed(up, up.dir / "a.backup")
+assert {"runs/owner_q.json", "private/app.pem", "notes/10-owner-load.md", "config"} <= set(got), sorted(got)
+up.settings(places={"kid": put(up.dir / "kid/a.md", "x").parent}); up.refused("make", up.dir / "none.backup", says="nothing to pack"); assert not (up.dir / "none.backup").exists()
+
+# 2c. a text that speaks of the kid without the name is packed (only a person can tell) and is listed for a look, by `size` too
+up.settings(); about = {"runs/note.md": "The kid liked it", "notes/b.md": "we saw that my child is tired", "private/roles/c.json": json.dumps({"q": "\u05dc\u05d9\u05dc\u05d3 \u05d4\u05d9\u05d4"})}
+for f, t in about.items(): n0, _, rel = f.partition("/"); put(up.places[n0] / rel, t)
+put(up.places["notes"] / "plain.md", "a childish kidney"); out = up.ok("size"); look = out.partition("PACKED")[2].partition("not in the archive")[0]
+assert ": 3 files" in look and all(f"  {f}\n" in look for f in about) and "plain.md" not in out and "PACKED" not in pc.ok("size"), out
 
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
 
-# 4. restore on another machine: every entry goes to its own place there; the settings and key files in use stay as they are
-srv = Machine("srv", fill=False); srv.settings(extra="# this machine"); put(srv.home / "backup.key", key + "\n")
-srv.ok("restore", arc)
+# 4. restore on another machine: every entry goes to its own place there; the settings file in use stays as it is; no key of its own is needed
+srv = Machine("srv", fill=False); srv.settings(extra="# this machine")
+srv.ok("restore", arc, "--key", pc.key)
 assert all((srv.places[n] / r if r else srv.places[n]).read_bytes() == d for n, _, r in [k.partition("/") for k in got0] for d in [got0["/".join(x for x in (n, r) if x)]]
            if r != "backup.toml") and "# this machine" in (srv.home / "backup.toml").read_text(encoding="utf-8")
 put(srv.places["runs"] / "owner_q.json", "newer"); put(srv.places["runs"] / "extra.json", "mine"); was = tree(srv.dir)
-srv.refused("restore", arc, says="already holds files"); assert tree(srv.dir) == was, "a refused restore writes nothing"
-srv.ok("restore", arc, "--overwrite")
+srv.refused("restore", arc, "--key", pc.key, says="already holds files"); assert tree(srv.dir) == was, "a refused restore writes nothing"
+srv.ok("restore", arc, "--key", pc.key, "--overwrite")
 assert (srv.places["runs"] / "owner_q.json").read_text() == '{"open": 2}' and (srv.places["runs"] / "extra.json").read_text() == "mine", "only the archive's files are replaced"
-pc.refused("restore", arc, "--to", new, says="already holds files")
-srv.settings(places={"runs": srv.dir / "elsewhere"}); srv.refused("restore", arc, says="no place for"); assert not (srv.dir / "elsewhere").exists()
+pc.refused("restore", arc, "--key", pc.key, "--to", new, says="already holds files")
+srv.settings(places={"runs": srv.dir / "elsewhere"}); srv.refused("restore", arc, "--key", pc.key, says="no place for"); assert not (srv.dir / "elsewhere").exists()
 
 # 5. a wrong key or a damaged archive: one clear line, nothing written
-other = Machine("other", fill=False); other.ok("new-key"); there = TMP / "nothing"
-other.refused("restore", arc, "--to", there, says="wrong key or damaged archive")
-for n, blob in enumerate((raw[:-1], raw + b"x", raw[:60] + bytes([raw[60] ^ 1]) + raw[61:], raw[:20] + bytes([raw[20] ^ 1]) + raw[21:], raw[:-9] + b"123456789", b"", b"not an archive")):
-    pc.refused("restore", put(TMP / f"hurt{n}", blob), "--to", there, says="wrong key or damaged archive")
-pc.refused("restore", TMP / "no-such-file", "--to", there, says="cannot read"); assert not there.exists()
+other = Machine("other", fill=False); other.ok("new-key", other.key); there = TMP / "nothing"; BAD = "wrong key or damaged archive"
+other.refused("restore", arc, "--key", other.key, "--to", there, says=BAD)
+flip = lambda i: raw[:i] + bytes([raw[i] ^ 1]) + raw[i + 1:]
+n0 = len(b"factory-backup-1\n"); n1 = n0 + 2 + int.from_bytes(raw[n0:n0 + 2], "big")       # the locked key ends at n1, the HMAC at n1 + 32
+for n, blob in enumerate((raw[:-1], raw + b"x", flip(3), flip(n0), flip(n0 + 1), flip(n0 + 50), flip(n1), flip(n1 + 40), raw[:-9] + b"123456789", raw[:n0], raw[:n1], b"", b"not an archive")):
+    pc.refused("restore", put(TMP / f"hurt{n}", blob), "--key", pc.key, "--to", there, says=BAD)
+pc.refused("restore", TMP / "no-such-file", "--key", pc.key, "--to", there, says="cannot read")
+pc.refused("restore", arc, "--key", TMP / "no-such-key", "--to", there, says="cannot read the private key"); assert not there.exists()
 
-# 6. the key: never in the archive (also not a copy under another name), the repo or any output; what is not packed is listed with how to make it again
-put(pc.places["notes"] / "my-notes.md", f"the key is {key}\n"); arc6 = pc.dir / "out/six.backup"; out = pc.ok("make", arc6)
-assert not [f for f, d in packed(pc, arc6).items() if key.encode() in d] and "my-notes.md" in out
+# 6. the machine that makes the backup holds no recovery key: `make` needs only the public key, nothing on the machine opens the archive, only the private key does
+assert (pc.home / "backup.pub").read_text(encoding="utf-8").startswith("-----BEGIN PUBLIC KEY-----") and not (pc.home / "backup.key").exists()
+away = TMP / "safe.pem"; shutil.move(pc.key, away)
+arc6 = pc.dir / "out/six.backup"; pc.ok("make", arc6)
+assert not [f for f, d in tree(pc.dir).items() if BODY[:200].encode() in b"".join(d.split())], "the private key is on the machine"
+for f in [f for f in pc.dir.rglob("*") if f.is_file()]: pc.refused("restore", arc6, "--key", f, "--to", there, says=BAD)
+rc, out, err = pc.run("restore", arc6, "--to", there); assert rc == 2 and "--key" in err and not there.exists(), "restore asks for the private key"
+pc.key = away; assert packed(pc, arc6) == got0 | {"private/backup.pub": (pc.home / "backup.pub").read_bytes()} and arc6.read_bytes()[n0:n1] != raw[n0:n1], "a new random key per archive"
+# a copy of the private key that lies on the machine is left out in every shape; the GitHub App key and the public key are not it
+lines = key.split("-----")[2].split()
+copies = {"plain.md": f"the key is\n{key}\n", "bare.txt": BODY, "one.json": json.dumps({"k": key}), "quoted.md": "\n".join("> " + x for x in lines), "wide.txt": key.encode("utf-16")}
+for f, t in copies.items(): put(pc.places["notes"] / f, t)
+app = subprocess.run(["openssl", "genpkey", "-algorithm", "RSA"], capture_output=True, check=True).stdout; put(pc.home / "app2.pem", app)
+arc7 = pc.dir / "out/seven.backup"; out = pc.ok("make", arc7); got = packed(pc, arc7)
+assert "holds the backup's private key: 5 files" in out and all(f"notes/{f}\n" in out and f"notes/{f}" not in got for f in copies) and got["private/app2.pem"] == app, out
 assert all(w in out for w in ("private_names.txt", "claude /login", "gh auth login", "new-key")), out
-pc.refused("new-key", says="already there"); assert (pc.home / "backup.key").read_text().strip() == key
-pc.refused("make", arc6, says="already there")
-repo = Machine("repo"); (repo.dir / "checkout/.git").mkdir(); inrepo = repo.dir / "checkout/backup.key"
-repo.settings(extra=f"key = {json.dumps(inrepo.as_posix())}"); repo.refused("new-key", says="git checkout"); assert not inrepo.exists()
-put(inrepo, key); repo.refused("make", repo.dir / "x.backup", says="git checkout")
-if os.name != "nt": assert (pc.home / "backup.key").stat().st_mode & 0o077 == 0 and arc.stat().st_mode & 0o077 == 0, "only the owner can read them"
+pc.refused("make", arc7, says="already there")
+# new-key: never over an old pair, never inside a git checkout or the private folder
+pub = (pc.home / "backup.pub").read_bytes(); pc.refused("new-key", TMP / "usb/again.pem", says="already there"); assert (pc.home / "backup.pub").read_bytes() == pub and not (TMP / "usb/again.pem").exists()
+repo = Machine("repo"); (repo.dir / "checkout/.git").mkdir(); was = tree(repo.dir)
+repo.refused("new-key", repo.dir / "checkout/k.pem", says="git checkout"); repo.refused("new-key", repo.home / "sub/k.pem", says="private folder"); repo.refused("new-key", away, says="already there")
+assert tree(repo.dir) == was and away.read_text(encoding="utf-8") == key
+if os.name != "nt": assert all(f.stat().st_mode & 0o077 == 0 for f in (away, arc)), "only the owner can read them"
+
+# 6b. anyone with the public key can make an archive, so a path that leaves its place is refused, also in an archive that opens
+sys.path.insert(0, str(TOOL.parent)); import backup
+for n, (name, kind) in enumerate({"runs/../../x": tarfile.REGTYPE, f"runs/{TMP.as_posix()}/evil": tarfile.REGTYPE, "../x": tarfile.REGTYPE, "/x": tarfile.REGTYPE, "runs/link": tarfile.SYMTYPE}.items()):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t: i = tarfile.TarInfo(name); i.type = kind; i.linkname = "x"; t.addfile(i, io.BytesIO())
+    pc.refused("restore", put(TMP / f"evil{n}", backup.seal(pc.home / "backup.pub", buf.getvalue())), "--key", pc.key, "--to", there, says="unsafe path")
+assert not there.exists() and not (TMP / "evil").exists()
 
 # 7. settings that cannot work: one line, no archive
-bare = Machine("bare"); bare.refused("make", bare.dir / "x", says="no readable key"); bare.ok("new-key")
+bare = Machine("bare"); bare.refused("make", bare.dir / "x", says="run `new-key`"); bare.ok("new-key", bare.key)
 bare.settings(places={"gone": bare.dir / "gone"}); bare.refused("make", bare.dir / "x", says="does not exist")
+was = (bare.home / "backup.pub").read_bytes(); put(bare.home / "backup.pub", "junk"); bare.settings(); bare.refused("make", bare.dir / "x", says="is not a public key"); put(bare.home / "backup.pub", was)
 (bare.home / "backup.toml").unlink(); bare.refused("make", bare.dir / "x", says="backup.example.toml"); assert not (bare.dir / "x").exists()
 
 # 8. the example settings file is valid and names every group of the list
 import tomllib
 ex = tomllib.loads((TOOL.parent / "backup.example.toml").read_text(encoding="utf-8"))
 assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "claude"}, ex
-assert key not in "".join(OUTPUTS), "the key was printed"
+said = "".join("".join(OUTPUTS).split()); assert not [x for x in lines if x in said], "the private key was printed"
 
 print("test_backup: ok")

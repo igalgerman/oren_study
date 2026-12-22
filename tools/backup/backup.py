@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """#5316 (part of #5303) one command packs what the factory needs and GitHub does not hold into ONE encrypted file, one command restores it.
-  python3 tools/backup/backup.py new-key                   once: makes the key file. Keep a copy of it OFF this machine: without it no archive opens
-  python3 tools/backup/backup.py size                      file count, size and what is left out; writes nothing
-  python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file)
-  python3 tools/backup/backup.py restore FILE [--to DIR] [--overwrite]
+  python3 tools/backup/backup.py new-key PRIVATE_KEY       once: makes a key pair. PRIVATE_KEY (a new file) goes OFF this machine, for example on a USB stick: it is the only
+        thing that opens an archive. The public key stays in the private folder (backup.pub); it can only lock
+  python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing
+  python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file); needs only the public key
+  python3 tools/backup/backup.py restore FILE --key PRIVATE_KEY [--to DIR] [--overwrite]
         every entry goes back to its place in the settings file, or under DIR/<entry name> with --to; a target that holds files is refused without --overwrite
 The list: backup.toml in the private folder (OREN_HOME, default ~/.oren/); copy tools/backup/backup.example.toml there.
-Archive = MAGIC + HMAC-SHA256 + ciphertext (a tar.gz through `openssl enc` AES-256-CTR, the openssl CLI the factory already uses, so a fresh machine needs
-no package). The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. No plain copy ever touches the disk;
-the key goes to openssl in its environment, never on a command line, and is never printed."""
-import argparse, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, tomllib
+Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. A new random key per archive does the AES-256-CTR (`openssl enc`, over a tar.gz) and
+the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
+The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
+make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
+import argparse, base64, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
 import atomic_io, ghauth, scrub
 
-SETTINGS, KEY = "backup.toml", "backup.key"
+SETTINGS, PUBLIC = "backup.toml", "backup.pub"
 MAGIC = b"factory-backup-1\n"
 SHOW = 30                     # left-out files printed per reason
 
@@ -24,9 +26,9 @@ class Refused(Exception):
     """A failure with the one line to print."""
 
 
-# ---------- settings and key ----------
+# ---------- settings and keys ----------
 def settings():
-    """-> (key file, {entry name: path})."""
+    """-> (public key file, {entry name: path})."""
     p = scrub.HOME / SETTINGS
     try: d = tomllib.loads(p.read_text(encoding="utf-8-sig"))
     except OSError: raise Refused(f"no settings file {p}: copy tools/backup/backup.example.toml there and edit it")
@@ -34,51 +36,77 @@ def settings():
     pack = d.get("pack")
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
-    return Path(d.get("key") or scrub.HOME / KEY).expanduser(), {k: Path(v).expanduser() for k, v in pack.items()}
+    return Path(d.get("public_key") or scrub.HOME / PUBLIC).expanduser(), {k: Path(v).expanduser() for k, v in pack.items()}
 
-def outside_git(path):
-    if any((d / ".git").exists() for d in path.resolve().parents): raise Refused(f"the key file {path} is inside a git checkout: keep it outside")
+def _openssl(*args, data=b"", env=None):
+    """-> stdout, or None when openssl says no."""
+    try: p = subprocess.run([ghauth._openssl(), *map(str, args)], input=data, capture_output=True, env={**os.environ, **(env or {})},
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError: raise Refused("the openssl program is missing (it comes with Git for Windows and with Linux)")
+    return None if p.returncode else p.stdout
 
-def read_key(path):
-    outside_git(path)
-    try: k = path.read_text(encoding="utf-8").strip()
-    except (OSError, ValueError): raise Refused(f"no readable key file {path}: put your saved copy there (or `new-key` on a first run)")
-    if not re.fullmatch(r"[0-9a-f]{64}", k): raise Refused(f"{path} is not a key made by `new-key`")
-    return k
+def _must(out, what):
+    if not out: raise Refused(f"openssl could not {what}")
+    return out
 
-def new_key(path):
-    outside_git(path)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f: f.write(secrets.token_hex(32) + "\n")
-    except FileExistsError: raise Refused(f"{path} is already there: a new key would not open the old archives")
-    except OSError as e: raise Refused(f"cannot write {path} ({e.strerror})")
+def new_key(private, public):
+    here = private.resolve().parents
+    if any((d / ".git").exists() for d in here): raise Refused(f"the private key {private} is inside a git checkout: keep it outside")
+    if scrub.HOME.resolve() in here: raise Refused(f"{private} is in the private folder of this machine: give a path off the machine (a USB stick, a password manager)")
+    if public.exists(): raise Refused(f"{public} is already there: remove it first to change keys (the old archives still open only with the old private key)")
+    pem = _must(_openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072"), "make a key")
+    pub = _must(_openssl("pkey", "-pubout", data=pem), "make the public key")
+    for path, text in ((private, pem), (public, pub)):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f: f.write(text)
+        except OSError as e:
+            if path == public: private.unlink(missing_ok=True)       # half a pair is of no use
+            raise Refused(f"{path} is already there: choose a new file" if isinstance(e, FileExistsError) else f"cannot write {path} ({e.strerror})")
+
+def private_mark(public):
+    """-> bytes that only the private half of this public key holds: the end of the public key goes on with the secret number there."""
+    if not public.is_file(): raise Refused(f"no public key {public}: run `new-key` once")
+    der = _openssl("pkey", "-pubin", "-in", public, "-outform", "DER")
+    if not der or not der.endswith(b"\x02\x03\x01\x00\x01"): raise Refused(f"{public} is not a public key made by `new-key`")
+    return der[-69:] + b"\x02\x82"
+
+def holds_private_key(text, mark):
+    """Pure: the private key is in the text, also without its BEGIN line, in one line or inside JSON."""
+    b = re.sub(r"\\+[nrt]|[^A-Za-z0-9+/]+", "", text)
+    return any(mark in base64.b64decode(b[i:i + (len(b) - i) // 4 * 4]) for i in range(4))
 
 
 # ---------- the seal ----------
-def _part(key, what): return hmac.new(bytes.fromhex(key), what, hashlib.sha256).digest()     # two keys from one: encryption and HMAC never share
+OAEP = ("-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256")
+BAD = "wrong key or damaged archive: nothing was written"
 
-def _openssl(key, data, *mode):
-    cmd = [ghauth._openssl(), "enc", *mode, "-aes-256-ctr", "-pbkdf2", "-pass", "env:BACKUP_PASS"]       # a random salt per archive (openssl's default)
-    try: p = subprocess.run(cmd, input=data, capture_output=True, env={**os.environ, "BACKUP_PASS": _part(key, b"encrypt").hex()},
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except OSError: raise Refused("the openssl program is missing (it comes with Git for Windows and with Linux)")
-    if p.returncode: raise Refused(f"openssl failed (exit {p.returncode})")
-    return p.stdout
+def _part(key, what): return hmac.new(key, what, hashlib.sha256).digest()     # two keys from one: encryption and HMAC never share
 
-def _tag(key, body): return hmac.new(_part(key, b"check"), MAGIC + body, hashlib.sha256).digest()
+def _aes(key, data, mode):       # a random salt per archive (openssl's default)
+    return _openssl("enc", mode, "-aes-256-ctr", "-pbkdf2", "-pass", "env:BACKUP_PASS", data=data, env={"BACKUP_PASS": _part(key, b"encrypt").hex()})
 
-def seal(key, data):
-    body = _openssl(key, data, "-e"); return MAGIC + _tag(key, body) + body
+def _tag(key, head, body): return hmac.new(_part(key, b"check"), head + body, hashlib.sha256).digest()
 
-def unseal(key, blob):
-    n = len(MAGIC); tag, body = blob[n:n + 32], blob[n + 32:]
-    if not blob.startswith(MAGIC) or not hmac.compare_digest(tag, _tag(key, body)): raise Refused("wrong key or damaged archive: nothing was written")
-    return _openssl(key, body, "-d")
+def seal(public, data):
+    key = secrets.token_bytes(32)
+    locked = _must(_openssl("pkeyutl", "-encrypt", "-pubin", "-inkey", public, *OAEP, data=key), f"use the public key {public}")
+    head = MAGIC + len(locked).to_bytes(2, "big") + locked; body = _must(_aes(key, data, "-e"), "encrypt")
+    return head + _tag(key, head, body) + body
+
+def unseal(private, blob):
+    try:
+        with open(private, "rb"): pass
+    except OSError as e: raise Refused(f"cannot read the private key {private} ({e.strerror})")
+    n = len(MAGIC) + 2; n += int.from_bytes(blob[n - 2:n], "big"); head, tag, body = blob[:n], blob[n:n + 32], blob[n + 32:]
+    if not blob.startswith(MAGIC): raise Refused(BAD)
+    key = _openssl("pkeyutl", "-decrypt", "-inkey", private, "-passin", "pass:", *OAEP, data=head[len(MAGIC) + 2:])     # -passin: never stop to ask for a password
+    if not key or not hmac.compare_digest(tag, _tag(key, head, body)): raise Refused(BAD)
+    return _must(_aes(key, body, "-d"), "decrypt")
 
 
 # ---------- what goes in ----------
-# never packed, whatever the list says (owner rule: the play log, anything about the child, session transcripts); matched on every folder and file name of the real path
+# never packed, whatever the list says (owner rule: the play log, anything about the child, session transcripts); matched on the folder and file names of the real path, from the listed entry down
 CHILD = re.compile(r"playlog|private_names|dbexport|^diag\.key|^digest$|^shots|^recordings?$|^game[-_ ]?(health|retro|canary)|(^|[-_. ])(play|kid|child|children|family)([-_. ]|$)", re.I)
 TRANSCRIPT = re.compile(r"transcript|\.screen\.txt$", re.I)
 SESSION_LOG = re.compile(r"/\d+/(?!run\.log$)[^/]+\.log$")                    # .runs/<issue>/worker1.log, review2.log: what a session printed
@@ -87,16 +115,23 @@ PLAY_TEXT = (re.compile(r'"sid"\s*:'), re.compile(r'"(k|kd|dur_s)"\s*:\s*["\d]')
 TALK_TEXT = (re.compile(r'"(sessionId|session_id)"\s*:'), re.compile(r'"type"\s*:\s*"(user|assistant)"'), re.compile(r'"message"\s*:'))
 CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item)"')
 NIKUD = re.compile(r"[\u0591-\u05c7]")
+KID_WORD = re.compile(r"\b(?:the|my|our) (?:kid|child)\b|(?<!\w)[ולבכמש]{0,2}ה?ילד(?!\w)", re.I)      # sessions write this and not the name: only a person can tell
 ABOUT_CHILD, TALK, NOT_TEXT = "play data or about the child", "session transcripts and session data", "not text, so it cannot be checked"
 # left out on purpose: how to get each one on a new machine (the rest: docs/setup-secrets.he.md)
 MAKE_NEW = ("private_names.txt: write the names again by hand (the factory's own privacy checks need it)", "diag.key: the read key, from the Pages secrets",
             ".env of the checkout, unless the list has it: the tokens named in it",
-            "Claude login: `claude /login`", "GitHub login: `gh auth login`", "the backup key: your own saved copy; lost = `new-key`, old archives stay closed")
+            "Claude login: `claude /login`", "GitHub login: `gh auth login`", "the backup's private key: your own copy, off this machine; lost = remove backup.pub and run `new-key`, the old archives stay closed")
 
-def by_path(f):
-    """Pure: why this real path is never packed, or ''."""
+def own_parts(f, top):
+    """Pure: the names of real path f from the listed entry (or from the private folder, when that is higher) down; the folders above are the machine's, not ours.
+    A link that leads out of both counts with its whole path."""
+    bases = [b for b in (top.parent, scrub.HOME.resolve()) if b in f.parents]
+    return f.relative_to(min(bases, key=lambda b: len(b.parts))).parts if bases else f.parts
+
+def by_path(f, top):
+    """Pure: why this real path is never packed, or ''. top = the real path of the listed entry."""
     parts = f.parts[1:] if f.anchor else f.parts
-    if any(CHILD.search(x) for x in parts): return ABOUT_CHILD
+    if any(CHILD.search(x) for x in own_parts(f, top)): return ABOUT_CHILD
     if any(TRANSCRIPT.search(x) for x in parts) or SESSION_LOG.search(f.as_posix()) or (".codex" in parts and "sessions" in parts): return TALK
     if ".claude" in parts:
         tail = "/".join(parts[len(parts) - parts[::-1].index(".claude"):])
@@ -104,8 +139,7 @@ def by_path(f):
         if not CLAUDE_OK.match(tail): return TALK
     return ""
 
-# the project carries the child's name in Latin letters, so its own uses of it (window, task and folder names) are not about the child; a Hebrew name always is.
-# {n} = the name as listed: `{n} lanes`, `the {n} game`, `space {n}` in any case; alone in quotes or `"{n} / tab"` only in lower case (a person's name has a capital)
+# the factory's own window, task and folder names ({n} = a listed name, {l} = in lower case) are not about a person
 PROJECT = r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
 PROJECT_PATH = r"^\.?{l}$|^(?i:{n})[-_](?i:study|lanes|model|console|workers|control)(?![^\W_])"
 
@@ -115,61 +149,72 @@ def _less_project(text, names, pattern):
         if n.isascii(): text = re.sub(pattern.format(n=re.escape(n), l=re.escape(n.lower())), " ", text)
     return text
 
+def plain(text): return re.sub(r"\\+u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text)       # JSON writes Hebrew as \uXXXX
+
 def names_child(text, names):
-    text = re.sub(r"\\+u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text)       # JSON writes Hebrew as \uXXXX
-    text = _less_project(re.sub(r'\\+[nrtbf/]', " ", text).replace('\\"', '"'), names, PROJECT)
+    text = _less_project(re.sub(r'\\+[nrtbf/]', " ", plain(text)).replace('\\"', '"'), names, PROJECT)
     return any(scrub.scrub(t, names) != t for t in (text, NIKUD.sub("", text)))
 
 def path_names_child(rel, names):
     return any(names_child(re.sub(r"[-_.]+", " ", _less_project(x, names, PROJECT_PATH)), names) for x in rel.split("/"))
 
-def by_content(data, key, names):
+def decode(data): return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+
+def by_content(data, mark, names):
     """Pure: why a file with these bytes is never packed, or ''."""
-    try: text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    try: text = decode(data)
     except UnicodeDecodeError: return NOT_TEXT
     if "\0" in text: return NOT_TEXT
-    if key and key in text: return "holds the backup key"
+    if mark and holds_private_key(text, mark): return "holds the backup's private key"
     if all(r.search(text) for r in PLAY_TEXT) or names_child(text, names): return ABOUT_CHILD
     if all(r.search(text) for r in TALK_TEXT) or CODEX_TALK.search(text): return TALK
     return ""
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
-def collect(pack, key=""):
+def collect(pack, mark=b""):
     """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list."""
     names = scrub.names()
     if not names: raise Refused("the names list (private_names.txt in the private folder) is empty: files about the child cannot be told apart, nothing was packed")
     files, left = [], []
     for name, top in pack.items():
         if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
+        real = top.resolve()
         for f in [top] if top.is_file() else sorted(p for d, ds, fs in os.walk(top) for p in [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]):
             rel = "" if f == top else f.relative_to(top).as_posix()
-            why, data = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve()), b""
+            why, data = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real), b""
             if not why and path_names_child(rel or f.name, names): why = ABOUT_CHILD
             if not why:
-                try: data = f.read_bytes(); why = by_content(data, key, names)
+                try: data = f.read_bytes(); why = by_content(data, mark, names)
                 except OSError as e: why = f"could not be read ({e.strerror})"
             arc = f"{name}/{rel}" if rel else name
             if why: left.append((why, arc))
             else: files.append((arc, f, data))
     return files, left
 
+def make_again(): print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
+
+def some(title, arcs):
+    print(f"{title}: {len(arcs)} files"); [print("  " + a) for a in arcs[:SHOW]]
+    if len(arcs) > SHOW: print(f"  and {len(arcs) - SHOW} more")
+
 def report(files, left):
     print(f"{len(files)} files, {sum(len(d) for _, _, d in files) / 1e6:.1f} MB before packing")
     for why in dict.fromkeys(w for w, _ in left):
-        arcs = [a for w, a in left if w == why]; print(f"left out, {why}: {len(arcs)} files")
-        for a in arcs[:SHOW]: print("  " + ("(a file name with the child's name)" if path_names_child(a, scrub.names()) else a))
-        if len(arcs) > SHOW: print(f"  and {len(arcs) - SHOW} more")
-    print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
+        some(f"left out, {why}", ["(a file name with the child's name)" if path_names_child(a, scrub.names()) else a for w, a in left if w == why])
+    ask = [a for a, _, d in files if KID_WORD.search(NIKUD.sub("", plain(decode(d))))]
+    if ask: some("PACKED, but the text speaks of the kid: look at these; to leave one out, list narrower folders in the settings file", ask)
+    make_again()
 
-def make(out, pack, key):
+def make(out, pack, public):
     if out.exists(): raise Refused(f"{out} is already there: choose a new file name")
-    buf = io.BytesIO(); files, left = collect(pack, key)
+    buf = io.BytesIO(); files, left = collect(pack, private_mark(public))
+    if not files: raise Refused("every file of the list is left out, so there is nothing to pack: `size` shows why")
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for arc, f, data in files:
             st = f.stat(); i = tarfile.TarInfo(arc); i.size, i.mtime, i.mode = len(data), int(st.st_mtime), st.st_mode & 0o777
             t.addfile(i, io.BytesIO(data))
-    blob = seal(key, buf.getvalue()); tmp = atomic_io.tmp_name(out)
+    blob = seal(public, buf.getvalue()); tmp = atomic_io.tmp_name(out)
     try: tmp.write_bytes(blob); atomic_io.replace(tmp, out)
     except OSError as e: atomic_io.replace_failed(tmp); raise Refused(f"cannot write {out} ({e.strerror})")
     print(f"made {out}: {len(blob) / 1e6:.1f} MB"); report(files, left)
@@ -180,15 +225,15 @@ def holds_files(top, mine=()):
     """True when there is a file at or under top, apart from `mine`. Folders without files are an empty tree."""
     return top.is_file() or any(Path(d) / f not in mine for d, _, fs in os.walk(top) for f in fs)
 
-def restore(src, places, key, to=None, overwrite=False, mine=()):
-    """mine = the settings, key and names files of this machine: they have to be there first, so they do not count as `holds files` and are never replaced."""
+def restore(src, places, private, to=None, overwrite=False, mine=()):
+    """mine = the settings, public key and names files of this machine: they have to be there first, so they do not count as `holds files` and are never replaced."""
     try: blob = src.read_bytes()
     except OSError as e: raise Refused(f"cannot read {src} ({e.strerror})")
-    with tarfile.open(fileobj=io.BytesIO(unseal(key, blob)), mode="r:gz") as t: items = [(i, t.extractfile(i).read()) for i in t.getmembers()]
+    with tarfile.open(fileobj=io.BytesIO(unseal(private, blob)), mode="r:gz") as t: items = [(i, t.extractfile(i).read() if i.isfile() else None) for i in t.getmembers()]
     todo, tops = [], {}
     for i, data in items:
         name, _, rel = i.name.partition("/")
-        if ".." in i.name.split("/"): raise Refused(f"unsafe path in the archive: {i.name}")
+        if data is None or not re.fullmatch(r"[\w-]+", name) or Path(rel).anchor or ".." in Path(rel).parts: raise Refused(f"unsafe path in the archive: {i.name}")
         if to is None and name not in places: raise Refused(f"no place for `{name}` in {scrub.HOME / SETTINGS}: add it, or use --to DIR")
         top = tops[name] = to / name if to else places[name]
         todo.append((top / rel if rel else top, i, data))
@@ -200,21 +245,25 @@ def restore(src, places, key, to=None, overwrite=False, mine=()):
         try: p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); os.chmod(p, i.mode); os.utime(p, (i.mtime, i.mtime))
         except OSError as e: raise Refused(f"stopped after {n} of {len(todo)} files: cannot write {p} ({e.strerror}); fix it and run again with --overwrite")
     print(f"restored {len(todo)} files")
-    print("not in the archive, make new ones:"); [print("  " + x) for x in MAKE_NEW]
+    make_again()
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="backup.py"); sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("new-key"); sub.add_parser("size"); sub.add_parser("make").add_argument("file", type=Path)
-    r = sub.add_parser("restore"); r.add_argument("file", type=Path); r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
+    sub.add_parser("new-key").add_argument("private_key", type=Path, help="a new file OFF this machine")
+    sub.add_parser("size"); sub.add_parser("make").add_argument("file", type=Path)
+    r = sub.add_parser("restore"); r.add_argument("file", type=Path); r.add_argument("--key", type=Path, required=True, help="the private key file made by new-key")
+    r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
     a = ap.parse_args(argv)
-    os.umask(0o077)              # what is written (key, archive, restored secrets) is for this user only
+    os.umask(0o077)              # what is written (keys, archive, restored secrets) is for this user only
     try:
-        key_file, pack = settings()
-        if a.cmd == "new-key": new_key(key_file); print(f"key written to {key_file}: keep a copy off this machine, without it no archive opens")
-        elif a.cmd == "make": make(a.file, pack, read_key(key_file))
-        elif a.cmd == "size": report(*collect(pack, read_key(key_file) if key_file.exists() else ""))
-        else: restore(a.file, pack, read_key(key_file), a.to, a.overwrite, (scrub.HOME / SETTINGS, key_file, scrub.names_file()))
+        public, pack = settings()
+        if a.cmd == "new-key":
+            new_key(a.private_key, public)
+            print(f"private key: {a.private_key} (keep it off this machine; without it no archive opens)\npublic key: {public} (stays here)")
+        elif a.cmd == "make": make(a.file, pack, public)
+        elif a.cmd == "size": report(*collect(pack, private_mark(public) if public.exists() else b""))
+        else: restore(a.file, pack, a.key, a.to, a.overwrite, (scrub.HOME / SETTINGS, public, scrub.names_file()))
     except Refused as e: print(f"backup: {e}", file=sys.stderr); return 1
     return 0
 
