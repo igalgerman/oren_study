@@ -4040,7 +4040,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if step_cancelled(): return CANCELLED
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
-    e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
+    e["PATH"] = localcfg.native_path(CFG["extra_path"]) + os.pathsep + e["PATH"]
     cap = ghcache.tick_cap(); timeout = tick_timeout(timeout)
     is_gh = bool(cmd) and str(cmd[0]) == "gh"
     if is_gh: cmd, input = scrub.scrub_cmd(cmd, input)   # #783: the kid's real name never reaches a GitHub write (titles, bodies, comments)
@@ -4556,7 +4556,7 @@ def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     return UE.unwrap(out, "local-run", model)
 
 # ---------- herdr terminals ----------
-HERDR_APP = CFG.get("herdr_app", r"C:\Users\97254\AppData\Local\Programs\herdr-app\herdr-app.exe")
+HERDR_APP = CFG["herdr_app"]
 _SPACE = None
 def space_args():
     """`--label herdr.space=<id>`: the terminal opens as a tab in that Herdr space, shows in the Agents panel and
@@ -4765,7 +4765,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
         base += ("This is a BUG: load the mattpocock-skills:diagnosing-bugs skill (also docs/agents/skills/diagnosing-bugs.md), then tdd: reproduce it with a failing test (add it to the relevant suite in oren2/tests/), then fix it so the test passes; "
                  "say the root cause in the PR body.\n")
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
-             f"C:/work/Oren_study/shots/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
+             f"{CFG['shots_dir']}/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
              f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `{GIT_PUSH} -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
              f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Closes {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
@@ -4832,7 +4832,7 @@ def review_prompt(n, pr, round1="", plan=None):
     colours = review_colours(round1, n, pr)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
             f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
-            f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
+            f"{CFG['shots_dir']}/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review) (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
             + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours + (plan or {}).get("delta", ""))   # #2879

@@ -32,7 +32,7 @@
   "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
   "steps_he": [
    "לפתוח PowerShell",
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\wt-791\\tools\\kid_name_secret.py --set",
+   "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
   "check": "secret:KID_NAME",
@@ -45,7 +45,7 @@
   "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
   "steps_he": [
    "לפתוח PowerShell",
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\a\\tools\\kid_name_secret.py --set --game",
+   "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set --game",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
   "check": "secret:KID_NAME",
@@ -229,8 +229,8 @@
   "title_he": "להקפיא את המאגר הישן ולהפוך אותו לפרטי (אחרי יום ירוק במאגר החדש)",
   "steps_he": [
    "לפתוח PowerShell בתיקיית הפרויקט",
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --check, ואם תקין שוב בלי --check. למחרת עם --private",
-   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
+   "להריץ: {{PYTHON}} tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --check, ואם תקין שוב בלי --check. למחרת עם --private",
+   "להריץ: {{PYTHON}} tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
   ],
   "check": "repo-frozen:oren_study",
   "kind": "step"
@@ -241,7 +241,7 @@
   "issue": 1586,
   "title_he": "להפעיל התראות קונסולה: שני מפתחות הדחיפה (#879)",
   "steps_he": [
-   "לפתוח PowerShell ולהריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\a\\tools\\vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
+   "לפתוח PowerShell ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],
@@ -267,7 +267,7 @@
   "issue": 1837,
   "title_he": "להעביר את ההגדרות האישיות שלך ל-config.local.toml כדי שהמחשב יתעדכן לבד",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1837"
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 1837"
   ],
   "check": "local-config",
   "kind": "step"
@@ -278,7 +278,7 @@
   "issue": 2067,
   "title_he": "להעביר את game_checkout ל-config.local.toml (הקובץ כבר קיים) כדי שהמחשב יתעדכן לבד",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2067"
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2067"
   ],
   "check": "local-config",
   "kind": "step"
@@ -340,7 +340,7 @@
   "issue": 1858,
   "title_he": "להריץ את סקריפט כללי ההרשאה הצרים לעוזרים",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1858",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 1858",
    "בדיקה: בקובץ .claude/settings.local.json יש 15 שורות Bash(python3 tools/runner/...:*); ללחוץ עשיתי"
   ],
   "check": "script-done:1858_allow_rules.py",
@@ -352,7 +352,7 @@
   "issue": 2091,
   "title_he": "מפתח קריאה נפרד ל-dot (DOT_READ_KEY)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2091",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2091",
    "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 2091 עם --revoke"
   ],
   "check": "pages-secret:oren-game/DOT_READ_KEY",
@@ -364,7 +364,7 @@
   "issue": 3445,
   "title_he": "מפתח קריאה בלבד לרוי לקונסולה באתר החדש sw-factory (FACTORY_READ_KEY)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3445",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3445",
    "להדביק את המפתח והכתובת sw-factory.pages.dev בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ)"
   ],
   "check": "factory-key-shown",
@@ -376,7 +376,7 @@
   "issue": 2533,
   "title_he": "לכבות את תוסף Playwright בסשנים של הבקרה (מוריד עומס זיכרון, I4 אדום)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 1732",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 1732",
    "להפעיל מחדש את סשני הבקרה",
    "בדיקה: בקובץ .claude/settings.local.json התוסף playwright על false, ומדד I4 מתחת ל-90%; ללחוץ עשיתי"
   ],
@@ -389,7 +389,7 @@
   "issue": 2055,
   "title_he": "להסתיר מהסשנים את רשימת הסקילים הכללית שהם לא משתמשים בה (חוסך כ-24 אלף טוקנים לסשן)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2055",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2055",
    "בדיקה: בקובץ ~/.claude/settings.json יש skillOverrides עם הערך off; ללחוץ עשיתי"
   ],
   "check": "script-done:2055_trim_skills.py",
@@ -413,7 +413,7 @@
   "issue": 2635,
   "title_he": "לשמור את טוקן הקריאה בלבד של Cloudflare במחשב (מד D1)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2635",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2635",
    "כשהסקריפט מבקש: להדביק את הטוקן (לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "cf-read-token",
@@ -425,7 +425,7 @@
   "issue": 2634,
   "title_he": "לשים את מפתח ה-App של GitHub במחשב (כדי שתשובות שלך ייכתבו ל-GitHub)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 2634",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2634",
    "כשהסקריפט מבקש: לתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "app-key-present",
@@ -437,7 +437,7 @@
   "issue": 3295,
   "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3295",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3295",
    "ללחוץ Merge על ה-PR החדש"
   ],
   "check": "main-has:CLAUDE.md=#3295",
@@ -449,7 +449,7 @@
   "issue": 3589,
   "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3589",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3589",
    "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
   ],
   "check": "pages-secret:CONSOLE_ANSWER_KEY",
@@ -461,7 +461,7 @@
   "issue": 3290,
   "title_he": "לעדכן ב-CLAUDE.md: פרטיות הילד אינה סיבה לאישור מיזוג שלך (הסקריפט מוכן)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3290"
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3290"
   ],
   "check": "main-has:CLAUDE.md=#3290",
   "kind": "step"
@@ -472,7 +472,7 @@
   "issue": 3730,
   "title_he": "להעביר את הקונסולה לאתר משלה: להריץ סקריפט, לפתוח את הכתובת החדשה בטלפון, להפעיל התראות ולהחליף את מחבר הצ'אט",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3730",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3730",
    "קודם לסיים את כרטיס console-login-3732 (כניסה עם Google). בטלפון: לפתוח את הכתובת החדשה (הסקריפט מדפיס אותה), להוסיף למסך הבית וללחוץ על כפתור ההתראות",
    "בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת החדשה + /mcp, ללחוץ שם על \"אישור חיבור (כניסה עם Google)\" (בלי מייל). הכרטיס נסגר לבד כשההתראות פועלות באתר החדש; ללחוץ עשיתי"
   ],
@@ -485,7 +485,7 @@
   "issue": 3732,
   "title_he": "כניסה לקונסולה עם Google: להריץ סקריפט הגדרה (חשבון Firebase חינמי, בלי כרטיס אשראי) ואז להיכנס פעם אחת בטלפון",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3732",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3732",
    "בחלון Google ללחוץ פעם אחת. בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
   ],
   "check": "console-login",
@@ -497,7 +497,7 @@
   "issue": 3503,
   "title_he": "מפתח ייעודי להתראת 'המחשב שתק': להריץ סקריפט אחד (המפתח לא מוצג)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3503"
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3503"
   ],
   "check": "pages-secret:CONSOLE_WATCH_KEY",
   "kind": "step"
@@ -508,7 +508,7 @@
   "issue": 3972,
   "title_he": "לעדכן ב-CLAUDE.md: סקריפטים מריצים הסוכנים; רק מה שחייב להיות שלך מגיע כפקודה אחת",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3972",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3972",
    "ללחוץ Merge על ה-PR שנפתח"
   ],
   "check": "main-has:CLAUDE.md=#3972",
@@ -546,7 +546,7 @@
   "issue": 3361,
   "title_he": "לכבות שני תוספים לא בשימוש בסשן המפקח (פחות כלים בכל התחלה)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3317",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3317",
    "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
   ],
   "check": "script-done:3317_inspector_slim.py",

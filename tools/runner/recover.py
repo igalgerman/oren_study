@@ -471,7 +471,7 @@ def start_control(R, name, space_id=None):
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
     if name == "inspector":
-        try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
+        try: ensure_handoff(R.CFG["inspector_handoff"], Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)

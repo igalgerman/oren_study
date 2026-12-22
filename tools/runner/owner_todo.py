@@ -469,11 +469,14 @@ def held_script(s):
     except Exception: return False
 
 def expand_steps(steps):
-    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file)."""
+    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file).
+    #5315: {{PYTHON}} and {{MAIN}} in a step = this machine's python and main checkout, from the settings."""
     out = []
     for x in steps:
         if str(x).startswith("ONE_COMMAND:"):
             import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+        elif "{{" in str(x):
+            import owner_run as OR; x = x.replace("{{PYTHON}}", OR._py.python()).replace("{{MAIN}}", OR._py.main_checkout())
         out.append(x)
     return out
 

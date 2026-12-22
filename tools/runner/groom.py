@@ -604,7 +604,7 @@ READ_TOOLS = "Read,Grep,Glob"
 DENY = ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Agent", "Task", "WebFetch", "WebSearch"]
 
 def _read_deny(path):
-    """A Read deny rule (Claude Code rule paths: '//' = absolute; Windows C:\\x -> //c/x). Covers Grep and Glob too (as credit_review.read_deny)."""
+    """A Read deny rule (Claude Code rule paths: '//' = absolute; Windows drive C -> //c/x). Covers Grep and Glob too (as credit_review.read_deny)."""
     s = str(path).replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
     elif not s.startswith("/"): s = Path(path).absolute().as_posix()

@@ -33,8 +33,8 @@ def app_cfg(cfg):
 def _b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 def _openssl():
-    return shutil.which("openssl") or next((p for p in ("C:/Program Files/Git/usr/bin/openssl.exe", "C:/Program Files/Git/mingw64/bin/openssl.exe")
-                                            if os.path.exists(p)), "openssl")
+    git = Path(_cfg().get("bash") or "bash").parent.parent      # #5315: Git for Windows ships openssl next to the configured bash
+    return shutil.which("openssl") or next((p for p in (f"{git.as_posix()}/{d}/bin/openssl.exe" for d in ("usr", "mingw64")) if os.path.exists(p)), "openssl")
 
 def sign_rs256(data, key_path):
     """RS256 signature of data with the PEM key at key_path (python `cryptography` if installed, else the openssl CLI)."""
