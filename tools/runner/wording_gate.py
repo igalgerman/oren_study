@@ -5,7 +5,8 @@ An owner script of this class prints its exact change as a unified diff with `--
   3. the owner's recorded chat yes names THAT diff: a gate answer `yes <code>`, code = first 8 chars of the diff hash. A changed diff = a new code = both again.
 Permissions, settings, keys/secrets, money/limits, privacy, deletes, force pushes, approvals and who may approve are owner-only: refused here.
   decide(diff, approver, owner_yes, home) -> {status: allowed|refused, diff, why}      (pure; tests inject approver and owner_yes)
-  run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then runs the script once (audit line)."""
+  run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then applies THAT diff itself with
+  `git apply` (audit line). The script's real run never happens (#4120), so the effect cannot differ from the approved diff; no commit, push or PR here."""
 import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -41,6 +42,19 @@ def refusal(diff):
         if m: return f"owner-only term '{m[0].strip()}' on a changed line"
     c = lambda ls: sorted(x.lower() for l in ls for x in (m[0] for m in MEANING.finditer(l)))
     if c(old) != c(new): return "meaning words or numbers (never/not/only/all/may/3...) differ: not wording-only"
+    return _not_as_read(diff, len(old), len(new))
+
+def _git_apply(diff, *flags):
+    """`git apply` of the diff text (bytes, so Windows adds no CR). Atomic: it applies everything or nothing."""
+    return subprocess.run(["git", "apply", "--unidiff-zero", *flags], input=diff.encode("utf-8"), capture_output=True, cwd=str(ROOT), creationflags=NW)
+
+def _not_as_read(diff, minus, plus):
+    """'' when git would change exactly what the checks above read (the same files and line counts, no mode/rename/create/delete)."""
+    p = _git_apply(diff, "--numstat", "--summary")
+    if p.returncode != 0: return "git cannot read the diff"
+    rows = [l.split("\t") for l in p.stdout.decode("utf-8", "replace").splitlines()]
+    if any(len(r) != 3 or not FILES.match(r[2]) for r in rows): return "git would change more than the text of instruction files"
+    if (sum(int(r[1]) for r in rows), sum(int(r[0]) for r in rows)) != (minus, plus): return "git would change other lines than the ones checked"
     return ""
 
 PROMPT = """You are the independent REVIEWER of a proposed wording-only edit to instruction files (#4112). Read-only, no tools.
@@ -91,13 +105,12 @@ def script_diff(script, timeout=120):
     return p.stdout if p.returncode == 0 else ""
 
 def run(script, who, issue, approver=None, owner_yes=None, home=None):
-    """Only a registry kind 'wording' script, only with the same diff approved and yes'd; the script runs once, no flags."""
+    """Only the diff that was approved and yes'd is applied, by the gate itself; the script only ever runs with --diff."""
     d = script_diff(script); r = decide(d, approver=approver, owner_yes=owner_yes or (lambda dh: _gate_yes(dh, issue)), home=home, who=who)
     if r["status"] != "allowed": return r
-    if dhash(script_diff(script)) != r["diff"]: return {"status": "refused", "diff": r["diff"], "why": "the diff changed after approval"}
-    p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), stdin=subprocess.DEVNULL, creationflags=NW)
+    p = _git_apply(d)
     _audit(home, who, r["diff"], "RAN" if p.returncode == 0 else "FAILED", f"exit {p.returncode}")
-    return dict(r, status="ran" if p.returncode == 0 else "failed", exit=p.returncode, output=((p.stdout or "") + (p.stderr or ""))[-2000:])
+    return dict(r, status="ran" if p.returncode == 0 else "failed", exit=p.returncode, output=p.stderr.decode("utf-8", "replace")[-2000:])
 
 def _gate_yes(dh, issue):
     sys.path.insert(0, str(HERE)); import owner_q
