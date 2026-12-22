@@ -2527,7 +2527,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
 LIVE_NOTE = ("An Acceptance point that can only be proven live (on the production site, on a phone or a real device, after deploy) is NOT a point to wait for (#4032): build and test everything else, "
              "put that point in the PR body and the RESULT comment as `LIVE-PROOF: <point>` and finish; the post-merge `LIVE:` check proves it. A reviewer gives no FIX for such a point and a fix round never waits for it. "
              "Not a game change: add a PR body line `LIVE-CHECK: <command>` (grep on a repo file, curl -sf https://..., or an owner script with --check) that exits 0 only when the point holds on main; the runner runs it after the merge and closes the issue (#4915); the reviewer checks it measures the point. ")
-PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. ")
+PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. " "In the PR body write them under `Acceptance:`, one numbered line per point (`1. <test or file>`); over 10 files (tests, docs, built not counted) add one line `Cannot split: <why>` (#5282). ")
 ACCEPT = (PROOF_LINE + LIVE_NOTE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
           "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
@@ -4220,7 +4220,7 @@ def precheck_text(n, pr, log=None):
                 try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
-        gate, text = precheck.review_gate(d, n, precheck.cfg_max_lines(CFG), info=precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs
+        gate, text = precheck.gate_logged(d, n, CFG, precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)), lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282
         if gate == "wait": raise Blocked(f"PR #{pr}: {text}: no review is started (#3906)")     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
         text = text or None
         if text:
