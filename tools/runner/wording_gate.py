@@ -20,21 +20,40 @@ OWNER_ONLY = re.compile(   # on every changed line, old and new text; a hit = ow
     r"approv|\bokay?\b|merge ok|sign.?off|who may|owner-only|\bkeep\b|hard stop|gate|\.claude", re.I)
 MEANING = re.compile(r"\b(not|never|no|none|nothing|only|always|any|all|every|must|may|can|cannot|at most|at least|except|unless|without|before|after|until|and|or|if|each|both|either)\b|\d+", re.I)
 
+OTHER_BREAKS = re.compile("[\r\v\f\x1c-\x1e\x85\u2028\u2029]")   # str.splitlines() breaks on these, git does not (#5172)
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+HEADER = re.compile(r"diff --git a/\S+ b/\S+|index [0-9a-f]+\.\.[0-9a-f]+(?: \d+)?|--- a/\S+|\+\+\+ b/\S+")
+NO_EOL = "\\ No newline at end of file"
+
 def dhash(diff): return hashlib.sha256((diff or "").encode("utf-8")).hexdigest()
 
 def _changed(diff):
-    old = [l[1:] for l in diff.splitlines() if l.startswith("-") and not l.startswith("---")]
-    new = [l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    """(old lines, new lines) of the hunks, split on newline only as git does; None when a line outside a hunk is not a header (#5172)."""
+    old, new, minus, plus = [], [], 0, 0      # minus/plus: lines the open hunk still owes
+    for l in diff.removesuffix("\n").split("\n"):
+        if l == NO_EOL: continue
+        if minus > 0 or plus > 0:
+            k = l[:1] or " "
+            if k not in "-+ ": return None
+            if k != "+": minus -= 1
+            if k != "-": plus -= 1
+            if k == "-": old.append(l[1:])
+            if k == "+": new.append(l[1:])
+        elif m := HUNK.match(l): minus, plus = (int(x or 1) for x in m.groups())
+        elif not HEADER.fullmatch(l): return None
     return old, new
 
 def refusal(diff):
     """'' when the diff is a wording-only instruction edit, else the reason it is owner-only."""
     if not (diff or "").strip(): return "empty diff"
+    if OTHER_BREAKS.search(diff): return "a line break other than newline (CR, form feed, U+2028...) in the diff"
     paths = re.findall(r"^\+\+\+ b/(\S+)", diff, re.M) + re.findall(r"^--- a/(\S+)", diff, re.M)
     if not paths: return "no file named in the diff"
     for p in paths:
         if not FILES.match(p): return f"not an instruction file: {p}"
-    old, new = _changed(diff)
+    hunks = _changed(diff)
+    if hunks is None: return "a line outside a hunk that is not a file header"
+    old, new = hunks
     if not old and not new: return "no changed line"
     if len(old) + len(new) > MAX_LINES: return f"more than {MAX_LINES} changed lines (not a wording edit)"
     for l in old + new:
