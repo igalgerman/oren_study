@@ -83,7 +83,7 @@ check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 50}}))
 check(nums(one_pass([busy, iss(3, "core", "model:opus")], tmp())) == [], "no core task while Claude may start")
 check(nums(one_pass([busy, {**iss(3), "body": iss(3)["body"] + "\nBlocked by: #4"}, iss(4, "core", "model:opus")], tmp())) == [], "a task behind an open blocker waits, also when the blocker is not for Codex")
 got = one_pass([iss(1), iss(2, *OPUS, "provider:codex")], r2 := tmp()); check(nums(got) == [1, 2], f"the owner's provider:codex task: {nums(got)}")
-got = one_pass([iss(1, *OPUS, "provider:codex"), iss(2)], r2 := tmp()); check(nums(got) == [1] and X.is_extra(1, r2), "a provider:codex task that Claude's lane would take goes to the extra slot")
+got = one_pass([iss(1, *OPUS, "provider:codex"), iss(2)], r2 := tmp()); check(nums(got) == [2, 1] and list(X.extras(r2)) == [1], f"#5113: a provider:codex task that Claude's lane would take goes to the extra slot and the freed lane gets the next one: {nums(got)}")
 X.end_extra(3, r3 := tmp(), NOW + 60); check(nums(one_pass([busy, iss(3)], r3)) == [], "a task Codex could not do stays Claude's for a while")
 X.begin_extra(1, r3); check(nums(one_pass([iss(1)], r3)) == [1] and not X.is_extra(1, r3), "a normal pick is never an extra run")
 
@@ -149,6 +149,8 @@ for n in (1, 2, 3): X.begin_extra(n, f.RUNS)
 X.sweep(f); check(len(X.extras(f.RUNS)) == 3, "just picked: not dead yet")
 X.sweep(f, _t.time() + X.START_S + 5); check(list(X.extras(f.RUNS)) == [3] and f.labels == [(1, (), ("hand",))], f"dead: back to the queue; one with a PR keeps `hand`; a live one stays: {f.labels}")
 check(X.skipped(1, f.RUNS, _t.time()) and not X.skipped(2, f.RUNS, _t.time()), "a dead run's task is Claude's for a while")
+died = [{**iss(n), "labels": ["ready-for-agent", "hand"], "state": "OPEN"} for n in (2,)]
+check(TT.taken(died, f.RUNS) == {2} and TT.hand_pick(died, {}, NOW, TT.taken(died, f.RUNS)) is None, "#5113: a dead extra run that opened its PR is not given to the executor")
 f = world(); check([i["number"] for i in X.extra_ready(f, [iss(4)], None)] == [4] and not X.extras(f.RUNS) and f.PICK_WHY == ["kept"], "the watchdog sees work for the extra slot and starts nothing itself")
 check(X.extra_ready(world(pending_answer=lambda n: True), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4, "review")], None) == [], "a waiting answer or a review task stays with Claude")
 check(X.extra_ready(world(find_pr=lambda n: 5), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4)], lambda n: True) == [], "an open PR or a refused start: no candidate")
@@ -168,5 +170,34 @@ for cfg in (C, ON):
     f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
 P.usage_now = real_usage; X.RUN.update(real_run)
+
+# #5113: a pick that run_pass drops frees the extra slot at once (the real run_pass; GitHub, the governor and the start are fakes)
+import json
+REAL.DRY, REAL.CANARY_SLOT, REAL.FACTORY_MAX, REAL.CFG = False, 0, 100, {**REAL.CFG, "role_routing": ON["role_routing"], "providers": ON["providers"]}
+REAL.stats.read_events = lambda *a, **k: []
+for name in ("ensure_labels", "write_queue", "ask_acceptance", "core_limit_pass", "notify_pass", "tell_orchestrator", "set_labels", "log_line"): setattr(REAL, name, lambda *a, **k: None)
+REAL.migrate_human = REAL.dedupe_open_prs = lambda: []
+REAL.spawn_lanes = lambda: (0, "")
+REAL.held_refuse = lambda *a, **k: (lambda n: False)
+REAL.pr_waits = lambda n, *a, **k: False
+REAL.refuse_logged = lambda n: False
+REAL.resume_lookup = REAL.find_pr = lambda n, *a, **k: None
+REAL.pending_answer = lambda n: False
+REAL.governor_pass = lambda *a, **k: dict(one_lane)
+P.usage_now = lambda *a, **k: LOW
+started = []
+REAL.start_chosen = lambda chosen, wmap, **k: (started.extend(c["number"] for c in chosen), [(c["number"], "started") for c in chosen])[1]
+REAL.USE_HERDR, REAL.TERM = True, "t"
+begun, real_begin = [], X.begin_extra
+X.begin_extra = lambda n, runs=None: (begun.append(n), real_begin(n, runs))[1]
+REAL.gh = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]], "updatedAt": i["createdAt"], "author": {"login": "igalgerman"}} for i in (iss(1), iss(2))])) if a[:2] == ("issue", "list") else (0, "{}")
+for step, over, fresh in (("closed", lambda n: "CLOSED" if n == 2 else "OPEN", lambda n: ""), ("fresh work", lambda n: "OPEN", lambda n: "a cloud session works on it" if n == 2 else "")):
+    REAL.RUNS, started[:] = tmp(), []
+    REAL.issue_state_live, REAL.fresh_probe = over, lambda n, now=None: fresh(n)
+    begun.clear()
+    check(REAL.run_pass() == 0 and started == [1], f"{step}: only Claude's pick starts: {started}")
+    check(begun == [2], f"{step}: the pass had picked it for the extra slot: {begun}")
+    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the dropped pick frees the extra slot at once, with no skip: {X.extras(REAL.RUNS)}")
+P.usage_now, X.begin_extra = real_usage, real_begin
 
 print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))

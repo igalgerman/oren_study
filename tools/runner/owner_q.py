@@ -533,16 +533,32 @@ MAX_PAGES = 30
 def _api(*args):
     return R.run(["gh", *args])        # args start with "api"
 
+_PARSED, _PARSED_LOCK = {"key": None, "c": {}}, threading.Lock()
+
 def _cache_load():
-    try: return json.loads(CACHE.read_text(encoding="utf-8"))
-    except Exception: return {}
+    """The comment cache {issue key: {ts, comments}}. #4587: parsed once per file version (path, mtime, size, inode), not once per read: one retire
+    pass asks it hundreds of times (every card reads each gated issue, the questions issue and its archives) and the file is several MB.
+    -> a shallow copy (_store and touch add and pop keys)."""
+    try: s = CACHE.stat()
+    except OSError: return {}
+    key = (str(CACHE), s.st_mtime_ns, s.st_size, s.st_ino)
+    with _PARSED_LOCK:
+        if _PARSED["key"] != key:
+            try: c = json.loads(CACHE.read_text(encoding="utf-8"))
+            except Exception: return {}                  # a failed parse is not kept
+            _PARSED["key"], _PARSED["c"] = key, c
+        return dict(_PARSED["c"])
+
+def _cache_save(c):
+    """A new file each time (atomic replace): no reader sees half a file, and the new inode makes _cache_load parse it."""
+    AW.write_text(CACHE, json.dumps(c), retries=4)     # #726: Windows refuses the replace while a reader holds the file
 
 def _cached(n, now=None, ttl=None):
     """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
     now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
     if CACHE_TTL <= 0: return None
     e = _fresh_entry(n, now, ttl)
-    return e["comments"] if e else None
+    return list(e["comments"]) if e else None       # the caller's own list (the parsed cache is shared)
 
 def _fresh_entry(n, now, max_age):
     """#4870: the one cache-entry check (_cached and _unchanged): issue n's entry when under `max_age` s old and no write of ours touched n since; else None."""
@@ -553,7 +569,7 @@ def _fresh_entry(n, now, max_age):
 def _store(n, cs, now=None):
     c = _cache_load(); ts = time.time() if now is None else now
     c[_ck(n)] = {"ts": int(ts * 1000) / 1000, "comments": cs}        # ms floor: the dirty log has 3 decimals
-    try: R.RUNS.mkdir(parents=True, exist_ok=True); CACHE.write_text(json.dumps(c), encoding="utf-8")
+    try: R.RUNS.mkdir(parents=True, exist_ok=True); _cache_save(c)
     except OSError: pass
 
 def touch(n):
@@ -561,7 +577,7 @@ def touch(n):
     ghcache.mark_dirty(_ck(n))
     c = _cache_load()
     if c.pop(_ck(n), None) is not None:
-        try: CACHE.write_text(json.dumps(c), encoding="utf-8")
+        try: _cache_save(c)
         except OSError: pass
 
 def _is_real_gh(f):
@@ -1127,23 +1143,27 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     post = post or (lambda n, text: post_or_queue(n, text))
     st0 = _state()      # #4870: read once, not per card
     queued, out, ok = queued_keys(), [], set(st0.get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
-    bot_lines, seen, used = trust.bots(qcs), [], []
+    notes, seen, used = st0.get("merge_answers") or {}, [], []
+    # #4587: the bot's ANSWERED lines, read ONCE into {key: his answer, the first line per key} (was: every card searched every bot comment with its own regex)
+    line_re = re.compile(rf"(?m)^\s*ANSWERED owner-q:([0-9a-f]{{12}})\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$")
+    said = {}
+    for l in trust.bots(qcs):
+        for x in line_re.finditer(l.get("body") or ""): said.setdefault(x[1], x[2])
     for c in trust.only(qcs):
         b = c.get("body") or ""; m, mk = KEY_RE.search(b), MO.MARK_RE.search(b)      # #4870: the marker match is reused below
         if not (m and mk) or m[1] in queued: continue
-        a = next((x for l in bot_lines for x in [re.search(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$", l.get("body") or "")] if x), None)
+        a = said.get(m[1])
         if not a: continue
-        notes = st0.get("merge_answers") or {}
         proof = notes.get(f"{mk[1]}:{mk[2]}")
-        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1]): continue
-        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(mk[1], mk[2], proof, a[1]) else ""
+        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a): continue
+        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(mk[1], mk[2], proof, a) else ""
         if proof.get("via") not in MO.CONSOLE_VIA and not (legacy and legacy not in (st0.get("legacy_reposted") or [])): continue   # #4790 review: no console proof, no repost (#4882: one old note, once)
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue
             cs = read(n)
             if cs is None: continue
             if any(trust.answer_ok(x) and (r := record_answer(x.get("body"))) and r[0] == m[1] for x in cs): seen.append(f"{m[1]}:{n}"); continue
-            post(n, answer_body(m[1], a[1], "repair")); out.append((n, m[1]))
+            post(n, answer_body(m[1], a, "repair")); out.append((n, m[1]))
             if legacy and proof.get("via") not in MO.CONSOLE_VIA: used.append(legacy)
             log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790" + (", old note without via, #4882)" if legacy and proof.get("via") not in MO.CONSOLE_VIA else ")"))
     if used:
@@ -1264,7 +1284,7 @@ def _unchanged(n, now=None):
     upd = _updated_since(now - UNCHANGED_KEEP_S)
     if upd is None: return None
     t = upd.get(int(n))
-    return e["comments"] if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
+    return list(e["comments"]) if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
 
 @contextlib.contextmanager
 def watch_pass(gh=None):

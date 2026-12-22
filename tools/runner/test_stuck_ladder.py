@@ -2,7 +2,7 @@
 A fake backlog holds ONE stuck item per rule. For each rule: before its limit nothing happens; at the limit action 1; only after the gap (min(limit, retry_min)) action 2; then exactly ONE
 alarm (the card reminder never alarms); a resolved item is cleared (its alarm too) and can start again. Every SAFETY case gives no action, an unreadable source gives no claim.
 The test FAILS WITH THE LIST of rules / cases that break.  Run: python3 tools/runner/test_stuck_ladder.py"""
-import os, sys, tempfile, tomllib
+import os, sys, tempfile, time, tomllib
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")      # before any runner module could be imported
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -273,6 +273,16 @@ def comes_back(head_at=lambda t: "abc"):
 a3, l3 = comes_back(); check("a refused review whose mark comes back: two tries, then ONE alarm", len(a3) == 2 and len(l3) == 1, (a3, l3))
 a3, l3 = comes_back(lambda t: "abc" if t < T0 + 2 * 3600 else "new"); check("a new head starts with fresh tries", len([x for x in a3 if x[1].endswith("new")]) == 2 and len(l3) <= 1, (a3, l3))
 check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071 review of abc": T0})[0]["why"])
+
+# 11. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+import label_rules as LR
+held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
+        iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]
+NOW22 = time.mktime(time.strptime("2026-12-22 08:40", "%Y-%m-%d %H:%M"))
+man = [{"n": f["n"], "since": None, "labels": ["manual"]} for f in LR.findings(held, set(), NOW22) if f["rule"] == LR.RULE_MANUAL]
+flagged = sorted(c["issue"] for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels")
+check("#5195: a future Due or an open Blocked by is not flagged", not {5201, 5202, 5206} & set(flagged), flagged)
+check("#5195: no hold, a past Due, or a closed blocker is still flagged", {5203, 5204, 5205} <= set(flagged), flagged)
 
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)
