@@ -11,6 +11,7 @@ import json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_ops as D
+import spam_gate as SG
 
 # #2356: an ADD TASK that names the owner, a priority, an approval or a decision is not a plain track-this ask: the inspector must see it (it is still filed).
 OWNER_WORDS = re.compile(r"\b(owner|priority|prioriti[sz]e|urgent|P[0-3]|approv\w*|decision|decide|decid\w*)\b", re.I)
@@ -78,14 +79,37 @@ def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
 DO_RE = re.compile(r"DO(?:\s+(\S.*))?", re.S)      # #3715 DO <task> "<owner words>": an owner worker, behind the owner's private switch (dot_do.py)
 
+def wants_answerer(body):
+    """#3354 True for a request the answerer run (dot_answerer.py) may take: `ASK <text>` and any text that is no verb at all, with no hard stop in it.
+    Never DO, a typed verb, ADD TASK (it is filed and the inspector sees it), STATUS or an empty ASK. The bridge asks this AFTER the code-answered status check."""
+    b = (body or "").strip()
+    if not b or DO_RE.fullmatch(b) or TYPED_RE.fullmatch(b): return False
+    m = VERB.fullmatch(b)
+    if m:
+        if m[1] != "ASK" or not " ".join((m[2] or "").split()): return False
+        b = " ".join(m[2].split())
+    return not D.hard_stop("status", {"question": b})
+
+APPROVE_RE = re.compile(r"APPROVE\s+(\S+)\s+(?:\"([^\"]+)\"|\u201c([^\u201d]+)\u201d)", re.S)      # #4713 APPROVE <PR|card key|all> "<owner words>"
+
+def approve(m, owner_said, home=None):
+    """#4713 the Dot passes the owner's approval to the ONE answer function: only when the bridge found the owner's own typed message with these words (owner_said), never the Dot's text."""
+    ref, quote = m[1], (m[2] or m[3]).strip()
+    if not owner_said or not owner_said(quote): return "no", "not verified: the owner's own message with these words was not found in the last 10 minutes"
+    import qwin
+    rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+    return ("ok" if rc == 0 else "no"), _line(msg)
+
 def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
     d = DO_RE.fullmatch((body or "").strip())
     if d:
         import dot_do
         r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
+    ap = APPROVE_RE.fullmatch((body or "").strip())
+    if ap: return approve(ap, owner_said, home)
     t = TYPED_RE.fullmatch((body or "").strip())
-    if t: return typed(t, call or D.call, alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])), home, clock)      # #3352
+    if t: return typed(t, call or D.call, alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())
@@ -93,10 +117,10 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, s
     if verb == "ASK":                                           # #2356: free text (analysis, why, plans) is never answered by the script: only the hard-stop refusal is; the rest goes to the inspector
         kind = D.hard_stop("status", {"question": text})
         if not kind: return None
-        (alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
+        (alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
         return "no", _line(D.DENIED_MSG.format(kind=kind))
     call = call or D.call
-    alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
+    alarm = alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg))
     if verb == "ADD TASK":
         if OWNER_WORDS.search(text) and not D.hard_stop("add_task", {"title": text[:80], "body": text}):
             r0 = call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...

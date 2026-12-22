@@ -80,9 +80,9 @@ check("a queue past 40 of 50 alarms before posts are dropped", "41 of 50" in N.q
 # bridge: the real flush path alarms the inspector and a queued post is retried, not dropped
 br, sent, flags, log, clk = bridge(); posted = []
 br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
-br.state["rt"] = {"tokens": 0.0, "t": clk[0], "queue": [["news", "late post", "h1", "", clk[0] - 90]], "last": {}}
+br.state["rt"] = {"tokens": 0.0, "t": clk[0], "queue": [["inspector", "late post", "h1", "", clk[0] - 90]], "last": {}}
 clk[0] += 0.0; br.flush()
-check("flush: old waiting post alarms the inspector", any("SLACK QUEUE ALARM" in t for r, t in sent))
+check("flush: old waiting post alarm is held for the inspector's dot digest (#5038)", not any("SLACK QUEUE ALARM" in t for r, t in sent) and any("SLACK QUEUE ALARM" in t for t in br.noise.st["alarm_hold"]["items"]))
 clk[0] += 5; br.flush(); check("the waiting post is sent once a token exists (never dropped)", "late post" in posted)
 
 # 9 status posts expect no ROY ACK
@@ -97,18 +97,18 @@ check("DotLink does not track a status post for an ACK, but tracks a real one", 
 
 br, sent, flags, log, clk = bridge(); posted = []
 br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1", "_check": lambda s, t: None})()
-br.state["rt"] = {"tokens": 10.0, "t": clk[0], "queue": [], "last": {}}
+br.dot_channel = "CDOT"; br.state["rt"] = {"tokens": 10.0, "t": clk[0], "queue": [], "last": {}}      # #3767 news goes the Dot route only
 r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "PR 9 merged"})
 check("outbox status (non-urgent) is batched, not posted", r == "queued" and posted == [])
 r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "SOS lane stuck", "urgent": True})
-check("outbox status urgent is posted at once", r == "posted" and posted == ["SOS lane stuck"])
-clk[0] += N.BATCH_S; br.flush(); check("flush posts the ONE summary", any(p.startswith("News summary") and "PR 9 merged" in p for p in posted))
+check("outbox status urgent is posted at once", r == "posted" and posted == ["FACTORY INFO SOS lane stuck"])
+clk[0] += N.BATCH_S; br.flush(); check("flush posts the ONE summary", any("News summary" in p and "PR 9 merged" in p for p in posted))
 
 # fix round: old 3-field queue item never blocks the drain
 br, sent, flags, log, clk = bridge(); posted = []
-br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
+br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})(); br.dot_channel = "CDOT"
 br.state["rt"] = {"tokens": 5.0, "t": clk[0], "queue": [["news", "old item", "h0"], ["news", "new item", "h1", "", clk[0]]], "last": {}}
-br._drain(); check("an old 3-field queue item is sent and the queue empties", posted == ["old item", "new item"] and not br.state["rt"]["queue"])
+br._drain(); check("an old 3-field queue item is sent and the queue empties", posted == ["FACTORY INFO old item", "FACTORY INFO new item"] and not br.state["rt"]["queue"])
 # handled is fed by the real paths
 br, sent, flags, log, clk = bridge()
 br.roy["r-abc123"] = {"channel": "C", "ts": "1.1", "state": "received"}
@@ -116,11 +116,10 @@ br.proto = type("P", (), {})(); import dot_protocol as DP
 rp = DP.RoyProtocol(br); rp.answered("r-abc123", "ok", "the answer")
 check("an answered request is marked handled", "r-abc123" in br.noise.st["handled"])
 br.send("inspector", "[dot result] ROY RESULT r-abc123 late"); check("a RESULT after the answer is not delivered", sent == [])
-# panel line
-br, sent, flags, log, clk = bridge(); lines = []
-br.view = type("V", (), {"update": lambda s, ch, l: lines.extend(l)})(); br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
-br.state["rt"] = {"queue": [["news", "x", "h", "", clk[0] - 25]]}; br.update_view([])
-check("the queue is shown in the panel", any(l.startswith("Send queue") and "oldest 20 s" in l for l in lines))
+# the queue status (heartbeat and health report; the pinned panel line is gone, #3370)
+br, sent, flags, log, clk = bridge()
+br.state["rt"] = {"queue": [["news", "x", "h", "", clk[0] - 25]]}; qs = br.queue_status()
+check("the queue length and its oldest age are reported", qs["len"] == 1 and 20 <= qs["oldest_s"] <= 30)
 
 # #2743 repeated idle alarms merge inside a window; a changed one goes out; a dropped post names the rule; a failed result write is logged and shown
 br, sent, flags, log, clk = bridge()

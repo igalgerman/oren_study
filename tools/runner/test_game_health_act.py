@@ -5,6 +5,7 @@
 import os
 os.environ["OREN_TEST"] = "1"
 import ast, json, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #4213: the reopen marker goes to a throwaway stats.jsonl
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -114,8 +115,10 @@ def test_a_duplicate_open_gets_one_comment_closed_is_reopened_else_error():
     filer, calls = _filer(2, "duplicate of #41 (OPEN) in o/game: comment there instead")
     assert filer(c) == ("commented", 41) and calls == [("repos/o/game/issues/41/comments", "POST", {"body": "Game health (#1069): E4 red again on sHome."})], calls
     filer, calls = _filer(2, "duplicate of #12 (CLOSED) in o/game: comment there instead")
-    assert filer(c) == ("reopened", 12) and calls[0] == ("repos/o/game/issues/12", "PATCH", {"state": "open"}) and calls[1][0] == "repos/o/game/issues/12/comments", calls
-    assert not any(ch.isdigit() for ch in calls[1][2]["body"].replace("#1069", "").replace("E4", "")), "ids only"
+    assert filer(c) == ("reopened", 12) and calls[0] == ("repos/o/game/issues/12", "PATCH", {"state": "open"}) and calls[2][0] == "repos/o/game/issues/12/comments", calls
+    assert (12, "reopen") in [(e["issue"], e["event"]) for e in GA.stats.read_events()], "#4213: the filer's reopen is marked for health Q5"
+    assert any(c_[0] == "repos/o/game/issues/12/labels" and "ready-for-agent" in c_[2]["labels"] for c_ in calls), "#2028: the reopen puts it back in the flow"
+    assert not any(ch.isdigit() for ch in calls[2][2]["body"].replace("#1069", "").replace("E4", "")), "ids only"
     for err in ("usage: file.py [-h] ...\nfile.py: error: the following arguments are required: --title", "--round KIND [--min N] is only for `question`", ""):
         filer, calls = _filer(2, err)
         try: filer(c); raise AssertionError("rc 2 without a duplicate line is an error")
@@ -148,6 +151,62 @@ def test_the_alarm_text_has_ids_only():
     f, st = Fakes(), {}
     step(st, [red("E1")], T0, f)
     t = f.alarms[0][2]; assert f.alarms[0][0] == "HEALTH" and f.alarms[0][1].startswith("game:") and not any(ch.isdigit() for ch in t.replace("E1", "")), t
+
+# ---------- #3757: an earlier game-health issue for the same check and area, however old; a closed one is judged on play since it closed ----------
+import game_health as GH
+import datetime
+CLOSE_MS = int(datetime.datetime(2027, 1, 10, tzinfo=datetime.timezone.utc).timestamp() * 1000)      # the earlier issue's closed_at
+def mrows(area, visits, left, ts_ms):   # one rollup row per visit batch of a mission (made-up numbers)
+    return {"id": area, "kd": "mis", "ts": ts_ms, "n": visits, "done": visits - left, "skip": 0, "left": left}
+def roll_for(since_visits, since_left):
+    old = [mrows(f"m{i}", 20, 1, CLOSE_MS - 86400_000) for i in range(1, 4)] + [mrows("m4", 20, 15, CLOSE_MS - 86400_000)]    # before the fix: m4 bad
+    new = [mrows("m4", since_visits, since_left, CLOSE_MS + 86400_000)] if since_visits else []
+    return old + new
+class FakeGh:
+    def __init__(self, issues): self.issues, self.calls = issues, []
+    def __call__(self, path, method="GET", fields=None):
+        self.calls.append((method, path))
+        if method == "GET":
+            page = int(path.rsplit("page=", 1)[1]); return self.issues[(page - 1) * 100: page * 100]
+        return {}
+def old_issue(n, state="closed", title="Game health: K1 m4: make mission m4 easier"):
+    return {"number": n, "title": title, "state": state, "closed_at": "2027-01-10T00:00:00Z" if state == "closed" else None}
+def run_k1(issues, roll, now=None):
+    now = now or T0; f, st, logs, gh = Fakes(), {}, [], FakeGh(issues)
+    earlier = GA.default_earlier(gh, "o/r", roll, now * 1000)
+    GA.ladder(st, [red("K1", "m4", "quit")], now, {}, f.filer, f.alarm, env={"now": now}, log=lambda *a: logs.append(a), earlier=earlier)
+    return f, st, logs, gh
+def test_3757_closed_and_no_play_since_files_nothing_and_logs_once():
+    f, st, logs, gh = run_k1([old_issue(2686)], roll_for(0, 0), now=CLOSE_MS // 1000 + 3 * 86400)
+    assert f.filed == [] and not [c for c in gh.calls if c[0] != "GET"], "nothing filed, nothing reopened"
+    assert len(logs) == 1 and "2686" in logs[0][2] and "nothing filed" in logs[0][2], logs
+def test_3757_closed_and_too_little_play_since_files_nothing():
+    f, st, logs, gh = run_k1([old_issue(2686)], roll_for(3, 3), now=CLOSE_MS // 1000 + 3 * 86400)   # 3 visits < the minimum of 10
+    assert f.filed == [] and not [c for c in gh.calls if c[0] != "GET"] and "few" in logs[0][2]
+def test_3757_closed_enough_play_and_still_red_reopens_that_issue_no_new_one():
+    f, st, logs, gh = run_k1([old_issue(2686)], roll_for(20, 16), now=CLOSE_MS // 1000 + 3 * 86400)
+    writes = [c for c in gh.calls if c[0] != "GET"]
+    assert f.filed == [] and ("PATCH", "repos/o/r/issues/2686") in writes and any(p.endswith("/2686/comments") for _, p in writes), writes
+    assert st["issues_new"], "a reopen counts like a new issue"
+def test_3757_enough_play_and_no_longer_red_files_nothing():
+    f, st, logs, gh = run_k1([old_issue(2686)], roll_for(20, 1), now=CLOSE_MS // 1000 + 3 * 86400)
+    assert f.filed == [] and not [c for c in gh.calls if c[0] != "GET"]
+def test_3757_an_earlier_issue_older_than_the_last_200_is_found():
+    filler = [old_issue(5000 + i, "open", f"Other issue {i}") for i in range(250)]
+    f, st, logs, gh = run_k1(filler + [old_issue(2686)], roll_for(0, 0), now=CLOSE_MS // 1000 + 3 * 86400)
+    assert f.filed == [] and "2686" in logs[0][2], "found on page 3"
+    assert GA.find_earlier(gh, "o/r", "K1", "m4")["number"] == 2686
+def test_3757_an_open_earlier_issue_gets_the_comment_not_a_new_issue():
+    f, st, logs, gh = run_k1([old_issue(2686, "open")], roll_for(0, 0))
+    assert f.filed == [] and [c for c in gh.calls if c[0] != "GET"] == [("POST", "repos/o/r/issues/2686/comments")]
+def test_3757_no_earlier_issue_is_filed_as_today():
+    f, st, logs, gh = run_k1([old_issue(7, "open", "Game health: K1 m3: other")], roll_for(0, 0))
+    assert len(f.filed) == 1 and f.filed[0]["check"] == "K1" and logs == []
+    f2 = Fakes(); GA.ladder({}, [red("K1", "m4", "quit")], T0, {}, f2.filer, f2.alarm, env={"now": T0}); assert len(f2.filed) == 1, "no finder at all: as today"
+def test_3757_github_text_holds_ids_only():
+    f, st, logs, gh = run_k1([old_issue(2686)], roll_for(20, 16), now=CLOSE_MS // 1000 + 3 * 86400)
+    writes = [str(c) for c in gh.calls if c[0] != 'GET']; assert writes, 'a reopen happened'
+    assert GA.again_text("K1", "m4") == "Game health (#1069): K1 red again on m4."
 
 def test_run_reads_the_private_state_and_survives_a_broken_file():
     with tempfile.TemporaryDirectory() as h:
@@ -186,3 +245,15 @@ if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()
     print("ok: game health act")
+
+
+def test_4217_reopen_keeps_triage_when_the_issue_still_needs_it():
+    c = {"check": "E4", "area_id": "sHome", "kind": "hidden", "since": "2026-W49"}
+    for labels, want in ((["needs-triage", "P2"], False), (["P2"], True)):
+        calls = []
+        def gh(path, method="GET", fields=None, labels=labels):
+            calls.append((path, method, fields))
+            return {"labels": [{"name": n} for n in labels]} if method == "PATCH" else {}
+        GA._reopen(gh, "o/game", 5, c, True)
+        got = any(c_[0].endswith("/labels") and "ready-for-agent" in c_[2]["labels"] for c_ in calls)
+        assert got == want, (labels, calls)

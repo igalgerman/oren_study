@@ -19,7 +19,7 @@ Hard rules for everything below:
 |---|---|---|
 | Event log: `track(kind, data)` in `oren2/index.html` (#348), kinds `ss` (device), `scr` (screen, `from`, `ms` on screen), `mis` (mission opened, `m`, `lv`, `via`/`auto`), `q` (question, hashed id), `ans` (`ok`, `ms`), `au` (`ev` play/end/fail/missing/http, `src`, `why`, `sn`, `st`), `help`, `pop`, `retry` (`what`), `idle` (30 s no answer), `tap` (`s`, `tg`), `vis`, `err` (`msg`, `at`, `rej`, plus screen/mission/question), `perf` (`load`, `dcl`, `ttfb`), `lf` (long frame), `sync`, `voice`, `hero`, `newday`, `se` (session end), `mdone`/`mskip`/`mleft` | E1-E4, C*, K*, N4 |
 | D1 table `evlog`, family id only as a 6-char hash, 365 days (`oren2/cf/tools/make_worker.py`); `GET /api/log/raw` (paged, key), `/summary`, `/review`, `/digest` (the 5 stuck places) | the data and the readers |
-| `tools/playlog.py`: `fetch_all`, `merge`, `summary(ev)` (sessions, missions with time on screen, repeats, silent voice waits, mission ends done/skip/left), private folder `HOME` = `~/.oren`, read key from env or `.env` | the engine's reader; `summary()` is the **template of the 28 Nov private analysis** (section 10) |
+| `tools/playlog.py`: `fetch_new`, `fetch_day`, `merge`, `summary(ev)` (sessions, missions with time on screen, repeats, silent voice waits, mission ends done/skip/left), private folder `HOME`, read key from env or `.env` | the engine's reader; `summary()` is the **template of the 28 Nov private analysis** (section 10) |
 | `oren2/ci/tour.js` (#618): scripted core flows on a live URL, throwaway family, `TOUR: PASS|FAIL` | S3 base (synthetic play) |
 | `oren2/tests/walk.js` (#745): `walkScreens`, `walkLine` | S3 (every screen) |
 | `oren2/tests/kidtext.test.js` (#422): four text rules over all kid text and generators | N1, N3 |
@@ -44,7 +44,7 @@ No new secret, no new table (D1 `meta` exists), no new poller process: the engin
 
 Two Python modules under `tools/`, so the existing CI guard can hold each to one rule:
 
-1. `tools/game_health.py` (**reads play data, may never write GitHub**; listed in `STRICT` of `test_no_playdata_to_github.py`): fetches events (`playlog.fetch_all`), runs the per-session analyzer and all checks, writes the private folder, builds the page, `PUT`s it to D1, and writes `HOME/game_health/conclusions.json`: a list of `{check, area_id, kind, since}` where `check` is a check id (E1..N4), `area_id` an id from the universe (section 5.1) or a screen/mission id, `kind` one of a fixed set. Nothing else crosses to the filer.
+1. `tools/game_health.py` (**reads play data, may never write GitHub**; listed in `STRICT` of `test_no_playdata_to_github.py`): fetches events (`playlog.fetch_new`), runs the per-session analyzer and all checks, writes the private folder, builds the page, `PUT`s it to D1, and writes `HOME/game_health/conclusions.json`: a list of `{check, area_id, kind, since}` where `check` is a check id (E1..N4), `area_id` an id from the universe (section 5.1) or a screen/mission id, `kind` one of a fixed set. Nothing else crosses to the filer.
 2. `tools/game_health_file.py` (**never reads play data, writes GitHub**): reads `conclusions.json`, validates every field against the closed lists (check ids, `kind` set, area ids that exist in `oren2/ci/universe.json`), fills the fixed Hebrew/English templates (section 8) and files through `python3 tools/file.py issue` (duplicate check, labels, repo registry; CLAUDE.md "Where things go"). An unknown field or id = dropped and logged, never posted.
 
 The engine's per-check functions are pure (events in, result out) so tests run on fixture events.
@@ -101,8 +101,8 @@ Per screen id (`scr.s`) and per mission id (`mis.m`), 28 days, minimum 10 visits
 | ID | Signal | Source | Formula | Y floor | R floor | Auto action | Data |
 |---|---|---|---|---|---|---|---|
 | K1 | quits | `mleft` vs `mdone` / `mskip` | `mleft` / (`mdone` + `mskip` + `mleft`) | 25% | 40% | E: P2 `needs-triage` "make mission <m> easier / shorter" | rollup |
-| K2 | long idle | `idle` (30 s no answer), `q` | idle events per question shown | 0.15 | 0.30 | E: same template, kind `idle` | rollup |
-| K3 | wrong taps | `ans` `ok:0`; `tap` with no `scr`, `ans`, `au` or `mis` within 1.5 s after it (a tap that did nothing) | wrong answers beyond the 2nd in a row per question, plus dead taps per visit | 0.3 | 0.6 | E: kind `wrong` | rollup |
+| K2 | long idle | `idle` (30 s no answer), `q` | idle events per question shown; a screen or mission with no question is skipped (#4073) | 0.15 | 0.30 | E: same template, kind `idle` | rollup |
+| K3 | wrong taps | `ans` `ok:0`; `tap` with no `scr`, `ans`, `au` or `mis` within 1.5 s after it, an event logged in the same millisecond but after the tap counts, one before it does not (#4185); taps that only change a choice (`button.sdp` sudoku pictures, `button.sw`, `button.tbtn` pixel colours and tools, `button.lg` logic-grid legend) are never dead; dead taps stored with an older rule (no `dtv` = 2 on the rollup row) are not used in the 28-day result | wrong answers beyond the 2nd in a row per question, plus dead taps per visit | 0.3 | 0.6 | E: kind `wrong` | rollup |
 | K4 | back-and-forth | `scr` sequences A -> B -> A within 10 s, >= 2 times in one session | sessions with the pattern on this screen / sessions that visited it | 20% | 35% | E: kind `bounce` | rollup |
 
 One issue per (area, kind), de-duplicated by the key `Game health: <check> <area_id>`; the number of confusion issues filed is capped at 3 new per week (a backlog of "make X easier" must stay readable), the rest wait on the weekly page.

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""#2281 Every new open owner question (a KEEP card, and #3553: a merge-OK card too, which replaces #3114/#3125) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
+"""#4788 (owner 19 Dec) NO unsolicited push: with `dot_approve.CARDS_TO_DOT` off (the default since #4467) this module pushes nothing and reads nothing; it only closes a leftover push id once. The owner approves from the Dot by his own `APPROVE <PR|key|all> "words"` (dot_exec.approve, #4713), which needs no registration.
+#2281 Every new open owner question (a KEEP card, and #3553: a merge-OK card too, which replaces #3114/#3125) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
 with a decision brief (scope + revision, background, options incl. defer, trade-offs, recommendation, answer route). Slack-safe: no link, no dollar amount, no secret.
 - Works on the older route (the public-to-dot channel post); when the private dot channel exists the card is registered for the Dot yes too (`route`; #3767: no private owner channel, no code).
 - Once per card; again only when the PR head changes; two cards for the same PR head push once; a test card is never pushed.
@@ -105,6 +106,10 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
     """cards = open owner questions [{key, window, en, text, at}]. State st persists {sent, cards}. post(text)->bool, alarm(key, msg), close(key), route(card, rev, pid)."""
     sent, known = st.setdefault("sent", {}), st.setdefault("cards", {})
     opened = {c["key"] for c in cards}
+    if not DA.CARDS_TO_DOT:      # #4467 no card goes to the Dot (no new push, no retry of a failed one, no fresh registration): only close what was pushed before, once
+        for k in known.values():
+            if k.get("pid") and close: close(k.pop("pid"))
+        return st
     for c in cards:
         key = c["key"]
         if str(key).startswith("7e57") or str(c.get("window", "")).startswith("test-"): continue      # a test card never reaches Roy
@@ -152,10 +157,13 @@ def tick(now=None):
     now = now or time.time(); path = R.RUNS / "roy_push.json"
     st = load_state(path)
     try:
-        cs = owner_q.question_comments()
-        if cs is None: return -1
-        tx = owner_q._state().get("texts", {})      # #3553 the real text is only in the private local store (#877); GitHub holds the console pointer
-        cards = [{**q, **({"text": tx[q["key"]].get("text") or q["text"], "en": tx[q["key"]].get("en") or ""} if isinstance(tx.get(q["key"]), dict) else {})} for q in owner_q.open_questions(cs)]
+        if not DA.CARDS_TO_DOT:      # #4788 no card is pushed unasked: no GitHub read either; only a leftover push id is closed (the owner's own APPROVE in the Dot goes through dot_exec.approve, no registration)
+            cs = []; tx = {}
+        else:
+            cs = owner_q.question_comments()
+            if cs is None: return -1
+            tx = owner_q._state().get("texts", {})      # #3553 the real text is only in the private local store (#877); GitHub holds the console pointer
+        cards = [] if not DA.CARDS_TO_DOT else [{**q, **({"text": tx[q["key"]].get("text") or q["text"], "en": tx[q["key"]].get("en") or ""} if isinstance(tx.get(q["key"]), dict) else {})} for q in owner_q.open_questions(cs)]
         import dot_request
         post = lambda t: __import__("dot_digest").slack_post(R.run, t)
         def alarm(k, m):

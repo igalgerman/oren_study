@@ -5,9 +5,10 @@ PR's issues. The merge (runner.merge_block, tools/runner/merge.py) lets such a P
 answer 'מאשר מיזוג' exists for a merge-ok question of THIS head sha; a new head is a new question, so the gate closes again.
 The labels never come off by any other path. Review and CI stay required: this only changes where the owner clicks.
 Pure functions here; runner.py wires them in (merge_block, ci_integrate).
-#875: while the owner console is unavailable the question is answered in the chat with the inspector only (`qwin.py chat-answer`, exactly one of the two
-options; his own words go in --quote). There is no PC question page any more (it was the fallback of #1301)."""
-import contextlib, os, re, sys, threading, time
+#875, #4488: the question is answered on the console card OR in the chat with the inspector (`qwin.py chat-answer`, exactly one of the two options; his own words
+go in --quote), whether the console is up or not: both count. #4488: a standing approval he gave in the chat for NAMED tasks (`qwin.py chat-standing`) counts for the merge
+card of a PR whose every issue is named (`standing_open`). There is no PC question page any more (it was the fallback of #1301)."""
+import contextlib, json, os, re, sys, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -29,7 +30,7 @@ def owner_labels(labels):
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     return [n for n in names if n in OWNER_LABELS]
 
-WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector while the console is down (#875)"
+WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector, console up or down (#875, #4488)"
 
 def refusal_hint(why):
     """Pure (#1301): the merge refusal for a Tier R label also says where the owner answers ('' stays '')."""
@@ -39,14 +40,67 @@ def is_merge_ok(text):
     """#3015: a leading `QUESTION:` (owner_q.replace used to add it) does not hide a merge card."""
     return re.sub(r"^\s*QUESTION:\s*", "", text or "").lstrip().startswith(PREFIX)
 
-def card_reason(pr):
-    """#2644: the plain Hebrew area (owner_areas) why this PR is the owner's, read from its files and labels now; never raises ('' = unknown)."""
+STACKED_NOTE = "מתמזג לענף פתוח אחר, לא לאתר החי."      # #4386: the card of a PR whose base is not main says so
+READ_FAIL_ALARM = 3      # #4242: this many tries in a row (a try = one ask of the card, whoever asks) with the file list unreadable for one head -> ONE alarm to the orchestrator
+
+def card_info(pr):
+    """#2644, #4242: how the PR's files and labels read NOW -> (state, why_he, plain_he). state 'ok' | 'cut' (GitHub lists fewer files than the PR changed:
+    the owner decides, the card says the list cannot be read) | 'failed' (a read failed: NO card is made from it, the caller tries again next pass).
+    why_he = the plain Hebrew area (owner_areas) why this PR is the owner's; plain_he = what it changes (plain_change). Never raises."""
     try:
         import json, runner as R, owner_areas, merge_rules
-        files, pt = R._approver_files(pr)
-        labels = (json.loads(R.gh("pr", "view", str(pr), "--json", "labels")[1] or "{}").get("labels")) or []
-        return owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
-    except Exception: return ""
+        files, pt, state = R._approver_files_read(pr)
+        if state == "failed": return "failed", "", ""
+        rc, out = R.gh("pr", "view", str(pr), "--json", "labels,baseRefName,headRefOid")
+        if rc: return "failed", "", ""
+        d = json.loads(out or "{}")
+        labels = d.get("labels") or []
+        stacked = d.get("baseRefName") not in (None, "", R.BRANCH)
+        if stacked and files is not None:                      # #4386: a stacked PR (base = another open branch): drop the files main brought in, keep only what differs from main
+            rc, o = R.run(["gh", "api", f"repos/{R.REPO}/compare/{R.BRANCH}...{d.get('headRefOid')}", "--paginate", "--jq", ".files[].filename"])
+            if rc: return "failed", "", ""
+            on_main = set(o.split())
+            files = [f for f in files if (f.get("path") if isinstance(f, dict) else f) in on_main]
+        why = owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
+        plain = plain_change(files)
+        return state, why, (STACKED_NOTE + " " + plain).strip() if stacked else plain
+    except Exception: return "failed", "", ""
+
+def has_record(pr, head):
+    """#4382: True when a card for this head is recorded locally (owner_q state file): no gh read."""
+    import owner_q as OQ
+    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+
+def _read_failed(pr, head, state):
+    """#4242: the file list could not be read for this head: count the try; at READ_FAIL_ALARM tries in a row ONE alarm (a read that works clears the count, `_read_ok`) (never a card that blames the list). Logs the gh budget left."""
+    import owner_q as OQ
+    rec = f"{pr}:{head}"
+    try: import runner as R; left = R.ghcache.quick_left()
+    except Exception: left = None
+    if left is not None and left < 1:                              # #4609: the pass's gh quick budget is spent: gh was never asked, so this is no failed try (no count, no alarm); the next pass reads again with a fresh budget
+        OQ._log(f"merge-OK card for PR #{pr} head {head[:7]}: file list not read, gh quick budget spent (not counted, next pass)")
+        return
+    s = OQ._state(); m = s.setdefault("merge_ok_read_fail", {}); n = int((m.get(rec) or {}).get("n", 0)) + 1
+    told = bool((m.get(rec) or {}).get("told"))
+    OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the file list could not be read ({state}, pass {n}, gh quick budget left {None if left is None else round(left, 1)} s)")
+    if n >= READ_FAIL_ALARM and not told:
+        try:                                                          # told only when the alarm really reached someone (a busy lock or a dropped rule is tried again next time)
+            import alerts
+            told = _alarm(pr, head, f"WATCHDOG (#4242): PR #{pr} head {head[:7]}: its file list could not be read {n} tries in a row (gh read failed or the gh time budget ran out), so its owner merge card is NOT made; "
+                                    f"the card is made as soon as the list reads. Who must act: the orchestrator (check the gh budget and the PR's files).") in alerts.ACTED
+        except Exception: pass
+    m[rec] = {"n": n, "told": told}; s["merge_ok_read_fail"] = dict(list(m.items())[-200:]); OQ._save(s)
+
+def _read_ok(pr, head):
+    """#4242: the file list read fine: the failed-tries count of this head starts again."""
+    import owner_q as OQ
+    s = OQ._state(); m = s.get("merge_ok_read_fail") or {}
+    if m.pop(f"{pr}:{head}", None) is not None: s["merge_ok_read_fail"] = m; OQ._save(s)
+
+def _alarm(pr, head, text):
+    """#4242: the ONE path of a merge-gap line. #5068: a log line + the gate text for the stuck ladder's one alarm (watchdog.merge_gap_note), no alarm of its own."""
+    import watchdog
+    return watchdog.merge_gap_note("MERGE-GAP", f"pr-{pr}", text)
 
 def short_head(head):
     """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""
@@ -76,24 +130,47 @@ def plain_change(files):
         if he not in seen: seen.append(he)
     if seen == ["מסמכים"]: return DOCS_ONLY
     seen = [a for a in seen if a != "מסמכים"][:3]
-    return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join(seen[:-1]) + " ואת " + seen[-1])
+    return "משנה את " + (seen[0] if len(seen) == 1 else ", ".join("את " + a if i else a for i, a in enumerate(seen[:-1])) + " ואת " + seen[-1])
 
-def card_plain(pr):
-    """#3737: plain_change of PR `pr` read from GitHub now; never raises ('' = unknown: the card keeps the PR title)."""
+def card_plain(pr, repo=None):
+    """#3737: plain_change of PR `pr` read from GitHub now; never raises ('' = unknown: the card keeps the PR title).
+    #4129: runner reads only its own repo, so a card of another repo gets '' (never the files of a same-numbered PR here)."""
     try:
         import runner as R
+        if repo and repo != R.REPO: return ""
         files, _pt = R._approver_files(pr)
         return plain_change(files)
     except Exception: return ""
 
+REST_IN_PR = "המשך ההערות בבקשת המיזוג"      # #4034: said after the whole sentences a card kept, when the rest of a review note did not fit
+
+def whole_sentences(text, limit):
+    """Pure (#4034): `text` as whole sentences from its start that fit `limit` chars, then REST_IN_PR when anything was left out; never a cut word.
+    A sentence ends at . ! ? followed by a space or the end (so merge_ok.py, 3.12 stay whole). A short text is unchanged (its last dot removed: the card adds its own).
+    Even the first sentence too long -> only its first word (the verdict word) stays, then REST_IN_PR. A text that already ends with REST_IN_PR (a card read back) gives the same result."""
+    t = re.sub(r"\s+", " ", text or "").strip()
+    had = t.rstrip(".").endswith(REST_IN_PR)
+    if had: t = t.rstrip(".")[:-len(REST_IN_PR)].strip()
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]
+    kept = []
+    for x in sents:
+        if len(" ".join(kept + [x]).rstrip(".")) > limit: break
+        kept.append(x)
+    cut = had or len(kept) < len(sents)
+    body = " ".join(kept).rstrip(".")
+    if not cut: return body
+    if not kept: body = t.split(" ")[0] if (sents and len(t.split(" ")[0]) <= limit and " " in t) else ""
+    return f"{body.rstrip('.')}. {REST_IN_PR}" if body else REST_IN_PR
+
 def question(pr, head, title, verdict, repo, why="", plain=""):
     """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the tests, the short head id, the options), then the link and the machine marker of the head.
     #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
-    v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
+    v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()
+    v = whole_sentences(v, 120)
     t = re.sub(r"\s+", " ", plain or title or "").strip()[:100]      # #3737: the plain Hebrew sentence of the change replaces the PR title when it is known
     rej = is_rejection(why)      # #3500: a rejected change lists 'not now' first and marks it recommended; the answer is the option's text, so the order never changes what an answer means
     opts = f"1) {LATER} {RECOMMENDED} 2) {OK}" if rej else f"1) {OK} 2) {LATER}"
-    return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip().rstrip('.')[:230 if rej else 120] + '.') if why else ''} {opts}\n"
+    return (f"{PREFIX}: PR #{pr} - {t}. {REVIEW_NAME}: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + whole_sentences(why, 230 if rej else 120) + '.') if why else ''} {opts}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
 CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
@@ -108,8 +185,16 @@ def chain(pr, head, carried):
     """Pure (#1784): the heads whose owner question counts for `head`: itself and, one by one, the head it was carried forward from
     (carried = {"pr:new head": "old head"}, written only by carry() after mechsync.pr_files_unchanged proved the PR's files are the same)."""
     out = [head]
-    while len(out) < 20 and (o := (carried or {}).get(f"{pr}:{out[-1]}")) and o not in out: out.append(o)
+    while len(out) < 20 and (o := (carried or {}).get(f"{pr}:{out[-1]}")) and o not in out and not _declined(pr, o): out.append(o)      # #4546: a declined head (no / not now) is never part of a later head's chain, so the new head gets its own card
     return out
+
+def _declined(pr, head):
+    """#4546: True when the owner's noted answer for exactly this head is a refusal. Never raises."""
+    try:
+        import owner_q as OQ
+        r = (OQ._state().get("merge_answers") or {}).get(f"{pr}:{head}")
+        return isinstance(r, dict) and OQ.refusal(r.get("answer"))
+    except Exception: return False
 
 def carry_map():
     try:
@@ -139,11 +224,59 @@ def auto_carry(pr, head, qcs, git, main_ref):
     answer must exist for the old head. git(args) -> (rc, out) runs in a checkout of the PR; True only when a carry was recorded now."""
     import mechsync
     if f"{pr}:{head}" in carry_map(): return False
+    import owner_q as OQ
     for old in card_heads(pr, qcs):
         if old == head: return False       # this head has its own card
+        if (n := noted(pr, old)) and OQ.refusal(n["answer"]): continue     # #4546: the owner declined (no / not now) that card: it never carries, the head gets its own new card
         try: same = mechsync.pr_diff_unchanged(git, old, head, main_ref)
         except Exception: same = False
         if same and carry(pr, old, head): return True
+    return False
+
+def harmless_path(path):
+    """Pure (#4719): True for a file whose change keeps the owner's yes: a test file or a doc, and NOT a path of the approval rules, a gate file, settings, hooks, workflows,
+    CLAUDE.md / FLOW.md, any .md under tools/ (an agent prompt, #4731), a privacy or owner area, or a name with a money / secret / key word (all of those ask the owner again)."""
+    import approver
+    p = (path or "").replace("\\", "/"); b = p.rsplit("/", 1)[-1]
+    if approver.approval_path(p) or approver.moved_path(p) or approver.keep_word_path(p, False): return False
+    if p.startswith((".github/", ".claude/", "tools/owner_scripts/")) or b in ("CLAUDE.md", "FLOW.md", "registry.json", "tiers.json") or b.startswith("config.") and b.endswith(".toml"): return False   # the runner's settings files (#1837: named by pattern, not read here)
+    if "settings" in b.lower() or "permission" in p.lower(): return False
+    if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
+    if "/" not in p or b.endswith("CLAUDE.md") or any(part.startswith(".") for part in p.split("/")): return False   # root rule files (ORCHESTRATOR.md, ...), any CLAUDE.md copy, hidden files
+    if p.startswith("tools/") and b.endswith((".md", ".rst")): return False      # #4731: an .md under tools/ is an agent prompt (a rule), not a doc
+    is_test = b.startswith("test_") or ".test." in b      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
+    is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
+    return is_test or is_doc
+
+CARRIED_LINE = "הועבר, שונו רק בדיקות"      # #4719: the one line the card gets (carried over, only tests changed); the console table shows it (owner_cards.day_table)
+
+def _note_carried(pr, head, text):
+    """#4719: remember the card line of a carried head (owner_q state `merge_carry_note`, shown on the card by the console); never raises."""
+    try:
+        import owner_q as OQ
+        s = OQ._state(); m = s.setdefault("merge_carry_note", {}); m[f"{pr}:{head}"] = text; s["merge_carry_note"] = dict(list(m.items())[-200:]); OQ._save(s)
+    except Exception: pass
+
+def carry_note(pr):
+    """#4719: the card line of the newest carried head of PR `pr` ('' when none); never raises."""
+    try:
+        import owner_q as OQ
+        m = OQ._state().get("merge_carry_note") or {}
+        return next((t for k, t in reversed(list(m.items())) if k.split(":")[0] == str(pr)), "")
+    except Exception: return ""
+
+def soft_carry(pr, head, qcs, git, main_ref, approved, green):
+    """#4719 (owner yes 18 Dec): the owner's merge yes of an earlier head carries to `head` when the head differs only in tests / docs (mechsync.harmless_delta + harmless_path; a
+    merge of main is no difference), the Opus approver approved THIS head (`approved()`: same scope, nothing new) and CI is green (`green()`). Anything else asks again as now.
+    No owner answer is invented: the answer must exist for the old head. True only when a carry was recorded now."""
+    import mechsync
+    if f"{pr}:{head}" in carry_map(): return False
+    for old in card_heads(pr, qcs):
+        if old == head: return False
+        try: same = mechsync.harmless_delta(git, old, head, main_ref, harmless_path)
+        except Exception: same = False
+        if not same or not approved() or not green(): continue
+        if carry(pr, old, head): _note_carried(pr, head, CARRIED_LINE); return True
     return False
 
 _TRIED = set()
@@ -153,6 +286,9 @@ def auto_carry_live(pr, head, qcs):
     tried = (pr, head, tuple(card_heads(pr, qcs)))
     if tried in _TRIED: return False       # the gate reads this on every check: one try (and its git fetches) per head and set of cards
     _TRIED.add(tried)
+    pending = []       # #4719: the approver or CI is not ready yet: a later check must try again (the head is not marked as tried)
+    def _ready(f):
+        r = f(); (r or pending.append(1)); return r
     try:
         import runner as R
         root, err = R.mech_root()
@@ -161,7 +297,13 @@ def auto_carry_live(pr, head, qcs):
         git(["fetch", "-q", R.REMOTE, R.BRANCH])
         for h in [head] + card_heads(pr, qcs):
             if git(["cat-file", "-e", h + "^{commit}"])[0]: git(["fetch", "-q", R.REMOTE, h])
-        if not auto_carry(pr, head, qcs, git, f"{R.REMOTE}/{R.BRANCH}"): return False
+        main = f"{R.REMOTE}/{R.BRANCH}"
+        if not auto_carry(pr, head, qcs, git, main):
+            issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
+            if not soft_carry(pr, head, qcs, git, main, lambda: _ready(lambda: R._approved_for(pr, head, issues)),
+                              lambda: _ready(lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]")))):
+                if pending: _TRIED.discard(tried)
+                return False
         old = chain(pr, head, carry_map())[1]
         try: import review_log; review_log.carry(pr, old, head, R.RUNS)       # like mech_update (#2644): the Opus review of the old head stays
         except Exception: pass
@@ -172,23 +314,171 @@ def gate_open(pr, head, issues, ics_by_issue, qcs, answers, carried=None):
     """Pure: True when EVERY issue of the PR has the owner's answer 'מאשר מיזוג' to a merge-ok question of exactly this head.
     ics_by_issue {n: comments of issue n}; qcs = the question comments; answers(n, ics, qcs) -> owner_q.gate (the answers to the questions about n)."""
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
-    heads = chain(pr, head, carried)      # #1784: the head's own question, or the one of the head it was carried forward from
-    mine = [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
+    mine = cards_of(pr, head, qcs, carried)
     if not mine: return False
     return all(OK in [plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)] for n in issues)
 
-def gate_state(pr, head, issues, read=None):
-    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+def cards_of(pr, head, qcs, carried=None):
+    """Pure: the merge-ok question comments of exactly this head (#1784: or of the head it was carried forward from)."""
+    heads = chain(pr, head, carried)
+    return [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
+
+def note_answer(pr, head, answer, key="", via=""):
+    """#3935: remember in the local owner_q state that the owner answered (yes, no or 'not now') the merge card of exactly this head, whatever happens to the card
+    afterwards (retired by the runner before his console answer reached GitHub, relayed late): the head is never asked again until it changes. `key` = the card he answered.
+    #4790: `via` = the channel of the answer (CONSOLE_VIA only = his own console login): owner_q.repost_lost reposts a lost record only on that proof."""
+    import owner_q as OQ
+    s = OQ._state(); m = s.setdefault("merge_answers", {}); k = f"{pr}:{head}"
+    m.pop(k, None); m[k] = {"answer": answer, "key": key, "at": time.time(), **({"via": via} if via else {})}      # pop first: a re-answered head moves to the end, the cap below drops the oldest answer
+    s["merge_answers"] = dict(list(m.items())[-200:]); OQ._save(s)
+
+def noted(pr, head, skip=""):
+    """#3935: the note_answer record of this head (or of the head it was carried from), None when there is none; a record of the card `skip` is left out. The record dict."""
+    import owner_q as OQ
+    m = OQ._state().get("merge_answers") or {}
+    for h in chain(pr, head, carry_map()):
+        r = m.get(f"{pr}:{h}")
+        if isinstance(r, dict) and r.get("answer") and not (skip and r.get("key") == skip): return r
+    return None
+
+def noted_refusals():
+    """#3935: {'pr:head'} of the heads the owner answered 'no' / 'not now' (note_answer): the console and the 'card still open' reminder leave them alone."""
+    try:
+        import owner_q as OQ
+        return {k for k, r in (OQ._state().get("merge_answers") or {}).items() if isinstance(r, dict) and OQ.refusal(r.get("answer"))}
+    except Exception: return set()      # never raises: an unreadable record suppresses nothing
+
+def answered_head(pr, head, issues, read=None, skip=""):
+    """#3935: True when the owner already answered (yes, no or 'not now') a merge card of exactly this head (or the head it was carried from), in ANY channel: the local note
+    (note_answer), an answer record / chat answer / reaction on GitHub, or an answer given elsewhere (console, chat) whose record is not on GitHub yet. A card the runner
+    retired is no answer. `skip` = a card key to leave out (the open card a caller is about to replace or retire). None = unreadable (decide nothing, retry)."""
+    import owner_q as OQ
+    if noted(pr, head, skip): return True
+    if not issues: return False        # no issue named: no answer record can be read (only the local note counted above)
+    r = _reads(pr, head, issues, read)
+    if r is None: return None
+    ics, qcs, ans, local = r
+    for c in cards_of(pr, head, qcs, carry_map()):
+        m = OQ.KEY_RE.search(c.get("body") or "")
+        if not m or m[1] == skip: continue
+        if OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in local or any(ans(n, ics.get(n), [c]) for n in issues): return True
+    return False
+
+def retire_duplicates(open_qs, mark, answered=None):
+    """#3935: each OPEN merge-OK card whose head the owner already answered (a recorded answer on another card of the head, or the local note of an answer to a different card) or that is
+    a second open card for the same PR head (the oldest stays) is marked done with `mark(key, text)`: the ANSWERED line with `retired:` only, NEVER an owner answer, so it leaves his list
+    and the gate is untouched. `answered(pr, head, issues, skip) -> True|False|None` (default: answered_head; unreadable = keep the card). -> the retired keys."""
+    answered = answered or (lambda pr, head, issues, skip: answered_head(pr, head, issues, skip=skip))
+    out, seen = [], set()
+    for q in open_qs or []:
+        try:
+            mk = mark_of(q.get("text")) if isinstance(q, dict) and isinstance(q.get("text"), str) and is_merge_ok(q["text"]) else None
+            if not mk: continue
+            why = "a second card for the same head" if mk in seen else ""
+            seen.add(mk)
+            if not why and (noted(mk[0], mk[1], q["key"]) or answered(mk[0], mk[1], q.get("gates"), q["key"]) is True): why = "the owner already answered this head"
+            if why and mark(q["key"], f"retired: duplicate merge card, {why} (#3935)"): out.append(q["key"])
+        except Exception as e:
+            try: import owner_q as OQ; OQ._log(f"retire_duplicates {q.get('key')}: {type(e).__name__}: {e}")
+            except Exception: pass
+    return out
+
+def standing_issues(records):
+    """Pure (#4488): the issue numbers the owner named in his standing chat approvals. Only a record that is a dict, not revoked, with his quote (his words) counts;
+    anything else in the list is skipped, never raised on."""
+    out = set()
+    for r in records if isinstance(records, list) else []:
+        if not isinstance(r, dict) or r.get("revoked") or not isinstance(r.get("quote"), str) or not r["quote"].strip(): continue
+        for n in r.get("issues") if isinstance(r.get("issues"), list) else []:
+            if isinstance(n, bool): continue
+            if isinstance(n, str) and n.strip().isdigit(): n = int(n.strip())
+            if isinstance(n, int) and n > 0: out.add(n)
+    return out
+
+def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried=None):
+    """Pure (#4488): True when the owner's standing chat approval names EVERY issue of the PR (a changed scope, e.g. a batch with one more member, is not covered),
+    this head's merge card exists (a standing approval never replaces the card: review, CI and the head check stay), and no answer on the card is a refusal
+    (a 'not now' of his beats the standing approval). answers(n, ics, qcs) -> owner_q.gate."""
+    import owner_q as OQ
+    if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or "") or not set(issues) <= standing_issues(records): return False
+    mine = cards_of(pr, head, qcs, carried)
+    if not mine: return False
+    return not any(refused(n, ics_by_issue.get(n), mine, answers) for n in issues)
+
+def refused(n, ics, qs, answers):
+    """Pure (#4523): True when the owner's LATEST answer on ANY ONE of the questions qs is a 'no' / 'not now' (owner_q.refusal), each question read on its own:
+    a later yes on another question never hides it. answers(n, ics, qcs) -> owner_q.gate."""
+    import owner_q as OQ
+    return any((a := answers(n, ics, [c])) and OQ.refusal(a[-1]) for c in qs)
+
+def pr_card(pr, c):
+    """Pure: True for a merge-ok card of PR pr (any head)."""
+    return bool((m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr))
+
+def gated_on(n, pr, qcs):
+    """Pure (#4523): the questions gated on issue n (`--gates n`) and every merge card of PR pr (any head, carried or not); a card marked not-a-gate is left out (owner_q.notgate_keys)."""
+    import owner_q as OQ
+    ng = OQ.notgate_keys(qcs)
+    return [c for c in qcs or [] if (m := OQ.KEY_RE.search(c.get("body") or "")) and m[1] not in ng and (n in OQ.gates_of(c.get("body")) or pr_card(pr, c))]
+
+def _reads(pr, head, issues, read):
+    """(issues' comments, question comments, answers fn, local chat record) or None when unreadable; the one read behind gate_state and standing_state (#4523)."""
     import owner_q as OQ
     read = read or OQ.gate_read
     ics, qcs = {}, None
     for n in issues:
         i, q = read(n)
-        if i is None or q is None: return "error"
+        if i is None or q is None: return None
         ics[n], qcs = i, q
     if f"{pr}:{head}" not in carry_map() and qcs: auto_carry_live(pr, head, qcs)      # #3596: a head moved by a session's own merge of main: carry when the PR's own diff is the same
     local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
-    return "open" if gate_open(pr, head, issues, ics, qcs, lambda n, i, q: OQ.gate(n, i, q, local), carry_map()) else "closed"
+    return ics, qcs, (lambda n, i, q: OQ.gate(n, i, q, local)), local
+
+def _standing(pr, head, issues, ics, qcs, ans, local):
+    """#4523: the ONE standing decision of gate_state and standing_state (runner.merge_block): standing_open (every issue named, the head's card exists), no owner
+    'no' / 'not now' as the latest answer of ANY question gated on an issue (the head's card, an older head's card of this PR, carried or not, another `--gates n`
+    question; each read on its own), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
+    import owner_q as OQ
+    if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
+    for n in issues:
+        if refused(n, ics[n], gated_on(n, pr, qcs), ans): return False
+        if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
+    return True
+
+def gate_state(pr, head, issues, read=None):
+    """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    ics, qcs, ans, local = r
+    if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
+    return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
+
+def refused_gate(pr, head, issues, read=None):
+    """#4408: True when the owner's latest answer on a card gated on one of the issues is a 'no' / 'not now' (nothing to ask until the head moves); False when unreadable."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return False
+    ics, qcs, ans, _ = r
+    return any(refused(n, ics[n], gated_on(n, pr, qcs), ans) for n in issues)
+
+def declined(pr, head, issues, read=None):
+    """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
+    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> False (decide nothing)."""
+    try:
+        import owner_q as OQ
+        if (n := noted(pr, head)) and OQ.refusal(n["answer"]): return True      # #3935: his answer was noted when it reached the runner, whatever became of the card
+        r = _reads(pr, head, issues, read)
+        if r is None: return False
+        ics, qcs, ans, _local = r
+        mine = cards_of(pr, head, qcs, carry_map())
+        return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
+    except Exception: return False
+
+def standing_state(pr, head, issues, read=None):
+    """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
+    The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED: ONE decision with gate_state."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return "error"
+    return "open" if _standing(pr, head, issues, *r) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer
@@ -209,17 +499,71 @@ def mark_of(text):
 
 URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
+_PASS = threading.local()   # #4587: .on = the dict of the retire pass running in THIS thread (pass_reads()); unset/None = every read is live, as before
+
+@contextlib.contextmanager
+def pass_reads():
+    """#4587: inside this block pr_live reads each PR ONCE and keeps its body and labels, so approver_working of the same card needs no second `gh pr view`
+    (the watchdog's retire pass asked 2 reads per open card per loop). Never used by the merge path or a chat answer: they call pr_live outside it."""
+    prev = getattr(_PASS, "on", None); _PASS.on = {}
+    try: yield
+    finally: _PASS.on = prev
+
+def pr_field(pr, field):
+    """#4605: `gh pr view <pr> --json <field>` (field: 'comments' or 'body') -> the parsed dict, or None when unreadable. Inside pass_reads() each (repo, pr, field) is read ONCE
+    (the repo is the runner's current PR repo, so two repos with the same PR number never mix); outside a pass every call reads live, nothing is kept."""
+    import json, runner as R
+    seen = getattr(_PASS, "on", None); key = ("field", R.cur_repo(), str(pr), field)
+    if seen is not None and key in seen: return seen[key]
+    r = R.gh("pr", "view", str(pr), "--json", field); rc, out = r[0], r[1]
+    d = json.loads(out or "{}") if rc == 0 else None
+    if seen is not None and d is not None: seen[key] = d
+    return d
+
+def prime_field(pr, field, d):
+    """#5068: inside pass_reads() hand pr_field the already-read `d` ({field: ...}) of this PR (e.g. from the list snapshot), so it makes no `gh pr view`. Outside a pass: nothing."""
+    import runner as R
+    seen = getattr(_PASS, "on", None)
+    if seen is not None and d is not None: seen[("field", R.cur_repo(), str(pr), field)] = d
+
+def _open_pr(seen, pr):
+    """#4745: the open PR `pr` of the runner's current repo from the pass's one list read (light fields only), or None (not in it, or the list was unreadable: the caller reads that PR itself)."""
+    import json, runner as R
+    key = ("open_list", R.cur_repo())
+    if key not in seen:
+        rc, out = R.gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefOid,body,labels,mergeable")
+        try: lst = json.loads(out) if rc == 0 and (out or "").strip() else None
+        except ValueError: lst = None
+        seen[key] = {str(d.get("number")): d for d in lst if isinstance(d, dict) and d.get("headRefOid")} if isinstance(lst, list) else None
+    m = seen[key]
+    return m.get(str(pr)) if m else None     # trade-off: the list's `mergeable` is often UNKNOWN, then #4417's conflict retire waits for a later pass (a weaker check, never a wrong retire)
+
+def _pass_entry(d, mergeable):
+    """The pass's one read of a PR: what approver_working and pr_conflicting need."""
+    return {"body": d.get("body") or "", "labels": d.get("labels") or [], "_mergeable": mergeable}
+
 def pr_live(pr, repo=None):
     """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
     `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
     import json, runner as R
+    seen = getattr(_PASS, "on", None)
+    here = not repo or repo == R.cur_repo()
+    if seen is not None and here:                    # #4745: inside a pass the open-PR list is read ONCE per repo; an open PR in it needs no read of its own (a real card carries its repo URL: the current repo counts too)
+        d = _open_pr(seen, pr)
+        if d:
+            m = d.get("mergeable")
+            if repo: m = {"CONFLICTING": "dirty", "MERGEABLE": "clean"}.get(str(m).upper(), "unknown")     # pr_conflicting reads `mergeable_state` for a card with a repo
+            seen[(repo or "", pr)] = _pass_entry(d, m)
+            return ("OPEN", d["headRefOid"])
     try:
-        rc, out = (R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]) if repo else R.gh("pr", "view", str(pr), "--json", "state,headRefOid"))
+        if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
+        else: rc, out = R.gh("pr", "view", str(pr), "--json", "state,headRefOid" + (",body,labels,mergeable" if seen is not None else ""))
         d = json.loads(out) if rc == 0 and (out or "").strip() else None
     except (ValueError, OSError): return None
     if not isinstance(d, dict): return None
     if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
     else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
+    if seen is not None and state and head: seen[(repo or "", pr)] = _pass_entry(d, d.get("mergeable_state" if repo else "mergeable"))
     return (state, head) if state and head else None
 
 def stale_reason(live, head):
@@ -229,6 +573,23 @@ def stale_reason(live, head):
     if state != "OPEN": return f"PR is {state.lower()}"
     return "" if now == head else f"PR head moved to {now[:7]}"
 
+def pr_conflicting(pr, repo=None):
+    """(#4417) True when GitHub reports PR `pr` as conflicting with main, False when it reports it mergeable, None when unknown or unreadable (UNKNOWN changes nothing)."""
+    import json, runner as R
+    key = "mergeable_state" if repo else "mergeable"
+    hit = (getattr(_PASS, "on", None) or {}).get((repo or "", pr))
+    if hit is not None and "_mergeable" in hit: d = {key: hit["_mergeable"]}      # #4587: the retire pass's one read of this PR, no second read
+    else:
+        try:
+            if repo: rc, out = R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"])
+            else: rc, out = R.gh("pr", "view", str(pr), "--json", "mergeable")
+            d = json.loads(out) if rc == 0 and (out or "").strip() else None
+        except (ValueError, OSError, TypeError): return None
+    if not isinstance(d, dict): return None
+    v = str(d.get(key) or "").upper()
+    if repo and v: v = "CONFLICTING" if v == "DIRTY" else ("MERGEABLE" if v != "UNKNOWN" else "UNKNOWN")
+    return True if v == "CONFLICTING" else (False if v == "MERGEABLE" else None)
+
 def pending_stale(question, live=None):
     """(#1389) a queued merge-ok question: -> '' (post it), a reason (drop it) or None (unreadable: keep it queued). Not a merge-ok question -> ''."""
     mk = mark_of(question) if is_merge_ok(question) else None
@@ -236,12 +597,14 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None):
-    """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None, declined_head=None, conflicting=None, fixed=None):
+    """(#4417: `conflicting(pr, repo) -> True|False|None`: an open card whose PR conflicts with main is retired too; None/False changes nothing.) (#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
     approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
-    live(pr, repo) -> (state, head)|None. -> the retired keys."""
+    #4165: `declined_head(pr, head, issues)` -> bool: the owner already answered 'not now' on a card of this head, so an open duplicate is retired by itself (ANSWERED line only, no answer invented).
+    #3295: `rerouted(pr, head, issues, repo=)` -> bool. live(pr, repo) -> (state, head)|None. -> the retired keys.
+    #4850: `fixed(pr, head, issues)` -> bool (reject_to_fix): an open card that says the approver rejected, for a REJECT that went back to the worker, is retired."""
     out = []
     for q in open_qs or []:
         if not isinstance(q, dict) or not isinstance(q.get("text"), str): continue      # #2560: a string where an object is expected: skip it, never raise
@@ -253,8 +616,17 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
-                if rerouted and rerouted(mk[0], mk[1], q.get("gates")):      # #3295: a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
+                if conflicting and conflicting(mk[0], u[1] if u else None) is True:      # #4417: the owner cannot act on an OK for a PR that cannot merge
+                    if mark(q["key"], "retired: PR conflicts with main (#4417)"): out.append(q["key"])
+                    continue
+                if declined_head and declined_head(mk[0], mk[1], q.get("gates")):      # #4165
+                    if mark(q["key"], "retired: duplicate of a card he answered 'not now' for this head (#4165)"): out.append(q["key"])
+                    continue
+                if rerouted and rerouted(mk[0], mk[1], q.get("gates"), repo=u[1] if u else None):      # #3295; #4587: the card's repo (the in-pass read is keyed by it): a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
+                    continue
+                if is_rejection(q["text"]) and fixed and fixed(mk[0], mk[1], q.get("gates")):      # #4850: an open rejection card whose REJECT is fixable (OWNER-ONLY: no) went back to the worker
+                    if mark(q["key"], f"retired: {REJECT_FIXED}"): out.append(q["key"])
                     continue
                 if rejected and not is_rejection(q["text"]) and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
                     if (escalate(q, mk[0], mk[1]) if escalate else mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)")): out.append(q["key"])
@@ -273,7 +645,8 @@ def closed_stale(card, cs):
     m = OQ.KEY_RE.search(card.get("body") or "")
     if not m: return False
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
-    return any(pat.search(c.get("body") or "") for c in trust.only(cs))
+    if any(pat.search(c.get("body") or "") for c in trust.only(cs)): return True
+    return any(pat.search(x.get("text") or "") for x in OQ._state().get("pending_answers", []))     # a closing line still queued (post_or_queue) counts too
 
 _POST_LOCK = threading.Lock()
 
@@ -319,7 +692,8 @@ def plain_option(o):
 
 def rejection_why(reason=""):
     """Pure (#3500): the card's why for a rejected change: who rejected, then the approver's reason as ONE plain sentence ('' = no reason: the first part alone, nothing invented)."""
-    r = re.sub(r"(\d)[.)]\s", r"\1 ", re.sub(r"\s+", " ", reason or "")).strip().rstrip(".!?").strip()[:170]
+    r = re.sub(r"(\d)[.)]\s", r"\1 ", re.sub(r"\s+", " ", reason or "")).strip().rstrip(".!?").strip()
+    r = whole_sentences(r, 170)
     return f"{WHY_REJECTED}: {r}" if r else WHY_REJECTED
 
 def rejection_reason(pr, head, issues):
@@ -327,6 +701,7 @@ def rejection_reason(pr, head, issues):
     try:
         import json, runner as R, approver
         code = R._approver_code(pr, head, [int(n) for n in issues or []])
+        if not code and (old := R._approver_rcarry_of(pr, head, [int(n) for n in issues or []])): code = R._approver_code(pr, old, [int(n) for n in issues or []])      # #4962: a carried REJECT: the reason is the older head's
         if not code: return ""
         cs = json.loads(R.gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
@@ -344,18 +719,61 @@ def approver_rejected(pr, head, issues=None):
     PR-body read; the runner's approver state needs no GitHub read at all when no approver run was started for the head. Any unreadable input -> False (decide nothing)."""
     try:
         import json, runner as R
-        if not issues: issues = R.pr_issues((json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or "")
+        if not issues: issues = R.pr_issues(((pr_field(pr, "body") or {}).get("body")) or "")
         return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
     except Exception: return False
 
-def approver_working(pr, head, issues=None):
+REJECT_FIXED = "the approver's REJECT went back to the worker as a fix, not to the owner (#4850)"
+
+def reject_fix_text(head, body):
+    """Pure (#4850): the PR comment that sends a fixable approver REJECT of `head` back to the worker: a `VERDICT: FIX head <sha7>: <reason>` line (resume_of -> fix,
+    has_points -> a real point), then the approver's own words. Its FINDING lines become plain bullets and its code line is left out, so the
+    review verdict rules (severity.normalize_verdict) never turn this FIX into a PASS-NOTES."""
+    import approver, severity
+    reason = approver.reason_sentence({"body": body}) or "the merge approver rejected this head"
+    words = [l.strip() for l in (body or "").splitlines() if l.strip() and not approver.RE_APPROVE.search(l) and not severity.RE_OWNER_FLAG.match(l)
+             and not re.match(r"[\s>*_`-]*(FINDING|VERDICT)\b", l, re.I) and l.strip() != "---" and "Generated by" not in l]
+    words += [f"- [{f['level']}] {f['text']}" for f in severity.parse_findings(body)]
+    return (f"VERDICT: FIX head {head[:7]}: {reason}\n\nThe merge approver (Opus) rejected head {head[:7]} with OWNER-ONLY: no, so it goes back to the worker "
+            "as a fix round, not to the owner (#4850). Its words:\n" + "\n".join("> " + w for w in words))
+
+def reject_to_fix(pr, head, issues=None, post=None):
+    """#4850 (owner decision 3 on #4788): True when the Opus approver this runner started REJECTED exactly this head with a clear `OWNER-ONLY: no` (severity.owner_only_reject
+    is False: a fixable finding, no hard stop). Then its reason goes back to the worker as ONE `VERDICT: FIX` comment on the PR (once per head: marker
+    .runs/<n>/approver_fix_<sha12>) and no owner card is made. False = no such REJECT (none, approved, `OWNER-ONLY: yes`, missing or unclear, unreadable, the post failed):
+    the owner's rejection card stands as before. Never raises."""
+    try:
+        import runner as R, approver, severity
+        issues = [int(n) for n in issues or []]
+        code = R._approver_code(pr, head, issues)
+        if not code or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
+        mark = R._resume_file(issues[0] if issues else pr, f"approver_fix_{head[:12]}")
+        if mark.exists(): return True
+        cs = (pr_field(pr, "comments") or {}).get("comments")
+        if not cs or approver.approval_state(pr, head, cs, code, R._trusted) != "rejected": return False
+        body = (approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""
+        if severity.owner_only_reject(body): return False
+        text = R.redact(R.scrub.scrub(reject_fix_text(head, body)))
+        if (post or (lambda t: R.gh("pr", "comment", str(pr), "--body", t)[0]))(text): return False
+        mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(code, encoding="utf-8")
+        try: import owner_q as OQ; OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: the approver's REJECT (OWNER-ONLY: no) went back to the worker as a FIX (#4850)")
+        except Exception: pass
+        return True
+    except Exception: return False
+REJECT_FIX = reject_to_fix          # tests swap in a fake (#4850)
+
+def approver_working(pr, head, issues=None, repo=None):
     """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
-    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays)."""
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays).
+    #4587: inside pass_reads() the body and labels pr_live just read for this card's PR (`repo` = the card's repo, the same key pr_live stored it under) are used (no second `gh pr view`)."""
     try:
         import json, runner as R
-        rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
-        if rc != 0: return False
-        d = json.loads(out or "{}")
+        hit = (getattr(_PASS, "on", None) or {}).get((repo or "", pr))
+        if hit is not None: d = {k: v for k, v in hit.items() if k != "_mergeable"}
+        else:
+            rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
+            if rc != 0: return False
+            d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
         if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
         return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
@@ -370,12 +788,16 @@ def log_verdict(pr, head, runs=None):
         return {"pass": "VERDICT: PASS", "notes": "VERDICT: PASS-NOTES"}.get(last[-1].get("verdict"), "") if last else ""
     except Exception: return ""
 
-def post_refusal(pr, head, verdict, why, live, rejected):
+def post_refusal(pr, head, verdict, why, live, rejected, conflicting=None, issues=None):
     """(#3015) the ONE pre-check of every new card (ensure_item and reissue): '' = the card may be posted, a reason = it must not, None = the PR could not be read.
-    The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now)."""
+    The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now).
+    #4850: the rejection card is no card when the REJECT is fixable (`OWNER-ONLY: no`): REJECT_FIX sent it back to the worker as a FIX."""
     if not verdict_passes(verdict): return f"the verdict is not PASS ({(verdict or '')[:60]!r})"
+    if why and is_rejection(why) and REJECT_FIX(pr, head, issues): return REJECT_FIXED
     if not (why and is_rejection(why)) and rejected(): return "the approver rejected this head"
-    return stale_reason(live(), head)
+    r = stale_reason(live(), head)
+    if r == "" and conflicting is not None and conflicting() is True: return "PR conflicts with main (#4417)"      # no card for a PR GitHub reports as conflicting
+    return r
 
 def open_card(pr, head, open_qs=None):
     """(#3015) True when an OPEN merge-OK card asks about exactly this PR head now (owner_q.open_list; None = it could not be read)."""
@@ -384,7 +806,38 @@ def open_card(pr, head, open_qs=None):
     if qs is None: return None
     return any(mark_of(q.get("text")) == (pr, head) or mark_of(q.get("en")) == (pr, head) for q in qs if isinstance(q, dict))
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None):
+FINAL_FIELDS = "headRefOid,isDraft,mergeable,statusCheckRollup,comments,commits,files"
+
+def not_final(pj, head, carried=""):
+    """Pure (#4864): '' when PR `pj` (`gh pr view --json FINAL_FIELDS`) is final for a merge card on `head`, else the plain reason: the head moved, a draft,
+    a conflict with main, a check not green (red, pending or none), the head's last verdict is no PASS / PASS-NOTES (a FIX after the PASS), a TEST: FAIL
+    on the head, or no TEST: PASS where the review level needs the tester. `carried` = the head's PASS line from the review log (only main merged in, #2943)."""
+    import runner as R, merge_rules, tester
+    if not isinstance(pj, dict) or not pj.get("headRefOid"): return "the PR could not be read"
+    if pj["headRefOid"] != head: return f"PR head moved to {pj['headRefOid'][:7]}"
+    if pj.get("isDraft"): return "PR is a draft"
+    if (pj.get("mergeable") or "").upper() == "CONFLICTING": return "PR conflicts with main"
+    if not merge_rules.rollup_green(pj.get("statusCheckRollup")): return "CI is not all green on this head (red, pending or none)"
+    info = R.pr_resume_info(pj)
+    v = info.get("verdict") or carried
+    if not verdict_passes(v): return f"the head's last verdict is not PASS ({(v or 'none')[:60]!r}): a fix is pending"
+    if tester.parse_result(info.get("test"))[0] == "fail": return "TEST: FAIL on this head"
+    level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in pj.get("files") or []))
+    if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": return "no TEST: PASS yet for a review level that needs the tester"
+    return ""
+
+def _final(pr, head):
+    """#4864: one live read of the PR -> not_final ('' = final), None when unreadable (no card now, the next pass asks again). Never raises."""
+    try:
+        import json, runner as R
+        rc, out = R.gh("pr", "view", str(pr), "--json", FINAL_FIELDS)
+        pj = json.loads(out) if rc == 0 and (out or "").strip() else None
+        if not isinstance(pj, dict): return None
+        return not_final(pj, head, log_verdict(pr, head))
+    except Exception: return None
+FINAL = _final          # tests swap in a fake (#4864)
+
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None, rejected=None, answered=None, conflicting=None, working=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
     #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
@@ -393,13 +846,13 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))     # #2644: `why` is its own name, so the card's `why` reaches the card
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
-        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why)
+        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why, answered, working)
 
-def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None):
+def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None, answered=None, working=None):
     import owner_q as OQ
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
@@ -408,21 +861,66 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     if f"{pr}:{head}" not in carry_map() and not any(mark_of(c.get("body")) == mine for c in trust.only(cs)): auto_carry_live(pr, head, cs)      # #3596
     olds = chain(pr, head, carry_map())[1:]
     if olds and any(mark_of(c.get("body")) == (pr, o) and not closed_stale(c, cs) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
-    known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
+    gone, nret = cards_gone(pr, head, cs)     # #4004: every card of this head was retired by the runner (rerouted, stale) and the owner never answered it: it is off the owner's list, so it neither holds the record nor blocks a new card
+    if noted(pr, head): return ""     # #3935: the owner answered this head (yes, no or 'not now'; a card the runner retired before his answer reached GitHub is no reason to ask again)
+    if gone:                           # #3935: every card of this head was retired: but an answer record he gave on one of them is still his answer
+        a = (answered or (lambda: answered_head(pr, head, issues)))()
+        if a is None: return None
+        if a: return ""
+        w = (working or (lambda: approver_working(pr, head, issues) if post is None else False))()      # #4963: the cards were retired as 'rerouted to the Opus approver' (retire_stale) and the approver still works on / has approved this head: a new card would be retired again by the next owner_q pass and posted again by the next sweep (35 posts for one head on 20 Dec)
+        if w: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not re-posted: the Opus approver works on this head, its earlier cards were retired (#4963)"); return ""
+    mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
+    known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
-    if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
+    if (mine_cs and not gone) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, card_reason(pr) if why is None and post is None else (why or ""), plain=card_plain(pr) if post is None else ""), gates=tuple(issues))   # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+    if why is None and post is None:                                # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+        state, area, plain = card_info(pr)
+        if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
+        _read_ok(pr, head)
+        why_text = area
+    else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
+    if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
+        fin = FINAL(pr, head)
+        if fin is None: return None
+        if fin: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not made: not final: {fin}"); return ""
+    text = question(pr, head, title, verdict, repo, why_text, plain=plain)
+    if gone: text += f"\n(card re-posted after the retired one, #{nret})"     # #4004: same text = same key = owner_q._post answers '' (key already in `posted`): a re-posted card needs a new key
+    r = (post or OQ.post)(f"#{issues[0]}", text, gates=tuple(issues), keep="merge-system")
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
 
-def recorded(pr, head):
-    """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file)."""
+def owner_answered_line(key, cs):
+    """Pure (#4165): True when the questions issue holds the owner's own answer for card `key`: an `ANSWERED owner-q:<key> <answer>` line (the layout the runner writes, owner_q.mark_answered)
+    whose text is one of the card's two answers (OK / LATER). The runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never an owner answer."""
+    pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{re.escape(key)}\s+(?:{re.escape(OK)}|{re.escape(LATER)})")
+    return any(pat.search(c.get("body") or "") for c in trust.only(cs or []))
+
+def cards_gone(pr, head, cs):
+    """Pure-ish (#4004): (True, n) when this head has n >= 1 cards and EVERY one was retired by the runner (closed_stale: an ANSWERED line with CLOSED_BY_RUNNER / `retired:`)
+    and none was answered by the owner (a thumbs-up/down reaction, or an answer in the console / chat not yet written to GitHub): such a head has no card on the owner's list.
+    An owner decline is never 'gone': it is never reopened. (False, 0) otherwise, also when `cs` is unreadable."""
     import owner_q as OQ
-    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+    mine = [c for c in trust.only(cs or []) if mark_of(c.get("body")) == (pr, head)]
+    if not mine: return False, 0
+    for c in mine:
+        m = OQ.KEY_RE.search(c.get("body") or "")
+        if not m or not closed_stale(c, cs) or OQ.owner_reacted(c) or OQ.answered_elsewhere(m[1]) or m[1] in OQ.local_chat() or owner_answered_line(m[1], cs): return False, 0     # #4165: his answer (an ANSWERED line with his text) stays his answer after the runner retired the card
+    return True, len(mine)
+
+def recorded(pr, head, cs=None):
+    """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file).
+    #4004: a record whose every card the runner retired (off the owner's list, never answered by him) does not count: the head needs a new card.
+    `cs` = the question comments (read now when None); unreadable = the record stands."""
+    import owner_q as OQ
+    if not (OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"): return False
+    if cs is None:
+        try: cs = OQ.question_comments()
+        except Exception: cs = None
+    return not cards_gone(pr, head, cs)[0]
 
 
 # ---- #2869: the owner console merge card: refusals and receipts (the answer path is the console card only) ----
@@ -459,24 +957,30 @@ def receipt_for(answer, live, head):
     return None
 
 
-def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, issues=None, rejected=None):
+def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, issues=None, rejected=None, answered=None, conflicting=None):
     """#3015: the safe way to replace an open card for the SAME head (old wording, or the approver rejected it: why=WHY_REJECTED): the same pre-check as ensure_item (post_refusal),
     then owner_q.replace (the old card is retired with an ANSWERED line, never an owner answer; the new text is a merge card and keeps its gates).
     -> (the new card url, '') or (None, why nothing was done)."""
     import owner_q as OQ
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)
     if why_not is None: return None, "the PR could not be read"
     if why_not: return None, why_not
-    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr) if gh is None else ""), gh=gh)
+    a = (answered or (lambda: answered_head(pr, head, issues)))()      # #3935: a head the owner answered gets no replacement card (no skip: an answer still being relayed to the card being replaced counts)
+    if a is None: return None, "the owner's answers could not be read"
+    if a: return None, "the owner already answered this head"
+    r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or "", plain=card_plain(pr, repo) if gh is None else ""), gh=gh)
     if r:
         s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r if isinstance(r, str) else "posted"; OQ._save(s)
     return (r or None), err
 
 FIRST_LINE_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה עצמאית|" + REVIEW_NAME + r"): (.*?)\. בדיקות", re.S)      # #3500: the cards posted before the rename say 'בדיקה עצמאית' 
 
-def escalate_rejected(q, pr, head, gh=None, live=None):
+def escalate_rejected(q, pr, head, gh=None, live=None, answered=None):
     """(#3015, #2644) the approver rejected the head of the open card `q`: replace it with the deliberate card that SAYS so (the owner decides, never parked silently).
     Title, verdict and repo are read back from the old card's own first line and link. -> the new card url, or None (nothing done: unreadable text, no PASS, PR moved)."""
+    if REJECT_FIX(pr, head, q.get("gates")):                       # #4850: a fixable REJECT went back to the worker as a FIX: the PASS card leaves the owner's list, no rejection card
+        import owner_q as OQ
+        return OQ.mark_answered(q["key"], f"retired: {REJECT_FIXED}", gh) or None
     text = re.sub(r"^\s*QUESTION:\s*", "", q.get("text") or "")
     m = FIRST_LINE_RE.search(text.split("\n")[0])
     if not m or m[1] != str(pr): return None
@@ -484,21 +988,24 @@ def escalate_rejected(q, pr, head, gh=None, live=None):
     if u: repo = u[1]
     else:
         import runner as R; repo = R.cur_repo()
-    return reissue(q["key"], pr, head, m[2], "VERDICT: " + m[3], repo, live=live, why=rejection_why(rejection_reason(pr, head, q.get("gates"))), gh=gh, issues=q.get("gates"))[0]
+    return reissue(q["key"], pr, head, m[2], "VERDICT: " + m[3], repo, live=live, why=rejection_why(rejection_reason(pr, head, q.get("gates"))), gh=gh, issues=q.get("gates"), answered=answered)[0]
 
-def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None):
+def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None, answered=None, conflicting=None):
     """(#3015) a rejected head with NO open card (the merge-gap watchdog found none): post the deliberate card that says the approver rejected, once (owner_q de-dups the same text).
     -> the card url, '' when nothing is to be posted (a card is open, no PASS, the PR moved), None when something could not be read."""
     import owner_q as OQ
     if not issues: return None
     why = rejection_why(rejection_reason(pr, head, issues))      # #3500: the approver's reason on the card
-    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), lambda: False)
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), lambda: False, conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)
     if why_not is None: return None
     if why_not: return ""
     with post_lock():
         oc = open_card(pr, head)
         if oc is None: return None
         if oc: return ""
-        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why, plain=card_plain(pr) if post is None else ""), gates=tuple(issues))
+        a = (answered or (lambda: answered_head(pr, head, issues)))()       # #3935: an ANSWERED card is not an open one: the owner's answer to this head still counts
+        if a is None: return None
+        if a: return ""
+        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, why, plain=card_plain(pr, repo) if post is None else ""), gates=tuple(issues))
         if r is not None: s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r or "posted"; OQ._save(s)
         return r

@@ -1,6 +1,6 @@
 """#1224 System health build 3 (H9, H10 of docs/design/1068-system-health.md): live drift + cause, post-merge step change matched to PRs.
 Synthetic hourly series (rollup rows) and PR fixtures. Run: python3 tools/runner/test_health_regress.py"""
-import json, os, tempfile
+import json, os, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
@@ -59,6 +59,16 @@ assert HR.drift_cause("F2", {"now": NOW, "outside": [], "load": True}) == "load"
 assert HR.drift_cause("F2", {"now": NOW}) == "unknown"
 assert HR.drift_cause("F2", {"now": NOW, "prs": [{"number": 1, "ts": H - 5 * DAY, "paths": ["tools/runner/runner.py"]}]}) == "unknown", "a PR outside the window"
 assert HR.drift_cause("F2", {"now": NOW, "prs": [{"number": 2, "ts": H - HR_, "paths": ["oren2/talents.js"]}]}) == "unknown", "game PRs are not infra suspects"
+
+# #3522: a PR merged after the metric was already worse is not the cause
+def rise(start): return series(lambda i: 150 if H - i * HR_ >= start else noisy(i))
+late = [{"number": 88, "ts": H - 3 * HR_ + 600, "paths": ["tools/runner/runner.py"]}]
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 10 * HR_), "dir": "low"}) == "unknown", "rise started 10 h ago, before the merge"
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 3 * HR_ + 600 - 600 % HR_ + HR_), "dir": "low"}) == "PR #88", "merge just before the rise"
+assert HR.drift_cause("F2", {"now": NOW, "prs": late, "rows": rise(H - 10 * HR_), "dir": "low", "config_changes": [{"ts": H - HR_, "key": "max_core"}]}) == "config: max_core changed", "next cause in order"
+st_prs = [{"number": 99, "ts": H - 2 * HR_, "paths": ["tools/runner/runner.py"]}]
+assert HR.drift_cause("F2", {"now": NOW, "prs": st_prs, "before": H - 5 * HR_}) == "unknown", "step: PR merged after the change point"
+assert HR.drift_cause("F2", {"now": NOW, "prs": st_prs, "before": H - 2 * HR_}) == "PR #99"
 
 # config changes are tracked from a snapshot of the governor inputs
 st = {}
@@ -133,7 +143,8 @@ filed = []
 def filer(key, title, body, express): filed.append((key, title, express)); return ("created", 900 + len(filed))
 ms = {"F2": {"c": "y", "v": 150.0, "since": 0}}      # #4037: yellow (a drift on a green metric files nothing)
 st = {}
-out = HR.run(d, ms, st, NOW, rows=step, prs=prs, ctx={}, filer=filer, dirs={"F2": "low"})
+prs_before = [dict(prs[0], ts=H - 7 * HR_)]                # merged before the rise (#3522)
+out = HR.run(d, ms, st, NOW, rows=step, prs=prs_before, ctx={}, filer=filer, dirs={"F2": "low"})
 assert [f[0] for f in filed] == ["F2"] and filed[0][1].startswith("Health regression: F2") and filed[0][2] is False, filed
 assert "PR #77" in json.dumps(out) or any("PR #77" in str(v) for v in out.values()), out
 HR.run(d, ms, st, NOW + 300, rows=step, prs=prs, ctx={}, filer=filer, dirs={"F2": "low"})
@@ -184,6 +195,13 @@ for colour, want in (("g", 0), ("y", 1)):
     HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
     HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW + HR_, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
     assert len([f for f in filed if f[1].endswith("(drift)")]) == want, (colour, filed)
+# #1879: a STEP on a GREEN metric files nothing and calls no filer; yellow still files once
+for colour, want in (("g", 0), ("y", 1)):
+    ds = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); sts = {}
+    for k in (0, 1):
+        HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
+    assert len([f for f in filed if f[1].endswith("(step)")]) == want, (colour, filed)
+    if not want: assert not sts["regress"].get("filed"), sts
 # #4037: a filer that says `wait` (a closed issue still inside its metric window) is not recorded as filed: the next hour tries again
 dw = Path(tempfile.mkdtemp(prefix="hd-")); stw = {}; waits = []
 def filer_wait(key, title, body, express): waits.append(key); return ("wait", 5)
@@ -238,6 +256,30 @@ sr2 = sr + [{"hour": H, "id": "F2", "p50": 150.0, "p95": 150.0, "min": 0, "max":
 HR.run(d, {"F2": {"c": "y", "v": 150, "since": 0}}, st, NOW + HR_, rows=sr2, prs=[P(1, 0, "tools/runner/runner.py"), P(2, 60, "tools/runner/lanes.py")], ctx={}, filer=filer2, dirs={"F2": "low"}, step_only=True)
 assert len(bodies) == 1 and "#1" in bodies[0][2] and "#2" in bodies[0][2] and "no single suspect" in bodies[0][2] and bodies[0][3] is False, bodies
 
+# #4898: the body carries the metric's hourly numbers (a cloud worker has no .runs/), newest first, only this metric, under 6000 characters
+def filed_body(rows, id="F2"):
+    got = []
+    HR.run(Path(tempfile.mkdtemp(prefix="hd-")), {id: {"c": "y", "v": 150.0, "since": 0}}, {}, NOW, rows=rows, prs=[], ctx={},
+           filer=lambda key, title, body, express: (got.append(body), ("created", 1))[1], dirs={id: "low"})
+    assert len(got) == 1, got
+    return got[0]
+other_metric = series(lambda i: 777777, id="F3")                         # a second metric in the same rollup: never in F2's table
+b = filed_body(step + other_metric)
+assert "Evidence (hourly, UTC)" in b, b
+tbl = [l for l in b.splitlines() if l.startswith("| 20")]
+hrs = lambda k: time.strftime("%Y-%m-%d %H:%M", time.gmtime(H - k * HR_))
+assert len(tbl) == 48, len(tbl)
+assert tbl[0].startswith(f"| {hrs(1)} |") and tbl[-1].startswith(f"| {hrs(48)} |"), (tbl[0], tbl[-1])   # newest first, the last 48 hours
+assert tbl[0] == f"| {hrs(1)} | 150 | 0 | 12 |" and tbl[10] == f"| {hrs(11)} | 101 | 0 | 12 |", tbl[:11]   # hour, p50, max, n
+assert "777777" not in b, "only the filed metric's rows"
+assert ".runs/health/rollup.jsonl (local, never on GitHub)" not in b and "Evidence: the table above (more detail: .runs/health on the PC)" in b, b
+longrows = series(lambda i: 150.123456789123 + i if i <= 6 else 100.987654321987 + i % 3, hours=10 * 24)
+for r in longrows: r["max"], r["n"] = 123456789.123456789, 987654321
+lb = filed_body(longrows)
+lt = [l for l in lb.splitlines() if l.startswith("| 20")]
+assert len(lb) < 6000 and lt and lt[0].startswith(f"| {hrs(1)} |"), (len(lb), lt[:1])   # over the limit: the oldest rows are cut first
+assert len(lb) + 250 < 6000, "room for the Acceptance block file_express adds on create"
+
 # ---------- H10: the daily better/worse line ----------
 rows = series(lambda i: 100 if i > 24 else 150, id="F2") + series(lambda i: 2.0 if i > 24 else 1.0, id="T1") + series(lambda i: 100 if i > 24 else 60, id="F4") + series(lambda i: 100, id="F3")
 line = HR.daily_moves(rows, {"F2": "low", "T1": "high", "F4": "low", "F3": "low"}, NOW)
@@ -253,17 +295,6 @@ got = HR.merged_prs(lambda args: log, {"prs": [{"number": 612, "labels": [{"name
 assert len(got) == 1 and got[0]["number"] == 612 and got[0]["sha"] == "aaa111" and got[0]["ts"] == 1800000100 and got[0]["paths"] == ["tools/runner/runner.py", "tools/runner/test_runner.py"], got
 assert got[0]["labels"] == ["owner-merge"] and got[0]["issues"] == [600]
 assert HR.merged_prs(lambda args: "", {}, NOW) == []
-# the run calls revert() for ONE suspect only
-rv = []
-d2 = Path(tempfile.mkdtemp(prefix="hd-")); st = {}
-HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW, rows=sr, prs=[P(1, 0, "tools/runner/runner.py"), P(2, 60, "tools/runner/lanes.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW + HR_, rows=sr2, prs=[P(1, 0, "tools/runner/runner.py"), P(2, 60, "tools/runner/lanes.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-assert rv == [], "two suspects: no revert"
-d2 = Path(tempfile.mkdtemp(prefix="hd-")); st = {}
-for k in (0, 1):
-    HR.run(d2, {"F2": {"c": "y", "v": 1, "since": 0}}, st, NOW + k * HR_, rows=sr2 if k else sr, prs=[P(1, 0, "tools/runner/runner.py")], ctx={}, filer=filer, dirs={"F2": "low"}, step_only=True, revert=lambda *a: rv.append(a))
-assert len(rv) == 1 and rv[0][0]["number"] == 1 and rv[0][1] == "F2", "one suspect: the revert gets the PR"
-
 # ---------- no LLM, no network, no kid names ----------
 src = (Path(__file__).parent / "health_regress.py").read_text(encoding="utf-8")
 for bad in ("anthropic", "claude -p", "urllib.request", "requests.", "--force", "gh pr merge", "oren2/"):

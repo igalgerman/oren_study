@@ -42,7 +42,7 @@ for bad in ("", "  ", "none:", "none:   "):
 it = T.build("infra", "o/i", 1, "t", "a", no_check_why="a setting on the owner's own account that nothing here can read")
 assert it["check"] == "none" and "own account" in it["no_check_why"], it
 # the real console pattern (console_part.js todo): every check built here must match it, or the console answers 400 (#4083 fix)
-_m = re.search(r"o\.check!=null&&!/(\^\[[^/]*\$)/\.test\(o\.check\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
+_m = re.search(r"const conCheck=x=>[^\n]*?/(\^\[.*?\$)/\.test\(x\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
 CONSOLE_CHECK = re.compile(_m.group(1))
 assert CONSOLE_CHECK.match(it["check"]) and CONSOLE_CHECK.match(T.OLD_NO_CHECK) and CONSOLE_CHECK.match(T.build("infra", "o/i", 1, "t", "a", no_check_why="x " * 100)["check"])
 assert T.build("infra", "o/i", 1, "t", "a", "secret:X")["check"] == "secret:X"
@@ -52,6 +52,14 @@ with contextlib.redirect_stderr(__import__("io").StringIO()):
     assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "no check at all", "--steps", "a"]) == 2
 assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--no-check-why", "a paste only the owner sees"]) == 0
 assert [r["check"] for r in opens()] == ["none"] and opens()[0]["no_check_why"] == "a paste only the owner sees"
+
+# #4095: the item's reason reaches the console as one Hebrew line that also says the 'done' tap closes it; an item with a check is unchanged
+fk.rows.clear(); T._save({})
+T.push(C, T.build("infra", "o/i", 8, "t8", "a", no_check_why="a paste only the owner sees", slug="k8")); T.push(C, T.build("infra", "o/i", 9, "t9", "a", "secret:X", slug="k9"))
+_w = {r["issue"]: r.get("why") for r in fk.rows.values()}
+assert "a paste only the owner sees" in _w[8]["why_you"] and "סוגרת את המשימה" in _w[8]["why_you"] and re.search(r"[\u0590-\u05ff]", _w[8]["why_you"]), _w
+assert _w[9] is None, "an item with an automatic check is unchanged"
+T.push(C, T.build("infra", "o/i", 10, "t10", "a", why_you="סיבה שלו", no_check_why="r", slug="k10")); assert list(fk.rows.values())[-1]["why"]["why_you"].startswith("סיבה שלו "), "the item's own why_you stays"
 
 # a `none:` item: the tick does not look at it; the owner's 'done' tap closes it (by 'owner'), with the usual one line
 fk.rows.clear(); T._save({}); sent = []
@@ -72,10 +80,10 @@ assert opens()[0]["check"] == T.OLD_NO_CHECK and T.audit(opens()) == [], opens()
 # ---------------- 2. the same step asked twice is ONE item ----------------
 fk.rows.clear(); T._save({})
 reg = json.loads((HERE.parent / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
-assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-do-on", "the Dot switch script closes by its own state check"
+assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-powers-on", "the Dot switch script closes by its own state check"
 a = OA.card("infra", "o/i", 3945, "להפעיל את מתג הדוט", "tools/owner_scripts/3321_dot_powers.py")
 b = OA.card("infra", "o/i", 3716, "מתג הפקודות של הדוט", "3321_dot_powers.py")        # another issue, another words, the same owner script
-assert a["check"] == b["check"] == "dot-do-on" and a["key"] == b["key"], (a, b)
+assert a["check"] == b["check"] == "dot-powers-on" and a["key"] == b["key"], (a, b)
 assert T.add(C, a, ctx()) == "added" and T.add(C, b, ctx()) == "exists" and len(opens()) == 1, "two adds for one script = one item"
 assert opens()[0]["title_he"] == "מתג הפקודות של הדוט", "the second add updated the open item"
 # a script with no state check of its own: its done record is the check, and the key is the script's too
@@ -95,6 +103,26 @@ assert len(T.audit(opens())) == 1 and T.audit(opens())[0].endswith("duplicate"),
 T.tick(now=NOW + 400, send=sent.append, ctx=ctx(), c=C)
 st = {r["key"]: r["status"] for r in fk.rows.values()}
 assert st[x1["key"]] == "open" and st[x2["key"]] == "done" and fk.rows[x2["key"]]["done_by"] == "agent" and not [m for m in sent if m.startswith("✓")], (st, sent)
+
+# #4091: of two open items for one step the one WITH a real check stays (not the oldest unchecked one)
+fk.rows.clear(); T._save({})
+o1 = dict(T.build("infra", "o/i", 21, "להפעיל את X", "a", no_check_why="r", slug="old-none"), created_at=1000)
+o2 = dict(T.build("infra", "o/i", 22, "להפעיל את X", "a", "dot-do-on", slug="new-real"), created_at=2000)
+assert T.same_step(o1, o2) and T.extra_duplicates([o1, o2]) == [o1["key"]], T.extra_duplicates([o1, o2])
+assert T.extra_duplicates([dict(o1, created_at=3000), o2]) == [o1["key"]] and T.extra_duplicates([o1, dict(o2, check="none")]) == [o2["key"]], "no real check on either: the oldest stays"
+# #4091: equal title words with two DIFFERENT real checks are two different steps (credit-stop causes share a first sentence)
+k1 = T.build("infra", "o/i", 31, "הקרדיט נגמר", "a", "check-one", slug="c1"); k2 = T.build("infra", "o/i", 32, "הקרדיט נגמר", "b", "check-two", slug="c2")
+assert not T.same_step(k1, k2) and T.extra_duplicates([k1, k2]) == [], "different real checks are different steps"
+assert T.same_step(k1, dict(k2, check="check-one")) and T.same_step(k1, dict(k2, check="")), "same check, or a side with no real check: still the same step"
+# #4091: script_gate's card uses the owner script's own done check (as owner_action does), so one script is never two cards
+import script_gate as SG0
+seen_args = []
+class _P: returncode = 0
+SG0.subprocess.run = lambda args, **kw: (seen_args.append(args), _P())[1]
+SG0._add_card("T", "needs you", HERE.parent / "owner_scripts" / "3321_dot_powers.py")
+assert seen_args[-1][seen_args[-1].index("--check") + 1] == OA.script_check("3321_dot_powers.py") == "dot-powers-on", seen_args[-1]
+SG0._add_card("T", "needs you", HERE.parent / "owner_scripts" / "1858_allow_rules.py")
+assert seen_args[-1][seen_args[-1].index("--check") + 1] == "script-done:1858_allow_rules.py", seen_args[-1]
 
 # ---------------- 3. an owner script's step closes by the script's own record ----------------
 os.environ["OREN_HOME"] = TMP
@@ -139,6 +167,7 @@ assert [q["key"] for q in CM.listed_of([qa, qb, qplain], st, dec)] == ["card2", 
 assert T.merge_ok_cards([qa, qb], dec) == [{"pr": 7, "title": "Tier R rule"}], "the batched reminder skips the declined head too"
 assert T.merge_ok_cards([qa], ()) != [], "and still lists it when nobody declined it"
 # a 'not now' for a head the PR already left is refused as before: nothing declined (the card is asked again for the new head)
+_s = OQ._state(); _s.pop("merge_answers", None); OQ._save(_s)      # #3935: the answers noted above belong to the first scenario
 st2 = {}; CM.remember_cards(st2, [qb], REPO); CM.pr_now = lambda repo, n: ("OPEN", H1)
 net_rows[:] = [{"repo": REPO, "key": "card2", "answer": M.LATER, "via": "console", "answered_at": 1}]
 CM.pull({REPO: {"card2"}}, {"url": "https://c.test", "push_key": "p", "read_key": "r"}, st2)
@@ -188,7 +217,7 @@ import script_gate as SG
 for r in opens():
     if not (r.get("check") or "").strip(): bad.append(f"todo {r['key']}: no-check")
 # the script gate and the dot / owner_apply add through the CLI: their argument lists carry a check or a reason
-for src, want in (("script_gate.py", '"--check", "script-done:"'), ("dot_ops.py", '"--no-check-why"'), ("owner_apply.py", '"--no-check-why"')):
+for src, want in (("script_gate.py", '"--check", _script_check('), ("dot_ops.py", '"--no-check-why"'), ("owner_apply.py", '"--no-check-why"')):
     if want not in (HERE / src).read_text(encoding="utf-8"): bad.append(f"{src}: its owner_todo add has no check or reason")
 if 'no_check_why=' not in (HERE / "watchdog.py").read_text(encoding="utf-8").split("def mission_tick")[1].split("def eta_text")[0]: bad.append("watchdog mission step: no check or reason")
 # (c) the console list itself: the open questions and merge cards; the declined head is the one expected finding, anything else would break the rule

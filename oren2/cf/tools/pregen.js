@@ -164,11 +164,12 @@ async function collect() {
    green on purpose: a red pregen check on main would make main_red.py file a P0 and start a worker for an owner-only cap), and remembers the month in state.json (saved on every run, restored by the workflow's cache);
    later runs the same month print no annotation (one alarm per month). The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
    'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
-const capAlarm = (st, save, used, cap) => {
+const capAlarm = (st, save, used, cap, why = 'cap') => {
   const month = new Date().toISOString().slice(0, 7); if (st.capMonth === month) { save(); return; }
   st.capMonth = month; save();
-  const msg = `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
-  console.log('::error title=Voice pregen stopped on the monthly cap::' + msg); 
+  const msg = why === '403' ? 'Google text-to-speech answered 403 (the API is switched off, e.g. by the 1 USD budget block, #3990): new sentences have NO sound until it is switched on again'
+    : `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
+  console.log('::error title=Voice pregen stopped on the ' + (why === '403' ? 'Google 403' : 'monthly cap') + '::' + msg); 
   if (process.env.GITHUB_STEP_SUMMARY) try { fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Voice pregen: ALARM\n${msg}\n`); } catch (e) {}
 };
 
@@ -194,6 +195,7 @@ async function upload(L) {
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
+    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403'); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
       capAlarm(st, save, used, j.cap); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute

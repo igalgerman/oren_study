@@ -13,8 +13,6 @@ ALLOW = {
     "tools/split/game_settings.py": "owner-run repo settings (PATCH/PUT settings, no issue/PR text)",
     "tools/split/owner_create_repo.py": "owner-run: creates the fresh repo and its settings/labels (no issue/PR text)",
     "tools/split/owner_archive_old_repo.py": "owner-run: freezes (Actions off, archive) and privatises the old repo (no issue/PR text)",
-    "tools/owner_scripts/862_merge_secrets.py": "owner-run: `gh secret set` of two repo secrets (an App id and key); no issue/PR text",
-    "tools/owner_scripts/796_cf_token.py": "owner-run: `gh secret set` of the game deploy token via stdin; no issue/PR text",
     "tools/runner/ghauth.py": "mints the App installation token (POST access_tokens): no issue/PR text",
 }
 
@@ -49,7 +47,7 @@ def scan(path, src):
         elif isinstance(p, ast.Assign) and isinstance(p.targets[0], ast.Name):      # cmd = ["gh", ...]; run(cmd)
             var, fn = p.targets[0].id, p
             while fn in parent and not isinstance(fn, (ast.FunctionDef, ast.Module)): fn = parent[fn]
-            uses = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and any(isinstance(a, ast.Name) and a.id == var for a in c.args)]
+            uses = [c for c in ast.walk(fn) if isinstance(c, ast.Call) and any(isinstance(a, ast.Name) and a.id == var for a in c.args) and name_of(c.func).split(".")[-1] != "gh_write"]   # gh_write = testguard check, not a sender (#4308)
             callee = name_of(uses[0].func) if uses and all(name_of(u.func).split(".")[-1] in {c.split(".")[-1] for c in OK_CALLEES} for u in uses) else ""
         elif isinstance(p, ast.Subscript) or isinstance(p, ast.Call):      # scrub_cmd([...])[0]
             q = p
@@ -74,6 +72,7 @@ if __name__ == "__main__":
     assert scan("x.py", "R.run(['gh','issue','comment','1','--body',t])") == [] and scan("x.py", "R.gh('issue','comment')") == []
     assert scan("x.py", "def f():\n    c = ['gh','pr','edit','1']\n    subprocess.run(c)") == ["x.py:2"]
     assert scan("x.py", "def f():\n    c = ['gh','pr','edit','1']\n    run(c)") == []
+    assert scan("x.py", "def f():\n    c = ['gh','api','-X','POST','u']\n    testguard.gh_write(c)\n    run(c)") == []
     bad = run()
     assert not bad, "gh write calls that bypass R.run/R.gh (the privacy scrub, #783):\n  " + "\n  ".join(bad)
     print("ok: no gh write bypasses R.run / R.gh")

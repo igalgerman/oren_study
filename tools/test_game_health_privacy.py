@@ -44,7 +44,7 @@ def fixture_events(day_ms=1_700_000_000_000):
 
 def walk_files(root):
     for p in Path(root).rglob("*"):
-        if p.is_file() and ".git" not in p.parts and "node_modules" not in p.parts and "__pycache__" not in p.parts: yield p
+        if p.is_file() and ".git" not in p.parts and "node_modules" not in p.parts and "__pycache__" not in p.parts and not any(x.startswith(".runs-test") for x in p.parts): yield p   # other tests run in parallel and keep their own temp run dirs here
 
 def leaks(texts):
     """-> names of the sentinels found in any text (never their values)."""
@@ -132,7 +132,7 @@ def test_static_modules():
     tree = ast.parse(gf)
     imported = {n.names[0].name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)} | {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     assert not imported & {"playlog", "game_health", "game_health_sessions", "game_health_tick"}, "the filer imports a play-data module"
-    assert not re.search(r"\b(read_token|LOG_READ_KEY|diag\.key|fetch_all)\b", gf), "the filer touches a play-data key or reader"
+    assert not re.search(r"\b(read_token|LOG_READ_KEY|diag\.key|fetch_new|fetch_day)\b", gf), "the filer touches a play-data key or reader"
     import test_no_playdata_to_github as T
     assert not T.check(ROOT), T.check(ROOT)
 

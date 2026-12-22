@@ -1,0 +1,203 @@
+"""#5061: the runner's side of the provider router, with fakes: a provider blocked on purpose and the task moves; nothing fits = one alarm and a wait; off = the old way."""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import copy, sys, tomllib, types
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import providers as P, provider_run as X
+
+fails = []
+def check(ok, what):
+    if not ok: fails.append(what); print("FAIL:", what)
+
+C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+ON = copy.deepcopy(C); ON["role_routing"] = {r: "router" for r in P.ROLES}
+NOW = 1_800_000_000.0
+USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}}
+OPUS = ["pack", "model:opus", "effort:medium"]
+def tmp(): return Path(tempfile.mkdtemp())
+
+# how a Codex run ended
+for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 60%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 51% (no new task from 50%): refused", "limit"),
+                      (1, "RESULT: FAILED another Codex run is going: one at a time", "busy"), (1, "RESULT: FAILED the Codex user check fails: codex login", "login"), (None, "", "timeout"), (1, "Traceback", "error"),
+                      (1, "RESULT: FAILED codex exit 1: stream disconnected", "outage"), (1, "RESULT: FAILED the Codex user check fails: a run starts with its sandbox on", "error"),
+                      (1, "RESULT: FAILED Codex reported DONE but changed nothing", "task"), (1, "QUESTION: which login?", "task"), (1, "RESULT: DONE x", "task")):
+    check(X.kind_of(rc, out)[0] == want, f"{out[-60:]!r} -> {X.kind_of(rc, out)[0]}, want {want}")
+
+def go(answer, labels=OPUS, runs=None, **k):
+    r, said, off, tried = runs or tmp(), [], [], []
+    def run(n, e, c): tried.append(e["model"]); return answer
+    got = X.worker(7, labels, ON, said.append, None, off.append, r, lambda: NOW, {"codex": run}, USE, **k)
+    return got, r, said, off, tried
+
+got, r, said, off, tried = go((0, "RESULT: DONE https://g/pull/7"))
+check(got == {"done": "https://g/pull/7"} and P.record(7, r)["implementer"]["provider"] == "codex" and not said and not off, f"Codex did it: {got}")
+for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported DONE but changed nothing"):
+    got, r, said, off, tried = go((1, out))
+    check(got.get("claude", {}).get("model") == "opus" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
+    check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("nothing" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
+r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
+got, r, said, off, tried = go((1, "RESULT: LIMIT x"), runs=r)
+check("wait" in got and len(said) == 1 and "#7" in said[0], f"nothing fits: wait + one alarm: {got} {said}")
+got2 = X.worker(8, OPUS, ON, said.append, None, None, r, lambda: NOW, {"codex": None}, USE)
+check("wait" in got2 and len(said) == 1, "the next task: no second alarm")
+r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
+got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a time"), runs=r)
+check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
+
+# the pass, off and with Claude stopped (#5061)
+def iss(n, *l): return {"number": n, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
+I = [iss(5)]
+asked = []
+def one(issues, g): asked.append(g); return [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
+def nums(pairs): return [i["number"] for i, _ in pairs]
+ok = {"stop": False, "week_pct": 30, "lanes": 2}
+r = tmp()
+check(X.pass_pick(I, [], {**ok, "stop": True}, "", C, one, r, NOW, USE) == [] and not asked and not P.state(r) and not X.extras(r), "off: the old way, nothing written")
+for gv, paused in (({**ok, "stop": True}, ""), ({**ok, "week_pct": 99}, ""), ({**ok, "limit_hit": True}, ""), ({**ok, "lanes": 0}, ""), (ok, "cloud paused")):
+    r = tmp()
+    check(X.pass_pick(I, [], gv, paused, ON, one, r, NOW, USE) == [(I[0], "remote")] and asked[-1]["lanes"] == 1 and not asked[-1]["stop"] and X.is_extra(5, r), f"Claude stopped ({gv}, {paused}): one task goes to Codex")
+check(X.worker(5, OPUS, ON, None, None, None, r, lambda: NOW, {"codex": lambda *a: (1, "RESULT: LIMIT x")}, USE, only="extra").get("wait"), "and Claude is not started past its own stop")
+X.end_extra(5, r)
+check(X.pass_pick(I, [], {**ok, "stop": True}, "", ON, one, r, NOW, USE) == [], "Codex blocked too: nothing starts")
+X.pass_pick(I, [], ok, "", ON, one, r, NOW, USE); check("claude/online" not in P.state(r)["blocks"], "Claude may start again: its block goes")
+
+# #5098 Codex only adds: the runner's real pass choice, one Claude lane allowed, Codex far behind its pace
+import runner as REAL, lane_count
+REAL.RUNS = tmp(); REAL.CANARY_SLOT = 0
+def real(issues, g): return REAL.pass_choice(issues, 0, g["lanes"], g, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
+LOW = {"claude": {"pct": 90, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}}
+one_lane = {**ok, "lanes": 1, "pct": 10}
+check(P.pick(ON, "worker", OPUS, {}, LOW, NOW)["provider"] == "codex", "the pace alone would choose Codex")
+def one_pass(issues, r, gv=one_lane, usage=LOW): return X.pass_pick(issues, real(issues, gv), gv, "", ON, real, r, NOW, usage)
+r = tmp(); got = one_pass([iss(1), iss(2), iss(3)], r)
+check(nums(got) == [1, 2] and list(X.extras(r)) == [2], f"one lane: the first task is Claude's, ONE more is the extra one: {nums(got)}")
+check(nums(one_pass([iss(1)], tmp())) == [1] and not X.extras(REAL.RUNS), "one ready task and a free Claude lane: it is Claude's, nothing for Codex")
+run2 = {**iss(2), "labels": iss(2)["labels"] + ["hand"]}      # the extra run goes: no lane count sees it, so Claude's lane stays free
+check(lane_count.working([run2]) == [] and lane_count.hand_started([run2]) == [], "an extra run is no lane")
+check(nums(one_pass([run2, iss(3), iss(4)], r)) == [3], "while Codex works the Claude lane still starts its own task, and no second extra run")
+busy = {**iss(1), "labels": iss(1)["labels"] + ["in-progress"]}
+check(nums(one_pass([busy, iss(3)], tmp())) == [3], "the Claude lane is busy: the extra slot still takes one")
+check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 50}})) == [], "Codex at its stop line (50%): nothing extra")
+check(nums(one_pass([busy, iss(3, "core", "model:opus")], tmp())) == [], "no core task while Claude may start")
+check(nums(one_pass([busy, {**iss(3), "body": iss(3)["body"] + "\nBlocked by: #4"}, iss(4, "core", "model:opus")], tmp())) == [], "a task behind an open blocker waits, also when the blocker is not for Codex")
+got = one_pass([iss(1), iss(2, *OPUS, "provider:codex")], r2 := tmp()); check(nums(got) == [1, 2], f"the owner's provider:codex task: {nums(got)}")
+got = one_pass([iss(1, *OPUS, "provider:codex"), iss(2)], r2 := tmp()); check(nums(got) == [2, 1] and list(X.extras(r2)) == [1], f"#5113: a provider:codex task that Claude's lane would take goes to the extra slot and the freed lane gets the next one: {nums(got)}")
+X.end_extra(3, r3 := tmp(), NOW + 60); check(nums(one_pass([busy, iss(3)], r3)) == [], "a task Codex could not do stays Claude's for a while")
+X.begin_extra(1, r3); check(nums(one_pass([iss(1)], r3)) == [1] and not X.is_extra(1, r3), "a normal pick is never an extra run")
+
+# the executor gets no `hand` task another provider works on (task_trigger)
+r = tmp(); X.begin_extra(1, r); P.note_record(2, "worker", {"provider": "codex", "mode": "local", "model": "sol", "effort": "low"}, r); P.note_record(3, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "high"}, r)
+check([X.has_it(n, r) for n in (1, 2, 3, 4)] == [True, True, False, False], "an extra run, or a PR another provider opened")
+import task_trigger as TT
+hands = [{**iss(n), "labels": ["ready-for-agent", "hand"], "state": "OPEN"} for n in (1, 2, 3)]
+check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the executor gets only the hand task nobody has")
+
+# the hooks, on a fake runner
+def fake(cfg, **k):
+    f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
+                              lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None,
+                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n))
+    f.__dict__.update(k); return f
+issue = {"number": 9, "labels": OPUS}
+real_usage, P.usage_now = P.usage_now, lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
+real_run = dict(X.RUN)
+def boom(*a): raise AssertionError("not called")
+X.RUN["codex"] = boom
+f = fake(C); check(X.hook(f, issue, "opus", "medium", False, None) == {} and not f.labels and P.record(9, f.RUNS)["implementer"]["model"] == "opus", "off: the runner goes on, the record is written")
+for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({"pending_answer": lambda n: True}, OPUS), ({"fast_ok": lambda l: True}, OPUS), ({}, ["review", *OPUS]), ({}, ["model:fable"])):
+    f = fake(ON, **k); check(X.hook(f, {"number": 9, "labels": lab}, "opus", "medium", False, None) == {}, f"not routed: an open PR, an answer, the fast path, a report, the owner's Fable: {lab}")
+DONE, LIMIT = (0, "RESULT: DONE https://g/pull/7"), (1, "RESULT: LIMIT x")
+f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "opus", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
+f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None)["effort"] == "high", "a stepped-up retry keeps its step up")
+f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
+def extra(answer, **k):
+    f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
+f, g = extra(DONE); check(g.get("text", "").startswith("WAITING: Codex opened") and not X.extras(f.RUNS) and ("hand",) not in [x[2] for x in f.labels], f"the extra run opened a PR; `hand` stays for codex_auto: {g}")
+for ans, why in ((LIMIT, "its limit"), ((1, "RESULT: FAILED Codex reported DONE but changed nothing"), "the task itself")):
+    f, g = extra(ans); check(g.get("text", "").startswith("WAITING") and (9, (), ("hand",)) in f.labels and not X.extras(f.RUNS) and not f.said, f"an extra run that failed ({why}) goes back to the queue, never to Claude, no alarm: {g}")
+    check(X.skipped(9, f.RUNS, __import__("time").time()) == (why != "its limit"), f"{why}: Codex tries it again only after its own limit")
+X.RUN["codex"] = boom
+for k in ({"find_pr": lambda n: 5}, {"find_pr": boom}):
+    f = fake(ON, **k); X.begin_extra(9, f.RUNS); g = X.hook(f, issue, "opus", "medium", False, None)
+    check(g.get("text", "").startswith("WAITING") and not X.extras(f.RUNS), f"an extra run that cannot go on never becomes a Claude run over the limit: {g}")
+def stopped(answer):
+    f = fake(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS); X.RUN["codex"] = lambda *a: (check(X.is_extra(9, f.RUNS), "marked while it runs"), answer)[1]; return f, X.hook(f, issue, "opus", "medium", False, None)
+f, g = stopped(DONE); check("opened" in g.get("text", "") and (9, ("hand",), ("in-progress",)) in f.labels and not X.extras(f.RUNS), f"Claude blocked: Codex takes the task and frees the Claude lane: {g}")
+f = fake(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS); X.RUN["codex"] = boom
+check(X.hook(f, issue, "opus", "medium", False, None) == {} and f.labels[-1] == (9, ("in-progress",), ("hand",)) and not X.extras(f.RUNS), f"it broke while Codex had it: the runner's own start, with a lane's label again: {f.labels}")
+f, g = stopped(LIMIT); check(g.get("text", "").startswith("WAITING: no provider") and f.labels[-1] == (9, (), ("in-progress",)), f"both blocked: it waits: {g} {f.labels}")
+f = fake(C); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and f.refusals == [9], "a refused cloud start, off: recorded, the old way")
+X.RUN["codex"] = lambda *a: DONE
+f = fake(ON); check("opened" in X.refused(f, issue, "opus", "medium", None, "cloud down") and f.refusals == [9], "a refused cloud start, on: Codex takes the task")
+
+f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
+
+# #5098: a dead extra run is freed; the watchdog's check; the start label
+import time as _t
+class Lock:
+    def __init__(s, n): s.n = n
+    def held_by_other(s): return s.n == "issue-3"
+def world(**k):
+    f = fake(ON, FileLock=Lock, pid_alive=lambda p: False, PICK_WHY=["kept"], FACTORY_HELD=[7], _COUNT_ONLY=types.SimpleNamespace(v=False), count_only=lambda: f._COUNT_ONLY.v, governor_now=lambda: one_lane,
+             dead_state=dict, dead_why=lambda s, n: "", refusal_state=dict, pause_why=lambda s, n: "", gate=lambda i: (i, []), **k)
+    f.pass_now = lambda issues, g, refuse: [(i, w) for i, w in one(issues, g) if not refuse(i["number"])]
+    return f
+f = world(find_pr=lambda n: 77 if n == 2 else None)
+for n in (1, 2, 3): X.begin_extra(n, f.RUNS)
+X.sweep(f); check(len(X.extras(f.RUNS)) == 3, "just picked: not dead yet")
+X.sweep(f, _t.time() + X.START_S + 5); check(list(X.extras(f.RUNS)) == [3] and f.labels == [(1, (), ("hand",))], f"dead: back to the queue; one with a PR keeps `hand`; a live one stays: {f.labels}")
+check(X.skipped(1, f.RUNS, _t.time()) and not X.skipped(2, f.RUNS, _t.time()), "a dead run's task is Claude's for a while")
+died = [{**iss(n), "labels": ["ready-for-agent", "hand"], "state": "OPEN"} for n in (2,)]
+check(TT.taken(died, f.RUNS) == {2} and TT.hand_pick(died, {}, NOW, TT.taken(died, f.RUNS)) is None, "#5113: a dead extra run that opened its PR is not given to the executor")
+f = world(); check([i["number"] for i in X.extra_ready(f, [iss(4)], None)] == [4] and not X.extras(f.RUNS) and f.PICK_WHY == ["kept"], "the watchdog sees work for the extra slot and starts nothing itself")
+check(X.extra_ready(world(pending_answer=lambda n: True), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4, "review")], None) == [], "a waiting answer or a review task stays with Claude")
+check(X.extra_ready(world(find_pr=lambda n: 5), [iss(4)], None) == [] and X.extra_ready(world(), [iss(4)], lambda n: True) == [], "an open PR or a refused start: no candidate")
+f = world(); f.CFG = C; check(X.extra_ready(f, [iss(4)], None) == [], "router off: nothing")
+f = world(); check(nums(X.after_pass(f, [iss(4)], [], one_lane, "", None)) == [4] and X.is_extra(4, f.RUNS) and f.FACTORY_HELD == [7] and not f.said, f"after_pass adds it: {f.said}")
+sent = []; REAL.set_labels = lambda n, add=(), remove=(): sent.append((n, list(add), list(remove)))
+X.begin_extra(4, REAL.RUNS); REAL.set_where = lambda *a: None
+REAL.start_chosen([iss(4), iss(6)], {4: "remote", 6: "remote"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (0, ""))
+check(sent == [(4, ["hand"], []), (6, ["in-progress"], [])], f"the start label: an extra run is not in-progress: {sent}")
+sent.clear(); REAL.start_chosen([iss(4)], {4: "remote"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (1, "down"))
+check(sent[-1] == (4, [], ["hand"]) and not X.is_extra(4, REAL.RUNS), f"a failed start gives it back: {sent}")
+X.RUN["codex"] = lambda *a: DONE
+f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hook(f, issue, "opus", "medium", False, None) == {} or f.said, "a broken table never loses the task")
+
+plan = {"model": "opus", "effort": "high", "light": False}
+for cfg in (C, ON):
+    f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
+    X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
+P.usage_now = real_usage; X.RUN.update(real_run)
+
+# #5113: a pick that run_pass drops frees the extra slot at once (the real run_pass; GitHub, the governor and the start are fakes)
+import json
+REAL.DRY, REAL.CANARY_SLOT, REAL.FACTORY_MAX, REAL.CFG = False, 0, 100, {**REAL.CFG, "role_routing": ON["role_routing"], "providers": ON["providers"]}
+REAL.stats.read_events = lambda *a, **k: []
+for name in ("ensure_labels", "write_queue", "ask_acceptance", "core_limit_pass", "notify_pass", "tell_orchestrator", "set_labels", "log_line"): setattr(REAL, name, lambda *a, **k: None)
+REAL.migrate_human = REAL.dedupe_open_prs = lambda: []
+REAL.spawn_lanes = lambda: (0, "")
+REAL.held_refuse = lambda *a, **k: (lambda n: False)
+REAL.pr_waits = lambda n, *a, **k: False
+REAL.refuse_logged = lambda n: False
+REAL.resume_lookup = REAL.find_pr = lambda n, *a, **k: None
+REAL.pending_answer = lambda n: False
+REAL.governor_pass = lambda *a, **k: dict(one_lane)
+P.usage_now = lambda *a, **k: LOW
+started = []
+REAL.start_chosen = lambda chosen, wmap, **k: (started.extend(c["number"] for c in chosen), [(c["number"], "started") for c in chosen])[1]
+REAL.USE_HERDR, REAL.TERM = True, "t"
+begun, real_begin = [], X.begin_extra
+X.begin_extra = lambda n, runs=None: (begun.append(n), real_begin(n, runs))[1]
+REAL.gh = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]], "updatedAt": i["createdAt"], "author": {"login": "igalgerman"}} for i in (iss(1), iss(2))])) if a[:2] == ("issue", "list") else (0, "{}")
+for step, over, fresh in (("closed", lambda n: "CLOSED" if n == 2 else "OPEN", lambda n: ""), ("fresh work", lambda n: "OPEN", lambda n: "a cloud session works on it" if n == 2 else "")):
+    REAL.RUNS, started[:] = tmp(), []
+    REAL.issue_state_live, REAL.fresh_probe = over, lambda n, now=None: fresh(n)
+    begun.clear()
+    check(REAL.run_pass() == 0 and started == [1], f"{step}: only Claude's pick starts: {started}")
+    check(begun == [2], f"{step}: the pass had picked it for the extra slot: {begun}")
+    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the dropped pick frees the extra slot at once, with no skip: {X.extras(REAL.RUNS)}")
+P.usage_now, X.begin_extra = real_usage, real_begin
+
+print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))

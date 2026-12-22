@@ -19,7 +19,7 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
 Run: python3 tools/owner_run.py [--check] [--only ID | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
-import argparse, calendar, json, os, re, shutil, subprocess, sys, time
+import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE / "owner_scripts"
@@ -28,10 +28,18 @@ sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
 STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
+AGENT_KINDS = ("agent", "pc-setting")     # #4119: agents run both through script_gate.py; pc-setting is the one class that may change a local PC setting (pc_setting.py)
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 
 _KEYISH = re.compile(r"[A-Za-z0-9_\-]{24,}|\b(?:sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_A-Za-z0-9]{8,}")
+_AKIA = re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{12,}(?![A-Za-z0-9])")                      # AKIA ids without - or _
+_LOWER_KEY = re.compile(r"(?<![\w/.\\-])[a-z0-9]{32,}(?![\w/.\\-])")                          # lower-case 32+ keys (letters + digits)
+_B64 = re.compile(r"(?<![\w/.+\\-])(?:[A-Za-z0-9+/]{32,}|[A-Za-z0-9+/]*<hidden>[A-Za-z0-9+/]*)={0,2}(?![\w.\\-])")
+def _b64_hide(m):
+    w = m.group(0)
+    if "<hidden>" in w: return "<hidden>" if re.search(r"[+/]", w.replace("<hidden>", "")) else w   # old rule hid a middle piece of a +// key: hide the whole word
+    return "<hidden>" if "+" in w or (len(w) >= 40 and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w)) else w
 def redact(text):
     """#4113: a secret value never goes to the saved table, the manifest or any log. A long random-looking word (24+ letters/digits with upper and lower case and a digit, or 32+ hex
     digits) or a known key prefix is replaced by <hidden>; file names and paths (lower case) stay readable. Second line of defence: secret scripts' output is never written at all."""
@@ -39,7 +47,11 @@ def redact(text):
         w = m.group(0)
         if re.match(r"(sk|ghp|gho|ghs|github_pat|xox[abpr]|cfut|AKIA)[-_]", w) or re.fullmatch(r"[0-9a-fA-F]{32,}", w): return "<hidden>"
         return "<hidden>" if re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) and re.search(r"\d", w) else w
-    return _KEYISH.sub(hide, text or "")
+    out = _KEYISH.sub(hide, text or "")
+    # #4767: rules ADDED after the old ones (never replacing them): an old-hidden text stays hidden, these only hide more.
+    out = _AKIA.sub("<hidden>", out)
+    out = _LOWER_KEY.sub(lambda m: "<hidden>" if re.search(r"[a-z]", m.group(0)) and re.search(r"\d", m.group(0)) else m.group(0), out)
+    return _B64.sub(_b64_hide, out)
 
 def is_done_output(out):
     """The done check of a script is its own --check: a line starting 'Already done' (exit 0) means there is nothing left to apply."""
@@ -55,6 +67,17 @@ def held_text(e):
 def load_registry(path=None):
     return json.loads(Path(path or REGISTRY).read_text(encoding="utf-8"))["scripts"]
 
+def pc_problems(e):
+    """#4119: what a kind pc-setting entry must say: its scope, why an agent may run it, the ONE config key or task; never a secret."""
+    sys.path.insert(0, str(HERE / "runner")); import pc_setting as PC
+    bad = []
+    if e.get("scope") not in PC.SCOPES: bad.append(f"pc-setting needs scope {PC.SCOPES}")
+    if not str(e.get("reason") or "").strip(): bad.append("pc-setting needs a reason (why an agent may run it)")
+    if e.get("secret"): bad.append("a secret script is owner-only (reason secret), not pc-setting")
+    if e.get("scope") == "runner-config" and not (isinstance(e.get("config_key"), str) and PC.KEY_OK.match(e["config_key"]) and not PC.KEY_REFUSED.search(e["config_key"])): bad.append("pc-setting runner-config needs a plain config_key that is no money, key, permission or plan name")
+    if e.get("scope") == "own-task" and not PC.OWN_TASKS.get(e.get("task")): bad.append(f"pc-setting own-task needs task, one of our own: {tuple(PC.OWN_TASKS)}")
+    return bad
+
 def problems(reg, scripts_dir=None):
     """The registry rules, [] when ok: unique ids, real files, valid status, owner-only has a KEEP reason, secret scripts are owner-only,
     and every script file of the folder is registered (an unregistered script is an error)."""
@@ -63,11 +86,13 @@ def problems(reg, scripts_dir=None):
         i, f = e.get("id"), e.get("file")
         if i in seen: bad.append(f"duplicate id {i}")
         seen.add(i); files.add(f)
-        if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
+        gone = e.get("status") in ("done", "retired") and re.fullmatch(r"[0-9a-f]{7,40}", str(e.get("sha") or ""))     # #3378: a finished script may have left the tree: the entry keeps id, file name, status and its last commit sha
+        if not gone and not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
-        if e.get("kind", "agent") not in ("agent", "owner-only"): bad.append(f"{i}: kind must be agent or owner-only")
+        if e.get("kind", "agent") not in AGENT_KINDS + ("owner-only",): bad.append(f"{i}: kind must be agent, pc-setting or owner-only")
+        if e.get("kind") == "pc-setting": bad += [f"{i}: {w}" for w in pc_problems(e)]
         if e.get("kind", "agent") == "owner-only" and e.get("reason") not in KEEP + (GATE,): bad.append(f"{i}: owner-only needs a KEEP reason {KEEP} or '{GATE}'")
-        if e.get("secret") and e.get("kind") != "owner-only": bad.append(f"{i}: a secret script is owner-only (reason secret)")
+        if e.get("secret") and e.get("kind") != "owner-only" and e.get("kind") != "pc-setting": bad.append(f"{i}: a secret script is owner-only (reason secret)")
         if e.get("status") == "pending" and not e.get("added"): bad.append(f"{i}: pending needs 'added' (the 2 h alarm clock)")
     ids = {e.get("id") for e in reg}; need = {e.get("id"): e["needs"] for e in reg if e.get("needs")}
     for i, n in need.items():     # #3021: "needs" names another registered script that must be applied first
@@ -78,7 +103,7 @@ def problems(reg, scripts_dir=None):
         if n == i and need[i] != i: bad.append(f"{i}: needs chain is a cycle")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
-        if p.name not in files: bad.append(f"{p.name}: not in the registry (add one entry to registry.json)")
+        if p.name not in files: bad.append(f"{p.name}: not in the registry (the script has its entry in tools/owner_scripts/registry.json: add one entry)")
     return bad
 
 def home_dir(home=None, backup_root=None):
@@ -93,16 +118,37 @@ def mark_done(folder, sid):
     (Path(folder) / "owner_run_state.json").write_text(json.dumps({"done": d}, indent=1), encoding="utf-8")
 
 def read_refused(folder):
-    """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync)."""
-    try: return json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
+    """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync).
+    #4119: a mark is bound to the file hash it was made for: it stays until the script content changes; an approval or a retry never clears it.
+    This holds for every gate-refused script, not only kind pc-setting (#4196): a changed script is a new script and gets a fresh approver review.
+    #4196: an old mark with no hash entry (made before #4119) on one of the pinned pc-setting scripts is dropped: that content was re-reviewed and re-marked
+    under #4119; a new refusal records it again with its hash. Any other old hashless mark stays (fail-safe)."""
+    try: d = json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
+    legacy = True                                   # a bad (unreadable) hash file keeps every mark (fail-safe); a missing one is the pre-#4119 home
+    try: hs = json.loads((Path(folder) / "gate_refused_hash.json").read_text(encoding="utf-8"))
+    except OSError: hs = {}
+    except ValueError: hs, legacy = {}, False
+    if not isinstance(hs, dict): hs, legacy = {}, False
+    for n, h in hs.items():
+        f = HERE / "owner_scripts" / n
+        if n in d and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() != h: d.pop(n)      # the content changed: a new script, a new review
+    if legacy and any(n not in hs for n in d):
+        sys.path.insert(0, str(HERE / "runner")); import pc_setting as PC
+        for n in [n for n in d if n not in hs and n in PC.PINNED]: d.pop(n)
+    return d
 
-def mark_gate_refused(file, why, folder=None):
-    """The gate refused this script: record it (file name -> reason) in the home folder. -> True when newly recorded, False when it was already."""
+def mark_gate_refused(file, why, folder=None, head=None):
+    """The gate refused this script: record it (file name -> reason, and the file hash) in the home folder. -> True when newly recorded, False when it was already."""
     folder = Path(folder or home_dir()); d = read_refused(folder); n = Path(file).name
     if n in d: return False
     folder.mkdir(parents=True, exist_ok=True); d[n] = " ".join(str(why).split())[:200]
-    (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8"); return True
+    (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+    if head:
+        try: hs = json.loads((folder / "gate_refused_hash.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): hs = {}
+        hs[n] = head; (folder / "gate_refused_hash.json").write_text(json.dumps(hs, indent=1), encoding="utf-8")
+    return True
 
 def one_command(script, registry=None, cfg=None):
     """#3972: the ONE line the owner pastes for a script (registry id or file name). Pending in the registry: through this runner
@@ -132,7 +178,7 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     if not e: print(f"No owner script '{key}' in the registry. Nothing copied."); return 1
     if held(e): print(f"{held_text(e)}. Refused. Nothing copied."); return 1
     if e["status"] != "pending": print(f"{e['id']} is {e['status']}: nothing for the owner to run. Nothing copied."); return 1
-    if e.get("kind", "agent") == "agent":
+    if e.get("kind", "agent") in AGENT_KINDS:
         print(f"{e['id']} is not the owner's: agents run it. "
               + _py.cmd(f"tools/runner/script_gate.py run tools/owner_scripts/{e['file']} <your role>") + ". Nothing copied."); return 1
     line = one_command(e["id"], registry=registry, cfg=cfg)
@@ -143,7 +189,7 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
 def effective(reg, done, refused=None):
     refused = refused or {}
     return [dict(e, status="done") if e["id"] in done else
-            dict(e, kind="owner-only", reason=GATE, gate_reason=refused[e["file"]]) if e.get("file") in refused and e.get("kind", "agent") == "agent" else e for e in reg]
+            dict(e, kind="owner-only", reason=GATE, gate_reason=refused[e["file"]]) if e.get("file") in refused and e.get("kind", "agent") in AGENT_KINDS else e for e in reg]
 
 def files_to_save(root, home):
     """Every file the scripts can change (repo files and the owner's user files)."""
@@ -193,8 +239,9 @@ def verdict_block(passed, failed, notrun, colour=False, stopped=True):
     """#4140: the verdict block every run ends with. passed = [id]; failed = [(id, reason, next command)]; notrun = [(id, why)] (held, skipped, not reached). Words always, colour only if asked."""
     g, r, y, z = ("\033[32m", "\033[31m", "\033[33m", "\033[0m") if colour else ("", "", "", "")
     if failed:
-        n, k = len(notrun), len(failed)
-        head = f"{r}FAILED - stopped at {failed[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
+        k = len(failed); ap = [f for f in failed if not f[1].startswith("check failed")]      # #4145: "stopped at" names a failed APPLY, never a failed check
+        n = sum(1 for _, why in notrun if why == "not reached" or why.startswith("not asked: the run stopped"))      # #4145: only scripts never got to
+        head = f"{r}FAILED - stopped at {ap[0][0]}, {n} script{'' if n == 1 else 's'} not reached{z}" if stopped and ap else f"{r}FAILED - {k} script{'' if k == 1 else 's'} failed{z}"
     elif passed: head = f"{g}ALL PASSED{z}"
     else: head = f"{y}NOTHING RAN{z}"
     ids = lambda xs: ", ".join(xs) or "none"
@@ -202,13 +249,32 @@ def verdict_block(passed, failed, notrun, colour=False, stopped=True):
     for sid, why, cmd in failed: out += [f"  {r}{sid}: {why}{z}", f"      next: {cmd}"]
     return "\n".join(out)
 
+def close_todos(passed, reg, conf=None, owner_todo=None):
+    """#5060: after ALL PASSED, the open to-do whose check names a passed script (`script-done:<file or id>` / `script:<file>`) is closed here, at once, with the evidence in the log: the board
+    does not wait for the watchdog's next tick. The console cannot be read (no config, no network) = nothing closed, the tick still does it. -> the keys closed."""
+    try:
+        sys.path.insert(0, str(HERE / "runner")); OT = owner_todo or __import__("owner_todo")
+        c = OT.CM.conf() if conf is None else conf
+        items = OT.fetch(c, "open") if c else None
+        names = {n for e in reg if e["id"] in passed for n in (e["id"], e.get("file"))}
+        out = []
+        for it in items or []:
+            if OT.script_of(it.get("check")) in names and OT.close(c, it, "agent", "done"):
+                OT.log(f"closed {it['key']} as done by owner_run: its script reported ALL PASSED"); OT.drop_open(it["key"]); out.append(it["key"])
+        return out
+    except Exception: return []
+
 def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
-def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None):
-    """#4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run)."""
+def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None):
+    """#4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run). #5060: close(passed ids) = the to-dos of the scripts that passed (only the real run passes it)."""
     rep = {"passed": [], "failed": [], "notrun": []}
     rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep)
-    print(verdict_block(rep["passed"], rep["failed"], rep["notrun"], use_colour())); return rc
+    print(verdict_block(rep["passed"], rep["failed"], rep["notrun"], use_colour()))
+    if close and rep["passed"] and not rep["failed"] and not check:
+        done = close(rep["passed"])
+        if done: print("Board: closed " + ", ".join(done))
+    return rc
 
 def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
@@ -216,7 +282,14 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
     reg = load_registry(registry or (sd / "registry.json"))
     bad = problems(reg, sd)
     if bad: print("The registry is wrong. Nothing changed."); [print("  " + b) for b in bad]; return 1
-    reg = effective(reg, read_state(bak), read_refused(bak))
+    done_marks = read_state(bak)
+    if only:      # #5060: an old done mark never stops --only: when the script's own check says it is not done, it runs again
+        e0 = next((x for x in reg if only in (x["id"], x["file"]) and x.get("status") == "pending" and x["id"] in done_marks), None)
+        if e0:
+            rc0, out0 = run(sd / e0["file"], ["--check"], root)
+            if not (rc0 == 0 and is_done_output(out0)):
+                print(f"{e0['id']}: an old done mark exists, but its own check says it is not done: running it again."); done_marks = {k: v for k, v in done_marks.items() if k != e0["id"]}
+    reg = effective(reg, done_marks, read_refused(bak))
     pend = [e for e in reg if e["status"] == "pending"]; blocked = [e for e in reg if e["status"] == "blocked"]
     if only:      # #3972: one script, plus the still pending scripts it needs
         e = next((x for x in reg if only in (x["id"], x["file"])), None)
@@ -302,7 +375,7 @@ def table(rows):
     for sid, res, todo, und in rows: out += ["", f"  {sid}: {res}", f"      what to do: {todo}", f"      undo: {und}"]
     return "\n".join(out)
 
-def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, cfg=None):
+def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, cfg=None, close=None):
     """#4113 --ready: the owner's 'check all, run the ready ones one by one, print me one summary'. -> 0 finished (skips and 'n' answers are fine), 1 nothing changed (the registry is wrong),
     2 a failed apply stopped the run. Step 1 checks every pending script (a failed check only skips that one); held ones (status blocked) are refused and never run, not even checked."""
     root = Path(root or HERE.parent); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
@@ -395,6 +468,9 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
         sp.write_text(plain + "\n\n" + tab + "\n", encoding="utf-8"); print(f"The same table is saved in {sp} (outside the repo; it never holds a secret value).")
     except OSError as ex: print(f"Could not save the table ({ex}); it is above.")
     print(redact(verdict_block(vp, vf, vn, use_colour(), stopped=stopped)))     # #4140: the LAST lines on screen
+    if close and vp and not vf and not stopped:      # #5060: ALL PASSED closes the to-dos of the scripts that ran
+        done = close(vp)
+        if done: print("Board: closed " + ", ".join(done))
     return 2 if stopped else 0
 
 def undo(folder):
@@ -422,7 +498,7 @@ def stale_pending(reg, done, now, hours=ALARM_H, refused=None):
 
 def alarm_text(stale):
     who = lambda e: f"{e['id']} ({'owner-only: ' + e.get('reason', '') + (' - ' + e['gate_reason'] if e.get('gate_reason') else '') if e.get('kind') == 'owner-only' else 'agent-run'})"
-    ag = [e for e in stale if e.get("kind", "agent") == "agent"]
+    ag = [e for e in stale if e.get("kind", "agent") in AGENT_KINDS]
     t = f"{len(stale)} owner script(s) pending for over {ALARM_H} h and not run: " + ", ".join(who(e) for e in stale) + "."
     if ag: t += " Orchestrator: run the agent-kind ones through tools/runner/script_gate.py (Opus approver first)."
     if len(ag) < len(stale): t += " For an owner-only one give the owner its ONE command (printed and copied): " + _py.cmd("tools/owner_run.py --cmd <id>")
@@ -457,4 +533,4 @@ if __name__ == "__main__":
     a = parse(sys.argv[1:])
     if a.ready and (a.only or a.undo or a.cmd): print("--ready cannot be combined with --only, --undo or --cmd. Nothing changed."); sys.exit(2)
     if a.ready and not a.check and not sys.stdin.isatty(): print("--ready asks you a y/N for each script: it needs a terminal you type in. Agents do not run it. Nothing changed."); sys.exit(1)   # #4113: owner only
-    sys.exit(undo(a.undo) if a.undo else give(a.cmd) if a.cmd else ready(check=a.check) if a.ready else main(check=a.check, only=a.only))
+    sys.exit(undo(a.undo) if a.undo else give(a.cmd) if a.cmd else ready(check=a.check, close=lambda ids: close_todos(ids, load_registry())) if a.ready else main(check=a.check, only=a.only, close=lambda ids: close_todos(ids, load_registry())))

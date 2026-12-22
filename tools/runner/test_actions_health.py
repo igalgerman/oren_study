@@ -25,7 +25,7 @@ assert A.others_ran_ok(runs) and not A.others_ran_ok([runs[1]])
 t = A.alarm_text([], A.startup_failures(runs), True)
 assert "disarm-stale x1" in t and "nothing can merge" not in t and "other workflows run fine" in t, t
 assert "nothing can merge" in A.alarm_text([], A.startup_failures(runs), False)       # nothing else ran green: still the big alarm
-assert "nothing can merge" in A.alarm_text([3], A.startup_failures(runs), True)       # a PR head with no suite: still the big alarm
+assert "nothing can merge" in A.alarm_text([3], A.startup_failures(runs), True)       # a PR head with no suite and a startup_failure: still the big alarm
 assert A.alarm_text([], []) == ""
 # 4) state file + runner reason for a waiting PR (verdict none)
 A.write_state([7], [], T, R.RUNS)
@@ -64,9 +64,33 @@ def fake_suite(path):                                                           
     if path.startswith("commits/c/check-suites"): return None
     return fake(path)
 assert A.read(T, fake_t(["check-suites"]))[0] == [], "all suite reads timed out: nothing is 'no suite'"
+assert A.alarm_text(*A.read(T, fake_t(["check-suites"]))) == "", "#3902: end to end, timed-out suite reads raise no alarm"
 assert A.read(T, fake_suite)[0] == [2], A.read(T, fake_suite)                          # mix: only the truly empty one
 assert A.read(T, fake_t(["pulls/2", "pulls/3"]))[0] == [], "pull read failed: left out"
 assert A.read(T, (lambda p: None if (p.startswith("commits/") and "check-suites" not in p) else fake(p)))[0] == [], "commit read failed: left out"
 assert A.missing_suites([pr(1, 901)], lambda sha: None, T) == []                       # has_suite unknown -> not listed
 assert A.read(T, fake)[0] == [2, 3]                                                    # successful empty read: alarm as before
+# 8) #4232: one head with no suite while other runs started recently: own line (PR, head, action), not "not running checks"
+live = [{"id": 1, "name": "tests", "conclusion": None}]
+assert A.any_started(live) and not A.any_started([]) and not A.any_started([runs[1]])
+t = A.alarm_text([4056], [], False, True, {"4056": "bb4e63ef0000"})
+assert "#4056" in t and "bb4e63ef" in t and "Re-trigger" in t and "not running checks" not in t and "nothing can merge" not in t, t
+t = A.alarm_text([4056], [], False, False, {"4056": "bb4e63ef0000"})
+assert "not running checks" in t, t                                                    # no run started anywhere: the big alarm
+def fake3(path):
+    if path.startswith("actions/runs"): return {"workflow_runs": [{"id": 9, "name": "tests", "conclusion": None, "created_at": datetime.datetime.fromtimestamp(T - 60, datetime.timezone.utc).isoformat()}]}
+    return fake(path)
+r = A.read_full(T, fake3); assert r["no_suite"] == [2, 3] and r["started"] is True and r["heads"] == {"2": "b", "3": "c"}, r
+assert A.read_full(T, fake)["started"] is False
+# 9) the runner's CI wait still sees the head as having no suite
+A.write_state([2], [], T, R.RUNS, False, True, {"2": "bb4e63ef"})
+why = A.wait_reason("none", T + 60, R.RUNS); assert "#2" in why and "bb4e63ef" in why, why
+assert A.read(T, fake3)[0] == [2, 3]
+# 10) #4232: once per head: same (PR, head) twice = one alarm, a new head alarms again
+told = set()
+assert A.new_heads([5], {"5": "aaa"}, told) == [5]
+assert A.new_heads([5], {"5": "aaa"}, told) == [], "same head: silent"
+assert A.new_heads([5], {"5": "bbb"}, told) == [5], "new head: alarm again"
+assert A.new_heads([5, 6], {"5": "bbb", "6": "ccc"}, told) == [6]
+assert "those heads" in A.head_text([1, 2], {}) and "that head" in A.head_text([1], {})
 print("ok")

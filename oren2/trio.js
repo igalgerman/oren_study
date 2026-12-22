@@ -68,12 +68,12 @@ function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.sh
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
     const e=ov.querySelector('.tch.'+c);if(e){const br=b.getBoundingClientRect(),er=e.getBoundingClientRect();b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
 /* ---------- the overlay ---------- */
-function build(cast){close(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
+function build(cast){close(true);O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
   document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
   const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(mb)sb.innerHTML=mb.innerHTML;};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
   sb.onclick=()=>{if(mb)mb.click();sync();};return ov;}
-function close(quiet){run++;timers.forEach(clearTimeout);timers=[];if(ov){ov.remove();ov=null;}if(!quiet&&TR._done){const f=TR._done;TR._done=null;f();}}
+function close(quiet){run++;timers.forEach(clearTimeout);timers=[];if(ov){ov.remove();ov=null;O.musicLow(false);}if(!quiet&&TR._done){const f=TR._done;TR._done=null;f();}}
 const rain=()=>{if(!ov||O.RM())return;const cols=['#ffd23f','#3fae5a','#3a8fc4','#e0402a','#f0902a','#fff'];const s=ov.querySelector('.tsky');
   for(let i=0;i<26;i++){const d=document.createElement('i');d.className='tbc';d.style.cssText=`left:${(i*37)%100}%;background:${cols[i%6]};animation-delay:${(i%9)*.08}s`;s.appendChild(d);}};
 const PROP={tower:'<div class="tw"><i></i><i></i><i></i><i></i></div>',pie:'<span class="tem">🥧</span>',sky:'<span class="tem">☁️</span>',chest:'<span class="tem tchest">🧰</span>',arcade:'<span class="tem">🕹️</span>',bridge:'<div class="tbr"><i></i><i></i><i class="gap"></i><i></i></div>'};

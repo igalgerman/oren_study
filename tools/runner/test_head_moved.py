@@ -6,7 +6,8 @@ import subprocess, sys
 from pathlib import Path
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
-import runner as r
+import runner as r, prfake
+import starts; starts.day_limit = lambda: 0      # #4957: this suite re-enters one issue many times in a second; the day rule has its own test (test_4957_day_rule.py)
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 repo = Path(tempfile.mkdtemp(prefix="head-moved-"))
@@ -190,8 +191,12 @@ def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py",
     r.gitid.set_email = lambda *a, **k: None
     (r.RUNS / "stats.jsonl").write_text(json.dumps({"ts": int(time.time()) - 23 * 60, "issue": n, "event": "start"}) + "\n")   # an earlier run of this issue
     (r.RUNS / "runner.log").write_text("")
+    (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: a PASS row of an earlier run on the same head would skip the review
+    t_flow = time.time(); real_sleep = r.time.sleep; r.time.sleep = lambda s: None   # #4758: no real 20 s waits
     try: out = r.process_locked({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
+        r.time.sleep = real_sleep
+        assert time.time() - t_flow < 10, "#4758: flow() must not really sleep (CI duration F7): %.0fs" % (time.time() - t_flow)
         for k, v in saved.items(): setattr(r, k, v)
         for k, v in rsaved.items(): setattr(r.remote, k, v)
         r.gitid.set_email = set_email
@@ -203,6 +208,8 @@ for p in ("P0", "P1"):
     assert out.startswith("DONE") and seen == ["review", "ci+merge"], (out, seen)
     assert len(ev) == 1 and ev[0]["minutes"] == 23, ev
     assert f"runner fix #1137 ({p}): start->merge 23 min" in log, log
+    mg = [e for e in map(json.loads, (r.RUNS / "stats.jsonl").read_text().splitlines()) if e["event"] == "merged"]
+    assert [e.get("pr") for e in mg] == [9], mg      # #3557: the runner's merged line names its PR, so the merge counters count PRs
 out, seen, ev, log = flow("")                                    # no VERDICT: no merge, whatever CI says
 assert out.startswith("BLOCKED") and "ci+merge" not in seen and not ev, (out, seen)
 out, seen, ev, log = flow("VERDICT: PASS", ci_rc=7)              # PASS but CI not green: not merged
@@ -213,8 +220,11 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False):
     seen = []
+    open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
+    cur = lambda: 10 if redo and 9 not in open_prs else 9
+    pr_log = prs if prs is not None else []
     mark = lambda tag: seen.append((tag, r.off_lane(n)))
     vs, ts, cs = list(verdicts), list(tests), list(ci_rcs)
     class Tester:
@@ -222,27 +232,45 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
             mark("test"); t = ts.pop(0)
             return ("fix", "T2", "VERDICT: FIX the test failed") if t == "fix" else ("merge", "T0", "")
     def fake_review(*a, **k):
-        mark("review"); v = vs.pop(0); return v, v
+        mark("review"); pr_log.append(("review", a[1])); v = vs.pop(0)
+        if redo == "review": open_prs.discard(9)
+        return v, v
     def fake_ci(*a, **k):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
     head = ["a" * 40]
-    def fake_fix(*a, **k): mark("fix"); head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]; return "RESULT: DONE"      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
+    meta = list(meta0 or ["body0", "pack"])                   # #4180: the PR body and the PR labels as the fix round finds them
+    def fake_fix(*a, **k):
+        mark("fix"); pr_log.append(("fix", k.get("pr")))
+        if redo == "fix": open_prs.discard(9)
+        head[0] = chr(ord(head[0][0]) + 1) * 40 if push else head[0]
+        if edit == "body": meta[0] = "body1 (Refs, not Fixes)"        # a fix round that only edits the PR description
+        if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
+        if edit == "link": meta[0] = f"Summary\nFixes #{n}"           # #4275: the fix round adds the missing closing line
+        if edit == "unblock": meta[1] = "pack"                        # #4275: the fix round removes the `blocked` label
+        return "RESULT: DONE"
+    def fake_state(pr): return crap.pr_state(head[0], meta[0], meta[1].split(","))      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
-    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
-             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
+    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": cur(), "pr_is_open": lambda pr: int(pr) in open_prs,
+             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "pr_state_live": fake_state, "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
-             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
+             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: cur(), "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n, s=None: True, "deploy_main": lambda log: "deployed",
              "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "live_proof_retry": lambda: (None, ""), "merged_proof": lambda n: "",
              "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None,
-             "disable_auto": lambda *a, **k: None, "relay_report": lambda *a, **k: None, "record_refusal": lambda *a, **k: True}
+             "disable_auto": lambda *a, **k: None, "relay_report": lambda *a, **k: None, "record_refusal": lambda *a, **k: True,
+             "narrow_on": lambda: False}      # #4338: these flows test the model fix round; narrow script fixes (no model) are tested in their own suite
     rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),
               "find_pr": lambda *a, **k: {"number": 9, "files": [], "mergedAt": ""}}
+    if pc:      # #4275: the REAL pre-check: the shared cache (`pr view`) keeps the PR as it was before the fix round, only a REST read sees the edit
+        pr_now = lambda: {"body": meta[0], "labels": [{"name": x} for x in meta[1].split(",") if x], "files": [{"path": "tools/runner/x.py", "additions": 3}, {"path": "tools/runner/test_x.py", "additions": 3}], "statusCheckRollup": [], "state": "OPEN", "mergeable": "MERGEABLE"}
+        fakes.update(gh=prfake.gh(pr_now, stale=pr_now()), wait_tools_green=lambda *a, **k: "green")
+        del fakes["precheck_text"]
     saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
     set_email = r.gitid.set_email
     for k, v in fakes.items(): setattr(r, k, v)
     for k, v in rfakes.items(): setattr(r.remote, k, v)
     r.gitid.set_email = lambda *a, **k: None
+    (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: no PASS row of an earlier flow on the same head
     if premark: r.run_cap.fix_pushed(n, "a" * 40, "a" * 40)          # #4032: an earlier fix round on this head pushed nothing
     try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
@@ -250,6 +278,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         for k, v in rsaved.items(): setattr(r.remote, k, v)
         r.gitid.set_email = set_email
     return out, seen
+crap = r.run_cap
 repo_dir = Path(tempfile.mkdtemp(prefix="flow-1219-"))
 PASS, FIX = "VERDICT: PASS", "VERDICT: FIX change x"
 assert r.FREE_AT_PASS
@@ -271,11 +300,20 @@ assert out.startswith("DONE") and seen == [("review", True), ("test", True), ("f
 out, seen = flow1219([PASS], ci_rcs=(7,))
 assert out.startswith("BLOCKED") and not r._pass_file(1219).exists(), (out, seen)
 assert not r.off_lane(1219)
-# 6. a second start refused with BLOCKED: already running must not delete the live run's marker
+# 6. a second start refused by the held issue lock is SKIPPED (#4798: not a failure, names the holder) and must not delete the live run's marker
 r.mark_pass(1220)
-with r.FileLock("issue-1220"):
-    assert r.process({"number": 1220, "labels": ["pack"]}, "remote") == "BLOCKED: already running"
+_lines = []; _ll = r.log_line; r.log_line = _lines.append
+try:
+    with r.FileLock("issue-1220", note="first start"):
+        res = r.process({"number": 1220, "labels": ["pack"]}, "remote")
+finally: r.log_line = _ll
+assert res == f"SKIPPED: already running (lock held by pid {os.getpid()}, first start)", res
+assert not res.startswith("BLOCKED") and not __import__("sos").start_failed(res)
+assert any("#1220" in l and "argv" in l and "thread" in l and f"pid {os.getpid()}" in l and "first start" in l for l in _lines), _lines   # #4798: the second starter is named
 assert r._pass_file(1220).exists(); r.clear_pass(1220)
+# #4870: the first run released the lock between the refusal and the holder read: the text says so, never "pid ?"
+_t = r.start_refused_text(1221)
+assert _t.startswith("SKIPPED: already running") and "pid ?" not in _t and "just ended" in _t, _t
 # 7. switch off (free_lane_at_pass = false): the PASS marker never frees the lane in the same flow
 r.FREE_AT_PASS = False
 try: out, seen = flow1219([PASS])
@@ -302,4 +340,31 @@ saved_gh = r.gh; r.gh = gh_live
 try: got = r.head_oid_live(9)
 finally: r.gh = saved_gh
 assert got == "b" * 40 and calls and calls[0][0] == "api" and "pulls/9" in calls[0][1], (got, calls)
+# #4686: a name-check redo closes the PR the run points to and opens a new one: the run follows the NEW PR (no review verdict or fix round goes to the closed one, no STUCK for it)
+for when, nn in (("review", 4686), ("fix", 4687)):
+    pl = []
+    out, seen = flow1219([FIX, PASS], n=nn, redo=when, push=when != "fix", prs=pl)
+    assert out.startswith("DONE") and "BLOCKED" not in out and not [1 for t, _ in seen if t == "blocked"], (when, out, seen)
+    assert [x for x in pl if x[0] == "review"] == [("review", 9), ("review", 10)], (when, pl)      # the second review is of the new PR
+    assert [x for x in pl if x[0] == "fix"] == ([] if when == "review" else [("fix", 9)]), (when, pl)      # a fix round never starts on a closed PR (a fix running when the PR closes may end on it)
+# #4180: a fix round whose only asked point was the PR body / a PR label made progress: the review goes on by itself (no BLOCKED)
+for what, nn in (("body", 4180), ("label", 4181)):
+    out, seen = flow1219([FIX, PASS], push=False, edit=what, n=nn)
+    assert out.startswith("DONE") and [t for t, _ in seen][:3] == ["review", "fix", "review"], (what, out, seen)
+    assert not r.run_cap.fix_repeats(nn, "a" * 40), "a body/label-only round is no no-push round"
+# the same round with NOTHING changed (no commit, same body, same labels) is still STUCK
+out, seen = flow1219([FIX], push=False, n=4182)
+assert out.startswith("BLOCKED") and "pushed no new commit" in out and r.run_cap.fix_repeats(4182, "a" * 40), out
+# pr_state: pure; a head, body or label change shows, the order of labels does not
+s0 = crap.pr_state("a" * 40, "b", ["x", "y"])
+assert s0 == crap.pr_state("a" * 40, "b", ["y", "x"]) and len({s0, crap.pr_state("c" * 40, "b", ["x", "y"]), crap.pr_state("a" * 40, "B", ["x", "y"]), crap.pr_state("a" * 40, "b", ["x"])}) == 4
+assert crap.fix_pushed(4183, s0, crap.pr_state("a" * 40, "b2", ["x", "y"])) and not crap.fix_repeats(4183, "a" * 40)
+assert not crap.fix_pushed(4183, s0, s0) and crap.fix_repeats(4183, "a" * 40), "the mark holds the head, as before"
+# #4275: the pre-check bounced the PR for its description / a `blocked` label; the fix round changed only that. The next pre-check reads the PR live (REST),
+# not the shared cache that still holds the old text: no second fix round, no BLOCKED, the review starts
+for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nFixes #4276", "pack,blocked"], 4276)):
+    out, seen = flow1219([PASS], push=False, edit=what, n=nn, meta0=m0, pc=True)
+    assert out.startswith("DONE") and [t for t, _ in seen if t != "blocked"] == ["fix", "review", "test", "ci"], (what, out, seen)
+print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
+print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")

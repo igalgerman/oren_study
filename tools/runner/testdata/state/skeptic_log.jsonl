@@ -1,0 +1,4 @@
+{"ts": 1700000000, "call": true, "n": 2, "ok": true, "secs": 4.0}
+{"ts": 1700000001, "issue": 5, "result": "PASS", "text": "needed; done is checkable", "fp": "0123456789abcdef"}
+{"ts": 1700000002, "issue": 6, "result": "FLAG", "code": "Q2", "owner": true, "group": "owner", "text": "repeats #77", "fp": "fedcba9876543210"}
+{not json

@@ -42,6 +42,7 @@ anything that looks like a prompt, credential or personal data, and a refused re
   python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)
   python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
+import atomic_io as AW
 import json, os, sys, time, uuid
 import pc_down as PD
 from pathlib import Path
@@ -56,7 +57,7 @@ except ImportError: fcntl = None
 
 WORKERS_STALE_S = 300            # a worker list older than this is stale (lane_count.WORKING_MAX_AGE_S)
 LANES_STALE_S = 300              # the actual count
-GOV_STALE_S = 900                # a governor decision older than this is stale (runner.py: governor.json < 15 min old)
+GOV_STALE_S = RF.GOV_STALE_S      # one number, defined in run_facts.py
 STATE = "journal_state.json"
 HOLDS = {"waiting": ("info", "why"), "parked": ("warn", "why"), "blocked": ("warn", "why"), "wait_save": ("info", "wait")}
 LIFE = {"start": "work_started", "worker_done": "work_finished", "merged": "work_merged", "ended": "work_ended", "wait_resume": "work_resumed"}
@@ -82,7 +83,7 @@ def _update(runs, fn):
                 try: fh.seek(0); msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1); break
                 except OSError: time.sleep(0.05)
         st = _load(runs); out = fn(st)
-        tmp = d / f"{STATE}.{os.getpid()}.tmp"; tmp.write_text(json.dumps(st, separators=(",", ":")), encoding="utf-8"); os.replace(tmp, d / STATE)
+        AW.write_text(d / STATE, json.dumps(st, separators=(",", ":")))
         return out
     finally: fh.close()
 
@@ -118,7 +119,7 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
             att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
             _emit(runs, "runner", "run_usage", "info", task=n, ts=ts, detail={"attempt": att, "role": _short(extra["role"], 12), "harness": _short(extra.get("harness") or "unknown", 12),
                   "model": _short(extra.get("model") or "unknown", RF.MODEL_MAX), "effort": _short(extra.get("effort") or "unknown", 12), **RF.usage_fields(extra),
-                  **{k: (extra[k] if isinstance(extra.get(k), (int, float)) and not isinstance(extra.get(k), bool) else "unknown") for k in PLAN_KEYS}})
+                  **{k: (_num(extra.get(k)) if _num(extra.get(k)) is not None else "unknown") for k in PLAN_KEYS}})
         if event in HOLDS:
             sev, key = HOLDS[event]
             why = _short(extra.get(key)) if extra.get(key) else ""
@@ -151,6 +152,23 @@ def note(runs, source, event, severity="info", task=None, worker=None, detail=No
         d = {k: _short(v, 100) for k, v in (detail or {}).items() if v is not None}
         return _emit(runs, source, event, severity, worker=worker, task=int(task) if isinstance(task, int) and not isinstance(task, bool) else None, detail=d or None,
                      ts=time.time() if ts is None else ts)
+    except Exception: return None
+
+ONCE_KEEP_S = 7 * 86400      # #3513: how long a note_once key is remembered (a failure still there a week later is written again)
+
+def note_once(runs, source, event, key, detail=None, severity="info", ts=None):
+    """#3513: ONE neutral event per `key` (a failure seen again on later loops adds nothing; state `once` in journal_state.json, kept ONCE_KEEP_S).
+    For the removed alarms whose history is kept (REVIEW-GAP, LIVE-BUILD): nothing is sent, only this record. -> the event, or None (a repeat, or an error; never raises)."""
+    try:
+        now = time.time() if ts is None else ts
+        def fn(st):
+            once = {k: t for k, t in (st.get("once") or {}).items() if now - (_num(t) or 0) < ONCE_KEEP_S}
+            new = str(key) not in once
+            if new: once[str(key)] = now
+            st["once"] = once
+            return new
+        if not _update(runs, fn): return None
+        return note(runs, source, event, severity, detail=detail, ts=now)
     except Exception: return None
 
 def on_review(runs, pr, head, model, effort, kind, verdict, now=None, task=None):
@@ -414,14 +432,37 @@ def incidents_view(runs, now=None):
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
 SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
-SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "governor": "governor"}
+SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
+
+WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero", "pc load", "disk", "dead sessions", "pass stale")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
 
 def why_kind(why):
-    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown."""
+    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown.
+    #5068: a free lane says WHICH cause its blocker names: a GitHub read that was refused is a GitHub read gap ("poller"), not "nothing started"."""
     w = str(why or "")
+    if w.startswith("governor: budget zero"): return "budget zero"
+    if w.startswith("lanes free"):
+        if "GitHub read refused" in w: return "poller"
+        if "hand-started worker" in w: return "hand workers"
+        if " refused: " in w: return "start refused"
     for k, v in SAMPLE_WHY.items():
         if w.startswith(k): return v
     return "unknown"
+
+PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
+            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
+
+def why_of_pass(kind, runs, now):
+    """#5061 a missing-worker sample whose lane factor names no cause ('governor', 'unknown') takes the reason the last runner pass saved (.runs/pass.json, reason.saved);
+    no fresh pass at all is itself the cause ('pass stale'). Any other kind stays. Never raises."""
+    if kind not in ("governor", "unknown"): return kind
+    try:
+        import reason
+        code = reason.saved(runs, now)[0]
+        if code in PASS_WHY: return PASS_WHY[code]
+        age = reason.age_s(runs, now)
+        return "pass stale" if age is None or age > reason.MAX_AGE_S else kind
+    except Exception: return kind
 
 def record_sample(runs, now, why="unknown", **vals):
     """#3402: ONE `sample` event: workers, allowed, can_start, waits_you, blocked, prs, merged (since the last sample), problems, why. A count that is not known is the word
@@ -566,6 +607,8 @@ def main(argv=None):
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
-    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>", file=sys.stderr); return 2
+    if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

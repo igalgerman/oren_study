@@ -1,7 +1,7 @@
 """#3501 budget 0: the governor may set 0 workers for hours when the week would run out before the reset, and restarts them by itself.
 Run: python3 tools/runner/test_budget_zero.py
 Seams (public behaviour only): budget_zero.apply (the decision), runner.budget_zero_step / governor_now / pass_choice / zero_note / gov_hold (what the pass and the
-status read), usage_alarms.evaluate, starve.check, week_fill.tick, sos.blocker + budget_zero.quiet_counts (the alarms), governor.entry / status (the log)."""
+status read), usage_alarms.evaluate, idle_kind.check, week_fill.tick, sos.blocker + budget_zero.quiet_counts (the alarms), governor.entry / status (the log)."""
 import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-budget-zero-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
 import sys, json; sys.argv.append("--dry-run")
@@ -71,6 +71,10 @@ carried = {**RATES, "source": "carried"}
 assert "budget_zero" not in B.apply({**gv(85.0, 100), "rates": carried}, NOW, TARGET, False), "carried rate: no zero"
 assert B.apply({**gv(85.0, 100), "rates": {**RATES, "cost": 1.75, "source": "carried"}}, NOW, TARGET, False).get("lanes") == 3
 assert B.apply(gv(85.0, 100), NOW, TARGET, False)["lanes"] == 0, "measured: still the same decision"
+# 2c2. #4012 a carried cost with no spare at all (week truly spent): the weekly-reset zero still applies; the floor-of-1 rule (#4035) still wins after the brake
+cz = B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False)
+assert cz["lanes"] == 0 and cz["budget_zero"]["until"] == RESET and cz["budget_zero"]["enough"] is False, cz
+assert B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False, mem={"since": NOW - B.BRAKE_S - 1})["lanes"] == 1, "brake used up: the floor worker runs, carried or not"
 # 2d. #3993 the restart time counts the base burn while waiting: week meter moving by the base burn only reaches the on share exactly at `until`
 u, _ = B.restart(gv(85.0, 100), NOW, TARGET)
 w_u = 85.0 + 0.1 * (u - NOW) / H
@@ -149,7 +153,7 @@ issues.pop()
 assert starts({**gv0, "budget_zero": True}, tester=lambda n: n == 1) == sorted(set(held) | {1}), "a run that only waits for its tester is a run already going"
 
 # 10. the alarms stay quiet during a budget 0 and work again after it
-import usage_alarms as U, starve, week_fill as WF, sos, lane_count as LC
+import usage_alarms as U, idle_kind, week_fill as WF, sos, lane_count as LC
 ug = {"week_pct": 70.0, "week_reset": NOW + 100 * H, "need": 0.0, "n_hi": 1, "lanes": 0, "b": 0.3, "b0": 0.1, "mode": "week-only"}
 hist = [{"at": NOW - i * 1200, "week": 70.0 - 0.1 * i / 3, "busy": 0} for i in range(30, -1, -1)]
 def names(f): return sorted(x[0] for x in f)
@@ -164,8 +168,8 @@ f_idle_off, _ = U.evaluate({**ug, "lanes": 2}, 1, hist, NOW, {"idle_since": NOW 
 assert "IDLE" in names(f_idle_off)
 # starved lanes: 0 running, 0 allowed is quiet (allowed 0); after the restart (allowed 1, ready work) it alarms again
 stv = {}
-assert starve.check(stv, 0, 0, 3, NOW) is None and starve.check(stv, 0, 0, 3, NOW + 3600) is None
-assert starve.check(stv, 0, 1, 3, NOW + 4000) is None and starve.check(stv, 0, 1, 3, NOW + 4000 + 11 * 60), "after the restart a starved lane alarms again"
+assert idle_kind.check(stv, 0, 0, 3, NOW) is None and idle_kind.check(stv, 0, 0, 3, NOW + 3600) is None
+assert idle_kind.check(stv, 0, 1, 3, NOW + 4000) is None and idle_kind.check(stv, 0, 1, 3, NOW + 4000 + 11 * 60), "after the restart a starved lane alarms again"
 # the week-fill alarm: the forecast is under the target because the workers wait on purpose: quiet while held, works after
 fc = {"recent": 90.0, "target": 100.0}; sent = []
 stw = {}

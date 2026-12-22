@@ -6,7 +6,7 @@ os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import health as H
 
-T0 = 1_800_000_000; M = 60; HR = 3600
+T0 = 1_800_000_000; M = 60; HR = 3600; DAY_S = 86400
 iso = lambda t: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(t))
 def val(id, ctx):
     """-> (value, colour) of one collector on a ctx (the same path tick() uses)."""
@@ -154,6 +154,21 @@ assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 -
 assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
+# #5078: an issue held on purpose is not stuck: a hold label, or a Due line still in the future (due.due_of)
+def held(*labels_, body=""): return {"open": [{"number": 1, "labels": lab("blocked", *labels_), "body": body}]}
+due = lambda t: "Due: " + __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(t))
+old = {1: T0 - 90 * HR}
+for hold in ("manual", "later", "parked-final", "owner-merge", "no-automerge"):
+    for id in ("F5", "S4"):
+        assert val(id, {**base, "cache": held(hold), "blocked_seen": old}) == (0.0, "g"), (id, hold)
+for id in ("F5", "S4"):
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 + 2 * DAY_S)), "blocked_seen": old}) == (0.0, "g"), (id, "future Due")
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 - 2 * DAY_S)), "blocked_seen": old}) == (5400.0, "r"), (id, "passed Due counts")
+mix = {"open": [{"number": 1, "labels": lab("blocked", "manual")}, {"number": 2, "labels": lab("blocked", "needs-orchestrator")},
+                {"number": 3, "labels": lab("blocked"), "body": due(T0 + 2 * DAY_S)}]}
+for id in ("F5", "S4"):
+    for x, col in ((359, "g"), (360, "y"), (1439, "y"), (1440, "r")):
+        assert val(id, {**base, "cache": mix, "blocked_seen": {1: T0 - 90 * HR, 2: T0 - x * M, 3: T0 - 90 * HR}}) == (float(x), col), (id, x)
 # F6 review fix rate
 def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] + [ev(T0 - 3600 - 100 - i, 50 + i, "review_fix") for i in range(f)]
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
@@ -217,7 +232,22 @@ ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
 assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
 assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
 assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
-assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "r", "no canary for 3 h"
+import canary as _CA   # #3665/#4576: the age limit = the real cadence (config canary_minutes) + give-up time, not the hygiene flag's name
+_flag_was, _gap_was = _CA.HF.on, _CA.GAP_MIN
+_CA.HF.on = lambda name, *a, **k: False      # the hygiene flag is off in this test, whatever the live config says; the gap is set here, never read from config.toml
+_CA.GAP_MIN = 1440
+_lim_h = 1440 / 60 + _CA.GIVE_UP_H
+assert H._canary_limit_h() == _lim_h == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, H._canary_limit_h()
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "g", "quiet 4 h, on schedule: not red (#3665)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "#4576: quiet 17 h at the 1440-minute config is on schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h - 1) * HR, True)]})[1] == "g", "just inside the schedule"
+assert val("Q7", {**base, "canary_hist": [(T0 - (_lim_h + 1) * HR, True)]})[1] == "r", "overdue: no OK run for cadence + give-up"
+_CA.GAP_MIN = 360; assert H._canary_limit_h() == 9, "flag off: the limit follows the config gap"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "r", "same 17 h is overdue at a 6 h cadence"
+_CA.HF.on = lambda name, *a, **k: True; assert H._canary_limit_h() == 27 == _CA.cadence_h() + _CA.GIVE_UP_H, "flag on: canary.py runs daily, so Q7 waits for the daily run (no false red at a 6 h config)"
+assert val("Q7", {**base, "canary_hist": [(T0 - 17 * HR, True)]})[1] == "g", "flag on, 360 min gap: 17 h is still on the daily schedule"
+_CA.HF.on, _CA.GAP_MIN = _flag_was, _gap_was
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True), (T0 - HR, False)]})[1] == "r", "last run failed stays red"
 assert val("Q7", {**base, "canary_hist": []})[1] == "n"
 # Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
 def dep(*states, voice=None, repo="o/game"):
@@ -314,7 +344,27 @@ assert H.flaky_text({"flaky": {"x": T0}}) == "Q6 flaky causes: 1 commit, cause n
 assert H.flaky_text({}) == ""
 pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
 H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
-H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
+H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down")) if u == "http://x/" else 200); assert st5["probes"][-1]["ok"] is False
+# G1 (#4766): one transient blip (timeout / reset) must not count as a down site: the probe retries once at once
+_calls = []
+def _blip(u):
+    _calls.append(u)
+    if len(_calls) == 1: raise OSError("timed out")
+    return 200
+st6 = {}; H.probe_site(st6, T0, "http://x/", _blip); assert st6["probes"][-1]["ok"] is True and len(_calls) == 2, "retry once after a failure"
+st7 = {}; H.probe_site(st7, T0, "http://x/", lambda u: 503); assert st7["probes"][-1]["ok"] is False, "a real outage still fails"
+# G1 (#4766, 2nd red): the probing PC's own network down (after sleep, wifi drop) is not a site outage: when the site fails AND the
+# control host (another provider) gives no answer at all, the probe is not counted; a control answer (any status) = network up, the failure counts
+st8 = {}; H.probe_site(st8, T0, "http://x/", lambda u: (_ for _ in ()).throw(OSError("no network"))); assert not st8.get("probes"), "local network down: not counted"
+assert not st8.get("site_hist") and st8["probe_at"] == T0, "nothing recorded; the next probe waits its 5 min"
+st9 = {}; H.probe_site(st9, T0, "http://x/", lambda u: 503 if u == H.CONTROL_URL else (_ for _ in ()).throw(OSError("x"))); assert st9["probes"][-1]["ok"] is False, "control answered: site down counts"
+# G1 (#4766, 3rd path): the real _http (urllib) RAISES HTTPError on a 4xx/5xx answer; a control host answering 403/503 is still an answer
+# (network up), so the site failure must count, not be dropped as "PC offline"
+import urllib.error
+def _real_shape(u):
+    if u == H.CONTROL_URL: raise urllib.error.HTTPError(u, 403, "rate limited", {}, None)
+    raise urllib.error.HTTPError(u, 503, "down", {}, None)
+st10 = {}; H.probe_site(st10, T0, "http://x/", _real_shape); assert st10.get("probes") and st10["probes"][-1]["ok"] is False, "control 403 (HTTPError) = network up: site down counts"
 for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
 assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
 
@@ -325,7 +375,10 @@ assert val("C1", cb(5, {"active": [], "state": {}})) == (1.0, "g")
 assert val("C1", cb(1, {"active": [], "state": {}})) == (0.2, "g"), "low use alone is not red: IDLE has not fired"
 assert val("C1", cb(1, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (0.2, "y"), "the IDLE clock runs = yellow"
 assert val("C1", cb(1, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (0.2, "r"), "IDLE active = red"
-assert val("C1", cb(5, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "the decision wins over the shown value"
+assert val("C1", cb(4, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "a free lane: the decision wins over the shown value"
+# #3574 (2nd red, shown 1.0): the stored decision is older than the live count (usage_alarm_tick runs in a tail group); IDLE needs a free lane, so full lanes are never red/yellow
+assert val("C1", cb(5, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (1.0, "g"), "lanes full now = the old IDLE decision has ended"
+assert val("C1", cb(6, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (1.2, "g"), "over the cap is not idle either"
 assert val("C1", cb(1, None)) == (0.2, "n") and val("C1", cb(None, None, allowed=None)) == (None, "n"), "no decision file = grey"
 assert val("C1", cb(None, {"active": ["IDLE"]}, allowed=None)) == (0.0, "r")
 assert "total_lanes" not in __import__("inspect").getsource(H.c1), "C1 never recomputes IDLE"
@@ -362,6 +415,13 @@ assert val("C6", wk())[1] == "g", "no baseline yet: shown only"
 assert val("C6", {**wk(), "baseline": {"C6": 2.4}})[1] == "g"            # 24 pts / 10 merges = 2.4 = baseline
 assert val("C6", {**wk(rate=1.6), "baseline": {"C6": 2.4}})[1] == "r" and val("C6", {**wk(rate=1.3), "baseline": {"C6": 2.4}})[1] == "y"
 assert val("C6", {**wk(), "events": mer(3), "baseline": {"C6": 2.4}})[1] == "n"
+# #3557: C6 is per merged PR, not per issue: a long task (one issue, many PRs) counted once made the same usage look dearer per merge
+own = [ev(T0 - 5 * HR + i * 60, 900, "merged", pr=5000 + i, by="hand") for i in range(8)]      # one owner task, 8 PRs
+assert val("C6", {**wk(), "events": mer(8) + own, "baseline": {"C6": 1.2}}) == (1.5, "g"), "24 points over 8 + 8 PRs"
+twice = own + [ev(T0 - 5 * HR + 90, 900, "merged", pr=5000, by="auto")]                        # the watchdog and the runner both recorded PR 5000
+assert val("C6", {**wk(), "events": mer(8) + twice, "baseline": {"C6": 1.2}}) == (1.5, "g"), "one PR recorded twice is one merge"
+old = [ev(T0 - 5 * HR + 300, 900, "merged")] + own                                             # an old runner line has no PR number: it is one of these PRs
+assert val("C6", {**wk(), "events": mer(8) + old, "baseline": {"C6": 1.2}}) == (1.5, "g"), "a line without a PR number is not a 17th merge"
 # S1 silent cloud runs (minutes since the last comment/commit of an in-progress issue)
 sc = lambda quiet: {"open": [{"number": 7, "labels": lab("in-progress"), "comments": [{"createdAt": iso(T0 - quiet * M), "body": "x"}]}], "prs": []}
 assert val("S1", {**base, "cache": sc(10)})[1] == "g" and val("S1", {**base, "cache": sc(30)})[1] == "y" and val("S1", {**base, "cache": sc(50)})[1] == "r"
@@ -373,6 +433,37 @@ assert val("S1", {**base, "cache": prc})[1] == "g", "a commit on the lane branch
 pp = lambda age, *l, draft=False: {"number": 1, "state": "OPEN", "isDraft": draft, "createdAt": iso(T0 - age * M), "labels": lab(*l)}
 assert val("S2", {**base, "cache": {"prs": [pp(30)]}}) == (30.0, "g") and val("S2", {**base, "cache": {"prs": [pp(300)]}})[1] == "y" and val("S2", {**base, "cache": {"prs": [pp(800)]}})[1] == "r"
 assert val("S2", {**base, "cache": {"prs": [pp(800, "owner-merge"), pp(800, "no-automerge"), pp(800, draft=True), {**pp(800), "state": "MERGED"}]}}) == (0.0, "g")
+# #4407: a PR whose LINKED ISSUE carries owner-merge (PR only `blocked`) waits for the owner: S2 and S3 skip it
+lk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/3", "labels": lab("blocked"), "mergeable": "CONFLICTING"}
+lkc = {"open": [{"number": 3, "labels": lab("owner-merge")}], "prs": [lk]}
+assert val("S2", {**base, "cache": lkc}) == (0.0, "g") and val("S3", {**base, "cache": lkc, "dirty_seen": {9: T0 - 90 * M}}) == (0.0, "g"), "owner label only on the issue"
+lkn = {"open": [{"number": 3, "labels": lab("P1")}], "prs": [lk]}
+assert val("S2", {**base, "cache": lkn})[1] == "r" and val("S3", {**base, "cache": lkn, "dirty_seen": {9: T0 - 90 * M}})[1] == "r", "no owner label anywhere: still counted"
+# #5028: a PR whose issue is STACKED (#3047) on a still-open blocker whose PR waits for the owner waits for the owner too: S2 skips it
+sk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/31", "labels": []}
+(Path(os.environ["RUNNER_RUNS"]) / "31").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "31" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [sk]}}) == (0.0, "g"), "stacked on an open owner-held blocker"
+assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}], "prs": [sk]}})[1] == "r", "blocker closed (merged): the stacked PR counts again"
+# #5191: two steps. PR of task 33 has no stack record of its own; it names (Refs) task 32, which is stacked on 30 (owner-held): the merge guard refuses it, so it waits for the owner
+(Path(os.environ["RUNNER_RUNS"]) / "32").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "32" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+top = {"number": 10, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/33", "labels": [], "body": "Refs o/r#32\n\nFixes o/r#33", "commits": [{"committedDate": iso(T0 - 100 * M)}]}
+two = {"open": [{"number": 33, "labels": lab("in-progress"), "createdAt": iso(T0 - 900 * M)}, {"number": 32, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [top]}
+assert val("S2", {**base, "cache": two}) == (0.0, "g"), "#5191: stack chain of two steps ends at an owner-held PR"
+assert val("S2", {**base, "cache": {**two, "open": two["open"][:2]}})[1] == "r", "#5191: chain end closed: counted again"
+done = {"number": 8, "state": "MERGED", "mergedAt": iso(T0 - 5 * M), "headRefName": "lane/30"}
+assert val("S2", {**base, "cache": {**two, "prs": [top, done]}})[1] == "r", "#5191: the bottom PR merged (its issue stays open, a rolling list): nothing is held any more"
+# #5191: three steps. PR of 34 names 33, whose PR names 32, which is stacked on 30: followed through the open PRs
+third = {**top, 'number': 11, 'headRefName': 'lane/34', 'body': 'Refs o/r#33\n\nFixes o/r#34'}
+three = {'open': [{'number': 34, 'labels': lab('in-progress'), 'createdAt': iso(T0 - 900 * M)}, {'number': 33, 'labels': lab('blocked')}, *two['open'][1:]], 'prs': [third, top]}
+assert val('S2', {**base, 'cache': three}) == (0.0, 'g'), '#5191: stack chain of three steps ends at an owner-held PR'
+assert val('S1', {**base, 'cache': three}) == (0.0, 'g'), '#5191: only waiting on a chain of three steps'
+assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CLOSED'}]}})[1] == 'r', '#5191: the middle PR is closed: the chain is broken, counted again'
+# #5191: S1 skips a task that only waits on such a chain; one that still has work (draft, conflict, red check) or no chain is counted
+assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
+for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):
+    assert val("S1", {**base, "cache": {**two, "prs": [{**top, **more}]}})[1] == "r", f"#5191: still counted: {more}"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
@@ -388,7 +479,10 @@ assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens
 assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 160000}, "ctx_limit": 150000})[1] == "r"
 pc = lambda ram, cpu: {**base, "pc": {"ram_free": 100 - ram, "cpu": cpu}, "sust": {}}
 assert val("I4", pc(50, 20))[1] == "g" and val("I4", pc(80, 20))[1] == "y" and val("I4", pc(50, 90))[1] == "y"
-p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "r", "red only after 10 min"
+p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "y", "#4678: 11 min of high load is still yellow"
+p4["now"] = T0 + 59 * M; assert val("I4", p4)[1] == "y", "#4678: 59 min hold is yellow"
+p4["now"] = T0 + 60 * M; assert val("I4", p4)[1] == "r", "#4678: red only after 60 min"
+p4["now"] = T0 + 61 * M; p4["pc"] = {"ram_free": 50, "cpu": 20}; assert val("I4", p4)[1] == "g" and "I4" not in p4["sust"], "#4678: a drop below the limit resets the clock"
 assert val("I4", base)[1] == "n"
 assert val("I5", {**base, "beat_age": {"health": 120.0}})[1] == "g" and val("I5", {**base, "beat_age": {"health": 1000.0}})[1] == "r"
 
@@ -402,6 +496,13 @@ table("F2", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("F3", lambda x: {**base, "events": runs(5, 10, x)}, [(39, "g"), (40, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 10, 50)}])
 table("F4", lambda x: {**base, "events": runs(5, 100, x - 100)}, [(179, "g"), (180, "y"), (359, "y"), (360, "r")], [base, {**base, "events": runs(4, 100, 100)}])
 blk = {"open": [{"number": 1, "labels": lab("blocked")}]}
+# #4407 T3: a closed list that does not reach back 7 days is unknown, one that does (or is complete) counts
+short = {**grow, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400))], "closed_total": 400}
+assert val("T3", {**base, "cache": short}) is None or val("T3", {**base, "cache": short})[1] not in "gyr", "short closed list: unknown"
+longc = {**short, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400))]}
+assert val("T3", {**base, "cache": longc})[1] == "r", "closed list covers the window: counted"
+assert val("T3", {**base, "cache": {**short, "closed_total": 1}})[1] == "r", "complete closed list: counted"
+
 for id in ("F5", "S4"):
     table(id, lambda x: {**base, "cache": blk, "blocked_seen": {1: T0 - x * M}}, [(359, "g"), (360, "y"), (1439, "y"), (1440, "r")], [base, {**base, "cache": None}])
 table("F7", lambda x: F7(x), [(9, "g"), (10, "y"), (17, "y"), (18, "r")], [base, F7(12, n=4)])
@@ -439,8 +540,8 @@ table("I2", lambda x: {**base, "pass_age_min": x, "ready": [1], "rate_limited": 
 i3 = lambda x: {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": x * 1000}, "ctx_limit": 1000}
 table("I3", i3, [(0.79, "g"), (0.8, "y"), (0.99, "y"), (1.0, "r")], [base, {**base, "control_expected": 4}, {**base, "control_alive": 4, "control_expected": 0}])
 i4 = lambda x: {**base, "pc": {"ram_free": 100 - x[0], "cpu": x[1]}, "sust": {"I4": T0 - x[2] * M} if x[2] is not None else {}}
-table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 9.9), "y"), ((90, 0, 10), "r"),
-                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 10), "r")], [base, {**base, "pc": {}}])
+table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 10), "y"), ((90, 0, 59.9), "y"), ((90, 0, 60), "r"),
+                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 60), "r")], [base, {**base, "pc": {}}])
 # no control_health file / no roles = grey (not "0 alive" red)
 assert "control_alive" not in H.snapshot(T0, tempfile.mkdtemp(prefix="hci-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={})
 
@@ -520,11 +621,68 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling 
 assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
 print("test_health #1865 ok")
 
-# #2028: the runner's own reopen of an issue GitHub closed at merge (`Fixes #n`, no LIVE proof yet, finish_issue #1343): tick 1 sees it closed WITH
-# in-progress, tick 2 sees it open without labels (the runner removed in-progress meanwhile). Q5 ignores it; a plain closed-then-open issue counts.
-_st = {}
-H.track(_st, {"cache": {"open": [], "closed": [{"number": 5, "title": "Add a mission", "labels": [{"name": "in-progress"}]},
-                                              {"number": 6, "title": "Fix the thing", "labels": [{"name": "bug"}]}]}}, 100000)
-_ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": []}, {"number": 6, "title": "Fix the thing", "labels": []}], "closed": []}}, 100100)
-assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-print("test_health #2028 ok")
+# #2028 / #4213: the runner's own reopens (finish_issue, logkey_check, game-health filer) are told apart by the `reopen` marker they write in stats.jsonl
+# (stats.mark_reopen), never by labels. trends.py and main_red.py reopen their own titled issues. Any other closed-then-open issue counts, whatever its labels.
+_L = lambda *a: [{"name": x} for x in a]
+_mk = lambda n, ts: {"ts": ts, "issue": n, "event": "reopen"}
+def _reopened(closed, open_, events, t0=200000, t1=200100):
+    st = {}
+    H.track(st, {"cache": {"open": [], "closed": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in closed]}}, t0)
+    return H.track(st, {"events": events, "cache": {"open": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in open_], "closed": []}}, t1)["reopened"]
+# closed at merge while the runner still works on it, reopened by finish_issue: the marker drops it
+assert _reopened([(5, "A", ["in-progress"])], [(5, "A", [])], [_mk(5, 200050)]) == []
+# a stale cache: health first saw it closed just after the runner's reopen
+assert _reopened([(5, "A", [])], [(5, "A", ["ready-for-agent"])], [_mk(5, 199900)]) == []
+# a real reopen counts even with a flow label (kept at close, or added by triage before the tick) or closed while in-progress
+for _l in ("ready-for-agent", "blocked", "needs-triage", "needs-orchestrator", "in-progress", "ready-for-human"):
+    assert len(_reopened([(6, "B", [_l])], [(6, "B", [_l])], [])) == 1, _l
+# a marker of another issue, or of an earlier reopen (long before this close), hides nothing
+assert len(_reopened([(6, "B", [])], [(6, "B", [])], [_mk(7, 200050), _mk(6, 100000)])) == 1
+# by-design titled reopens
+for _t in ("Repeated runner failure: x", "Main red for 30+ minutes"):
+    assert _reopened([(8, _t, [])], [(8, _t, [])], []) == []
+# stats.mark_reopen writes the line health reads
+_md = tempfile.mkdtemp(prefix="mark-"); H.stats.mark_reopen(9, _md); _ev = H.stats.read_events(os.path.join(_md, "stats.jsonl"))
+assert [(e["issue"], e["event"]) for e in _ev] == [(9, "reopen")] and _ev[0]["ts"] > 0, _ev
+print("test_health #2028/#4213 ok")
+
+# ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
+class _R3658:
+    REPO = "o/r"
+    def total_lanes(self): return 2
+    def gate(self, issues): return issues, []
+    def ready_issues(self, issues): return [i for i in issues if "ready-for-agent" in i["labels"]]
+    def run(self, a): return 1, ""
+    off_lane = None; CANARY_SLOT = 0
+_ip = {"number": 7, "labels": _L("in-progress"), "comments": [{"createdAt": iso(T0 - 3600)}]}      # last sign of life an hour before the freeze
+_rd = {"number": 8, "labels": _L("ready-for-agent"), "comments": []}
+_mk = lambda ts: {"ts": ts, "open": [_ip, _rd], "prs": [], "closed": [], "deploys": {}}
+_snap = lambda now, ca, st: H.snapshot(now, tempfile.mkdtemp(prefix="h3658-"), st, cache=ca, gh=lambda p: "{}", http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=_R3658())
+_gv = lambda ctx, id: val(id, ctx)
+# stale (older than 15 min) = grey for S1-S4 and every other cache metric; the old copy is not read
+_stale = _snap(T0, _mk(T0 - 16 * M), {})
+assert _stale.get("cache_stale") and _stale["cache"] is None
+_rows, _ = H.collect(_stale)
+for _r in _rows:
+    if _r["id"] in H.CACHE_IDS: assert (_r["v"], _r["c"]) == (None, "n"), _r
+    if _r["id"] == "F5": assert "x" not in _r
+assert {"S1", "S2", "S3", "S4"} <= set(H.CACHE_IDS)
+# fresh = unchanged: S1 measures the hour of silence
+_fresh = _snap(T0, _mk(T0 - 14 * M), {})
+assert not _fresh.get("cache_stale") and val("S1", _fresh)[0] >= 59, val("S1", _fresh)
+assert [r for r in H.collect(_fresh)[0] if r["id"] == "S1"][0]["c"] == "r"       # a real silence through a fresh copy is still red
+# trackers neither updated nor reset by a stale tick
+_trk = {}; _snap(T0, _mk(T0 - 1 * M), _trk); _cut = lambda t: json.dumps({k: v for k, v in t.items() if k != "runs_at"}, sort_keys=True)      # runs_at = the Actions-runs timer, not fed by the cache
+_before = _cut(_trk)
+_snap(T0 + 20 * M, _mk(T0 - 1 * M), _trk)
+assert _cut(_trk) == _before, "stale tick must not touch trackers"
+# frozen-cache replay: the copy freezes at T0, the clock runs on; no S1 number reaches rollup.jsonl, so no drift
+_d = Path(tempfile.mkdtemp(prefix="h3658r-")); _frozen = _mk(T0)
+H.hdir(_d); (_d / "health" / "rollup.jsonl").write_text("")      # no first-run backfill: only live ticks are judged
+for _k in range(0, 7):
+    _now = T0 + 2 * HR + _k * 5 * M * 3       # 2 h to 3.5 h after the freeze
+    H.tick(_now, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
+_rl = H.read_rows(_d / "health" / "rollup.jsonl")
+assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
+print("test_health #3658 ok")

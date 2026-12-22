@@ -31,11 +31,11 @@ assert "lane.sh failed" not in f6["repeats"], f6["repeats"]
 calls, told = [], []
 gh = lambda *a: calls.append(a[:2]) or (0, ""); tell = told.append
 st = T.act(f, now, {}, gh, tell, existing={})
-assert calls == [("issue", "create")] and told[0].startswith("TREND: new issue"), (calls, told)
+assert calls == [("label", "create"), ("issue", "create")] and told[0].startswith("TREND: new issue"), (calls, told)
 st = T.act(f, now + 600, st, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (300, "OPEN")})
-assert calls == [("issue", "create")], calls                        # same failure within 6 h: nothing more
+assert calls == [("label", "create"), ("issue", "create")], calls                        # same failure within 6 h: nothing more
 st = T.act(f, now + 7 * 3600, st, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (300, "OPEN")})
-assert calls[1:] == [("issue", "comment")], calls                   # still repeating 7 h later: a comment on the open issue, not a new one
+assert calls[-1:] == [("issue", "comment")] and calls.count(("issue", "create")) == 1, calls                   # still repeating 7 h later: a comment on the open issue, not a new one
 calls.clear()
 st = T.act(f, now, {}, gh, tell, existing={T.TITLE + "runner error FileNotFoundError": (158, "CLOSED")})
 assert calls == [("issue", "reopen"), ("issue", "comment")], calls  # it was closed as fixed but came back
@@ -53,6 +53,9 @@ assert "label" not in fo["summary"], fo["summary"]
 _old = {"last": 0, "new": [], "seen": {"1": 1}, "commented": {"x": 1}, "alarm": {}}
 _st = T.act({"repeats": {}, "alarms": []}, 1000.0, _old, lambda *a: (0, ""), lambda t: None, {})
 assert "seen" not in _st and "commented" not in _st and "alarm" in _st
+# #4798: a refused second start (issue lock held) is SKIPPED, never a repeated runner failure
+fsk = T.findings(more(*[f"2026-11-26 08:4{i}:00 #{80+i}: SKIPPED: already running (lock held by pid 9{i}, )" for i in range(3)]), ev, iss, now)
+assert fsk["repeats"] == f["repeats"], fsk["repeats"]
 print("ok trends")
 # #357: failed passes show in the summary; a rate-limit SKIPPED pass is not a runner failure
 fp = T.findings(log + "\n2026-11-26 08:30:00 pass: FAILED HTTP 500\n2026-11-26 08:31:00 pass: SKIPPED rate limit (retry after 09:00)", ev, iss, now)

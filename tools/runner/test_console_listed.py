@@ -18,10 +18,12 @@ Q = lambda k, text, **x: {"key": k, "text": text, "en": "", "window": "#1", "url
 BY_REPO = {"o/r": [Q("q1", "שאלה אחת"), Q("held1", "שאלה שמחכה לסבב"), Q("note1", "PR #9 waits for your merge", source="ai-observer-x"), Q("m1", "אישור מיזוג: PR #5")],
            "o/two": [Q("q2", "שאלה בפרויקט אחר", at=iso(7200))]}
 
+LATER, FAIL_LATER = [], False      # #4443 what the console says the owner moved to later
 pushed = {}     # what the console (D1) now lists: key -> row
 def http(method, url, key, body=None):
     p = url.split("/api/console/")[1].split("?")[0]
     if method == "POST" and p == "question": pushed[body["key"]] = body
+    if p == "later": return (200, {"later": LATER}) if not FAIL_LATER else (500, {})
     if p == "questions": return 200, {"questions": [dict(r, answered_at=None) for r in pushed.values()]}
     return 200, {}
 CM.http = http; CM.conf = lambda: CONF
@@ -54,4 +56,21 @@ assert tile["value"] != len(all_open) + len(steps), "the old count (notes and he
 MC.write(d / "inspector_mod.json", NOW, len(all_open), [], all_open, todos=MC.todos_of(steps), console_qs=None)
 t2 = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["needs_you"]
 assert t2["unknown"] and t2["value"] is None, t2
+
+# #4443 a card the owner moved to later (kept on the console) is still mirrored there, but leaves the list the needs-you count is made of; it comes back in the count when taken back
+LATER.append({"repo": "o/r", "key": "q1", "until": 8.64e15})
+assert CM.tick(now=NOW + 100, answers=False) is False
+assert "q1" in pushed, "later is not answered or closed: the card stays on the console"
+assert sorted(q["key"] for q in CM.listed_snapshot(NOW + 160)) == ["m1", "q2"], CM.listed_snapshot(NOW + 160)
+FAIL_LATER = True        # the console cannot say: the last good list of later keys holds, never a jump in the count
+assert CM.tick(now=NOW + 200, answers=False) is False
+assert sorted(q["key"] for q in CM.listed_snapshot(NOW + 210)) == ["m1", "q2"]
+FAIL_LATER = False; LATER.clear()
+assert CM.tick(now=NOW + 300, answers=False) is False
+assert sorted(q["key"] for q in CM.listed_snapshot(NOW + 310)) == ["m1", "q1", "q2"], "taken back (or due): counted again"
+# the to-do steps: an open step moved to later is not in the saved open list
+import owner_todo as T
+items = [{"key": "t1", "kind": "step", "title_he": "א", "created_at": 1000, "status": "open"}, {"key": "t2", "kind": "step", "title_he": "ב", "created_at": 2000, "status": "open", "later_until": (NOW + 3600) * 1000},
+         {"key": "t3", "kind": "step", "title_he": "ג", "created_at": 3000, "status": "open", "later_until": (NOW - 5) * 1000}]
+assert [i["key"] for i in T._open_of(items, NOW)] == ["t1", "t3"], "t2 is later; t3's due time passed so it counts again"
 print("ok: console_listed")

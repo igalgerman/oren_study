@@ -113,7 +113,8 @@ assert r.resume_of(nov) == ("review", ""), r.resume_of(nov)                     
 review_log.record(3494, "head1", "opus", "medium", "review", "fix", r.RUNS)
 assert r.resume_of(nov)[0] == "review"                                                          # a FIX is not a PASS
 review_log.record(3494, "head1", "opus", "medium", "review", "pass", r.RUNS)
-assert r.resume_of(nov) == ("merge", "VERDICT: PASS"), r.resume_of(nov)                         # same head, already PASS: no new review
+_st, _v = r.resume_of(nov)
+assert _st == "merge" and r.parse_verdict(_v)[0] == "pass" and "review log" in _v, (_st, _v)    # same head, already PASS: no new review (#3902: the verdict names the log)
 assert r.resume_of({**nov, "sha": "head2"})[0] == "review"                                      # a new head (new commit) is still reviewed
 assert r.resume_of({**nov, "pr": 3495})[0] == "review"                                          # another PR's PASS does not count
 assert r.resume_of({**nov, "mergeable": "CONFLICTING"})[0] == "resolve"                         # a conflict still goes to resolve
@@ -160,7 +161,8 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
         if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
         return 0, "sha1"
     r.gh = _gh
-    r.run = lambda *a, **k: (0, ""); r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
+    r.run = __import__("restfake").wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))  # #4301: the RESULT-line issue read is answered
+    r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
     r.find_pr = lambda n: 99; r.branch_of = lambda n: f"lane/{n}"

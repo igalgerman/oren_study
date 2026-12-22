@@ -6,7 +6,7 @@
 - Voice: the live deploy's commit has no `voice-missing` status (the pregen job's report, #400) 3 h after it was first seen = `voice` problem (the pregen job
   runs at most 2 h).
 tick(): the watchdog calls it every pass on the cached deploy statuses (ghcache, no extra call; the page read is one GET per 10 min); ONE alarm (rule LIVE-BUILD)
-per problem+sha, and again when it came back after being fixed; one `ok` line per sha. State .runs/live_check.json {seen: {sha: first seen}, told, ok}.
+per problem+sha (#3956: a new successful deploy skips the GAP_S gate once, `attempted` in the state), and again when it came back after being fixed; one `ok` line per sha. State .runs/live_check.json {seen: {sha: first seen}, told, ok}.
 CLI: `python3 tools/runner/live_check.py` prints one line per problem and exits 1 (loud), 0 when fine (2 when the deploy statuses are unreadable)."""
 import json, os, re, sys, time, urllib.request
 from pathlib import Path
@@ -53,12 +53,14 @@ def fetch_live(url=LIVE_URL):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": "live-check"}), timeout=30) as r: return r.read().decode("utf-8", "replace")
     except Exception: return None
 
-def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
-    """One pass. -> the problems [(key, text)] (all repos), or None when gated (GAP_S) / no deploy data."""
+def tick(cache, fetch, alarm, path, now=None, log=print, repo=None, note=None):
+    """One pass. -> the problems [(key, text)] (all repos), or None when gated (GAP_S) / no deploy data.
+    #3513: note(event, key, detail) keeps ONE neutral journal record per mismatch (the LIVE-BUILD alarm itself is removed and sends nothing)."""
     now = time.time() if now is None else now
     if not cache or not isinstance(cache.get("deploys"), dict): return None
     st = _load(path)
-    if now - float(st.get("checked") or 0) < GAP_S: return None
+    newest = next((c["oid"] for x in sorted(cache["deploys"]) if not repo or x == repo for c in (cache["deploys"].get(x) or []) if _ok(c, "deploy")), "")
+    if now - float(st.get("checked") or 0) < GAP_S and (not newest or newest == st.get("attempted")): return None   # #3956: a deploy not tried yet is checked at once
     html = fetch()
     seen, told, okd = st.setdefault("seen", {}), st.setdefault("told", {}), st.setdefault("ok", {})
     found = []
@@ -67,6 +69,9 @@ def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
             sha = next((c["oid"][:7] for c in cache["deploys"][r] if _ok(c, "deploy")), "")
             found.append((key, text, f"{key}:{sha}"))
     for key, text, subject in found:
+        if note:
+            try: note("live_build_mismatch", f"live-build|{subject}", {"kind": key, "sha": subject.split(":")[-1]})
+            except Exception: pass
         if subject not in told: alarm("LIVE-BUILD", subject, "WATCHDOG (#1827): " + text); told[subject] = now
     for s in [s for s in told if s not in {f[2] for f in found}]: told.pop(s)       # fixed: a later return is alarmed again
     if not found and html is not None:
@@ -74,6 +79,7 @@ def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
         if top and okd.get("sha") != top: log(f"live check ok: the live build equals the deploy of {top}"); okd["sha"] = top
     for k in list(seen)[:-40]: seen.pop(k)
     st["checked"] = now
+    if newest: st["attempted"] = newest      # #3956: one extra read per deploy, whatever the result (problem, unreadable page)
     st["read"] = html is not None      # #3401: the board shows the game site unknown, never ok, when the live page could not be read
     try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass

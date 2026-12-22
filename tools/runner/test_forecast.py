@@ -20,7 +20,14 @@ assert (round(pts, 2), round(hours, 2), round(busy, 2)) == (12.0, 24.0, 2.0), (p
 # the weekly reset inside the window is left out (never a negative burn)
 reset = hist[:12] + [{"at": T - 12 * H + k * H, "week": k * 0.5, "busy": 2} for k in range(13)]
 pts, hours, _ = F.burned(reset, T)
-assert hours == 23.0 and pts > 0, (pts, hours)
+assert hours == 12.0 and pts > 0, (pts, hours)
+# #3778 heavy last day before the reset, light use after it: the pace counts only the burn since the reset, so no OVERUSE
+heavy = [{"at": T - 24 * H + k * H, "week": 60 + k * 3.0, "busy": 6} for k in range(12)]            # 3 %/h, boost hours of the old week
+light = [{"at": T - 12 * H + k * H, "week": 0.1 * k, "busy": 1} for k in range(13)]                 # new week, 0.1 %/h
+pts, hours, busy = F.burned(heavy + light, T)
+assert abs(pts - 1.2) < 1e-9 and hours == 12.0 and busy == 1.0, (pts, hours, busy)
+rr = F.measure([{"entity": "#1 worker", "day_pct": 3.0}], heavy + light, T)
+assert rr is None or rr["total_h"] < 0.2, rr
 
 rows = [{"entity": "#1 worker", "day_pct": 3.0}, {"entity": "#1 reviewer", "day_pct": 3.0}, {"entity": "orchestrator", "day_pct": 4.0}, {"entity": "inspector", "day_pct": 2.0}]
 r = F.measure(rows, hist, T)
@@ -72,4 +79,14 @@ g = {"week_pct": 60.0, "week_reset": T + 80 * H, "need": 0.1, "b": 0.125, "b0": 
 found, _ = U.evaluate(g, 1, hist, T, {})
 text = dict((rule, t) for rule, t, _ in found)["OVERUSE"]
 assert "121%" in text and "measured burn" in text and "never a weaker model" in text and "or the model/effort" not in text, text
+# #4154: a burst (high short slope) with a fine week forecast and today under its allowance is a note; a high forecast is the alarm
+burst = [{"at": T - 8 * H + k * H, "week": 50 + k * 1.25, "busy": 2} for k in range(9)]      # +10 % in 8 h: the short slope reaches 160 %
+gb = {"week_pct": 60.0, "week_reset": T + 80 * H, "need": 0.1, "b": 0.125, "b0": 0.6, "n_hi": 4, "lanes": 2, "n_lo": 1, "week_projected": 85.0, "auto": {"limit": 20.0}}
+fb, _ = U.evaluate(gb, 2, burst, T, {})
+ov = [(t, i) for rule, t, i in fb if rule == "OVERUSE"]
+assert len(ov) == 1 and ov[0][1] is True and "Note only" in ov[0][0], ov      # info only: the router and the pushes skip it
+hi, _ = U.evaluate({**gb, "week_projected": 130.0}, 2, burst, T, {})
+assert [i for rule, t, i in hi if rule == "OVERUSE"] == [False], hi              # a high forecast: the real alarm
+big, _ = U.evaluate({**gb, "auto": {"limit": 5.0}}, 2, burst, T, {})
+assert [i for rule, t, i in big if rule == "OVERUSE"] == [False], "today over its allowance: the alarm stays"
 print("test_forecast: ok")

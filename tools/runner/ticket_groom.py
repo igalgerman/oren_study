@@ -1,12 +1,13 @@
 """#2783 daily ticket cleanup: once a day (watchdog `ticket_groom_tick`, no model, no manual start) every open ticket is checked and the reversible
 problems are fixed. It reuses the grooming rules of the parked tick (#1708 unblock, #282 night report) and the Due reminders (#241); no new service.
 Checks: duplicates, outdated text (a Blocked-by line naming a closed issue, 30+ days untouched), blocked label with no Blocked-by line, blocked label whose
-blockers are all closed, missing Acceptance / lane / model / effort label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
+blockers are all closed, missing Acceptance / lane label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
 run (last stats event `blocked` / `red_escalated`) with no open ticket naming it.
 Fixes are only a label change + ONE short comment (marker `(#2783)`); the same issue + kind is not commented again for 7 days. Nothing is merged, closed, deleted
 or granted. What needs a decision (duplicates to close, stale or overdue tickets) is only LISTED in the report line. The one report line goes to the orchestrator,
-never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic alarm when the daily run did not happen.
+never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic text when the daily run did not happen; since #5068 (b) the alarm is groom_health's GROOM-FAILED (one re-run first, then ONE alarm); a failed run writes {error: {at, why}} to the state.
 Pure: analyze(). Side effects: tick() through the injected gh / file_issue / tell."""
+import no_lane as NL
 import calendar, difflib, json, os, re, time
 from pathlib import Path
 
@@ -22,9 +23,11 @@ TOLD_S = 7 * 86400          # the same issue + kind gets a comment at most once 
 FAIL_S = 86400              # a failed run counts for 24 h
 FAIL_EVENTS = ("blocked", "red_escalated")
 LANES = ("core", "pack", "review")
-EXEMPT = {"ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
+EXEMPT = NL.NO_LANE | {"ready-for-human", "later", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
 BOOKKEEPING = ("Batch:", "Daily retro", "Polish backlog (", "Find work", "Health regression", "Owner questions", "Failure with no ticket")
 MARK = "(#2783)"
+OPEN_LIMIT, CLOSED_LIMIT = 5000, 1000   # #4897: every open issue; closed ones only for the recent window
+FIELDS = "number,title,state,labels,body,createdAt,updatedAt,closedAt"
 ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
 DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")      # same line as due.py (#241)
 LIVE_RE = re.compile(r"live[ -]?(?:proof|check)", re.I)
@@ -45,10 +48,17 @@ def _nums(s): return re.findall(r"\d+", s)
 
 def _fix(n, kind, comment, add=(), remove=()): return {"number": n, "kind": kind, "comment": f"{comment} {MARK}", "add": list(add), "remove": list(remove)}
 
+def failed_runs(events, now):
+    """{issue number: its last event} for issues whose last run event is a failure in the last FAIL_S."""
+    last = {}
+    for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
+    return {n: e for n, e in sorted(last.items(), key=lambda kv: str(kv[0]))
+            if isinstance(n, int) and e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S}
+
 def analyze(issues, events, now):
     """pure -> {'fixes': [{number, kind, comment, add, remove}], 'left': [(n, text)], 'file': [(title, body)]}. issues: gh JSON with label NAMES, state OPEN/CLOSED."""
     state = {i["number"]: i["state"] for i in issues}
-    opened = [i for i in issues if i["state"] == "OPEN"]
+    opened = [i for i in issues if i["state"] == "OPEN" and not i.get("lookup")]   # #4897: a state-only lookup row is never groomed
     fixes, left, file_ = [], [], []
     live = [i for i in opened if not (set(i["labels"]) & EXEMPT)]
     for i in live:
@@ -62,12 +72,12 @@ def analyze(issues, events, now):
         elif bl and all(state.get(b) == "CLOSED" for b in bl):
             fixes.append(_fix(n, "outdated-line", f"The 'Blocked by' line names {', '.join(f'#{b}' for b in bl)}, all closed: that line is outdated, nothing blocks this issue."))
         # incomplete
-        missing = []
+        missing = []   # #4231: a followup waits on purpose for budget, never incomplete
         if not ACCEPT_RE.search(body): missing.append("an '## Acceptance' list in the body")
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
-        if not any(l.startswith("model:") for l in L): missing.append("a model label")
-        if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
-        if missing:
+        # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
+        if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
+        if missing and "followup" not in L and not NL.system_item(L) and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #5162: a system item is never flagged; #3649: nor a collecting polish list
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
@@ -94,17 +104,30 @@ def analyze(issues, events, now):
                 left.append((b["number"], f"duplicate of #{a['number']}"))
                 break
     # failed runs with no open ticket
-    last = {}
-    for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
     closed_at = {i["number"]: _epoch(i.get("closedAt")) for i in issues if i["state"] != "OPEN"}
     texts = "\n".join((i.get("title") or "") + "\n" + (i.get("body") or "") for i in opened)
-    for n, e in sorted(last.items(), key=lambda kv: str(kv[0])):
-        if e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S and isinstance(n, int) and state.get(n) != "OPEN" and not ((closed_at.get(n) or 0) >= e.get("ts", 0)) and not re.search(rf"#{n}\b", texts):
+    for n, e in failed_runs(events, now).items():
+        # #4897: only a KNOWN closed issue: an unknown state (not in the lists, lookup failed) is never filed
+        if state.get(n) == "CLOSED" and not ((closed_at.get(n) or 0) >= e.get("ts", 0)) and not re.search(rf"#{n}\b", texts):
             file_.append((f"Failure with no ticket: the run of #{n} ended {e['event']}",
                           f"Filed by the daily ticket cleanup {MARK}: the last run of #{n} ended `{e['event']}` and no open ticket names it.\n\n"
                           f"Do: find why (runner log, the issue comments), fix it or file the right ticket, and say so here.\n\n## Acceptance\n- The cause of the failed run of #{n} is named in a comment.\n"
                           "- It is fixed, or an open ticket owns the fix.\n\nPrivacy: no play data, never the kid's name."))
     return {"fixes": fixes, "left": left, "file": file_}
+
+def hygiene_facts(issues, review=None):
+    """#5068 (b): the blocker facts for the daily list, from blocker_hygiene.review (its logic is not copied here; the every-pass checks and alarms are stuck.py's / blocker_hygiene's). `review` = None -> import it;
+    a module that cannot be imported = no facts. -> [(n, text)]: held root blockers, partly stale 'Blocked by' lines (some blockers closed, some still open), holds with no written reason, chains."""
+    try:
+        if review is None: import blocker_hygiene; review = blocker_hygiene.review
+        rows = [i for i in issues if i["state"] == "OPEN" and not i.get("lookup")]
+        r = review(rows, closed={i["number"] for i in issues if i["state"] == "CLOSED"})
+    except Exception: return []
+    body = {i["number"]: i.get("body") for i in rows}
+    out = [(x["n"], f"held root blocker ({x['why']}) holds {len(x['blocks'])}: " + ", ".join(f"#{b}" for b in x["blocks"][:5])) for x in r.get("roots", [])]
+    out += [(n, f"partly stale 'Blocked by' line: closed {', '.join(f'#{b}' for b in bs)} still named next to open ones") for n, bs in sorted((r.get("stale") or {}).items()) if set(blockers(body.get(n))) - set(bs)]
+    out += [(n, "held with no written reason") for n in r.get("no_reason", [])] + [(n, "a blocker that is itself blocked (chain)") for n in r.get("chains", [])]
+    return out
 
 def report_line(r):
     """One plain-words line a day: what was fixed, what was filed, what is left."""
@@ -112,7 +135,9 @@ def report_line(r):
     fixed = r.get("fixed") or {}; total = sum(fixed.values()); left = r.get("left") or []
     how = " (" + ", ".join(f"{k} {v}" for k, v in sorted(fixed.items())) + ")" if fixed else ""
     nums = " (" + ", ".join(f"#{n}" for n, _ in left[:8]) + (", ..." if len(left) > 8 else "") + ")" if left else ""
-    return f"TICKET CLEANUP (#2783): fixed {total}{how}, filed {r.get('filed', 0)}, left {len(left)}{nums}"
+    hy = r.get("hygiene") or []
+    hyl = f"; blockers: {sum('held root' in t for _, t in hy)} held roots, {sum('partly stale' in t for _, t in hy)} partly stale lines, {sum('no written reason' in t for _, t in hy)} holds with no reason, {sum('chain' in t for _, t in hy)} chained" if hy else ""
+    return f"TICKET CLEANUP (#2783): fixed {total}{how}, filed {r.get('filed', 0)}, left {len(left)}{nums}{hyl}"
 
 def _load(runs):
     try: d = json.loads((Path(runs or RUNS) / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -127,19 +152,34 @@ def last_report(runs=None): return _load(runs).get("report") or ""
 
 def _day(t): return time.strftime("%Y-%m-%d", time.localtime(t))
 
-def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
+def _fail(runs, st, now, why, log):
+    """#5068 (b): a run that did not finish is written to the state, so groom_health can re-run it once and then alarm (it used to be only a log line)."""
+    log(f"ticket_groom: {why}"[:200]); st["error"] = {"at": now, "why": str(why)[:160]}; _save(runs, st)
+
+def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print, force=False):
     """Watchdog hook, every pass: once a day at/after `hour` (local). gh(*args) -> (rc, out); file_issue(title, body) -> (rc, out); tell(text) -> report line to the orchestrator.
-    -> the result dict {ok, fixed, filed, left} after a run, else None (too early, done today, retry wait, GitHub unreadable). Never raises."""
+    -> the result dict {ok, fixed, filed, left} after a run, else None (too early, done today, retry wait, GitHub unreadable). Never raises. force: skip the retry wait (groom_health's one re-run)."""
     if not hour or time.localtime(now).tm_hour < hour: return None
     st = _load(runs)
-    if st.get("day") == _day(now) or now - float(st.get("tried_at", 0)) < RETRY_S: return None
+    if st.get("day") == _day(now) or (now - float(st.get("tried_at", 0)) < RETRY_S and not force): return None
     st["tried_at"] = now; _save(runs, st)
     try:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt,closedAt")
-        if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
-        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
+        # #4897: every OPEN issue (its own call, the watchdog's 5000) + the newest CLOSED ones; one list call of `all` saw only the newest 1000
+        rows = {}
+        for st_, lim in (("open", OPEN_LIMIT), ("closed", CLOSED_LIMIT)):
+            rc, out = gh("issue", "list", "--state", st_, "--limit", str(lim), "--json", FIELDS)
+            if rc: _fail(runs, st, now, f"GitHub unreadable (rc {rc})", log); return None
+            for i in json.loads(out or "[]"): rows.setdefault(i["number"], i)
         if events is None:
             import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
+        # a failed issue in neither list: look it up (state + closedAt); unreadable = left unknown, never filed
+        for n in failed_runs([e for e in events if now - e.get("ts", 0) <= FAIL_S], now):
+            if n in rows: continue
+            rc, out = gh("issue", "view", str(n), "--json", "number,state,closedAt")
+            try: v = json.loads(out) if not rc else None
+            except ValueError: v = None
+            if isinstance(v, dict) and v.get("state") in ("OPEN", "CLOSED"): rows[n] = {"title": "", "body": "", "labels": [], **v, "number": n, "lookup": True}
+        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in rows.values()]
         res = analyze(issues, [e for e in events if now - e.get("ts", 0) <= FAIL_S], now)
         told = {k: v for k, v in (st.get("told") or {}).items() if now - v < TOLD_S}
         fixed, filed = {}, 0
@@ -158,13 +198,14 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
             key = "file:" + title
             if key in told: continue
             if file_issue(title, body)[0] == 0: told[key] = now; filed += 1
-        r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"]}
+        hy = hygiene_facts(issues)
+        r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"] + [h for h in hy if h[0] not in {n for n, _ in res["left"]}], "hygiene": hy}
         line = report_line(r)
-        st.update(day=_day(now), at=now, report=line, told=told); _save(runs, st)
+        st.pop("error", None); st.update(day=_day(now), at=now, report=line, told=told, nothing=not fixed and not filed and not r["left"]); _save(runs, st)   # #4314: nothing = a run that found nothing (find-work groom is skipped 24 h)
         tell(line); log(line)
         return r
     except Exception as e:
-        log(f"ticket_groom: failed {e!r}"[:200]); return None
+        _fail(runs, st, now, f"failed {e!r}", log); return None
 
 def missed(now, runs=None, hour=HOUR, after_h=ALARM_AFTER_H):
     """Deterministic alarm text when the daily check did not run today (state file only), else None. hour 0 = off."""

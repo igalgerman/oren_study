@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -38,11 +38,14 @@ def cfg():
 def sh(cmd, env=None):
     alt_env = None; app_only = False
     if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
+        testguard.gh_write(cmd, env)                      # #3678: a test never starts a real gh write (before any token work or process)
         import scrub; cmd, _ = scrub.scrub_cmd(cmd)      # #783: the kid's real name never reaches a GitHub write (canary writes through here)
         orig = dict(os.environ if env is None else env); orig.pop(ghauth.OWNER, None)
-        env = ghauth.apply(cmd, dict(os.environ if env is None else env), cfg=cfg())   # #363: the App token
+        minted = []                                        # #3678: what ghauth minted, not what GH_TOKEN already was in the environment
+        env = ghauth.apply(cmd, dict(os.environ if env is None else env), tok=lambda: minted.append(ghauth.token(cfg())) or minted[-1], cfg=cfg())   # #363: the App token
         app_only = bool(orig.pop(APP_ONLY, None)); env.pop(APP_ONLY, None)
-        if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
+        if app_only and not (minted and minted[0]) and not (os.environ.get("OREN_NO_APP_MINT") and env.get("GH_TOKEN")):   # #3678: a GH_TOKEN set by the session is the owner login, not the App; the merge workflow (OREN_NO_APP_MINT) sets the App's
+            return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
     cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
@@ -119,7 +122,7 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
     if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
     return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
 
-def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None):
+def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
@@ -128,7 +131,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
-    try: starts.take(n, name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
+    try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
     except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
@@ -175,18 +178,18 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
         if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
-def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
+def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, take_as=None):
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused because of that flag is tried once more without it (logged); other errors are not retried (#1453)."""
-    s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort)
+    s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
     if not s["ok"]: return s
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
-        return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
+        return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
     return res
 
 def send(session, text, run=sh, n=None):
@@ -201,8 +204,19 @@ def send(session, text, run=sh, n=None):
         except ValueError:
             continue
         if isinstance(d, dict) and d.get("ok"):
+            mark_sent(session, n)
             return {"ok": True, "error": ""}
     return {"ok": False, "error": out.strip()[:300] or f"exit {rc}"}
+
+def mark_sent(session, n=None):
+    """#4124: a delivered message makes the worker session work again: the one lane count (lane_count.fix_rounds) counts it until its RESULT, however the message was sent
+    (n unknown = the issue whose saved session this is; a session that is no worker's counts nothing). A test run with no RUNNER_RUNS writes nowhere. Never raises."""
+    try:
+        if os.environ.get("OREN_TEST") == "1" and not os.environ.get("RUNNER_RUNS"): return
+        import lane_count
+        n = n if n is not None else lane_count.issue_of_session(RUNS, session)
+        if n is not None: lane_count.note_send(RUNS, n, time.time())
+    except Exception: pass
 
 NO_APPROVAL = ("Never use the Artifact tool or anything else that asks the owner for approval (it pops up on his phone, #808); report results only as "
                "RESULT/VERDICT/TEST lines in comments. Screenshots stay in the lane branch, and none that show the child's play go on public GitHub.")
@@ -218,13 +232,18 @@ import pr_read, issue_rest
 RETRY_S = 3
 
 def rest(run, kind, sub, *args, tries=2):
-    """#2438: a GitHub read as REST calls only (`gh api repos/...` through run), never GraphQL: the same answer shape gh prints (pr_read / issue_rest).
-    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out)."""
+    """#2438: a GitHub read as REST calls (`gh api repos/...` through run): the same answer shape gh prints (pr_read / issue_rest).
+    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out).
+    #5041: a call REST cannot answer (None) runs the plain gh command once; a PR number read as an issue that gh does not answer either
+    is (0, "{}") = not an issue, never a failed read."""
     cmd = (["gh", "pr"] if kind == "pr" else ["gh", "issue"]) + [sub, *map(str, args)]
-    rc, out = 1, "REST cannot answer: " + " ".join(cmd)[:100]
     for k in range(tries):
         r = (pr_read if kind == "pr" else issue_rest).read(cmd, run, REPO)
-        if r is not None: rc, out = r
+        if r is None:
+            rc, out = run(cmd)
+            if rc and issue_rest.is_pr(cmd, run, REPO): return 0, "{}"
+            return rc, out
+        rc, out = r
         if rc == 0: break
         if k + 1 < tries: _sleep(RETRY_S)
     return rc, out
@@ -361,14 +380,33 @@ def live_session(n, run=sh, now=None):
     return doublework.live_session(comments, time.time() if now is None else now, current_run, state_from, _epoch, merged=merged)
 
 def fixes(body, n, repo=None):
-    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
+    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue); #4233: or Part of #n (the same: the runner adds no Fixes line to it).
     #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
     import doublework
     full = re.escape(REPO) + "#" if REPO else None
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?|part\s+of)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+
+def belongs(n, head, body, repo=None):
+    """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""
+    return bool(re.fullmatch(rf"lane/{n}(-.+)?", head or "")) or fixes(body, n, repo)
+
+def open_prs(n, run=sh):
+    """#4033: every open PR of issue n (dicts number, headRefName, body) in the repos it may live in; ReadRefused when a read fails."""
+    out = []
+    for rp in repos.both(REPO):
+        rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body")
+        if rc != 0: raise ReadRefused("GitHub read refused: %s" % (txt or "no answer").strip()[:200])
+        out += [p for p in _json(rc, txt, []) if belongs(n, p.get("headRefName"), p.get("body"), rp)]
+    return out
+
+def pr_view(pr, run=sh):
+    """#4033: {number, headRefName, body, headRefOid, labels (#3647)} of PR `pr` (None when unreadable)."""
+    rc, txt = rest1(run, "pr", "view", pr, "--repo", repos.pr_repo(), "--json", "number,headRefName,body,headRefOid,labels")
+    d = _json(rc, txt, None)
+    return d if isinstance(d, dict) and d.get("number") else None
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
@@ -425,9 +463,9 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
     hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
-    for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>; two open = the newest, logged
+    for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
         prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))), [])
-        more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
+        more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-(?:\d+|redo\d*)", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
             if len(more) > 1: log_line(f"#{n}: {len(more)} PRs {', '.join('#%s' % p['number'] for p in more)}: using the newest #{more[0]['number']} ({more[0]['headRefName']})")
@@ -436,6 +474,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             return p, rp
     if line is None:
         rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
+        if rc != 0: failed.append(out)                  # #4301: a refused issue read is a failed read, not 'no RESULT line'
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     rp = num = None
     if (line or "").startswith("RESULT: DONE"):
@@ -449,7 +488,10 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             if restread.merged_pr_known(num, lambda a: run(["git", *a])): return {"number": int(num)}, rp     # #2271: merged on main by git (INFRA main only: a GAME #n is another PR), no GraphQL view
         except ImportError: pass
     if num:
-        p = listed(lambda: rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")), {})   # #381: a refused view is a failed read, not an absent PR
+        def view_read():                          # #4400: a PR number that truly does not exist (HTTP 404 / "no pull requests found") is an ABSENT PR, not a refused read: no retry loop
+            rc, out = rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state"))
+            return (0, "{}") if rc != 0 and re.search(r"HTTP 404|Not Found|no pull requests found", out or "") else (rc, out)
+        p = listed(view_read, {})   # #381: a refused view is a failed read, not an absent PR
         if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp

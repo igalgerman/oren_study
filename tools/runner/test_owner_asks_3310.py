@@ -6,7 +6,7 @@ os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-asks3310-")   # before t
 os.environ["OREN_TEST"] = "1"; RUNS = os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-asks3310-")
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-import ask_ledger as L, slack_bridge as B, slack_io as IO, slack_e2e as E
+import ask_ledger as L, slack_bridge as B, slack_io as IO, slack_fakes as E
 
 now = [10_000.0]; home = tempfile.mkdtemp(prefix="asks-home-"); hc, posts = [], []
 conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, "CTODOT01", "CFROMDOT1")
@@ -32,6 +32,12 @@ assert L.load(home)["items"] == before, "agent echoes must not create asks or re
 br.handle(E.EV(E.OWNER, "check the build", ts="10.3", client_msg_id="typed", **reply))
 added = L.load(home)["items"][len(before):]
 assert [(i["words"], i["repeat"]) for i in added] == [("check the build", False)], added
+# #3450 relayed Roy text and a footer are no asks; the owner's typed message is
+before = L.load(home)["items"]
+br.handle(E.EV(E.OWNER, "ROY NACK r7 no thanks", ts="11.1")); br.handle(E.EV(E.OWNER, "Sent using Slack", ts="11.2"))
+assert L.load(home)["items"] == before, "relayed text / footer must not create asks"
+br.handle(E.EV(E.OWNER, "make the clock bigger\nSent using Slack", ts="11.3", client_msg_id="typed2"))
+assert [i["words"] for i in L.load(home)["items"][len(before):]] == ["make the clock bigger"]
 # 4 the inspector's hook records a terminal message; it shows in `ask_ledger.py list` (what the inspector reads at start); automatic messages are not recorded
 spec = importlib.util.spec_from_file_location("guard", ROOT / ".claude/hooks/guard.py"); G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
 sys.path.insert(0, str(ROOT / ".claude/hooks")); import ask_gate

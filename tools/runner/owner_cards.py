@@ -23,22 +23,33 @@ def classify(rows):
     import owner_areas
     out = []
     for r in rows:
+        if r.get("unread"):                                   # #4851: GitHub could not be read now: not the owner's, retry later (never 'no readable file list')
+            out.append({"number": r["number"], "title": r.get("title") or "", "owner": False, "owner_before": False, "why": "", "why_before": "", "he": "", "unread": True}); continue
         now = reason(r.get("files"), r.get("labels"), r.get("patches"), True)
         before = reason(r.get("files"), r.get("labels"), r.get("patches"), False)
         out.append({"number": r["number"], "title": r.get("title") or "", "owner": bool(now), "owner_before": bool(before), "why": now, "why_before": before,
                     "he": owner_areas.plain_he(now, r.get("labels")) or "שינוי במנגנון המיזוג או בתהליכי העבודה" if now else ""})
     return sorted(out, key=lambda d: d["number"])
 
+UNREAD_HE = "לא ניתן לקרוא את השינוי מ-GitHub כרגע, נסו שוב בעוד כמה דקות"    # #4851: one plain line, no owner reason
+
 def short_list(rows):
     """Pure: one line per owner card: '#n title - אצלך כי: <plain sentence>'. No cards -> one plain line."""
-    cards = [d for d in classify(rows) if d["owner"]]
-    if not cards: return "אין כרגע שינויים שמחכים לאישורך."
-    return "\n".join(f"#{d['number']} {d['title'][:70]} - אצלך כי: {d['he']}" for d in cards)
+    d_all = classify(rows)
+    cards, unread = [d for d in d_all if d["owner"]], [d for d in d_all if d.get("unread")]
+    if not cards and not unread: return "אין כרגע שינויים שמחכים לאישורך."
+    return "\n".join([f"#{d['number']} {d['title'][:70]} - {UNREAD_HE}" for d in unread] + [f"#{d['number']} {d['title'][:70]} - אצלך כי: {d['he']}" for d in cards])
+
+def with_waits(text, waits):
+    """Pure (#4549): the card list plus one line per open ask that waits on the owner (NEEDS OWNER / NEEDS YOU, from msg.waiting_owner); roles, id and minutes only."""
+    return text + ("\nמחכים לתשובתך (שאלות בין תפקידים):\n" + "\n".join(waits) if waits else "")
 
 def audit_table(rows):
     """Pure: a markdown table, one row per PR that was the owner's under the old rule or is now: the trigger and whether the owner is still needed."""
     lines = ["| PR | title | old trigger rule | owner needed now? |", "|---|---|---|---|"]
     for d in classify(rows):
+        if d.get("unread"):
+            lines.append(f"| #{d['number']} | {d['title'][:60].replace('|', '/')} | - | unknown: could not read the file list now, retry |"); continue
         if not (d["owner"] or d["owner_before"]): continue
         now = ("yes: " + d["why"]) if d["owner"] else "no (narrower rule: comment-only edit or test time-budget file)"
         lines.append(f"| #{d['number']} | {d['title'][:60].replace('|', '/')} | {d['why_before'] or '-'} | {now} |")
@@ -53,12 +64,14 @@ def _rows(days=None, state="open"):
         batch = json.loads(out or "[]") if rc == 0 else []
         prs += batch
         if len(batch) < 100 or (cut and calendar.timegm(time.strptime(batch[-1]["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut): break
-    rows = []
-    for p in prs:
-        if cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut: continue
-        files, pt = R._approver_files(p["number"])
-        if files is None: files = []                         # unreadable -> 'no readable file list' -> the owner (the safe answer)
-        rows.append({"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []})
+    prs = [p for p in prs if not (cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut)]
+    def one(p):
+        files, pt, st = R._approver_files_read(p["number"])  # 2 reads per PR (info + one page of files), the cost that made `list` take minutes when done one PR after the other (#3958)
+        if st == "failed": files, pt, st = R._approver_files_read(p["number"])   # #4851: a failed read (transient) is read once more
+        # 'cut' (GitHub lists fewer files than the PR changed, over 3000) -> [] -> 'no readable file list' -> the owner; still 'failed' -> unread: a retry line, not the owner's
+        return {"number": p["number"], "title": p["title"], "files": files or [], "patches": pt, "labels": p.get("labels") or [], "unread": st == "failed"}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(one, prs))   # map keeps the PR order
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----
@@ -77,7 +90,7 @@ def merge_rows(open_qs):
         m = ROW_RE.search(t); mk = merge_ok.mark_of(t) or merge_ok.mark_of(q.get("en"))
         h = re.search(r"גרסה ([0-9a-f]{7})\.", t)
         if not m: continue
-        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or ""})
+        out.append({"pr": int(m[1]), "title": m[2].strip(), "head": h[1] if h else (mk[1][:7] if mk else ""), "why": (WHY_RE.search(t) or ["", ""])[1].strip(), "key": q.get("key") or "", "note": merge_ok.carry_note(int(m[1]))})
     out.sort(key=lambda r: (r["pr"], r["key"]))
     return [{**r, "n": i} for i, r in enumerate(out, 1)]
 
@@ -92,7 +105,7 @@ def day_table(open_qs):
     rows = merge_rows(open_qs)
     if not rows: return "אין כרגע אישורי מיזוג שמחכים לך."
     lines = ["| # | PR | מה משתנה | אצלך כי | גרסה |", "|---|---|---|---|---|"]
-    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
+    lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')}{(' (' + r['note'] + ')') if r.get('note') else ''} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
     lines.append(f"תשובה אחת לכל שורה, לפי הסדר (למשל {','.join(['1'] * len(rows))}): 1 = {merge_ok.OK}, 2 = {merge_ok.LATER}.")
     lines.append(f"קוד הטבלה: {table_id(rows)}")
     return "\n".join(lines)
@@ -119,7 +132,9 @@ def answer_rows(rows, tid, text, quote, answer):
     return rc
 
 def main(argv):
-    if argv[:1] == ["list"]: print(short_list(_rows())); return 0
+    if argv[:1] == ["list"]:
+        import msg
+        print(with_waits(short_list(_rows()), msg.waiting_owner())); return 0
     if argv[:1] == ["table"]:
         import owner_q as OQ; qs = OQ.open_list()
         if qs is None: print("unreadable, retry: GitHub could not be read (this is not 'no card')"); return 1

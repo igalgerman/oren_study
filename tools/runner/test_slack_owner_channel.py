@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-ownch-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_e2e as E
+import slack_bridge as B, slack_io as IO, slack_fakes as E
 
 OWN, FROM, DOTC = "COWNER01", "CFROMDOT1", "CTODOT01"
 PUBLIC = {"Cnews", "Calarms", "Creports", "Cmerges", "Ctodo", "Cquestions", "Cinspector", "Corchestrator", "CMAIN"}
@@ -70,8 +70,9 @@ api = Api(); assert m.main(d=sd, api=api) == 0
 cr = [kw for meth, kw in api.calls if meth == "conversations.create"]; assert len(cr) == 1 and cr[0]["name"] == "factory-owner" and cr[0]["is_private"] == "true", "created PRIVATE, named by the prefix rule"
 inv = [kw for meth, kw in api.calls if meth == "conversations.invite"]; assert len(inv) == 1 and inv[0]["users"] == "U0OWNER01", "only the owner is invited (the bot creates it)"
 assert (sd / "owner_channel").read_text().strip() == "CNEWOWN1" and list(home.glob("slack.bak-*")), "id saved, backup first"
-api = Api(listed=[{"name": "factory-owner", "id": "CNEWOWN1"}]); assert m.main(d=sd, api=api) == 0 and not [c for c in api.calls if c[0] in ("conversations.create", "conversations.invite")], "a second run changes nothing"
-api = Api(members=("U0BOT0001", "U0OWNER01", "U0DOT0001"), listed=[{"name": "factory-owner", "id": "COTHER"}]); assert m.main(d=sd, api=api) == 1, "an existing channel with a third member is not used (owner only)"
+api = Api(listed=[{"name": "factory-owner", "id": "CNEWOWN1", "is_private": True}]); assert m.main(d=sd, api=api) == 0 and not [c for c in api.calls if c[0] in ("conversations.create", "conversations.invite")], "a second run changes nothing"
+api = Api(members=("U0BOT0001", "U0OWNER01", "U0DOT0001"), listed=[{"name": "factory-owner", "id": "COTHER", "is_private": True}]); assert m.main(d=sd, api=api) == 1, "an existing channel with a third member is not used (owner only)"
+api = Api(listed=[{"name": "factory-owner", "id": "CPUB", "is_private": False}]); assert m.main(d=sd, api=api) == 1 and not [c for c in api.calls if c[0] in ("conversations.create", "conversations.invite")], "#4263 an existing PUBLIC channel is not reused"
 sd2 = home / "slack2"; sd2.mkdir()
 for k, v in (("bot_token", "xoxb-fake"), ("owner_id", "U0OWNER01"), ("bot_id", "U0BOT0001")): (sd2 / k).write_text(v + "\n")
 import io, contextlib

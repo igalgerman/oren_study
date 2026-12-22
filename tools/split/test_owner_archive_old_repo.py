@@ -4,13 +4,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_archive_old_repo as A
 
-A.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-"))
+import atexit, shutil
+A.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-")); atexit.register(shutil.rmtree, A.BACKUP_DIR, True)   # no temp folder left behind
 OLD, NEW, NOW, DAY = "me/oldrepo", "me/sw-factory", 2_000_000_000, 86400
 WATCH_OK = {"start": NOW - DAY - 60, "done": NOW - 30}
 def state(private=False, archived=False, actions=True, login="me"):
     return {"user": {"login": login}, f"repos/{OLD}": {"private": private, "archived": archived},
             f"repos/{OLD}/actions/permissions": {"enabled": actions}, f"repos/{OLD}/actions/runs?status=in_progress": {"total_count": 0},
-            f"repos/{OLD}/actions/runs?status=queued": {"total_count": 0}}
+            f"repos/{OLD}/actions/runs?status=queued": {"total_count": 0},
+            f"repos/{OLD}/actions/secrets?per_page=100": {"secrets": [{"name": "CLOUDFLARE_API_TOKEN"}, {"name": "KID_NAME"}, {"name": "MERGE_APP_KEY"}]}}
 def run(argv, st=None, watch=WATCH_OK, infra=NEW):
     st = st or state(); ran = []; buf = []
     A.READ = lambda p: (0, json.dumps(st[p])) if p in st else (1, "HTTP 404")
@@ -34,7 +36,7 @@ for st in (state(), state(archived=True), state(actions=False)):
     rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=st)
     assert rc == 2 and not ran and "not frozen" in txt, (st, txt)
 # dry run: prints plan, backup note and undo; changes nothing, no backup file
-for flag in ("--dry-run", "--check"):
+for flag in ("--check",):
     rc, ran, txt = run(["--old", OLD, "--new", NEW, flag])
     assert rc == 0 and not ran and "UNDO" in txt and "nothing was changed" in txt and not list(A.BACKUP_DIR.iterdir()), txt
     assert "actions/permissions" in txt and "archived=true" in txt and "private" not in txt.split("UNDO")[0].replace("--private", ""), txt
@@ -43,7 +45,14 @@ rc, ran, txt = run(["--old", OLD, "--new", NEW])
 assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 2, (txt, ran)
 assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("private" in c for c in ran), ran
 b = json.loads(next(A.BACKUP_DIR.iterdir()).read_text()); assert b["found"]["archived"] is False, b
-assert "UNDO" in txt and "unarchive" in txt.lower() or "archived=false" in txt, txt
+assert "UNDO" in txt and ("unarchive" in txt.lower() or "archived=false" in txt), txt
+# #3366 (PR 3660 fix): the freeze deletes NO secret, even when CLOUDFLARE_API_TOKEN / KID_NAME exist; exactly 2 commands: Actions off, archive
+assert len(ran) == 2 and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("DELETE" in c or "secrets" in c for c in ran), ran
+assert "secrets_deleted" not in b and "CLOUDFLARE_API_TOKEN" not in json.dumps(b) and "KID_NAME" not in json.dumps(b), b
+assert "delete" not in txt.lower().replace("deletes no secret", "") and "796a" not in txt, txt
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--check"])        # --check changes nothing and plans no secret deletion
+assert rc == 0 and not ran and "secrets" not in txt and "DELETE" not in txt, txt
+assert not hasattr(A, "SECRETS_TO_DROP") and not hasattr(A, "drop_names")
 # step 2 on a frozen repo: private
 frozen = state(archived=True, actions=False)
 rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)
@@ -68,6 +77,6 @@ rc, ran, txt = run(["--old", OLD, "--verify"], st=st); assert rc == 1 and "runs"
 # the way back is in the header, unknown flag = exit 2
 head = Path(A.__file__).read_text(encoding="utf-8").split('"""')[1]
 assert "WAY BACK" in head and "unarchive" in head.lower() and "public" in head, head
-r = subprocess.run([sys.executable, A.__file__, "--old", OLD, "--new", NEW, "--force"], capture_output=True, text=True)
-assert r.returncode == 2, r
+for bad in ("--force", "--dry-run", "--chec", "--priv"):    # an abbreviation of a real flag is an unknown flag too (allow_abbrev=False)
+    r = subprocess.run([sys.executable, A.__file__, "--old", OLD, "--new", NEW, bad], capture_output=True, text=True); assert r.returncode == 2, (bad, r)
 print("ok #1637 archive old repo")

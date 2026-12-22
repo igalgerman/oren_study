@@ -1,5 +1,5 @@
 """#1051: every role prompt keeps the skill it must name. Run: python3 tools/runner/test_role_skills.py"""
-import os, sys, tempfile
+import os, re, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, recover as C
@@ -25,7 +25,6 @@ for name, text in (("review_prompt", R.review_prompt(1, 2)), ("remote_review_pro
     assert "mattpocock-skills:code-review" not in text, name + " still names the plugin skill mattpocock-skills:code-review"
 assert "Skip the code-review skill" in R.LIGHT_REVIEW
 # #3329: cloud sessions cannot load the plugin: the cloud prompts name the project copy first and never the plugin name before it
-import re
 for name, text in (("remote_worker_prompt", R.remote_worker_prompt(1, "pack")), ("remote_worker_prompt bug", R.remote_worker_prompt(1, "pack", bug=True)),
                    ("remote_review_prompt", R.remote_review_prompt(1, 2)), ("api_review_prompt", R.api_review_prompt(1, 2))):
     assert "mattpocock-skills:" not in text, name + " still tells the cloud session to load a plugin name"
@@ -35,3 +34,11 @@ assert "mp-tdd" in R.remote_worker_prompt(1, "pack") and "mp-pr" in R.remote_wor
 assert "SKILL-LOAD-FAILED" in R.SKILL_NOTE_CLOUD and "mattpocock-skills:" not in R.SKILL_NOTE_CLOUD
 assert "mattpocock-skills:tdd" in R.worker_prompt(1, "pack")   # local sessions keep the plugin name first
 print("OK role skills")
+# #4354: a tools task loads only what it names; the full prompt stays the default
+_t = R.remote_worker_prompt(1, "pack", tools=True); _f = R.remote_worker_prompt(1, "pack")
+assert R.is_tools_task("Fix runner", "edit tools/runner/runner.py") and not R.is_tools_task("x", "tools/a.py and oren2/talents.js")
+assert "three-repos" not in _t and "implement-spec.md" not in _t and "only for the parts your task names" in _t
+assert "three-repos" in _f and "implement-spec.md" in _f and "worker-sheet.md" in _f   # #4788: the one-page sheet, not FLOW.md whole
+assert "by function" not in _t and "never read them whole" in _t and "never read them whole" in _f
+assert "mp-tdd" in _t and "mp-pr" in _t and "FLOW.md" in _t
+print("OK #4354 prompt")

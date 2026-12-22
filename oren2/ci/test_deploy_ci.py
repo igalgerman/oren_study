@@ -1,5 +1,6 @@
 # Unit test for the deploy workflow helper (#192): python3 oren2/ci/test_deploy_ci.py
-import json, os, sys, tempfile, threading
+import shutil
+import subprocess, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_ci as d
@@ -99,8 +100,43 @@ H.broken = {"d1"}; open(outp, "w").close()
 assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound (last try:" in open(summ).read()
 assert "secret" not in open(summ).read()
 H.broken = set()
+# #4122: smoke fails -> ONE redeploy -> smoke again. Recovery passes: ok + says so. Recovery also fails: one loud alarm, exit 1, truthful line.
+def _fake(results, new="https://new.pages.dev"):
+    seq, calls = list(results), []
+    def sm(urls): calls.append(list(urls)); return seq.pop(0)
+    def rd(): calls.append("redeploy"); return new
+    return sm, rd, calls
+sm, rd, calls = _fake([False, True]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"], "redeploy", ["https://new.pages.dev", "P"]] and "recovered" in line and "production answers now: yes" in line, (calls, line)
+sm, rd, calls = _fake([False, False]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert not ok_ and calls.count("redeploy") == 1 and "production answers now: NO" in line and "ALARM" in line, (calls, line)
+sm, rd, calls = _fake([False, True], new=""); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls[2] == ["P"], calls                                   # redeploy gave no url: only production is re-checked
+sm, rd, calls = _fake([True]); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"]] and line == "", (calls, line)        # healthy deploy: no redeploy, no change
+sm, rd, calls = _fake([False]); ok_, line = d.smoke_recover(["D", "P"], sm, None)
+assert not ok_ and calls == [["D", "P"]], calls                           # no recovery configured: the old behaviour
+# #4122: a redeploy that times out or crashes is caught, production is rechecked, and the line says what happened
+def _boom(exc):
+    seq, calls = [False, True], []
+    def sm(urls): calls.append(list(urls)); return seq.pop(0)
+    def rd(): raise exc
+    return sm, rd, calls
+sm, rd, calls = _boom(subprocess.TimeoutExpired("x", 1)); ok_, line = d.smoke_recover(["D", "P"], sm, rd)
+assert ok_ and calls == [["D", "P"], ["P"]] and "timed out" in line and "production answers now: yes" in line, (calls, line)
+sm, rd, calls = _boom(subprocess.TimeoutExpired("x", 1)); seq2 = [False, False]; sm2 = lambda u: seq2.pop(0)
+ok_, line = d.smoke_recover(["D", "P"], sm2, rd); assert not ok_ and "timed out" in line and "production answers now: NO" in line, line
+os.environ["RECOVER_CMD"] = "sleep 5"; os.environ["RECOVER_TIMEOUT"] = "1"; H.broken = {"d1"}; open(summ, "w").close()
+assert d.main(["smoke", URL, URL]) == 1 and "TIMED OUT" in open(summ).read() and "production answers now: NO" in open(summ).read()
+os.environ.pop("RECOVER_TIMEOUT"); os.environ.pop("RECOVER_CMD"); H.broken = set()
+# main: RECOVER_CMD runs once after a failed smoke
+H.broken = {"d1"}; open(outp, "w").close(); open(summ, "w").close(); os.environ["RECOVER_CMD"] = "echo ok " + URL
+assert d.main(["smoke", URL]) == 1 and open(summ).read().count("recovery redeploy") >= 1 and "ALARM" in open(summ).read()
+os.environ.pop("RECOVER_CMD"); H.broken = set()
+print("ok smoke recovery (#4122)")
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"
+assert "RECOVER_CMD" in wf.split("Live smoke check")[1].split("# #618")[0], "the smoke step must carry the one-redeploy recovery (#4122)"
 # #815: the workflow writes no issue: no issues: write, no gh issue, no tools/runner checkout; the result goes out as commit statuses
 assert "issues: write" not in wf and "gh issue" not in wf and "tools/runner" not in wf and "tour-issue" not in wf, "deploy.yml must not write issues (#815)"
 dj = wf.split("\n  deploy:")[1].split("\n  preview-main:")[0]
@@ -233,7 +269,7 @@ assert "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in t.split("- name: Deploy (
 import subprocess
 sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")
 for env_extra in ({"DEPLOY_BRANCH": "main"}, {}):
-    r = subprocess.run(["bash", sh], capture_output=True, text=True, env={k: v for k, v in dict(os.environ, DEPLOY_ENABLED="0", **env_extra).items() if k != "DEPLOY_BRANCH" or env_extra})
+    r = subprocess.run([shutil.which("bash") or "bash", sh], capture_output=True, text=True, env={k: v for k, v in dict(os.environ, DEPLOY_ENABLED="0", **env_extra).items() if k != "DEPLOY_BRANCH" or env_extra})
     assert r.returncode == 1 and "STOPPED" in r.stdout and "deploy off" in r.stdout, (env_extra, r.stdout[-300:], r.stderr[-300:])
 print("ok preview without the switch, no production deploy while off (#1377)")
 
@@ -260,6 +296,7 @@ class C(BaseHTTPRequestHandler):
         b = self._body()
         if self.path.endswith("/query"):                     # #1682: D1 query: count(*) of evlog rows of one sid in that database
             db = self.path.split("/d1/database/")[1].split("/")[0]
+            CF.setdefault("sqls", []).append((b["sql"], b["params"]))        # #3419: the count is filtered by at as well as sid (the evlog_at index, no full scan)
             return self._send({"success": True, "result": [{"success": True, "results": [{"n": CF.setdefault("d1", {}).get(db, []).count(b["params"][0])}]}]})
         CF["kvpost"] += 1; x = {"id": "kv-new-%d" % CF["kvpost"], "title": b["title"]}; CF["kv"].append(x)
         self._send({"success": True, "result": x})
@@ -497,6 +534,7 @@ def site(name):
     x = ThreadingHTTPServer(("127.0.0.1", 0), S); x.name = name; threading.Thread(target=x.serve_forever, daemon=True).start(); return "http://127.0.0.1:%d" % x.server_address[1]
 LU, PU = site("live"), site("prev")
 ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert ok_ and all("FAIL" not in l for l in lines) and any(l.startswith("ok log") for l in lines), lines
+assert CF.get("sqls") and all("at>=?" in q and "sid=?" in q and len(p) == 2 and p[1] > 10 ** 12 for q, p in CF["sqls"]), CF.get("sqls")   # #3419: counted with an index (at as well as sid)
 assert not LIVE["saves"] and not PREV["saves"], "the test save is removed again from the preview"
 assert not CF["d1"].get("id1") and CF["d1"].get("idB"), "the log write reached only the preview database"
 SHARE["same"] = True                                                         # the preview wrote to the live database

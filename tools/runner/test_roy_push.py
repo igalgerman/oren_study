@@ -5,6 +5,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import roy_push as OP, dot_factory as DF
+import dot_approve as _DAsw; _DAsw.CARDS_TO_DOT = True      # #4467 this suite tests the mirror itself, so the switch is on (test_no_card_mirror_4467 tests it off)
 
 def card(key="a1b2c3d4e5f6", n=2255, head="abc1234", extra=""):
     return {"key": key, "window": f"#{n}", "text": "", "at": "", "url": "https://github.com/x/y/issues/1#c1",
@@ -96,3 +97,17 @@ assert len(wl) == 1 and "roy push failed" in wl[0], wl
 print("test_roy_push: all ok")
 import dot_factory as DF2
 assert DF2.WATCH_RE.match(s.posts[0]), "the bridge ack tracking (ROY ACK) picks the push up"
+
+# #4788 with the card mirror off (default) tick() pushes nothing and reads nothing from GitHub
+def _t4788():
+    import types, importlib
+    _DAsw.CARDS_TO_DOT = False
+    try:
+        import owner_q; boom = lambda *a, **k: (_ for _ in ()).throw(AssertionError("GitHub read with the mirror off"))
+        old = owner_q.question_comments; owner_q.question_comments = boom
+        import runner as R, tempfile, pathlib; oldr = R.RUNS; R.RUNS = pathlib.Path(tempfile.mkdtemp(prefix="rp4788-"))
+        try: rc = OP.tick(now=1.0)
+        finally: owner_q.question_comments = old; R.RUNS = oldr
+        assert rc == 0, rc
+    finally: _DAsw.CARDS_TO_DOT = True
+_t4788(); print("test_roy_push 4788 ok")

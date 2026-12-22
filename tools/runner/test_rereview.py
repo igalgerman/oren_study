@@ -91,3 +91,21 @@ assert RR.git_cwd(str(repo), "/else") == str(repo), "an existing worktree folder
 assert RR.git_cwd(None, str(repo)) == str(repo)
 assert os.path.isdir(RR.git_cwd(_missing, R.ROOT)), "the runner's checkout exists"
 print("test_rereview OK")
+
+# #4848: a later review of the same PR (a new run, after a resume or a PASS) narrows to the delta since the newest Opus-reviewed head; the 3rd+ review runs at medium
+import json as _j
+_d = tempfile.mkdtemp(prefix="runs-4848-")
+A_, B_, C_, D_ = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+assert RR.seed_head(9, B_, _d) == "" and RR.repeat_count(9, _d) == 0                      # no review yet: the first review stays full
+RL.record(9, A_, "opus", "high", "review", "fix", _d, now=100)
+RL.record(9, A_, "sonnet", "medium", "review", "pass", _d, now=110)                         # not Opus: no seed, no count
+assert RR.seed_head(9, B_, _d) == A_ and RR.seed_head(9, A_, _d) == "" and RR.seed_head(8, B_, _d) == ""   # the current head itself / another PR: none
+RL.record(9, B_, "opus", "medium", "rereview", "pass", _d, now=200)
+assert RR.seed_head(9, C_, _d) == B_ and RR.repeat_count(9, _d) == 2
+RL.carry(9, B_, C_, _d)                                                                     # a carried copy is no model run
+assert RR.repeat_count(9, _d) == 2
+assert RR.cap_effort(9, "high", _d) == "medium" and RR.cap_effort(9, "medium", _d) == "medium"   # 3rd review: medium
+assert RR.cap_effort(9, "high", _d, stronger=True) == "high"                                # the #3675 same-blocker escalation keeps its rung
+assert RR.cap_effort(10, "high", _d) == "high"                                              # a PR with fewer than 2 model reviews keeps its plan
+assert RR.SEED_POINTS and "earlier" in RR.SEED_POINTS.lower()
+print("ok #4848 seed head + repeat cap")

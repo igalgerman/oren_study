@@ -87,6 +87,13 @@ assert S.finish_rate(EV + [ev(300, "start", NOW2 - 5000), ev(300, "merged", NOW2
 assert S.merged_by(EV + new, NOW2) == {"runner": 1, "auto": 1}
 assert S.report(EV + new, NOW2)
 print("test_stats #851 ok")
+# #3557: a runner line with its PR number covers that PR only: the next PR of the same task, an hour later, gets its own event (was dropped for 6 h)
+two = [pr(20, NOW2 - 7200, head="lane/200"), pr(21, NOW2 - 3600, head="lane/200-b")]
+RV = [ev(200, "merged", NOW2 - 7100, pr=20, by="auto")]
+assert [e["pr"] for e in S.merge_events(two, RV, NOW2)] == [21]
+assert S.merged_count(RV + S.merge_events(two, RV, NOW2), NOW2 - D, NOW2) == 2
+assert S.merged_count([ev(200, "merged", NOW2 - 7100), ev(201, "merged", NOW2 - 2 * D), ev(202, "start", NOW2)], NOW2 - D, NOW2) == 1    # old line: once; outside the window / other events: not counted
+print("test_stats #3557 ok")
 # #2829: the watchdog alarm and the dashboard use the same stats.finish_rate; a PR waiting only on the owner leaves the denominator
 # the dashboard model and the watchdog alarm give the same (finished, started) for the same events and owner-wait PRs, and the waits are shown apart
 import dashboard as _D, watchdog as _W
@@ -100,3 +107,9 @@ assert S.finish_numbers(_ev, NOW2, _prs, {})["started"] == 3                    
 _m = _D.model([], _prs, _ev, NOW2, owner_state=_st)["truth"]
 assert (_m["finished"], _m["started"], _m["waiting_owner"]) == (_fn["finished"], _fn["started"], _fn["waiting_owner"]), _m   # dashboard = alarm
 print("test_stats #2829 ok")
+# #3451: a PR whose head got 'not now' is not "waiting for the owner" (owner_wait_prs, waiting_owner), and not a miss either (out of started)
+_stD = {"5": {"declined": "abc"}}
+assert _W.owner_wait_prs(_prs, _stD) == set() and S.declined_prs(_prs, _stD) == {5} and S.declined_prs(_prs, {"5": {"declined": "old"}}) == set()
+_fD = S.finish_numbers(_ev, NOW2, _prs, _stD)
+assert (_fD["finished"], _fD["started"], _fD["waiting_owner"]) == (2, 2, 0), _fD      # 300 is held by his 'not now': out of started, not in waiting_owner
+print("test_stats #3451 ok")

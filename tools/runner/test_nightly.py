@@ -24,10 +24,13 @@ class FakeClaude:
         return subprocess.CompletedProcess(cmd, self.rc, self.out, "")
 
 class FakeGH:
-    def __init__(self, existing=()): self.calls, self.existing = [], list(existing)
+    def __init__(self, existing=(), comments=()): self.calls, self.existing, self.comments = [], list(existing), list(comments)
     def __call__(self, argv, **kw):
         a = argv[1:]; self.calls.append(a)
-        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t} for t in self.existing])
+        if a[:2] == ["issue", "list"]: return 0, json.dumps([{"number": 1, "title": t, "state": "OPEN"} for t in self.existing])
+        if a[0] == "api" and "POST" in a and any(x.endswith("/issues") for x in a): return 0, json.dumps({"number": 300, "html_url": "https://github.com/x/y/issues/300"})     # #4313: the standing issue
+        if a[0] == "api" and "POST" in a and any(x.endswith("/comments") for x in a): return 0, json.dumps({"html_url": "https://github.com/x/y/issues/300#issuecomment-9"})
+        if a[0] == "api" and "/comments" in a[1]: return 0, json.dumps(self.comments)
         if a[:2] == ["issue", "create"]: return 0, "https://github.com/x/y/issues/300\n"
         if a[0] == "api" and "contents/ORCHESTRATOR.md?ref=main" in a[-1]:
             return 0, json.dumps({"sha": "f1", "content": base64.b64encode(b"# Orch\n\n## Rules\nx\n").decode()})
@@ -42,7 +45,7 @@ OUT = ("thinking...\nRETRO: cap the core lane at 2 | EVIDENCE: 14:02 #166 waited
 props, insp, orch = N.parse(OUT)
 assert props == [("cap the core lane at 2", "14:02 #166 waited 59 min for a core slot"), ("rerun flaky reading suite alone", "runner.log 16:40 #210 BLOCKED reading")]
 assert insp == "Watch #210." and orch == "Start with #166."
-assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][6] == ("p6", "#6") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 7
+assert N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0][2] == ("p2", "#2") and len(N.parse("".join(f"RETRO: p{i} | EVIDENCE: #{i}\n" for i in range(10)))[0]) == 3
 assert N.parse("nothing useful") is None and N.parse("") is None
 assert N.replace_section("# A\n\n## UPDATE\nold\nold2\n\n## Next\nkeep\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n\n## Next\nkeep\n"
 assert N.replace_section("# A\n", "## UPDATE", "new") == "# A\n\n## UPDATE\nnew\n" and N.replace_section("", "## UPDATE", "n") == "## UPDATE\nn\n"
@@ -64,6 +67,23 @@ assert N.transcript_tail(tr) == "user: hi there\nassistant: ok"
 assert N.today_lines("2026-11-26 10:00 a\n2026-11-25 23:00 b\n2026-11-26 11:00 c", "2026-11-26") == "2026-11-26 10:00 a\n2026-11-26 11:00 c"
 t23, t22 = time.strptime("2026-11-26 23:05", "%Y-%m-%d %H:%M"), time.strptime("2026-11-26 22:59", "%Y-%m-%d %H:%M")
 assert N.retro_due(t23, 23, None) and not N.retro_due(t22, 23, None) and not N.retro_due(t23, 23, "2026-11-26") and not N.retro_due(t23, 0, None)
+# #4021: left-out handoff items are named on the retro issue (the url's, else the existing standing one), else in the tell() message; nothing left = nothing posted
+class BigGH(FakeGH):
+    def __call__(self, argv, **kw):
+        if argv[1:2] == ["api"] and "contents/ORCHESTRATOR.md?ref=main" in argv[-1]:
+            self.calls.append(argv[1:]); return 0, json.dumps({"sha": "f1", "content": base64.b64encode(_base.encode()).decode()})
+        return super().__call__(argv, **kw)
+def _left_run(gh, text, url=None):
+    N.GH = gh; tl = []; N.orchestrator_handoff_pr(text, "2026-11-26", lambda m: None, url, tell=tl.append)
+    return [c for c in gh.calls if c[:2] == ["issue", "comment"]], tl
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), _long)
+assert len(_c) == 1 and _c[0][2] == "1" and "did not fit" in " ".join(_c[0]) and not _t, (len(_c), _t)      # no new retro issue today: the existing standing issue
+_c, _t = _left_run(BigGH(), _long)
+assert not _c and len(_t) == 1 and "left out" in _t[0] and "Sentence number 1 " in _t[0], (_c, len(_t))      # no issue at all: the tell() message
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), _long, "https://github.com/x/y/issues/77")
+assert len(_c) == 1 and _c[0][2] == "77" and not _t, (len(_c), _t)      # a new retro issue: commented there as today
+_c, _t = _left_run(BigGH(existing=["Daily retro"]), "Start with #166.")
+assert not _c and not _t, (_c, _t)      # nothing left out: nothing extra
 print("ok parse")
 
 # ---- one run: read-only command, issue 'Daily retro <date>' (retro, P2), handoffs, nothing applied ----
@@ -75,17 +95,20 @@ assert N.run_once(told.append, logs.append, now)
 cmd, kw = fc.calls[0]
 assert cmd[1:7] == ["-p", "--model", "sonnet", "--effort", "medium", "--no-session-persistence"] and kw["timeout"] == 900 and "retro.md" in kw["input"] and "handoff.md" in kw["input"]
 assert "Edit" not in cmd and "Write" not in cmd and not any("comment" in c or "create" in c or "edit" in c for c in cmd)
-cr = [c for c in g.calls if c[:2] == ["issue", "create"]][0]
-assert cr[cr.index("--title") + 1] == "Daily retro 2026-11-26" and cr[cr.index("--label") + 1] == "retro,P2"
-body = cr[cr.index("--body") + 1]
-assert "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
+ci = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("title=") for x in c)][0]
+assert "title=Daily retro" in ci and "labels[]=retro" in ci and "labels[]=P2" in ci, ci                      # #4313: the standing issue, made once
+assert not [c for c in g.calls if c[:2] == ["issue", "create"]]
+cm = [c for c in g.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day 2026-11-26 -->") for x in c)][0]
+body = next(x for x in cm if x.startswith("body="))
+assert "Daily retro 2026-11-26" in body and "1. cap the core lane at 2" in body and "Evidence: 14:02 #166" in body and "be nicer" not in body
 assert Path(R.CFG["inspector_handoff"]).read_text(encoding="utf-8") == "# Inspector\n\n## UPDATE\nWatch #210.\n\n## Rules\nr\n"
 put = [c for c in g.calls if c[:3] == ["api", "-X", "PUT"]][0]
 assert "branch=nightly/handoff-2026-11-26" in put and "## Handoff (nightly)\nStart with #166." in base64.b64decode(next(x for x in put if x.startswith("content="))[8:]).decode()
 assert not any("ref=refs/heads/main" in x for c in g.calls for x in c)                       # never a direct push to main
 assert any("base=main" in c for c in g.calls if "pulls" in " ".join(c)) and "pull/301" in told[0] and "issues/300" in told[0]
-g2 = N.GH = FakeGH(existing=["Daily retro 2026-11-26"]); N.run_once(told.append, logs.append, now)
-assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]                                   # never two retro issues a day
+g2 = N.GH = FakeGH(existing=["Daily retro"], comments=[{"body": "<!-- retro-day 2026-11-26 -->\nDaily retro 2026-11-26\nRETRO: x | EVIDENCE: #1"}]); N.run_once(told.append, logs.append, now)
+assert not [c for c in g2.calls if c[0] == "api" and "POST" in c and any(x.startswith("body=<!-- retro-day") for x in c)]      # never two reports a day (#4313)
+assert not [c for c in g2.calls if c[:2] == ["issue", "create"]]
 N.RUN = FakeClaude(timeout=True); assert N.run_once(told.append, logs.append, now) is None
 N.RUN = FakeClaude("x", rc=1); assert N.run_once(told.append, logs.append, now) is None
 print("ok run")
@@ -158,6 +181,7 @@ _st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
 _t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
 assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
 assert "SCOREBOARD:" in _t, _t      # #3334
+assert "MSG" in _t, _t      # #3347
 (_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")
@@ -175,11 +199,11 @@ assert "ALARM" not in N.game_line([pr(G)] * 5 + [pr(S)] * 5, NOWG)      # exactl
 assert N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG).startswith("GAME: 1 of 5") and "ALARM" in N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG)   # budget-only = system
 # #3766: STARTS line: game vs factory starts of the last 7 days, ALARM over 40% factory
 SEV = lambda side, **k: {"event": "start", "ts": NOWG - 3600, "cause": "first", "side": side, **k}
-l = N.starts_line([SEV("game")] * 6 + [SEV("infra")] * 4, NOWG)
+l = N.starts_line([SEV("game")] * 6 + [SEV("infra")] * 4, NOWG, 40)
 assert l == "STARTS 7d (#3766): game 6, factory 4 (40% factory, limit 40%)", l
-l = N.starts_line([SEV("game")] * 5 + [SEV("infra")] * 5, NOWG)
+l = N.starts_line([SEV("game")] * 5 + [SEV("infra")] * 5, NOWG, 40)
 assert l == "STARTS 7d (#3766): game 5, factory 5 (50% factory, limit 40%) ALARM", l
-assert N.starts_line([SEV("game"), SEV("infra", free=True), SEV("infra", cause="review_fix"), SEV("infra", ts=NOWG - 9 * 86400)], NOWG) == "STARTS 7d (#3766): game 1, factory 0 (0% factory, limit 40%)"
+assert N.starts_line([SEV("game"), SEV("infra", free=True), SEV("infra", cause="review_fix"), SEV("infra", ts=NOWG - 9 * 86400)], NOWG, 40) == "STARTS 7d (#3766): game 1, factory 0 (0% factory, limit 40%)"
 assert N.starts_line([], NOWG) == "STARTS 7d (#3766): no counted starts yet"
 assert not N.is_game_pr(["oren2/tests/budget.txt", "docs/x.md", "oren2/README.md", "oren2/docs/a.txt"]) and N.is_game_pr(["oren2/tests/budget.txt", "oren2/arcade.js"])
 assert N.is_game_pr(["anything.py"], in_game_repo=True)                 # after the split (#792) a PR in the GAME repo is game
@@ -310,12 +334,12 @@ _ri = [{"number": 5, "title": "Daily retro 2026-12-03"}, {"number": 6, "title": 
 g = N.GH = RetroGH(_ri); N.close_old_retros("Daily retro 2026-12-05", logs.append)
 _closed = [c[2] for c in g.calls if c[:2] == ["issue", "close"]]
 assert _closed == ["5", "6"], _closed                                                        # only the older retro issues; the kept one and other issues stay open
-_props = [("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")]
-_iss = [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}]
-_ad = N.adoption(_props, _iss)
-assert [s for _, s in _ad] == ["filed #20", "merged #21", "none"], _ad
-assert N.adoption_line(_ad) == "RETRO-ADOPTION: 2 of 3 filed, 1 merged", N.adoption_line(_ad)
-assert N.adoption_line([]) == "RETRO-ADOPTION: no recommendations yesterday"
+_kept, _cov = N.drop_covered([("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")],
+    [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}])
+assert [p for p, _ in _kept] == ["add a new owner dashboard"] and [s for _, s in _cov] == ["filed #20", "merged #21"], (_kept, _cov)
+# #3762: the 'Yesterday's recommendations' comment and the adoption line are gone
+assert not any(hasattr(N, n) for n in ("adoption", "adoption_line", "adoption_now", "adoption_comment")), "adoption code removed"
+assert "Yesterday's recommendations" not in open(N.__file__).read() and "RETRO-ADOPTION" not in open(N.__file__).read()
 print("ok #2483 retro")
 print("ok #1910 merged list")
 

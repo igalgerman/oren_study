@@ -84,19 +84,41 @@ assert r.rest(lambda c: (1, "refused"), "issue", "view", 5, "--json", "comments"
 r._sleep = _s0
 print("ok #2438 refused read retried on REST")
 
+# #5041: a PR number read as an issue (REST cannot answer) runs the plain gh command once: an answer or a clean 'not an issue', never a refused read
+def pr_as_issue(plain):
+    calls = []
+    def run(cmd):
+        calls.append(cmd[:3])
+        if cmd[:2] != ["gh", "api"]: return plain
+        return (0, json.dumps({"number": 3962, "state": "closed", "pull_request": {}})) if cmd[2].endswith("/issues/3962") else (0, "[]")
+    return calls, run
+slept = []; r._sleep = slept.append
+ans = json.dumps({"comments": [{"body": "RESULT: DONE https://x/pull/1"}]})
+calls, run = pr_as_issue((0, ans))
+assert r.rest(run, "issue", "view", 3962, "--json", "comments") == (0, ans) and calls.count(["gh", "issue", "view"]) == 1 and not slept, (calls, slept)
+calls, run = pr_as_issue((1, "API rate limit exceeded"))          # the plain gh call fails too: still 'not an issue', not a failed read
+assert r.rest(run, "issue", "view", 3962, "--json", "comments") == (0, "{}") and calls.count(["gh", "issue", "view"]) == 1 and not slept, (calls, slept)
+assert r.find_pr_repo(3962, run=run, state="all") == (None, None)          # no ReadRefused
+assert r.pr_where(3962, run=run, state="all") == (None, None, None) and not slept, slept          # no 3 tries
+# a real issue that neither REST nor gh can read stays a failed read
+assert r.rest(lambda c: (0, "not json") if c[:2] == ["gh", "api"] else (1, "boom"), "issue", "view", 5, "--json", "comments")[0] == 1
+assert r.rest(lambda c: (1, "boom"), "issue", "view", 5, "--search", "x", "--json", "comments") == (1, "boom")
+r._sleep = _s0
+print("ok #5041 a PR number read as an issue is answered")
+
 # starvation alarm: lanes running < allowed and ready work waiting for 10 min (#3206)
-import starve as S
+import idle_kind
 st = {}
-assert S.check(st, running=3, allowed=8, ready=10, now=0) is None
-assert S.check(st, running=3, allowed=8, ready=10, now=9 * 60) is None
-m = S.check(st, running=3, allowed=8, ready=10, now=10 * 60); assert m and "3" in m and "8" in m and "10" in m, m
-assert S.check(st, running=3, allowed=8, ready=10, now=11 * 60) is None, "one alarm per episode"
-assert S.check(st, running=8, allowed=8, ready=10, now=12 * 60) is None and st == {}, "recovered: reset"
-assert S.check(st, running=3, allowed=8, ready=0, now=13 * 60) is None, "no ready work: no alarm"
-m = S.check(st, running=2, allowed=8, ready=4, now=15 * 60, why="read refused"); assert m is None
-m = S.check(st, running=2, allowed=8, ready=4, now=36 * 60, why="read refused"); assert m and "read refused" in m
-st = {}; S.check(st, running=0, allowed=3, ready=16, now=0, blocking=2354)
-m = S.check(st, running=0, allowed=3, ready=16, now=31 * 60, blocking=2354); assert m and "blocking issue #2354" in m, m      # #2543
-st = {}; S.check(st, running=1, allowed=3, ready=16, now=0, blocking=2354)
-assert "blocking" not in S.check(st, running=1, allowed=3, ready=16, now=31 * 60, blocking=2354)
+assert idle_kind.check(st, running=3, allowed=8, ready=10, now=0) is None
+assert idle_kind.check(st, running=3, allowed=8, ready=10, now=9 * 60) is None
+m = idle_kind.check(st, running=3, allowed=8, ready=10, now=10 * 60); assert m and "3" in m and "8" in m and "10" in m, m
+assert idle_kind.check(st, running=3, allowed=8, ready=10, now=11 * 60) is None, "one alarm per episode"
+assert idle_kind.check(st, running=8, allowed=8, ready=10, now=12 * 60) is None and st == {}, "recovered: reset"
+assert idle_kind.check(st, running=3, allowed=8, ready=0, now=13 * 60) is None, "no ready work: no alarm"
+m = idle_kind.check(st, running=2, allowed=8, ready=4, now=15 * 60, why="read refused"); assert m is None
+m = idle_kind.check(st, running=2, allowed=8, ready=4, now=36 * 60, why="read refused"); assert m and "read refused" in m
+st = {}; idle_kind.check(st, running=0, allowed=3, ready=16, now=0, blocking=2354)
+m = idle_kind.check(st, running=0, allowed=3, ready=16, now=31 * 60, blocking=2354); assert m and "blocking issue #2354" in m, m      # #2543
+st = {}; idle_kind.check(st, running=1, allowed=3, ready=16, now=0, blocking=2354)
+assert "blocking" not in idle_kind.check(st, running=1, allowed=3, ready=16, now=31 * 60, blocking=2354)
 print("ok #2438 starve")

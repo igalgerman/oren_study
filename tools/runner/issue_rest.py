@@ -2,7 +2,7 @@
 (`gh api repos/<repo>/issues...`): own rate limit, and a repeated read is a conditional request (ETag, a 304 is free, #1102). Here each of them is
 rewritten to REST calls, answered in the shape gh prints. Pure + one injected caller: gh(["gh", "api", ...]) -> (rc, out). None = REST cannot
 do this one (a --search, a field REST lacks, an unknown flag): the caller keeps the old gh call. Must-stay-GraphQL calls are not touched here."""
-import json, re, urllib.parse
+import json, re, sys, urllib.parse
 
 VIEW_FIELDS = {"number", "title", "body", "state", "labels", "author", "comments", "createdAt", "updatedAt", "closedAt", "url"}
 LIST_FIELDS = VIEW_FIELDS - {"comments"}          # a list with comments would cost one REST read per issue: it stays as it is
@@ -35,6 +35,17 @@ def _get(gh, path):
     if rc: return rc, out
     try: return 0, json.loads(out)
     except ValueError: return 1, f"issue_rest: not JSON from {path}"
+
+def is_pr(cmd, gh, default_repo):
+    """#5041: True when this `gh issue view <n>` names a pull request (one REST read)."""
+    c = [str(x) for x in cmd]
+    if c[:3] != ["gh", "issue", "view"]: return False
+    p = _opts(c[3:], {"--json", "--repo", "-R"})
+    if p is None or len(p[1]) != 1 or not p[1][0].lstrip("#").isdigit(): return False
+    repo = _repo(p[0], default_repo)
+    if not repo: return False
+    rc, d = _get(gh, f"repos/{repo}/issues/{p[1][0].lstrip('#')}")
+    return not rc and isinstance(d, dict) and "pull_request" in d
 
 def read(cmd, gh, default_repo):
     """`gh issue view <n> --json ...` / `gh issue list [--state s] [--label l]... [--limit n] --json ...` -> (rc, json text) from REST, or None."""
@@ -77,6 +88,7 @@ def read(cmd, gh, default_repo):
         if not isinstance(d, list): return None
         got += [_shape(i) for i in d if "pull_request" not in i]          # REST lists PRs among the issues
         if len(d) < 100 or len(got) >= limit: break
+        if pg == PAGES: print(f"issue_rest: list cut at {PAGES} pages ({PAGES * 100} issues); more exist", file=sys.stderr)      # #3878: not silent
     return 0, json.dumps([{k: i[k] for k in fields} for i in got[:limit]], ensure_ascii=False)
 
 def write(cmd, gh, default_repo):

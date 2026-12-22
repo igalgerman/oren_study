@@ -40,23 +40,23 @@ assert FL.take(7, "e" * 40, "next", now=T + 5000)[0]
 # by hand: cloud_job refuses a second fix for the same head and starts none
 FL.release(7, "d" * 40, "run-7")
 r.head_oid = lambda pr: "f" * 40
-cj = lambda: r.cloud_job(7, "fix", "FIX y", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c: start(n, t, c))
+cj = lambda: r.cloud_job(7, "fix", "FIX y", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c, **k: start(n, t, c))
 n0 = len(sessions); a = cj(); b = cj()
 assert a.startswith("started") and "already running" in b and len(sessions) == n0 + 1, (a, b)
-assert r.cloud_job(7, "review", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c: start(n, t, c)).startswith("started")   # reviews take no fix lock
+assert r.cloud_job(7, "review", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c, **k: start(n, t, c)).startswith("started")   # reviews take no fix lock
 print("ok #1473 one fix session per PR head")
 
 # #3137: a refused start leaves no phantom lock; a never-started lock is swept; a started one stays
 r.head_oid = lambda pr: "9" * 40
 lockf = FL._path(7, "9" * 40)
 lockf.unlink(missing_ok=True)
-res = r.cloud_job(7, "fix", "FIX z", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c: {"ok": False, "error": "BLOCKED: 10 model starts, limit 10"})
+res = r.cloud_job(7, "fix", "FIX z", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c, **k: {"ok": False, "error": "BLOCKED: 10 model starts, limit 10"})
 assert res.startswith("cloud start failed") and not lockf.exists(), (res, lockf.exists())      # refused start: no lock file
-def boom(n, t, c): raise RuntimeError("x")
+def boom(n, t, c, **k): raise RuntimeError("x")
 try: r.cloud_job(7, "fix", "FIX z", pr_for=lambda k: (50, "lane/7"), start=boom)
 except RuntimeError: pass
 assert not lockf.exists()                                                                       # a start that raised: no lock either
-assert r.cloud_job(7, "fix", "FIX z", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c: {"ok": True, "url": "u"}).startswith("started")
+assert r.cloud_job(7, "fix", "FIX z", pr_for=lambda k: (50, "lane/7"), start=lambda n, t, c, **k: {"ok": True, "url": "u"}).startswith("started")
 import json as _j
 assert _j.loads(lockf.read_text())["started"] is True                                           # started session: lock is a real round
 FL.release(7, "9" * 40, "cloud-fix by hand")
