@@ -12,7 +12,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import atomic_io as AW
-import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, re, base64, hashlib, itertools, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -212,11 +212,13 @@ def _outbox():
         except OSError: pass
     return items
 
+_SEQ = itertools.count()      # #5203 two items queued in one millisecond must not share a file name
+
 def queue_as(item, role):
     """THE posting entry (only the inspector calls it): a call without the inspector's marker is refused; the item carries the marker."""
     if role != "inspector": raise PermissionError("only the inspector posts to Slack")
     OUTBOX.mkdir(parents=True, exist_ok=True)
-    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
+    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}-{next(_SEQ):06d}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
 
 def _load_state():
     try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}

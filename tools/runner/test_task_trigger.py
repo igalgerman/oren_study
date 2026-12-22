@@ -153,6 +153,15 @@ assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st, deliv
 assert "#4" in sent[0][1] and "#2" not in sent[0][1], sent
 del issues[4], issues[5]
 
+# two reports ready in one pass, through the real _deliver: two outbox items, even within one millisecond
+import slack_io as SIO
+for f, text in (("partial-a.md", "report one"), ("owner-done-1216.md", "report two")): open(os.path.join(reports, f), "w", encoding="utf-8").write(text)
+real_time = time.time; time.time = lambda: d0      # the same file-name millisecond for both
+try: T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG, st={"sent": {"group:a": d0, "final": d0}})
+finally: time.time = real_time
+box = SIO._outbox()
+assert sorted((i["id"], i["text"]) for i in box) == [("owner-done-1216", "report two"), ("partial-a", "report one")], box
+
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN
 assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC
