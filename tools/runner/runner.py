@@ -5740,7 +5740,7 @@ def cap_adapters():
         rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
         return int(m[1]) if rc == 0 and m else None
-    def labels(k, add=(), remove=()):                                               # blocked also carries manual (no restart path takes it); a task parked for good: blocked + parked-final only
+    def labels(k, add=(), remove=()):                                               # blocked also carries hand (no restart path takes it); a task parked for good: blocked + parked-final only
         wrote = set_labels(k, add=[*add, NL.HAND] if "blocked" in add and "parked-final" not in add else add, remove=remove)
         if "blocked" not in add: return None
         # #4236: the read-back is `--json labels` with NO --jq: the cache and the REST path (issue_rest) cannot honour a --jq, so such a read went to GraphQL

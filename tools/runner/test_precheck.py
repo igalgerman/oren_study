@@ -171,6 +171,11 @@ for t in ("the card goes live after deploy", "the line is shown live on the boar
     assert P.needs_refs([], _acc(t)), ("adverb live counts", t)
 assert P.needs_refs([], _acc("a live tab on the board is counted")) == "", "M: live tab (adjective) is still no live step"
 assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
+# ---- #5173: a rolling-list finding line (it carries an fp: token) is a quote from a review, not an Acceptance point ----
+_FINDING = "- [4/minor] @tools/x.py:3 the CI run called \"feel phone\" is named wrong (PR #9) fp:0a1b2c3d d:2026-12-22"
+assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n") == "", "M: a finding line is skipped"
+assert P.needs_refs([], _acc('the run "feel phone" is named')), "N: the same word in a normal point still counts"
+assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n- [ ] test on the phone\n"), "O: a normal point next to a finding still counts"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
 assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"
