@@ -94,7 +94,7 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
 - Resolve runs are cloud sessions on the PR's branch: the watchdog's #262 backstop (`watchdog.resolve_start`, no wait; a round
   counts as running for `conflicts.RESOLVE_WAIT_MIN` = 40 min while the head does not move) and the resolve / red-CI fix inside a
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
-- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md).
+- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130).
 
 ## Play log key for cloud sessions (#715, #1567)
 - Cloud sessions read logs with `curl https://oren-game.pages.dev/api/log/summary?days=N` (the proxy adds the key); also `/api/log/raw`, `/api/log/review?day=`, `/api/log/digest?days=`, or `python3 tools/playlog.py day YYYY-MM-DD`. Send no key header yourself, never ask for the key.
