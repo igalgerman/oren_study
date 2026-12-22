@@ -7,7 +7,7 @@ import json, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import ghcache, eta as E, localcfg, slack_bridge as B, progress_alarm as PA
+import ghcache, eta as E, localcfg, slack_bridge as B, progress_alarm as PA, no_lane as NL
 
 def _cfg():
     try: return localcfg.load(HERE)
@@ -22,9 +22,9 @@ def text(now=None):
     merged = len({e.get("pr") or ("i", e.get("issue"), e.get("ts")) for e in ev if e.get("event") == "merged"})
     ps, fx = (sum(e.get("event") == k for e in ev) for k in ("review_pass", "review_fix"))
     prs = sum(str(p.get("state", "")).upper() == "OPEN" for p in c.get("prs") or [])
-    labs = [{(l["name"] if isinstance(l, dict) else l) for l in i.get("labels", [])} for i in c.get("open") or []]
+    labs = [{(l["name"] if isinstance(l, dict) else l) for l in i.get("labels", [])} for i in c.get("open") or [] if NL.is_task(i)]      # #5344: tasks only
     bugs = sum(bool({"P0", "P1"} & l and ({"bug", "owner-reported"} & l or "P0" in l)) for l in labs)
-    return (f"Morning digest: {merged} merged in 24 h, reviews {ps} pass / {fx} fix, {prs} open PRs, {len(labs)} open issues, "
+    return (f"Morning digest: {merged} merged in 24 h, reviews {ps} pass / {fx} fix, {prs} open PRs, {len(labs)} open tasks, "
             f"{bugs} open P0/P1 bugs, {sum('blocked' in l for l in labs)} blocked, {sum('ready-for-human' in l for l in labs)} waiting for the owner.")
 
 def slack_post(run, text):

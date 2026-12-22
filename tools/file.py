@@ -52,7 +52,10 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
-    if kind == "issue": lab = with_defaults(lab, paths, labels)
+    if kind == "issue":
+        lab = with_defaults(lab, paths, labels)
+        if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
+            lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]

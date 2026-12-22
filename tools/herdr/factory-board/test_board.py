@@ -257,7 +257,7 @@ class T(unittest.TestCase):
             b = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base + [pol], "prs": []}}), NOW)
             self.assertEqual(b["split_check"]["mismatch"], []); self.assertFalse(b["split_check"]["alarm"])
             ref = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base, "prs": []}}), NOW)
-            self.assertEqual([p["issues"] for p in b["projects"]][0] - 1, [p["issues"] for p in ref["projects"]][0])   # the list still counts as an infra issue
+            self.assertEqual([p["issues"] for p in b["projects"]][0], [p["issues"] for p in ref["projects"]][0])   # #5344: a list is no task, so it is not counted
             self.assertEqual([p["issues"] for p in b["projects"]][1], [p["issues"] for p in ref["projects"]][1])
             other = {"number": 31, "labels": ["pack"], "title": "Fix it", "body": "oren2/talents.js"}
             b2 = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base + [pol, other], "prs": []}}), NOW)
@@ -1367,18 +1367,18 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(w["total"], 9)
         self.assertEqual(set(p), {"working", "can_start", "waits_for_you", "blocked", "parked"})
         self.assertEqual(sum(x["n"] for x in p.values()), w["total"])
-        self.assertEqual((p["can_start"]["n"], p["waits_for_you"]["n"], p["blocked"]["n"], p["parked"]["n"]), (3, 1, 1, 4))
+        self.assertEqual((p["can_start"]["n"], p["waits_for_you"]["n"], p["blocked"]["n"], p["parked"]["n"]), (3, 1, 3, 2))   # #5344: a finished run waits for its merge, not "later"
         for k, x in p.items():
             self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
-        self.assertEqual(p["blocked"]["items"][0]["n"], 7)
+        self.assertEqual([x["n"] for x in p["blocked"]["items"]], [1, 2, 7])
         import blocker_hygiene as BH      # #5068: the tile's blocked and free counts are the alarm's own source (BH.review), not a second count
         rv = BH.review([i for i in json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))["open"]]); self.assertEqual((w["blocked"], w["free"]), (len(rv["blocked"]), rv["free"])); self.assertEqual((w["blocked"], w["free"]), (1, 8))
-        self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
+        last = p["blocked"]["items"][2]; self.assertIn("#3", last["why"]); self.assertIn("task 3", last["why"]); self.assertTrue(last["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
         for k in ("blocked", "parked"):   # #3954: the panel's groups: every item in one, so they add up to the part
             self.assertEqual(sum(r["n"] for r in p[k]["groups"]), p[k]["n"], k)
-        self.assertEqual(p["blocked"]["groups"], [{"why": "מחכות למשימה אחרת", "n": 1}])
+        self.assertEqual(p["blocked"]["groups"], [{"why": "הריצה הסתיימה, מחכות למיזוג", "n": 2}, {"why": "מחכות למשימה אחרת", "n": 1}])
         self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
         self.assertNotIn("groups", p["can_start"])
 
@@ -1421,7 +1421,7 @@ class Snapshot3397(unittest.TestCase):
         d = self.fixture(); self.cards(d, [])
         self.held(d, approver=[3], refused=[4])
         w = B.build(d, NOW)["work"]
-        by = {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}
+        by = {x["n"]: x["why"] for k in ("blocked", "parked") for x in w["parts"][k]["items"]}
         self.assertIn("Opus", by[3]); self.assertIn("לא עכשיו", by[4])
         self.assertNotIn(3, w["no_card"]); self.assertNotIn(4, w["no_card"])
         self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
@@ -1441,7 +1441,7 @@ class Snapshot3397(unittest.TestCase):
         (d / "5").mkdir(exist_ok=True); (d / "5" / "stacked_on").write_text(json.dumps({"6": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
         w = B.build(d, NOW)["work"]                                # two steps: #3 -> #5 -> #6 (has the card)
         self.assertNotIn(3, w["no_card"])
-        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}[3])
+        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["blocked"]["items"]}[3])
 
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
@@ -1499,7 +1499,7 @@ class Snapshot3397(unittest.TestCase):
         self.lane_line(d)
         b = B.build(d, NOW); w = b["work"]
         self.assertEqual(sum(x["n"] for x in w["parts"].values()), w["total"])
-        self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
+        self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["blocked"]["reasons"]), "the not-ready member waits for its batch")
         self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
         self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
 
@@ -1613,7 +1613,7 @@ class Snapshot3397(unittest.TestCase):
         by = {x["key"]: x for x in t}
         self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
         self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("מגבלת משימות הליבה", by["workers"]["why"]); self.assertNotIn("core limit", by["workers"]["why"])
-        self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
+        self.assertEqual(by["can_start"]["value"], 3); self.assertIn("3 מחכות למשימה אחרת", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
         self.assertEqual(by["health"]["value"], "תקין"); self.assertNotIn("עובד כשיש עבודה", by["health"]["why"]); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
         self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])
 
@@ -1690,7 +1690,7 @@ class Snapshot3397(unittest.TestCase):
         h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]
         self.assertEqual(h["value"], 1)
         self.assertIn("tests / game", h["why"]); self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 3600)), h["why"])
-        self.assertIn("#30", h["why"]); self.assertIn("יכולה להתחיל", h["why"])
+        self.assertIn("#30", h["why"]); self.assertIn("אפשר להתחיל", h["why"])
         (d / "gh_cache.json").write_text(json.dumps({**gh, "open": [i for i in gh["open"] if i["number"] != 30]}), encoding="utf-8")
         self.assertIn("אין משימת תיקון", {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]["why"])
 
@@ -1703,7 +1703,7 @@ class Snapshot3397(unittest.TestCase):
         b = B.build(d, NOW)
         self.assertGreater(b["work"]["parts"]["parked"]["n"], B.ITEMS_MAX); self.assertNotIn(200, [x["n"] for x in b["work"]["parts"]["parked"]["items"]])
         h = {x["key"]: x for x in b["tiles"]}["health"]["why"]
-        self.assertIn("משימת תיקון #200 (מושהית)", h); self.assertNotIn("מצב לא ידוע", h)
+        self.assertIn("משימת תיקון #200 (אחר כך)", h); self.assertNotIn("מצב לא ידוע", h)
 
     # ---- #3401: Health = a fixed short list of facts true now; agent alarms are one folded line
     def ok_fixture(self):

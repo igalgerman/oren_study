@@ -733,7 +733,7 @@ function drawJournal(app){
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
  h+=f.windows.map(w=>'<p class="ln">'+(w.what==='retro'?'סיכום לילי: '+(w.at?hmS(w.at):'<span class="old">לא ידוע</span>'):w.what==='mode'?'מצב <bdi>'+esc(w.name||'')+'</bdi>'+(w.until?' עד '+hmS(w.until):''):'⏸ מושהה')+'</p>').join('');
- h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
+ h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רצה',ready:'אפשר להתחיל',waiting:'מחכה למשימה אחרת',blocked:'מחכה למשימה אחרת',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
    +(i.blockers.length?'<div class="sm">חסום על ידי '+i.blockers.map(b=>'<bdi>#'+b+'</bdi>').join(', ')+'</div>':'')
    +'<div class="sm">'+(i.eta?(i.in24?'צפי: ':'מעבר ל-24 שעות: ')+hmS(i.eta.lo)+(i.eta.hi-i.eta.lo>=900?' – '+hmS(i.eta.hi):''):'צפי: <span class="old">לא ידוע</span>'+(i.why?' ('+esc(i.why)+')':''))+'</div></div>').join('');
  if(f.more)h+='<p class="sm">ועוד '+f.more+'</p>';
@@ -816,7 +816,7 @@ function drawDiary(app){
    An issue number is only ever inside a row's details, never in a sentence. */
 const tileOf=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),NOD='<p class="sm">עוד אין נתונים</p>',OLD=()=>nowD&&nowOld()?staleP(nowD.at):'';
 const noNum=t=>String(t||'').replace(/#\d+\s*/g,'').trim(),num=n=>'<bdi>#'+n+'</bdi>';
-const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','בצד','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
+const WP=[['working','רצות','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','מחכות למשימה אחרת','k4'],['parked','אחר כך','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
 const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
  const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));

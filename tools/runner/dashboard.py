@@ -14,6 +14,7 @@ import trends as T          # stuck reasons from runner.log
 import causes as CA       # #2526: sent-back split
 import remote as RM         # cloud lanes (#136)
 import parked as PK         # #282: batch members, manual, later
+import no_lane as NL        # #5344: what is a task
 import stuck as SK          # #280: leftovers = open issues with no live state
 import usage_monitor as UM
 import usage_entities as UE   # #708: usage per entity
@@ -21,9 +22,7 @@ import tester as TS         # #618: bugs found by the tester vs by the owner
 import doublework as DW     # #843: double work count
 
 OUT = R.RUNS / "dashboard.html"
-STATES = [("running", "Running now"), ("needs_you", "Needs you"), ("blocked", "Blocked"),
-          ("waiting", "Waiting for another issue"), ("ready", "Ready to start"),
-          ("batch", "In a batch"), ("manual", "Manual (owner step)"), ("hand", "Hand work (an agent outside the lanes)"), ("standing", "Standing lists"), ("later", "Later"), ("aside", "Put aside with a reason"), ("other", "Not triaged / other")]
+STATES = [("running", "Running"), ("ready", "Can start now"), ("waiting", "Waits for another task"), ("needs_you", "Waits for you"), ("later", "Later")]   # #5344: the only five; they add up to the task total
 STEP = {"start": "building", "worker_done": "in review", "review_fix": "fixing review notes", "fix_done": "in review",
         "review_pass": "merging (CI)", "resolve": "resolving a conflict", "merged": "deploying"}
 
@@ -32,15 +31,29 @@ def epoch(iso):
     except (TypeError, ValueError): return None
 
 def state_of(i, open_nums, bm=None, left=None):
+    """One of the five groups of STATES."""
     l = set(i["labels"])
     if "in-progress" in l: return "running"
-    if l & {"ready-for-human", "needs-triage", "needs-info"}: return "needs_you"
-    if "blocked" in l: return "blocked"
-    if any(b != i["number"] and b in open_nums for b in R.blockers(i.get("body"))): return "waiting"
-    if "ready-for-agent" in l: return "ready"
-    k = PK.kind(i, bm or {})                         # #282: on purpose not ready-for-agent -> own bucket
-    if k: return k
-    return "other" if left is None or i["number"] in left else "aside"   # #280: PR, owner question, list ... is no 'not triaged'
+    if l & {"ready-for-human", "needs-info"}: return "needs_you"
+    if "blocked" in l or any(b != i["number"] and b in open_nums for b in R.blockers(i.get("body"))): return "waiting"
+    if "ready-for-agent" in l and not NL.no_lane(l) and "later" not in l: return "ready"
+    if PK.batch_safe((bm or {}).get(i["number"])): return "waiting"
+    return "later"
+
+def why_of(i, state, open_nums, bm, left):
+    """#5344: one plain line for a task that does not run and cannot start: why and for what."""
+    l, n = set(i["labels"]), i["number"]
+    if state == "needs_you": return "waits for you"
+    if state == "waiting":
+        bl = [b for b in R.blockers(i.get("body")) if b != n and b in open_nums]
+        if bl: return "after #" + ", #".join(map(str, bl))
+        return f"waits inside batch #{bm[n]['number']}" if PK.batch_safe(bm.get(n)) else "marked blocked, no open blocker named"
+    if state == "later":
+        if NL.is_owner_step(l): return "your manual step, no card yet"
+        if NL.is_hand_work(l): return "hand work outside the lanes"
+        if "later" in l: return "put off on purpose"
+        return "not triaged yet" if left is None or n in left else "put aside with a reason"
+    return ""
 
 def prio_of(i):
     return next((p for p in ("P0", "P1", "P2", "P3") if p in i["labels"]), "-")
@@ -64,9 +77,11 @@ def forecast(open_n, closed_ts, opened_ts, now, history_h):
 def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), owner_state=None, usage_hist=()):
     """Pure: everything the page and the text show. issues/prs as gh JSON (labels as names), events from stats.jsonl,
     cloud = rows of remote.cloud() (#136), qnums = issue numbers with an open owner question (#280)."""
+    every = [i for i in issues if i["state"] == "OPEN"]
+    open_nums = {i["number"] for i in every}
+    pend = R.pending_nums(every)   # #465: same rule as select(): an open 'later' blocker counts as done
+    issues = [i for i in issues if NL.is_task(i)]      # #5344: every number below counts tasks only
     op = [i for i in issues if i["state"] == "OPEN"]
-    open_nums = {i["number"] for i in op}
-    pend = R.pending_nums(op)   # #465: same rule as select(): an open 'later' blocker counts as done
     closed_at = {i["number"]: epoch(i.get("closedAt")) for i in issues if i["state"] == "CLOSED"}
     created = {i["number"]: epoch(i.get("createdAt")) for i in issues}
     bm = PK.batch_map(issues)
@@ -76,6 +91,8 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
                     "age_h": (now - (created[i["number"]] or now)) / 3600,
                     "blockers": [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]} for i in op),
                   key=lambda r: (r["prio"], r["n"]))
+    by_issue = {i["number"]: i for i in op}
+    for r in rows: r["why"] = why_of(by_issue[r["n"]], r["state"], pend, bm, set(left))
     by_state = {k: [r for r in rows if r["state"] == k] for k, _ in STATES}
     by_prio = {p: sum(r["prio"] == p for r in rows) for p in ("P0", "P1", "P2", "P3", "-")}
     within = lambda t, h: t is not None and t > now - h * 3600
@@ -170,14 +187,13 @@ def eta_plan(rows, running, t, fc, now, lanes=None):
         sec = max(600, b - (r["for_s"] or 0)) + rv + wait if r["step"] == "building" else left.get(r["step"], mg / 2)
         out[r["n"]] = (now + sec, now + sec * 1.5)
     for r in rows:
-        if r["state"] in ("needs_you", "blocked", "other", "batch", "manual", "hand", "standing", "later", "aside"):
-            out[r["n"]] = {"needs_you": "waits for you", "blocked": "blocked", "other": "not triaged", "manual": "manual", "hand": "hand work", "standing": "standing list", "aside": "put aside",
-                           "later": "later", "batch": f"in batch #{r.get('batch')}"}[r["state"]]
+        if r["state"] in ("needs_you", "later") or (r["state"] == "waiting" and not r.get("blockers")):
+            out[r["n"]] = r.get("why") or dict(STATES)[r["state"]].lower()
     fast, slow = max(fc["c6"], fc["c24"]), min(fc["c6"], fc["c24"]) or max(fc["c6"], fc["c24"])
     lanes = lanes or int(R.CFG.get("max_parallel", 3))
     busy = [v[0] - now for v in out.values() if isinstance(v, tuple)]
     free0 = min(busy) if busy and len(running) >= lanes else 0          # all lanes busy: the first one frees when its issue merges
-    queue = [r for r in rows if r["state"] in ("ready", "waiting")]         # rows are in priority order, as the runner picks
+    queue = [r for r in rows if r["state"] in ("ready", "waiting") and r["n"] not in out]         # rows are in priority order, as the runner picks
     k = 0
     while queue:
         pending = {q["n"] for q in queue}
@@ -219,7 +235,7 @@ def bottom_line(m):
     p0_none, all_none = len(a), len(b)
     out = []
     if p0: out.append((f"all {sum(r['prio'] == 'P0' for r in rows)} P0", eta_str(p0, now) + (f" ({p0_none} without an estimate)" if p0_none else "")))
-    if allq: out.append(("everything open now", eta_str(allq, now) + (f" ({all_none} without an estimate: wait for you, blocked or not triaged)" if all_none else "")))
+    if allq: out.append(("everything open now", eta_str(allq, now) + (f" ({all_none} without an estimate: wait for you, for another task, or later)" if all_none else "")))
     return out
 
 def hhmm(ts): return time.strftime("%H:%M", time.localtime(ts))
@@ -297,9 +313,10 @@ def text(m):
         lines.append(f"  cloud #{c['n']} {c['title'][:40]} — {c['state']}{' · manual' if c.get('manual') else ''} · last {hhmm(epoch(c['last'])) if epoch(c['last']) else '-'}"
                      + (" · STALE" if c["stale"] else "") + (f" · {c['pr']}" if c["pr"] else "") + (f" · {c['session']}" if c["session"] else ""))
     if m.get("cloud_done"): lines.append("Cloud done: " + "; ".join(f"#{c['n']} {c['title'][:40]}" for c in m["cloud_done"]))   # #263
-    if s.get("batch"):                   # #282: members under their batch
+    members = [r for r in s["waiting"] if r.get("batch")]
+    if members:                          # #282: members under their batch
         by_b = {}
-        for r in s["batch"]: by_b.setdefault(r["batch"], []).append(r["n"])
+        for r in members: by_b.setdefault(r["batch"], []).append(r["n"])
         lines.append("In batches: " + "; ".join(f"#{b} (" + " ".join(f"#{n}" for n in ns) + ")" for b, ns in sorted(by_b.items())))
     if m["running"]: lines.append("Running: " + "; ".join(f"#{r['n']} {r['step']} {dur(r['for_s'])}" for r in m["running"]))
     lines.append("Bottom line (estimate): " + "; ".join(f"{a} merged by {b}" for a, b in bottom_line(m)))
@@ -590,7 +607,8 @@ def projects_card(reg=None):
 
 def _health_card(m):
     """Short 'is the system healthy' list: one line per check, a plain label first (OK / STOPPED? / FAILED / LOW / STUCK)."""
-    o, tr, d, blocked = m.get("ov"), m["truth"], m["last_deploy"], m["by_state"]["blocked"]
+    o, tr, d = m.get("ov"), m["truth"], m["last_deploy"]
+    blocked = [r for r in m["by_state"]["waiting"] if not r.get("blockers") and not r.get("batch")]      # marked blocked with nothing to wait for
     checks = []                                                       # (ok or None = not measured, label, name, detail)
     for n, role, age, ok in (watcher_health(o) if o else []):
         checks.append((ok, "OK" if ok else "STOPPED?", n.capitalize(), f"{role}; " + ("no sign of life found" if age is None else f"last active {dur(age)} ago")))

@@ -18,7 +18,7 @@ def check(name, ok, detail=""):
     if not ok: fails.append(f"{name}: {detail}")
 
 # ---- 1. the one source ----
-check("names", NL.OWNER_STEP == "manual" and NL.HAND == "hand" and NL.NO_LANE == {"manual", "hand"} and NL.SYSTEM == {"rolling-list", "standing"})
+check("names", NL.OWNER_STEP == "manual" and NL.HAND == "hand" and NL.NO_LANE == {"manual", "hand"} and NL.SYSTEM == {"rolling-list", "standing", "not-a-task"})
 check("no_lane names", NL.no_lane(["manual"]) and NL.no_lane(["P1", "hand"]) and NL.no_lane([{"name": "hand"}]) and not NL.no_lane(["ready-for-agent", "later"]) and not NL.no_lane(None))
 check("owner step vs hand", NL.is_owner_step(["manual"]) and not NL.is_owner_step(["hand"]) and NL.is_hand_work(["hand"]) and not NL.is_hand_work(["manual"]))
 check("system marker", NL.system_item(["standing"]) and NL.system_item([{"name": "rolling-list"}]) and not NL.system_item(["manual", "later"]))

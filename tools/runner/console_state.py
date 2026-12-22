@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import console_mirror as CM
 import eta as ETA
 import ghcache
+import no_lane as NL
 import projects as P
 import runner as R
 import scrub as SC
@@ -51,7 +52,7 @@ def pr_class(p):
 def build(issues, prs, deploy=None, lanes=None, scrub=None):
     """-> the dict the card reads (see conStateClean in console_part.js). issues/prs: only this project's; titles go through `scrub`."""
     scrub = scrub or SC.scrub
-    opn = [i for i in issues if ETA._open(i)]
+    opn = [i for i in issues if ETA._open(i) and NL.is_task(i)]      # #5344: tasks only
     o = dict.fromkeys(LEVELS + ("none",), 0)
     for i in opn:
         ls = ETA._labels(i)

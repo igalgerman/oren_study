@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "herdr" / "factory-board"))
-import board as B, journal_events as JE, owner_task as OT
+import board as B, journal_events as JE, owner_task as OT, no_lane as NL
 
 EVERY_S = 600
 PREVIEW = ("panel-preview", "panel", "board.json")      # a panel version installed for the owner's review (PR 3984) reads its own file
@@ -57,7 +57,7 @@ def work(b, src):
     p, out, cn = W["parts"], [], b.get("counts") or {}
     s = sum(x["n"] for x in p.values())
     if s != W["total"]: out.append(f"work: the parts add up to {s}, the total says {W['total']}")
-    have = sum(1 for i in src["gh"].get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int))
+    have = sum(1 for i in src["gh"].get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int) and NL.is_task(i))
     known = {i.get("number") for i in src["gh"].get("open") or [] if isinstance(i, dict)}
     extra = sum(1 for r in b.get("running") or [] if r.get("n") not in known)
     if src["same_gh"] and W["total"] != have + extra: out.append(f"work: {W['total']} open tasks shown, GitHub's list has {have}")
@@ -110,7 +110,7 @@ def today(b, src):
 def projects(b, src):
     rows, out = b.get("projects") or [], []
     if not src["same_gh"] or not rows or any(r.get("issues") is None for r in rows): return []
-    n, have = sum(r["issues"] for r in rows), len(src["gh"].get("open") or [])
+    n, have = sum(r["issues"] for r in rows), sum(NL.is_task(i) for i in src["gh"].get("open") or [])
     if n != have: out.append(f"projects: the rows add up to {n} open issues, GitHub's list has {have}")
     return out
 

@@ -2855,6 +2855,9 @@ def tree_pass(c, log):
     now = time.time()
     try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
+    if not R.DRY:      # #5344: every open non-task carries the one label
+        try: TC.mark((c or {}).get("open"), R.gh, R.REPO, log=log)
+        except Exception as e: log(f"tree: marking failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
