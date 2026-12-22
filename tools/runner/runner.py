@@ -6483,10 +6483,10 @@ def process(issue, where="local"):
     if fast_ok(issue.get("labels", [])):
         try:
             out = fast_path.finish(issue["number"], res, issue["labels"], MAIN_CHECKOUT, fast_files(issue["number"]))
-            if "owner-now" in issue["labels"]:      # #2655: the owner worker's end: end log line + tab closed (finish already ran: not twice)
+            if "owner-now" in issue["labels"]:      # #2655: the owner worker's end: end log line + tab closed (finish already ran: not twice); #5224 the tab is the owner task's (its `cloud` label), not the poller's `where`
                 import owner_task
                 pr = remote.find_pr(issue["number"], state="all", fields="number") or {}
-                owner_task.end(issue["number"], res, f"#{pr['number']}" if pr.get("number") else None, where, issue.get("title", ""), now(), issue["labels"], MAIN_CHECKOUT, finish=lambda *a: out)
+                owner_task.end(issue["number"], res, f"#{pr['number']}" if pr.get("number") else None, "cloud" if "cloud" in issue["labels"] else "local", issue.get("title", ""), now(), issue["labels"], MAIN_CHECKOUT, finish=lambda *a: out)
             if out in ("reverted", "revert-failed"): tell_orchestrator(f"FAST PATH #{issue['number']}: check failed, live change {out}" + (" (revert FAILED: look at the main checkout)" if out == "revert-failed" else ""))
         except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
     return res
