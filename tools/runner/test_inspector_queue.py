@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""#5286 Only the owner types into the inspector's chat window: every role / watchdog message to the inspector goes to a queue it reads.
+Run: python3 tools/runner/test_inspector_queue.py"""
+import os, sys, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
+os.environ["OREN_TEST"] = "1"
+import term_adapter as TA, inspector_queue as Q
+
+class Window:
+    """A fake herdr backend: records what is typed into each window."""
+    def __init__(self): self.typed = []
+    def call(self, args, timeout=300):
+        if args[0] == "send": self.typed.append((args[1], args[2]))
+        return 0, ""
+
+runs = Path(tempfile.mkdtemp()); w = Window()
+def send(to, text): return TA.gated(("send", to, text), lambda *a, **k: TA.raw(a, w, runs, **k), runs)
+
+# a session started before this change has no reader yet: nothing may be lost, the message is still typed
+send("inspector", "[orchestrator>inspector ASK m1] NEEDS OWNER: before the reader")
+assert len(w.typed) == 1
+Q.read(runs); w.typed.clear()      # the inspector reads its queue once: from here on nothing is typed
+
+ROLE = ["[orchestrator>inspector ASK m2 2026-12-22 19:00 IL] NEEDS OWNER: a or b?", "[watchdog>inspector ALARM m3] step is late",
+        "2026-12-22 19:00 IL ALARM (ramp): lanes idle", "HANDOFF NOW: update your state file",
+        "[dot>inspector] DOT REQUEST DENIED (#2034): x", "[slack>inspector] SLACK DROP: an instant post was dropped"]
+for t in ROLE: assert send("inspector", t)[0] == 0, t
+assert w.typed == [], f"a role message was typed into the owner's chat window: {w.typed}"
+got = Q.read(runs)
+assert len(got) == len(ROLE) and all(t in m for t, m in zip(ROLE, got)), got
+assert Q.read(runs) == [], "a message is handed out once"
+
+# the owner's own words, slash commands and other windows are typed as before
+send("inspector", "[owner>inspector] what is open?"); send("inspector", "/reload-plugins"); send("orchestrator", "[inspector>orchestrator TASK m4] do it")
+assert [t for t, _ in w.typed] == ["inspector", "inspector", "orchestrator"] and Q.read(runs) == []
+
+# the waiter returns as soon as something is queued, and gives up quietly when nothing comes
+send("inspector", "[watchdog>inspector ALARM m5] one")
+assert len(Q.wait(runs, timeout_s=5, sleep=lambda s: None)) == 1
+clock = iter(range(0, 1000, 10))
+assert Q.wait(runs, timeout_s=30, sleep=lambda s: None, clock=lambda: next(clock)) == []
+
+# Slack: only the owner's own Slack words are marked as the owner's; the bridge's own lines are queued
+import slack_io, slack_bridge as B, runner as R
+seen = []; R.hc = lambda *a, **k: (seen.append(a[2]), (0, ""))[1]
+slack_io._hc_send("inspector", B.forward_text({"channel": "C1", "ts": "1.2", "text": "hello"}, "owner"))
+slack_io._hc_send("inspector", B.forward_text({"channel": "C1", "ts": "1.3", "text": "hi"}, "roy"))
+slack_io._hc_send("inspector", "SLACK DROP: x")
+assert [Q.owners_words(t) for t in seen] == [True, False, False], seen
+
+# unread for long: one alarm for the whole batch, not one per message
+send("inspector", "[watchdog>inspector ALARM m6] one"); send("inspector", "[watchdog>inspector ALARM m7] two")
+alarms = []
+later = __import__("time").time() + Q.STALE_S + 1
+for _ in range(3): Q.tick(runs, lambda text: alarms.append(text) or True, now=later)
+assert len(alarms) == 1 and "2 " in alarms[0], alarms
+print("ok")

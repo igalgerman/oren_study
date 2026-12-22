@@ -732,7 +732,9 @@ def handoff_tick(ts):
         return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
-    def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
+    def send_enter(addr, text):      # #1383: HANDOFF NOW to a busy role (by address; the inspector by name)
+        out = R.hc("send", addr, text, timeout=30)[1]
+        if not str(out).startswith("queued"): R.hc("keys", addr, "enter", timeout=30)      # #5286: nothing typed = no Enter (it would send the owner's half-written line)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
@@ -791,7 +793,9 @@ def msg_tick(ts=None, send=None, now=None):
         if not sender: return True        # nobody to tell (no old record has this: msg.py needs a sender)
         return (send or msg.send)("watchdog", sender, "ALARM", text)      # {"rc": 0} = delivered; anything else is retried at the next tick (msg.tick)
     got = msg.tick(R.RUNS, alarm, now=now)
-    for mid in got: log(f"msg {mid}: no reply after 30 min, alarm sent to its sender")
+    for mid in got: log(f"msg {mid}: no reply after 30 min, named in the alarm to its sender")
+    import inspector_queue      # #5286: queued lines the inspector does not read -> ONE alarm to the orchestrator
+    inspector_queue.tick(R.RUNS, lambda t: (send or msg.send)("watchdog", "orchestrator", "ALARM", t)["rc"] == 0, now=now)
     return got
 
 def qwin_tick(ts):
