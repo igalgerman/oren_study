@@ -55,7 +55,7 @@ def st(n, t, cwd, **k): calls.append(k); return {"ok": True, "url": "https://cla
 pv = lambda pr: {"number": pr, "headRefName": "lane/7", "body": "Fixes #7", "headRefOid": HEAD, "labels": [{"name": "model:opus"}]}
 try:
     out = R.cloud_job(7, "review", pr=70, start=st, pr_view=pv)
-    assert out.startswith("started") and calls == [{"model": "opus", "effort": "medium"}], (out, calls)      # #4806: model:opus alone reviews on medium
+    assert out.startswith("started") and calls == [{"model": "opus", "effort": "medium", "take_as": "review-7"}], (out, calls)      # #4806: model:opus alone reviews on medium
     assert H.pending(d) and H.pending(d)[0]["head"] == HEAD and H.pending(d)[0]["how"] == "hand"
     assert H.settle(70, [cm("VERDICT: PASS", H.iso(None, plus=60))], head_now=HEAD, runs=d) == 1 and RL.opus_pass(70, HEAD, d)
 finally: R.RUNS = R_runs

@@ -715,6 +715,11 @@ def rejection_reason(pr, head, issues):
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
     except Exception: return ""
 
+def carried_reject_why(pr, head, issues):
+    """(#5267) the rejection card's why when an OWNER-ONLY approver REJECT is carried to `head` (#4962: only main moved), else None."""
+    import runner as R
+    return rejection_why(rejection_reason(pr, head, issues)) if R._approver_rcarry_of(pr, head, [int(n) for n in issues]) else None
+
 def verdict_passes(verdict):
     """Pure (#3015): True only for a PASS / PASS-NOTES (or the bare GREEN) verdict line. A FIX (also the pre-check FIX), PURPLE, empty or unknown text is no PASS."""
     import runner as R
@@ -854,6 +859,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
+    if why is None: why = carried_reject_why(pr, head, issues)      # #5267: a carried REJECT: the sweep and the held head ask with no why, and this card is the only one the owner gets
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
