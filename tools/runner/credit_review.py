@@ -20,7 +20,7 @@ Rules (issue #1460 Acceptance):
 Run the tests: python3 tools/runner/test_credit_review.py"""
 import atomic_io as AW
 import model_pins
-import asyncio, json, os, re, sys, time
+import asyncio, json, os, re, shutil, sys, time
 import credit_cap, pace
 from datetime import date
 from pathlib import Path
@@ -288,12 +288,24 @@ def mask(text, key):
     """The key never leaves in the reviewer's text (comment, review{rnd}.out, VERDICT line): every copy becomes ***."""
     return text.replace(key, "***") if key and text else text
 
+def installed_cli(os_name=None, which=shutil.which, home=None):
+    """#5109: the claude CLI installed on this machine, for `ClaudeAgentOptions.cli_path`: the SDK otherwise runs its bundled one, which only knows
+    the old models ('opus' stays old there). Windows: the SDK refuses npm's claude.cmd shim, so only a claude.exe. None found -> the bare name (the
+    run fails and goes the normal way on the plan), never None (= the bundled one)."""
+    if (os_name or os.name) != "nt": return which("claude") or "claude"
+    found = which("claude.exe")
+    if found: return found
+    shim = which("claude")
+    paths = [Path(home or Path.home()) / ".local/bin/claude.exe"]
+    if shim: paths.append(Path(shim).parent / "node_modules/@anthropic-ai/claude-code/bin/claude.exe")
+    return next((str(p) for p in paths if p.is_file()), "claude.exe")
+
 def _options(cwd, model, effort, key, s, env=None, tail=None):
     from claude_agent_sdk import ClaudeAgentOptions
     keep = (lambda line: (tail.append(line[:300]), tail.__delitem__(slice(0, -20)))) if tail is not None else None      # #1952: the CLI's stderr tail, for the error note
     return ClaudeAgentOptions(model=model_pins.model_id(model), effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
                               permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
-                              max_turns=int(s["max_turns"]), env={KEY_ENV: key, **model_pins.env()}, stderr=keep)
+                              max_turns=int(s["max_turns"]), env={KEY_ENV: key, **model_pins.env()}, stderr=keep, cli_path=installed_cli())
 
 async def _collect(stream, key=""):
     """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""
