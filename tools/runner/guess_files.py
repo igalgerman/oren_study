@@ -79,16 +79,22 @@ def symbol_index(files, read):
 OUT_OF_SCOPE = re.compile(r"(?:out of scope|not in scope|non-goals?)\b", re.I)
 
 def _body_text(i):
-    """The text a guess reads: the title and the body without its Blocked-by lines, without a guessed line, and (review of 5093) without what the task says it does NOT touch: an
-    "Out of scope" line, or the lines under an "Out of scope" heading up to the next heading."""
-    keep, skip = [], False
+    """The text a guess reads: the title and the body without its Blocked-by lines, without a guessed line, and (reviews of 5093, 5332) without what the task says it does NOT touch: an
+    "Out of scope" line with the points under it, or an "Out of scope" heading with everything under it up to the next heading of the same or a higher level."""
+    keep, level, pts = [], 0, False
     for l in CH.strip_guess(i.get("body")).split("\n"):
-        head = l.lstrip(" \t-*>")
-        if l.lstrip().startswith("#"):
-            skip = bool(OUT_OF_SCOPE.match(l.lstrip("# \t")))
-            if not skip: keep.append(l)
+        head, st = l.lstrip(" \t-*>"), l.lstrip()
+        if st.startswith("#"):
+            lv = len(st) - len(st.lstrip("#")); pts = False
+            if level and lv > level: continue                  # a sub-heading inside the Out of scope section
+            level = lv if OUT_OF_SCOPE.match(st.lstrip("# \t")) else 0
+            if not level: keep.append(l)
             continue
-        if skip or head.lower().startswith("blocked by") or OUT_OF_SCOPE.match(head): continue
+        if level: continue
+        if OUT_OF_SCOPE.match(head): pts = True; continue      # the points right under an "Out of scope:" line belong to it
+        if pts and (re.match(r"\s*(?:[-*]|\d+[.)])\s", l) or (l[:1] in " \t" and st)): continue
+        pts = False
+        if head.lower().startswith("blocked by"): continue
         keep.append(l)
     return f"{i.get('title') or ''}\n" + "\n".join(keep)
 

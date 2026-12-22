@@ -235,6 +235,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
+            if len(res) > 2 and res[2] == "wait": e["last"] = now; continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again after the gap
             spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
             if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"

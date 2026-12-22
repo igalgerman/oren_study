@@ -738,7 +738,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 import guess_files as GF
                 gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
             except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
-        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"      # review of 5093: a quiet night still asks the file lists; return end(rec, runs, st, True, base, ctx=ctx)
+        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)      # review of 5093: a quiet night still asks the file lists (review of 5332: the return stands before this comment)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]

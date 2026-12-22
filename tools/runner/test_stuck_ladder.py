@@ -310,7 +310,15 @@ check("labels list: a later issue gets a line and ONE more alarm, the old alarm 
 a4, l4, r4 = joins(T0 + 9 * 86400, leave_at=T0 + 2 * 86400)
 check("labels list: an issue that leaves changes nothing (no new line, no new alarm)", len(l4) == 1 and not r4 and not [t for t, _ in a4 if t >= T0 + 2 * 86400], (a4, l4, r4))
 
-# 13. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+# 13. review of 5332: an action that says "wait" (every issue waits for its next repair) is no try and no line; the ladder asks again after the gap
+tf = lambda now: base(tree={"faults": {"no-state": [{"n": 5301}]}})
+st5, res5, notes5 = {}, iter([(None, "just tried", "wait")] * 3 + [(True, "x")] * 9), []
+for t in range(T0, T0 + 6 * 3600, 60):
+    S.tick(t, st5, tf(t), RULES, {r: (lambda f: next(res5)) for r in set(sum(S.LADDER.values(), ()))}, lambda k, x: None, note=lambda f, l: notes5.append(l))
+e5 = [v for k, v in st5["items"].items() if k.startswith("tree")]
+check("a wait is no try and no line", e5 and all("just tried" not in l for l in notes5) and len(notes5) >= 1, (e5, notes5))
+
+# 14. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
 import label_rules as LR
 held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
         iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]

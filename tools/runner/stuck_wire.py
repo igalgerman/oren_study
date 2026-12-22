@@ -249,7 +249,9 @@ def acts(W, now):
             t = tried.get(f"{fault}:{e['n']}") or [0, 0]
             return t[0] < 2 and (not t[0] or now - t[1] >= TREE_RETRY_S)
         fix = [e for e in f.get("fix") or [] if may(e)][:5]
-        if not fix: return None, "every issue of this fault had its repairs (2 each): nothing left to try"
+        if not fix:
+            if any((tried.get(f"{fault}:{e['n']}") or [0])[0] < 2 for e in f.get("fix") or []): return None, "every issue left was just tried: its second repair waits for its hour", "wait"      # review of 5332: no try of the item
+            return None, "every issue of this fault had its repairs (2 each): nothing left to try"
         for e in fix: t = tried.setdefault(f"{fault}:{e['n']}", [0, 0]); t[0] += 1; t[1] = now
         def progress(res): return (*res, "progress") if res[0] else res      # a repair that changed something is no try of the class item: the rest of the class gets its turn
         def read(n):
