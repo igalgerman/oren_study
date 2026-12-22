@@ -61,11 +61,21 @@ def status_text(st):
             for n, v in sorted(st.items()) if not n.startswith("_")]
     return "\n".join(rows) or "no tool update check has run yet"
 
+def _base(token):
+    return token.strip('"').replace("\\", "/").rsplit("/", 1)[-1]
+
 def busy_in(listing, tool):
-    """True when a process list (one 'name command line' per line) shows the tool: its own program, or node running its package (npm installs run as node)."""
-    pkg = PKG[tool].split("/")[-1]
-    for l in listing.lower().splitlines():
-        if re.search(rf"(^|[\"/\\\s]){BIN[tool]}(\.exe|\.cmd)?([\"\s]|$)", l) or pkg in l: return True
+    """True when a process list (one 'name command line' per line) shows a real session (#5235): the line's program is the tool itself
+    (codex-<version> too, #4953), or it is node and the script it runs is the tool (npm installs). Arguments never count."""
+    own = re.compile(rf"{BIN[tool]}(-\d+\.\d+\.\d+)?(\.exe|\.cmd)?")
+    for line in listing.lower().splitlines():
+        words = re.findall(r'"[^"]*"|[^\s"]+', line)
+        if not words: continue
+        if own.fullmatch(_base(words[0])): return True
+        if _base(words[0]) not in ("node", "node.exe"): continue
+        script = next((w for w in words[1:] if not w.startswith("-") and _base(w) not in ("node", "node.exe")), "")
+        script = script.strip('"').replace("\\", "/")
+        if f"{PKG[tool]}/" in script or _base(script) in (BIN[tool], BIN[tool] + ".js"): return True
     return False
 
 class Sys:
@@ -81,6 +91,7 @@ class Sys:
                 if isinstance(out, (bytes, bytearray)): out = bytes(out).decode("utf-8", "replace")      # launch returns text; tolerate bytes
                 return (1 if late else rc), (out or "")
             p = utf8run.run(argv, capture_output=True, text=True, timeout=timeout, shell=(os.name == "nt"))
+            self.err = p.stderr or ""
             return p.returncode, p.stdout
         except Exception as e:
             print(f"tool_update: {argv[:2]} failed: {e!r}"[:200], file=sys.stderr); return 1, ""
@@ -98,7 +109,11 @@ class Sys:
         except Exception: return True                       # cannot tell: treat as busy, never risk a running session
         return busy_in(out, i["tool"])
     def install(self, i, version):
-        rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600); return rc == 0
+        """-> (ok, the reason: npm's error code only, so no local path reaches the status; "" when ok)."""
+        self.err = ""
+        rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600)
+        code = re.search(r"npm (?:error|ERR!) code (\w+)", self.err)
+        return (True, "") if rc == 0 else (False, f"npm {code.group(1)}" if code else f"npm exit {rc}")
     def health(self, i):
         """-> (ok, the failing check by name; "" when ok)."""
         if i["tool"] == "codex" and i.get("codex_user"):
@@ -175,11 +190,15 @@ def one(i, now, system, prev, alarm, log, dry=False):
         row.update(codex_exe(i, cur, latest, system, alarm, log))
     elif not (pre := system.health(i))[0]:
         row["result"] = f"not updated: the health check already fails before the update ({pre[1]}); nothing installed"
-    elif not system.install(i, latest):
-        row["result"] = f"not updated: installing {latest} with npm failed; {cur} left as it was"
-        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name}: installing {latest} with npm failed, {cur} left as it was. The orchestrator checks it. No owner step.")
+    elif not (done := system.install(i, latest))[0]:
+        # #5235 e.g. a background service holds files: the old version must still work, else it is reinstalled
+        said = f"installing {latest} with npm failed ({done[1]})"
+        if system.health(i)[0]: after = f"{cur} left as it was"
+        else: after = f"{cur} restored" if system.install(i, cur)[0] else f"restoring {cur} FAILED"
+        row["result"] = f"not updated: {said}; {after}"
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name}: {said}, {after}. The orchestrator checks it. No owner step.")
     elif not (post := system.health(i))[0]:
-        ok = system.install(i, cur)                              # restore the previous version
+        ok = system.install(i, cur)[0]                           # restore the previous version
         row["version"] = cur if ok else row["version"]
         row["result"] = f"rolled back to {cur}: {latest} failed the health check ({post[1]})" + ("" if ok else " (RESTORE FAILED)")
         alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name} {latest} failed the health check ({post[1]}), " + (f"{cur} restored" if ok else f"restoring {cur} FAILED") + ". The orchestrator checks it. No owner step.")

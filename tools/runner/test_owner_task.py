@@ -210,6 +210,11 @@ RES = ["DONE x"]; R.process({"number": 9005, "title": "t", "labels": ["owner-now
 assert calls["finish"] == 1 and calls["end"] == ["merged"] and calls["close"][-1][-1] == "owner-task-9005", calls
 RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owner-now"]})
 assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
+# #5224 the tab follows the owner task's where (its labels), not the poller's: the cloud-lanes poller calls process(i, "remote")
+calls["close"].clear(); RES = ["DONE x"]; R.process({"number": 9007, "title": "t", "labels": ["owner-now"]}, "remote")
+assert calls["close"] and calls["close"][-1][-1] == "owner-task-9007", calls
+calls["close"].clear(); R.process({"number": 9008, "title": "t", "labels": ["owner-now", "cloud"]}, "local")
+assert not calls["close"], "a cloud owner task has no tab here"
 print("ok")
 # #2887: a local worker that is finished closes its own tab (the runner never reaches `end` for no-PR tasks and skips `manual` issues)
 def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b, "author": {"login": "oren-study-bot"}} for b in comments]}
