@@ -293,7 +293,7 @@ def workers_of(gh, runs=None):
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
-                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
+                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
