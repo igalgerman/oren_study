@@ -232,6 +232,12 @@ K.TOLD.clear()
 gh, rec, r, _ = run_with(chain, "", stage="weekly")
 check("the first full run reports how many tasks are not needed", any("first full pass" in t for t in K.TOLD) and any("rule 36" in t for t in K.TOLD), K.TOLD)
 
+# ---- review of 5332: an empty weekly run ends at "nothing in scope": no first-pass message, first_full stays unset ----
+K.TOLD.clear()
+gh, rec, r, seen = run_with([], "", stage="weekly")
+_st = json.loads((Path(r) / "groom_state.json").read_text(encoding="utf-8")) if (Path(r) / "groom_state.json").exists() else {}
+check("empty weekly run: nothing in scope, no message, first_full unset", rec["line"] == "nothing in scope" and not any("first full pass" in t for t in K.TOLD) and not _st.get("first_full") and not seen, (rec["line"], K.TOLD, _st.get("first_full")))
+
 # ---- #3649 folded in: a released polish list that waits for an open issue gives its lane's slot back ----
 pl = lambda n, body, labels: issue(n, title="Polish backlog (pack)", body=body, labels=labels)
 stuck = [pl(41, "Blocked by: #43\n- note a", ("pack", "P3", "ready-for-agent")), pl(42, "- note b\n- note c", ("pack", "later")), issue(43, labels=("creator:agent", "pack", "P2"))]

@@ -1,7 +1,7 @@
 """#5068 (g4) (owner, 21 Dec 2026: "make the split useful"): a blocked task, or an open blocker, that names no file cannot be split (split_blocked leaves it: "names no file"). The groomer fills the
 file list: ONE line `Files (groomer-guessed): a, b` in the issue body, a read-only guess marked as such. The same readers read it as a normal Files line (churn.paths_in, split_blocked, the tree check), and it
 stays recognisable (churn.GUESS). A guess never overwrites a Files line somebody wrote, never changes another word, never adds or removes a Blocked-by, and never makes a task wait: the intake
-(churn.overlap_blockers) and the in-progress overlap (doublework.files_of) do not read it.
+(churn.overlaps) and the in-progress overlap (doublework.files_of) do not read it.
 Who needs one (lacking): a task with an open blocker that names no file, or an open blocker that names none. Counted by the tree check as `no-files` (counted only, never "outside the tree").
 The finder, script first (zero tokens), the first source that finds something wins:  (a) a bare file name in the text (`board.py`) that is exactly ONE tracked file of the repo;  (b) a function, class or
 constant name in backticks that is defined in exactly ONE tracked source file;  (c) the files of the PR that belongs to the issue (lane/<n> branch or a Fixes line, open or merged). Only tracked files,
@@ -76,9 +76,27 @@ def symbol_index(files, read):
         for m in DEF.finditer(read(f) or ""): out.setdefault(m.group(1) or m.group(2), set()).add(f)
     return out
 
+OUT_OF_SCOPE = re.compile(r"(?:out of scope|not in scope|non-goals?)\b", re.I)
+
 def _body_text(i):
-    """The text a guess reads: the title and the body without its Blocked-by lines and without a guessed line."""
-    return f"{i.get('title') or ''}\n" + "\n".join(l for l in CH.strip_guess(i.get("body")).split("\n") if not l.lstrip(" \t-*>").lower().startswith("blocked by"))
+    """The text a guess reads: the title and the body without its Blocked-by lines, without a guessed line, and (reviews of 5093, 5332) without what the task says it does NOT touch: an
+    "Out of scope" line with the points under it, or an "Out of scope" heading with everything under it up to the next heading of the same or a higher level."""
+    keep, level, pts = [], 0, False
+    for l in CH.strip_guess(i.get("body")).split("\n"):
+        head, st = l.lstrip(" \t-*>"), l.lstrip()
+        if re.match(r"#+\s", st):      # a heading needs a space after its # signs ("#5068 owns it" is text)
+            lv = len(st) - len(st.lstrip("#")); pts = False
+            if level and lv > level: continue                  # a sub-heading inside the Out of scope section
+            level = lv if OUT_OF_SCOPE.match(st.lstrip("# \t")) else 0
+            if not level: keep.append(l)
+            continue
+        if level: continue
+        if OUT_OF_SCOPE.match(head): pts = True; continue      # the points right under an "Out of scope:" line belong to it
+        if pts and (not st or re.match(r"\s*(?:[-*]|\d+[.)])\s", l) or l[:1] in " \t"): continue      # a blank line inside it does not end it
+        pts = False
+        if head.lower().startswith("blocked by"): continue
+        keep.append(l)
+    return f"{i.get('title') or ''}\n" + "\n".join(keep)
 
 def _sentence(text, token):
     return next((s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if token in s and s.strip()), "")[:220]

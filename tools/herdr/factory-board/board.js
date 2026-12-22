@@ -321,8 +321,9 @@ function providersOf(b, now) {
     const places = [...new Set(String(r.mode || '').split('/').map(placeOf).filter(Boolean))]
     const h = hov(now, at, `${PROV_NAME[r.name] || r.title}: ${w}${places.length ? ` · רץ ${places.map(x => PLACE_HE[x]).join(' וגם ')}` : ''}`, `${isN(r.week) ? `${r.week}% מתקציב השבוע` : 'אין קריאה עדכנית של השבוע'}${isN(r.stop) ? `. מ-${Math.round(r.stop)}% לא מתחילה משימה חדשה` : ''}${isN(r.limit) ? `. ב-${Math.round(r.limit)}% כל ריצה נגמרת` : ''}`)
     const stop = isN(r.stop) ? Math.round(r.stop) : null, limit = isN(r.limit) ? Math.round(r.limit) : null
+    const why = typeof r.why === 'string' ? r.why : ''   // #5346: why a refused provider is blocked
     return { icon: PROV_ICON[r.name] || '', name: PROV_NAME[r.name] || String(r.title || r.name || ''), places, stop, limit,   // owner 21 Dec: the stop (no new task) and end (every run ends) lines of the week
-      limits: [stop != null ? `עצירה ${stop}%` : '', limit != null ? `סוף ${limit}%` : ''].filter(Boolean).join(' · ') || 'בלי קו עצירה', week: isN(r.week) ? Math.max(0, Math.min(100, Math.round(r.week))) : null, weekText: isN(r.week) ? `${Math.round(r.week)}%` : 'לא ידוע', title: `${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, pill: { text: w, tone }, hover: h }
+      limits: [stop != null ? `עצירה ${stop}%` : '', limit != null ? `סוף ${limit}%` : ''].filter(Boolean).join(' · ') || 'בלי קו עצירה', week: isN(r.week) ? Math.max(0, Math.min(100, Math.round(r.week))) : null, weekText: isN(r.week) ? `${Math.round(r.week)}%` : 'לא ידוע', title: `${PROV_NAME[r.name] || r.title} · ${String(r.mode || '').split('/').map(m => MODE_HE[m] || m).join('+')} · ${isN(r.week) ? `שבוע ${r.week}%` : 'שבוע לא ידוע'}`, pill: { text: why ? `${w}: ${why}` : w, tone }, hover: h }
   })
   const m = P.move, st = P.stuck
   const text = m && m.text ? `ספק נחסם, המשימה עברה: ${m.text}${isN(m.issue) ? ` (#${m.issue})` : ''}` : st ? `אין ספק פנוי${isN(st.issue) ? ` למשימה #${st.issue}` : ''}: היא מחכה` : ''

@@ -10,7 +10,7 @@ import no_lane as NL, providers as P
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
-MSG = (("limit", re.compile(r"RESULT: LIMIT|no new task from|a task stops at", re.I)), ("busy", re.compile(r"another Codex run is going|the PC is busy", re.I)),
+MSG = (("limit", re.compile(r"RESULT: LIMIT|no new task from|a task stops at", re.I)), ("busy", re.compile(r"another Codex run is going", re.I)), ("pc", re.compile(r"the PC is busy", re.I)),
        ("login", re.compile(r"codex login|not logged in|credential|sign in again", re.I)), ("timeout", re.compile(r"timed out|ran too long|time limit", re.I)),
        ("outage", re.compile(r"\b50[0-4]\b|overloaded|stream disconnected|connection|usage reading|unknown \(no", re.I)),
        ("error", re.compile(r"user check fails|settings", re.I)))
@@ -107,7 +107,8 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     the owner gave to that provider (label provider:<x>) moves over. A core task only while Claude may start nothing: it would hold the core slot."""
     if extras(runs): return None, pairs
     st, live, fits, mine = P.state(runs), P._load(Path(runs or P.RUNS) / "grades.json", {}), fits or (lambda i: True), {i["number"] for i, _ in pairs}
-    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=claude_side(c)))
+    skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
+    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip))
     pinned = next((i for i, _ in pairs if {f"provider:{k}" for k in others(c)} & set(i["labels"]) and ok(i)), None)
     if pinned: return pinned, [p for p in pairs if p[0]["number"] != pinned["number"]]
     rest = []
@@ -217,7 +218,8 @@ def _choose(R, refuse):
     def go(issues, gv):
         import lane_count
         by = {i["number"]: i["labels"] for i in issues}
-        gv = {**gv, "lanes": gv["lanes"] + len(lane_count.fix_waiters(R.RUNS, time.time()))}      # a Claude fix round that waits for a Claude lane does not wait for this one
+        fx = set(R.lane_fix_state(issues)[0]) - {i["number"] for i in issues if "in-progress" in i["labels"]}      # #5346: pass_choice counts a live Claude fix round as a busy lane
+        gv = {**gv, "lanes": gv["lanes"] + len(fx) + len(lane_count.fix_waiters(R.RUNS, time.time()))}      # a Claude fix round (running or waiting for a lane) takes nothing from this one
         why, held, quiet = R.PICK_WHY[:], R.FACTORY_HELD[:], R.count_only()
         ref = getattr(R, "PICK_REFUSED", {}); ref0 = dict(ref)      # #5056: the refusals too: pass.json is written after this
         R._COUNT_ONLY.v = True
@@ -231,6 +233,34 @@ def after_pass(R, issues, pairs, gv, paused, refuse):
         sweep(R)
         return pass_pick(issues, pairs, gv, paused, R.CFG, _choose(R, refuse), R.RUNS, fits=lambda i: suits(R, i["labels"]), again=lambda i, g: R.pass_now(i, g, refuse))
     except Exception as e: _err(R, 0, "pass pick", e); return pairs
+
+REFUSED_ALARM_S, CLEAR_S = 1800, 600      # #5346: one alarm past 30 min; a gap this short (a block ran out, the next pass not yet) is the same refusal
+
+def refusal_watch(R, issues, alarm, now=None, usage=None):
+    """#5346: every watchdog lane check: how long Codex has been refused (PC gate or block) while a task is ready for it -> ONE alarm per episode."""
+    try:
+        c = R.CFG
+        if not P.routed(c, "worker") or not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return
+        now = time.time() if now is None else now
+        st = P.state(R.RUNS); seen = st.get("refused")
+        why = "" if extras(R.RUNS) else P.refusal(c, st, "codex", now, R.RUNS)
+        usage = usage or P.usage_now(R.RUNS, now, read=None)
+        ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) and suits(R, i["labels"])
+                            and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)
+        if ready:
+            seen = seen or {"since": now, "alarmed": False}
+            seen.pop("clear", None)
+            if not seen["alarmed"] and now - seen["since"] > REFUSED_ALARM_S:
+                seen["alarmed"] = True
+                alarm(f"PROVIDERS: Codex has been refused for over {REFUSED_ALARM_S // 60} min while work is ready for it: {why} (#5346).")
+        elif seen:
+            seen.setdefault("clear", now)
+            if extras(R.RUNS) or now - seen["clear"] >= CLEAR_S: seen = None
+        st = P.state(R.RUNS)
+        if seen: st["refused"] = seen
+        else: st.pop("refused", None)
+        if st != P.state(R.RUNS): P.save_state(st, R.RUNS)
+    except Exception as e: _err(R, 0, "refusal watch", e)
 
 def extra_ready(R, issues, refuse):
     """The watchdog's lane check when Claude has nothing to start: the extra slot's candidate -> [issue] or []. Starts nothing."""
