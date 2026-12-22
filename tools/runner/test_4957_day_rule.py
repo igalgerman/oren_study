@@ -121,4 +121,20 @@ r.tell_orchestrator = lambda t: told.append(t)
 r.day_park(4172, 5)
 assert labels == [(4172, ("blocked", "hand"), ("in-progress", "ready-for-agent"))] and len(said) == 1 and len(told) == 1 and told[0].startswith("DAYCAP #4172")
 assert DAY_PARK is r.day_park
+
+# 5. #5094: a review started by hand is logged review-<n> and never counted; a by-hand fix is
+def hand_start(n, task, cwd, model=None, effort=None, take_as=None):                 # fake remote.start: takes like remote.launch
+    try: starts.take(n, take_as or f"remote-{n}", runs=RUNS)
+    except starts.LimitHit as e: return {"ok": False, "error": str(e)}
+    return {"ok": True, "url": "u"}
+hand = lambda n, kind, text="": r.cloud_job(n, kind, text, pr_for=lambda k: (7, "lane/%d" % k), pr_view=lambda p: {}, start=hand_start)
+r.remote_review_prompt = r.remote_fix_prompt = lambda *a, **k: "task"
+for _ in range(6):
+    out = hand(7001, "review"); assert out == "started u", out
+assert [e["what"] for e in starts._read(7001, RUNS)["log"]] == ["review-7001"] * 6
+assert starts.count(7001, RUNS) == 0 and starts.day_count(7001, RUNS) == 0 and not starts.hit(7001, RUNS) and (7001, 5) not in alarms
+r.has_points = lambda t: True
+r.fix_lock = lambda *a, **k: (lambda: (True, ""), lambda: None, lambda: None)
+assert hand(7002, "fix", "1. point") == "started u"
+assert starts.count(7002, RUNS) == 1 and starts.day_count(7002, RUNS) == 1
 print("ok")
