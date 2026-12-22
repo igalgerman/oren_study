@@ -180,3 +180,23 @@ def merged_gh(*a, **k):
 MG.merge_where = lambda: "actions"; R.gh = merged_gh; rc, text = out(["--pr", "7"]); FAIL[0] = False; R.gh = fake_gh
 assert rc == 1 and not alarms, (rc, text, alarms)
 print("OK test_disarm_stale #3806")
+
+# 9. #5314 (canary #653, PR 5305): the sweep runs in GitHub Actions, where the runner's review log does not exist. "Not an Opus run" cannot be judged there:
+#    it must not take off the auto-merge the runner armed (the merge then waits for the runner's own pass and misses the canary's 20 min).
+import review_log
+R.gh = fake_gh; R.REVIEW_OK = R._review_ok; MG.merge_where = lambda: "pc"; R.merge_rules_where_pc = lambda: True
+log_file = _P(os.environ["RUNNER_RUNS"]) / "review_log.jsonl"
+assert not log_file.exists()
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and not disarms(), ("no review log here: the armed head stays armed", text)
+# the other rules still hold there: no PASS for the head, a Tier R label, a closed owner gate
+for p, gate in ((pj(head=H2, verdict=False), "none"), (pj(labels=("owner-merge",)), "none"), (pj(), "closed")):
+    R.GATE = lambda n, g=gate: g
+    PR.clear(); PR.update(p); calls.clear(); out(["--sweep"]); assert disarms(), (p["labels"], gate)
+R.GATE = lambda n: "none"
+# only the sweep is lenient: the merge guard itself still refuses a head with no logged Opus review
+assert "Opus" in R.merge_block(7, sha=H)
+# where the log exists (the PC), a head without an Opus review is still disarmed
+review_log.record(7, H, "claude-sonnet", "medium", "review", "pass")
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "Opus" in text, text
+log_file.unlink()
+print("OK test_disarm_stale #5314")
