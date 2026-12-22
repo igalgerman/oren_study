@@ -309,7 +309,7 @@ export default class FactoryBoard extends View {
         return row_([["w_full"], ["items_center"], ["gap", 5], ["mt", 4]], r.by ? img(r.byIcon, 14) : null, r.by ? T(r.by, { s: 12, c: C.mute }) : null,
           r.by && pl ? S(div(), ["flex_none"], ["w", 1], ["h", 11], ["mx", 3], ["bg", C.line]) : null, pl ? tip(ico(pl[0], 13, C.mute) || T(pl[1], { s: 12, c: C.mute }), "רץ " + pl[1]) : null);   // owner 21 Dec: an icon needs no word (the word is the hover, or the fallback when there is no icon API)
       };
-      const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq(r.waits ? "gap" : "run")]), grow(col_([["w_full"]], S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)]), meta(r))), pill(r.pill)), r.url, "w" + i);
+      const worker = (r, i) => linked(card([["bg", C.card]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("run")]), grow(col_([["w_full"]], S(div(), ["child", rich([{ t: r.title, bold: true }, { t: r.ref, c: C.dim, s: 12 }], inner - 180)]), meta(r))), pill(r.pill)), r.url, "w" + i);
       const M = K.missing;
       const missing = M ? card([["bg", mix(C.bad, C.card, 8)], ["border_1"], ["border_color", alpha(C.bad, 35)]], S(div(), ["flex_none"], ["mt", 5], ["child", sq("miss")]),
         grow(col_([["w_full"]], rich([{ t: M.lead, bold: true, c: C.bad }, { t: M.text }], inner - 45), chips(M.chips, inner - 70)))) : null;
@@ -330,7 +330,7 @@ export default class FactoryBoard extends View {
         col_([["w_full"], ["gap", 2]], row_([["w_full"], ["gap", 2], ["items_center"]], ...K.strip.map(column)),
           row_([["w_full"]], ...K.ticks.map((x) => S(div(), ["flex_grow", x.span], ["flex_basis", 0], ["min_w", 0], ["child", T(x.t, { s: 11, c: x.now ? C.text : C.dim, bold: !!x.now, left: !!x.now })])))),
         legend(K.legend, K.note));
-      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, K.waiting ? col_([["w_full"], ["gap", 6]], T(K.waiting.title, { s: 13, bold: true, c: C.mute }), ...K.waiting.rows.map((r, i) => worker(r, "q" + i))) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, alarm, why, over, today));
+      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, K.waiting ? col_([["w_full"], ["gap", 6]], T(K.waiting.title, { s: 13, c: C.mute, bold: true }), ...K.waiting.rows.map((r, i) => worker(r, 100 + i))) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, alarm, why, over, today));
     }
 
     // ---- needs you (+ its to-do steps, a few per view)

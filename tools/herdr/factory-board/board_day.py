@@ -187,7 +187,7 @@ def workers(events, b, rule_he, now):
     if w is None or a is None: return out
     out["under"], out["over"] = max(0, a - w) if cs != 0 else 0, max(0, w - a)
     if out["over"]:
-        labs = [set(r.get("labels") or []) for r in gh_running if not r.get("waits")]
+        labs = [set(r.get("labels") or []) for r in gh_running]
         # #4104: only express work can be the cause (capped at the excess); the owner's own tasks run outside the count: said "in addition"
         ex, ow = min(out["over"], sum(1 for l in labs if l & set(EXPRESS))), sum(1 for l in labs if (l & set(OWNER)) and not l & set(EXPRESS))
         extra = ex

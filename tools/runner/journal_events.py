@@ -546,7 +546,7 @@ def status_lines(runs=None, now=None):
     now = time.time() if now is None else now
     b, bad = _snapshot(runs, now)
     if b is None: return [bad]
-    c = b.get("counts") or {}; w = b.get("work") or {}
+    c = b.get("counts") or {}; w = (b.get("work") or {}).get("parts") or {}      # #5313: the parts; work.blocked itself is a plain count
     out = [f"factory at {_clock(b['at'])} (snapshot)",
            f"working {_n(c.get('working'))} / allowed {_n(c.get('allowed'))} / can start {_n(c.get('can_start'))}"]
     for t in b.get("tiles") or []:
