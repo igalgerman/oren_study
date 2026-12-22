@@ -96,7 +96,7 @@ def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: No
 def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
 def _pool_wait():
     job = {"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 600)), "started_at": None}     # a 10-min wait: decide() uses the saved streak
-    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
+    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
 def _d1_tick():
@@ -283,7 +283,6 @@ STATE_FILES = {
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
     "credit_budget.json": _credit_budget,
-    "dot_digest.json": lambda: m("dot_digest").tick(now=NOW, post=lambda t: None, state=RUNS / "dot_digest.json", cfg={}),
     "pc_fail.json": _pc_tick,
     "pc_alarm.json": _pc_tick,
     "behind_fix.json": _read_json("behind_fix.json"),
