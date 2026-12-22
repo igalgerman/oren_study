@@ -76,7 +76,7 @@ def pushed_commits(rng, cwd=ROOT):
     """#5254: short ids in `a..HEAD` that origin's copy of this branch already holds (the pre-push hook does not check them either).
     No such copy, or another kind of range: none."""
     def git(*a):
-        r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, creationflags=(0x08000000 if os.name == "nt" else 0))
+        r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
         return r.stdout.split() if r.returncode == 0 else []
     br = git("symbolic-ref", "--short", "-q", "HEAD")
     ref = br and git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + br[0])
