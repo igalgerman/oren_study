@@ -9,6 +9,7 @@ import json, sys
 from pathlib import Path
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, owner_q as OQ, merge_ok as M, qwin as QW, conflicts as C, watchdog as W
+M.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 
 tmp = Path(tempfile.mkdtemp())
 

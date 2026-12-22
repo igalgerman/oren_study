@@ -17,7 +17,7 @@ for p in ("tools/owner_scripts/2799_dot_pause.py", "tools/owner_scripts/registry
     assert merge_rules.owner_reason(F("tools/x.py", p)) == "", p                       # #3295: the approver decides, not the owner
     assert merge_rules.approver_first_refusal(F("tools/x.py", p)), p
     assert R.tier_r_path(p), p                                         # Tier R too: the old owner-merge path, not the no-card rule
-assert A.path_area("tools/owner_run.py")[0] == "owner scripts" and "approval rules" in merge_rules.owner_reason(F("tools/x.py", "tools/owner_run.py"))   # #4130: its change is the owner's
+assert A.path_area("tools/owner_run.py")[0] == "owner scripts" and merge_rules.approver_first_refusal(F("tools/x.py", "tools/owner_run.py"))   # #5299: the approver
 assert A.path_area("tools/runner/script_gate.py") is None              # the gate's own code is not an owner script
 assert A.path_area("tools/owner_runner_notes.md") is None              # a look-alike prefix is not the folder
 assert merge_rules.owner_reason(F("tools/runner/watchdog.py")) == ""    # control: an ordinary tools PR still has no owner reason
@@ -27,7 +27,7 @@ assert merge_rules.approver_first_refusal([{"path": "tools/x.py", "previous": "t
 d = {"body": "Fixes #5", "labels": [], "files": F("tools/runner/watchdog.py")}
 eff, bad = R.effective_labels(dict(d), lambda n: ["ready-for-agent", "keep-owner"], None)
 assert not bad and "keep-owner" in {l["name"] for l in eff}, eff
-assert merge_rules.owner_reason(d["files"], eff) == "labelled keep-owner"
+assert merge_rules.owner_reason(d["files"], eff) == "" and "held" in merge_rules.approver_first_refusal(d["files"], eff)      # #5299
 assert "owner-merge" in {l["name"] for l in eff}, "keep-owner is held by the Tier R branch (card for the head), never merged plain"
 assert "owner-merge" in {l["name"] for l in R.effective_labels({**d, "labels": [{"name": "keep-owner"}]}, lambda n: [], None)[0]}, "a keep-owner label on the PR itself too"
 eff2, _ = R.effective_labels(dict(d), lambda n: ["ready-for-agent", "owner-merge"], None)
@@ -48,7 +48,7 @@ R.MERGE_OK = lambda pr, head, issues: state["merge_ok"]
 R.GATE = lambda n: state["gate"]
 R.REVIEW_OK = lambda *a, **k: True
 R._approved_for = lambda *a, **k: False
-R.AUTO_OK = lambda pr, head, d: merge_rules.owner_reason(F("tools/runner/watchdog.py"), d.get("labels")) == ""    # the pure part of the no-card rule
+R.AUTO_OK = lambda pr, head, d: not merge_rules.owner_reason(F("tools/runner/watchdog.py"), d.get("labels")) and not merge_rules.approver_first_refusal(F("tools/runner/watchdog.py"), d.get("labels"))    # the pure part of the no-card rule
 assert R.merge_block(7, sha=H1) == "", "control: owner-merge issue, no owner reason, no gate question: the standing rule merges"
 ISSUE[5] = ["owner-merge", "keep-owner"]
 why = R.merge_block(7, sha=H1); assert why, "keep-owner issue must not merge without its merge-OK card"

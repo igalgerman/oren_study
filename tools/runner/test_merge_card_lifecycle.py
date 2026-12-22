@@ -10,6 +10,7 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, mergegap as MG, review_log as RL
+M.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 R._approver_files_read = lambda pr, log=None: ([{"path": "tools/runner/x.py"}], {}, "ok")   # #4242: no real gh; the card reads its file list
 M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 

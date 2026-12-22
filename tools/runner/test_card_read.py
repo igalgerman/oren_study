@@ -5,6 +5,7 @@ import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = 
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, mergegap as MG, approver
+M.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 
 H, REPO = "c" * 40, "o/r"
 NO_LIST = "לא ניתן לקרוא את רשימת הקבצים"          # owner_areas.plain_he of "no readable file list"

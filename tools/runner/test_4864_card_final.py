@@ -6,6 +6,7 @@ os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(T
 import sys
 sys.argv.append("--dry-run")
 import runner as R, merge_ok as M, owner_q as OQ
+M.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 
 H1 = "a1" * 20
 ME = {"login": "igalgerman"}

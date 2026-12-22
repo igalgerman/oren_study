@@ -41,6 +41,7 @@ assert ok and len(posted) == 1 and posted[0].startswith("VERDICT: FIX head a1a1a
 ok2, posted2 = run("no")
 assert ok2 and posted2 == [], "once per head: the second ask posts nothing and still says 'sent back'"
 (R.RUNS / "5" / f"approver_fix_{H1[:12]}").unlink()
+M.card_allowed = lambda *a, **k: True      # #5299: a money / key PR (for any other, every REJECT goes back to the worker: test_5299)
 for flag in ("yes", "", "maybe"):
     ok, posted = run(flag)
     assert not ok and posted == [], f"OWNER-ONLY {flag!r}: the owner's rejection card stands (fail-closed)"

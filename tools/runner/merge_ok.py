@@ -605,8 +605,8 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None, declined_head=None, conflicting=None, fixed=None):
-    """(#4417: `conflicting(pr, repo) -> True|False|None`: an open card whose PR conflicts with main is retired too; None/False changes nothing.) (#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None, declined_head=None, conflicting=None, fixed=None, not_owners=None):
+    """(#5299: `not_owners(pr, head, issues)` -> True: a card that is no money / key change is retired; a fixable rejection goes to the worker first.) (#4417: `conflicting(pr, repo) -> True|False|None`: an open card whose PR conflicts with main is retired too; None/False changes nothing.) (#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
     approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
@@ -629,6 +629,10 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
                     continue
                 if declined_head and declined_head(mk[0], mk[1], q.get("gates")):      # #4165
                     if mark(q["key"], "retired: duplicate of a card he answered 'not now' for this head (#4165)"): out.append(q["key"])
+                    continue
+                if not_owners and not_owners(mk[0], mk[1], q.get("gates")):      # #5299
+                    if is_rejection(q["text"]) and fixed: fixed(mk[0], mk[1], q.get("gates"))
+                    if mark(q["key"], f"retired: {NOT_HIS}"): out.append(q["key"])
                     continue
                 if rerouted and rerouted(mk[0], mk[1], q.get("gates"), repo=u[1] if u else None):      # #3295; #4587: the card's repo (the in-pass read is keyed by it): a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
                     if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
@@ -745,6 +749,41 @@ def reject_fix_text(head, body):
     return (f"VERDICT: FIX head {head[:7]}: {reason}\n\nThe merge approver (Opus) rejected head {head[:7]} with OWNER-ONLY: no, so it goes back to the worker "
             "as a fix round, not to the owner (#4850). Its words:\n" + "\n".join("> " + w for w in words))
 
+OWNER_CARD_RE = re.compile(r"^[ \t>*_`-]*OWNER-CARD:[ \t]*money-or-keys\b", re.I | re.M)
+NOT_HIS = "not a money or key change: the Opus approver decides, no owner card (#5299)"
+
+def _approver_says_owner(pr, head, issues):
+    """#5299: True when this runner's approver REJECTED this head (or the head whose REJECT carries to it) with `OWNER-CARD: money-or-keys`, False when not, None = unreadable."""
+    import runner as R, approver
+    for h in [head, R._approver_rcarry_of(pr, head, issues)]:
+        code = h and R._approver_code(pr, h, issues)
+        if not code: continue
+        d = pr_field(pr, "comments")
+        if not isinstance(d, dict) or not isinstance(d.get("comments"), list): return None
+        if approver.approval_state(pr, h, d["comments"], code, R._trusted) == "rejected" and OWNER_CARD_RE.search((approver.approver_comment(code, d["comments"], R._trusted) or {}).get("body") or ""): return True
+    return False
+
+def card_allowed(pr, head, issues=None):
+    """#5299 (owner, 22 Dec 2026) the ONE rule for every merge card: True only for a money limit or a key / secret / login (the files, or the approver's OWNER-CARD line;
+    a file list GitHub cuts rules neither out), False for everything else, None when it cannot be read now (no card, ask again)."""
+    try:
+        import runner as R, approver
+        files, pt, state = R._approver_files_read(pr)
+        if state == "failed": return None
+        if files is None or approver.needs_owner(files, (), pt): return True
+        return _approver_says_owner(pr, head, [int(n) for n in issues or []])
+    except Exception: return None
+
+def not_owners(pr, head, issues=None):
+    """#5299 -> True when an OPEN merge card must go to the approver. The empty 'stays with the owner' marker of this head goes, so the approver is started for it."""
+    if card_allowed(pr, head, issues) is not False: return False
+    try:
+        import runner as R
+        mark = R._approver_mark(pr, head, [int(n) for n in issues or []])
+        if mark.exists() and not mark.read_text(encoding="utf-8").strip(): mark.unlink()
+    except Exception: pass
+    return True
+
 def reject_to_fix(pr, head, issues=None, post=None):
     """#4850 (owner decision 3 on #4788): True when the Opus approver this runner started REJECTED exactly this head with a clear `OWNER-ONLY: no` (severity.owner_only_reject
     is False: a fixable finding, no hard stop). Then its reason goes back to the worker as ONE `VERDICT: FIX` comment on the PR (once per head: marker
@@ -760,7 +799,7 @@ def reject_to_fix(pr, head, issues=None, post=None):
         cs = (pr_field(pr, "comments") or {}).get("comments")
         if not cs or approver.approval_state(pr, head, cs, code, R._trusted) != "rejected": return False
         body = (approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""
-        if severity.owner_only_reject(body): return False
+        if severity.owner_only_reject(body) and card_allowed(pr, head, issues) is not False: return False      # #5299: a REJECT of anything but money / keys is a fix round
         text = R.redact(R.scrub.scrub(reject_fix_text(head, body)))
         if (post or (lambda t: R.gh("pr", "comment", str(pr), "--body", t)[0]))(text): return False
         mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(code, encoding="utf-8")
@@ -805,7 +844,9 @@ def post_refusal(pr, head, verdict, why, live, rejected, conflicting=None, issue
     if not (why and is_rejection(why)) and rejected(): return "the approver rejected this head"
     r = stale_reason(live(), head)
     if r == "" and conflicting is not None and conflicting() is True: return "PR conflicts with main (#4417)"      # no card for a PR GitHub reports as conflicting
-    return r
+    if r != "": return r
+    ok = card_allowed(pr, head, issues)      # #5299
+    return None if ok is None else "" if ok else NOT_HIS
 
 def open_card(pr, head, open_qs=None):
     """(#3015) True when an OPEN merge-OK card asks about exactly this PR head now (owner_q.open_list; None = it could not be read)."""

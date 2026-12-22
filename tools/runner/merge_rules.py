@@ -110,8 +110,8 @@ RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions",
 # gets its merge-OK card again (the safe default) until a renewed quote is recorded. Scope: only PRs with no owner_reason (Tier R paths, rules, secrets, money,
 # privacy, deletes, keep-owner, owner scripts stay with the owner) and a review PASS / PASS-NOTES for the head; a conflict-only head change needs nothing new
 # (the review/CI gate is per head, and an already-asked card carries forward, merge_ok.carry #1784).
-STANDING_QUOTE = "i approve but again and again and again, not need to ask for more approve"
-STANDING_UNTIL = "2027-03-04"
+STANDING_QUOTE = "The biggest delay is waiting for your merge OK, typically 7.8 hours. we talked about it so much times.. i dont want the oks.."      # #5299, 22 Dec 2026
+STANDING_UNTIL = "9999-12-31"      # #5299: an order, not a time-limited approval
 
 def standing_refusal(today):
     """Pure: '' while the owner's standing approval is recorded and not expired (today = 'YYYY-MM-DD'), else why the owner card is needed again."""
@@ -119,17 +119,10 @@ def standing_refusal(today):
     return "" if today <= STANDING_UNTIL else f"the owner's standing approval expired on {STANDING_UNTIL}"
 
 def owner_reason(files, labels=(), patches=None, narrow=True):
-    """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and
-    approval code, secrets / money / kid privacy, deletes, sensitive workflows, label keep-owner, unreadable file list) plus FLOW.md, permissions
-    and settings files. files = [{path, previous?, status?}] (None = unreadable)."""
+    """Pure: '' when no owner reason exists, else why the owner still decides: money limits and keys / secrets / logins (approver.needs_owner, #5299).
+    files = [{path, previous?, status?}] (None = unreadable)."""
     import approver
-    why = approver.needs_owner(files, labels, patches, narrow)
-    if why: return why
-    for f in files or []:
-        for q in (f.get("path"), f.get("previous")):
-            q = (q or "").replace("\\", "/")
-            if q.startswith(RULE_PATHS): return f"changes rules, permissions or settings ({q})"
-    return ""
+    return approver.needs_owner(files, labels, patches, narrow)
 
 def approver_first_refusal(files, labels=(), patches=None):
     """Pure (#3049): '' or why the no-card rule must NOT merge this PR on a review alone: it is one of the three kinds the owner moved from his card to the

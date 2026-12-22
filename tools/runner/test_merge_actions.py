@@ -214,9 +214,8 @@ FILES[0] = ("CLAUDE.md",); assert go(pj(labels=("owner-merge",))) == 1 and not m
 FILES[0] = ("tools/x.py",); assert go(pj(labels=("owner-merge",), verdict=None)) == 1 and not merges()
 MR.STANDING_UNTIL = _until
 # ---- #2018: the standing approval is a record with an expiry; Tier R paths still need a card; a conflict-only new head needs nothing new ----
-assert MR.standing_refusal("2026-12-04") == "" and "expired" in MR.standing_refusal("2027-03-05")
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today="2027-03-05"), "expired: the owner card is back"
+assert MR.standing_refusal("2026-12-04") == "" and MR.standing_refusal("2031-03-05") == "", "#5299: an order, no expiry"
 assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today="2026-12-04") == "", "normal PR: no card"
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_ok.py"), today="2026-12-04"), "Tier R / approval-rule PR: still a card"
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_ok.py"), today="2026-12-04"), "approval-rule PR: still not on a review alone (the approver)"
 assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today="2026-12-04") == MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today="2026-12-05"), "a new head with the same diff: same answer"
 print("OK test_merge_actions #1910")

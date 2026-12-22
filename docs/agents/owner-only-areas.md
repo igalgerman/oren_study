@@ -2,6 +2,27 @@
 
 Owner decision, 6 Dec 2026 (confirmed in one question, answer: yes).
 
+## No merge OK from the owner (#5299, owner 22 Dec 2026) - this section wins over everything below
+Owner's words: "i dont want the oks" and, on scope: "kid's privacy is ok.. agents is ok lmit moeny and keys that it".
+A merge card is made ONLY when the change touches a money limit or a key / secret / login: a money / key word in the path (`approver.KEEP_WORDS`; test files and LLM "tokens" do not count), trust.py or ghauth.py,
+a workflow that adds a new secret or uses its token, a file list nobody can read, or the approver's REJECT with the line `OWNER-CARD: money-or-keys` (a limit or key inside an ordinary file, e.g. config.toml).
+The one rule every card passes: `merge_ok.card_allowed` (inside `post_refusal`). Test: `tools/runner/test_5299_no_merge_card.py` (fails when any other merge card is created).
+Everything else is the Opus approver's, on the exact head, never a review alone: CLAUDE.md, hooks, settings, permissions, gate files, merge_rules.py, tester.py (kind `agent-rules`), deleted files (`deletes`),
+`keep-owner` (`held`), workflow permissions / merge steps (`workflow`), and the older kinds. Any other REJECT goes back to the worker as a fix round. Open cards of these are retired by the watchdog (`merge_ok.not_owners`).
+The standing approval (#2018) no longer expires. CI and review are unchanged. Actual spending, logins and irreversible deletes are not merges and still ask him.
+
+### What still asked him before this, and why the #4788 order did not cover it
+| Gate | Why #4788 left it | Now |
+|---|---|---|
+| Path rules: CLAUDE.md, hooks, settings, permissions, merge_rules.py, tester.py, gate files, pc_setting.py, owner_run.py | #4788 answer 3 moved only the merge system; it named these as his | approver |
+| Deleted files, `keep-owner`, workflow permissions / merge steps | same answer 3 (irreversible deletes), `keep-owner` was never discussed | approver |
+| Money / key words matched by name alone, e.g. a test file named `..._tokens` (PR 5226) | #4788 did not look at false hits | narrowed |
+| Cards after an approver REJECT, silence, or a run-cap refusal (any PR) | #4788 changed who decides, not what happens when the approver says no or does not answer | fix round, or an alarm to the orchestrator |
+| Standing approval expiry (4 Mar 2027) | a record from #2018 | none |
+| Branch protection on main | requires only the `tests` check, no review, no ruleset: it asks nobody | unchanged |
+| Owner questions that gate an issue (`owner_q.py gate`), e.g. design approval or an orchestrator's hold (PR 5142) | not a merge card: a question an agent filed | unchanged in code; an agent never files "may I merge?" as a question |
+| CLAUDE.md 'Owner load' wording (still lists privacy and irreversible deletes) | his file, changed only by his own yes | unchanged; it describes what reaches him, the code no longer asks for a merge OK there |
+
 ## The rule
 A PR merges by itself when ALL hold:
 1. CI is green (and `TEST: PASS` for T2+).
@@ -27,7 +48,7 @@ Approver carry (#4806): if the approver APPROVEs head H and a later head only me
 Tests: `test_approver.py`, `test_approver_kinds.py`, `test_owner_four_kinds.py`, `test_comment_only.py`.
 The sections below are older. Where they call a merge-system file "the owner's", this section wins.
 
-## The owner-only areas (these stay owner cards)
+## The owner-only areas (before #5299 these were owner cards; now money and keys only, see the top)
 1. CLAUDE.md, settings, permissions, hooks, who counts as the owner (trust.py, ghauth.py) and the agent-power gates (the rest of the merge system goes to the approver since #4806, see above)
 2. secrets (keys, logins, tokens)
 3. money and paid limits
@@ -107,7 +128,7 @@ REJECT, no start or no answer = the usual one owner card. The notice names the k
 
 Limit: the review log lives on the runner's machine; with `merge_where = "actions"` the merge workflow cannot read it, so the runner's own gate applies.
 
-## An issue that needs the owner's merge-OK (#2837)
+## An issue that needs the owner's merge-OK (#2837; since #5299 `keep-owner` goes to the approver, kind `held`)
 An issue that requires the owner's merge-OK in its own words carries the label `keep-owner`. The merge guard carries that label from the issue to
 its PR (`runner.effective_labels`), so `merge_rules.owner_reason` returns "labelled keep-owner" and the no-card rule (#1910/#2018) does not merge it:
 only the merge-OK card of the exact head opens it. A Tier R PR whose issue also has an owner question (any state of its gate) is not merged by the

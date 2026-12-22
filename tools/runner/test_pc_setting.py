@@ -66,7 +66,7 @@ cm = []; r = G.review(SCR / FN, "w", approver=lambda p: cm.append(p) or "VERDICT
 assert r["status"] == "owner_card" and not cm, r                                                # never reaches the approver
 assert PC.refusal(DATA, {"file": FN, "scope": "runner-config", "reason": "r"}, "... pc-setting ...").startswith("the #4119 wording"), "a bare word must be refused"   # RULE_MARK is the exact new sentence
 import approver as AP
-assert "approval rules" in AP.needs_owner([{"path": "tools/runner/pc_setting.py", "status": "modified"}]), "pc_setting.py is an approval path: the owner decides"
+assert AP.approver_first([{"path": "tools/runner/pc_setting.py", "status": "modified"}]) == "agent-rules", "#5299: pc_setting.py is an approval path: the Opus approver decides"
 orig = PC.main_claude_md; PC.main_claude_md = lambda: "old wording"; assert G.eligible(SCR / FN).startswith("never:"); PC.main_claude_md = lambda: RULE_ON; assert G.eligible(SCR / FN) == ""; PC.main_claude_md = orig
 PC.main_claude_md = orig; PC.main_claude_md = lambda: RULE_ON
 print("ok #4119 rule/gate together")

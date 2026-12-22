@@ -21,7 +21,7 @@ assert route("tools/runner/api_credit.py") == "owner"                       # mo
 assert route("tools/runner/paid_limits.py") == "owner" and route("tools/runner/billing.py") == "owner"
 assert route("tools/vapid_secrets.py") == "owner" and route("tools/runner/login_helper.py") == "owner"      # secrets / keys / logins
 assert route("tools/runner/some_token.py") == "owner"
-assert route("tools/x.py", "removed", None) == "owner"                      # an irreversible delete
+assert route("tools/x.py", "removed", None) == "approver:deletes"            # #5299: a git delete can be brought back
 assert route("tools/runner/trust.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # who counts as the owner, the GitHub sign-in (logins)
 # #4806 (owner, 19 Dec 2026): the rest of the merge system goes to the Opus approver (kind merge-system), also a change that loosens a gate
 loosen = patch("-    if not green: return 'red checks'", "+    pass")
@@ -30,12 +30,12 @@ assert route("tools/runner/config.toml") == "approver:merge-system" and route("t
 added = patch("+    _alarm('merge card is older than 2 h')")
 assert route("tools/runner/merge.py", pt=added) == "approver:approval-tightening" and route("tools/runner/approver.py", pt=added) == "approver:approval-tightening"
 assert route("tools/runner/merge.py") == "approver:merge-system", "#4806: a modified line of the merge system: the approver judges it"
-assert route("CLAUDE.md") == "owner" and route(".claude/hooks/x.py") == "owner"
-assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "owner"           # their workflows
+assert route("CLAUDE.md") == "approver:agent-rules" and route(".claude/hooks/x.py") == "approver:agent-rules"      # #5299 (22 Dec)
+assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "owner"           # a key
 assert route(".github/workflows/merge.yml", pt=patch("+      run: gh pr merge 5")) == "owner"
-assert route("tools/runner/merge_rules.py") == "owner" and route("tools/runner/tester.py") == "owner"   # the no-card gate itself
-assert route(".claude/settings.json") == "owner"                           # agents cannot loosen their own permissions
-assert route("tools/x.py", labels=[{"name": "keep-owner"}]) == "owner"      # the owner's own mark
+assert route("tools/runner/merge_rules.py") == "approver:agent-rules" and route("tools/runner/tester.py") == "approver:agent-rules"
+assert route(".claude/settings.json") == "approver:agent-rules"
+assert route("tools/x.py", labels=[{"name": "keep-owner"}]) == "approver:held"
 # a moved kind next to a kept kind: the owner keeps the whole PR
 fl = [{"path": "tools/runner/three_repos.py", "status": "modified"}, {"path": "tools/runner/trust.py", "status": "modified"}]
 assert M.owner_reason(fl, (), {}) and A.approver_first(fl, (), {}) == ""
@@ -50,8 +50,8 @@ assert route("tools/runner/dot_delivery.py", "added", patch("+x = 1")) == "appro
 assert route("tools/owner_scripts/3000_x.py", pt=patch("+    shutil.rmtree(d)")) == "approver:owner-scripts"
 assert route("tools/owner_scripts/3000_playlog_reset.py") == "approver:owner-scripts"
 assert route("tools/runner/some_tool.py") == "none"                          # an ordinary PR is untouched
-# a delete of a removed-kind file is still an irreversible delete: the owner
-assert route("tools/release_stable.py", "removed", None) == "owner"
+# a delete of a moved-kind file: the approver
+assert route("tools/release_stable.py", "removed", None) == "approver:deletes"
 # the approver never clears it by itself when a kept kind is also there; unreadable / no files stays the owner
 assert M.owner_reason(None) and M.owner_reason([])
 # the no-card rule (review + green CI) never merges a removed kind alone: the approver's APPROVE of the exact head is a must

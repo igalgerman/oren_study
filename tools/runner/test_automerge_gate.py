@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import review_log as L, owner_areas as A, approver, merge_ok as M, automerge_dry as D, runner as R, script_gate as G
+M.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 from pathlib import Path
 H1, H2 = "a" * 40, "b" * 40
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
@@ -99,7 +100,7 @@ assert R.tier_r_path("tools/runner/slack_bridge.py") and not R.tier_r_path("oren
 doc = (Path(__file__).resolve().parents[2] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
 for w in ("CLAUDE.md", "secrets", "money", "privacy", "force push", "stable release", "hardware", "outward sends", "three-repos"): assert w in doc, w
 import merge_rules
-for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295: the kept kinds still name themselves
+for files, he in ((F("tools/runner/trust.py"), "סודות"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295: the kept kinds still name themselves
     got = A.plain_he(merge_rules.owner_reason(files)); assert he in got, (files, got)
 for files in (F("tools/kid_name_x.py"), F("tools/release_stable.py"), F("tools/hardware/a.py"), F("tools/runner/owner_push.py"), F("tools/runner/three_repos.py")):      # #3295: moved to the approver
     assert merge_rules.owner_reason(files) == "" and merge_rules.approver_first_refusal(files), files
@@ -111,7 +112,7 @@ assert "אצלך כי: סודות" in q and "merge-ok PR #7 head " + H1 in q and
 # --- dry run: three PR shapes (docs-only with Opus ok, tooling with Sonnet review, a settings change)
 assert D.decide(F("docs/a.md"), [], {}, True) == ("auto", "")
 assert D.decide(F("tools/runner/watchdog.py"), [], {}, False) == ("approver-first", "")
-k, area = D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
+k, area = D.decide(F("tools/runner/watchdog.py", "tools/vapid_secrets.py"), [], {}, True); assert k == "owner" and "סודות" in area, (k, area)
 assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True)[0] == "owner"
 
 # --- daily count

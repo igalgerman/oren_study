@@ -63,25 +63,27 @@ assert A.approver_first(F("tools/playlog.py"), (), code) == "privacy"
 for st in ("renamed", "removed", "added"):
     f = [{"path": "tools/vapid_secrets.py", "previous": "tools/old.py" if st == "renamed" else "", "status": st}]
     assert A.needs_owner(f, (), cm), st
-assert "approval rules" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/trust.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
+assert "logins" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/trust.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
 _mv = [{"path": "tools/x.py", "previous": "tools/runner/merge_ok.py", "status": "renamed"}]
 assert A.needs_owner(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "" and A.approver_first(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "merge-system"      # #4806: the approver
 # the approval rules, CLAUDE.md, hooks, the merge gate, settings and keep-owner are NEVER exempt, comment or not
 cmt = patch("-# a", "+# b")
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
-    assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py"):
+    assert "logins" in A.needs_owner(F(p), (), {p: cmt}), p
+for p in ("CLAUDE.md", ".claude/hooks/x.py"):
+    assert A.needs_owner(F(p), (), {p: cmt}) == "" and A.approver_first(F(p), (), {p: cmt}) == "agent-rules", p
 for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the merge system: no owner reason (a comment-only change needs no approver either)
     assert A.needs_owner(F(p), (), {p: cmt}) == "" and A.approver_first(F(p), (), {p: cmt}) == "", p
 for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
-    assert M.owner_reason(F(p), (), {p: cmt}), p
-assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == "labelled keep-owner"
+    assert A.approver_first(F(p), (), {p: cmt}) == "agent-rules", p
+assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == ""
 # a mixed PR: one exempt file + one real owner file -> owner
 assert A.needs_owner(F("tools/runner/vapid_secrets.py", "tools/runner/trust.py"), (), {"tools/runner/vapid_secrets.py": cmt, "tools/runner/trust.py": cmt})
 assert A.needs_owner(F("tools/playlog.py", "tools/vapid_secrets.py"), (), {"tools/playlog.py": cmt, "tools/vapid_secrets.py": code["tools/vapid_secrets.py"]})
 # workflows keep their own rule: a comment change in a workflow that touches secrets still reaches the owner
 wf = ".github/workflows/deploy.yml"
 assert A.needs_owner(F(wf), (), {wf: patch("+      KEY: ${{ secrets.NEW_KEY }}"), }), "workflow secret"
-assert A.needs_owner(F(wf), (), {wf: patch("+permissions: write-all")})
+assert A.approver_first(F(wf), (), {wf: patch("+permissions: write-all")}) == "workflow"      # #5299: no key: the approver
 assert A.needs_owner(F(wf), (), {wf: patch("+      run: gh pr merge 5")})
 assert A.needs_owner(F(wf), (), {wf: None})
 # the secrets-named WORKFLOW file with a comment-only patch: the patch is the same rule as before (workflow_sensitive decides, not the name)
@@ -121,13 +123,13 @@ rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/runner
         {"number": 14, "title": "Plain tool fix", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": []},
         {"number": 15, "title": "Owner label", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": [{"name": "owner-merge"}]}]
 d = OC.classify(rows)
-assert [r["number"] for r in d if r["owner"]] == [12, 13, 15], d
-assert [r["number"] for r in d if r["owner_before"]] == [11, 12, 13, 15], d      # without the narrower rule PR 11 would have been a card
+assert [r["number"] for r in d if r["owner"]] == [12, 13], d      # #5299: a label alone is no owner card
+assert [r["number"] for r in d if r["owner_before"]] == [11, 12, 13], d      # without the narrower rule PR 11 would have been a card
 text = OC.short_list(rows)
 lines = [l for l in text.splitlines() if l.strip()]
-assert len(lines) == 3 and all(l.startswith("#") for l in lines), text            # one line per card, nothing else
+assert len(lines) == 2 and all(l.startswith("#") for l in lines), text            # one line per card, nothing else
 assert "#11" not in text and "#14" not in text
-assert "חוקי האישור" in lines[0] and "סודות" in lines[1] and "תווית" in lines[2], text
+assert "סודות" in lines[0] and "סודות" in lines[1], text      # #5299: trust.py is a login
 assert OC.short_list([]) == "אין כרגע שינויים שמחכים לאישורך."
 rep = OC.audit_table(rows)
 assert "| #11 |" in rep and "| #12 |" in rep and "no (narrower rule" in rep.splitlines()[2], rep

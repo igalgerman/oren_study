@@ -276,6 +276,7 @@ MG._default_card = _orig_dc
 
 # ---- #4004 reopened: tier_r_step with the REAL card/post path against a fake GitHub: a retired card is re-posted as a NEW card; an owner decline is never reopened ----
 import merge_ok as M4, owner_q as OQ4
+M4.card_allowed = lambda *a, **k: True      # #5299: these cases are a money / key PR (the only kind that still gets a card; test_5299_no_merge_card.py)
 class FakeGH:
     """The questions issue as a list of comments; `gh issue comment` appends one."""
     def __init__(self): self.cs = []
