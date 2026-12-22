@@ -52,6 +52,23 @@ with tempfile.TemporaryDirectory() as d:
     commit(d, "docs/a.md", "זיבו\n", "docs file")
     rc, out = run("main..paths", names=NAMES, env={}, cwd=d)
     assert all(x in out for x in ("tools/helper.py: 1", ".github/workflows/w.yml: 1", "docs/a.md: 1")) and "Zivo" not in out and "זיבו" not in out, out
+# #5254: like the pre-push hook, a finding on a commit GitHub already has on this branch does not block the next push
+with tempfile.TemporaryDirectory() as d:
+    git(d, "init", "-q", "-b", "main"); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
+    commit(d, "sw.js", "var a = 1;\n", "base")
+    git(d, "checkout", "-q", "-b", "lane/9")
+    commit(d, "old.md", "Zivo\n", "already pushed")
+    git(d, "update-ref", "refs/remotes/origin/lane/9", "HEAD")
+    commit(d, "new.md", "clean\n", "not pushed yet")
+    rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
+    assert rc == 0 and "old.md: 1" in out and "already on GitHub" in out and "Zivo" not in out, (rc, out)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert G.main(["--strict", "main..HEAD"], names=NAMES, env={}, cwd=d) == 1      # CI still checks the whole branch
+    commit(d, "new.md", "Zivo\n", "a new leak")
+    rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "new.md: 1" in out, (rc, out)                             # an unpushed finding still blocks
+    git(d, "checkout", "-q", "-b", "other", "lane/9")                             # no origin/other: the whole range blocks
+    assert run("main..HEAD", names=NAMES, env={}, cwd=d)[0] == 1
 # #2131: CI runs the same guard on every lane push and every PR, with full history
 wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
 assert "lane/**" in wf and "tools/name_guard.py" in wf and "fetch-depth: 0" in wf and "secrets.KID_NAME" in wf, "kidname.yml misses the branch guard"

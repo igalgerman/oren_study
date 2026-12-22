@@ -8,6 +8,8 @@ private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never fro
 Usage: python3 tools/name_guard.py [--check] [--hook] [--strict] [RANGE]    RANGE default origin/main..HEAD
        as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
 No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
+#5254: a finding in a commit that origin's copy of the current branch already has is printed but does not block (same range as the
+pre-push hook); --strict blocks on the whole range.
 Exit 0 clean, 1 name found, 2 unknown flag."""
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -70,6 +72,17 @@ def git_log(rng, cwd=ROOT):
     if r.returncode: raise RuntimeError("git log failed for " + rng)
     return r.stdout
 
+def pushed_commits(rng, cwd=ROOT):
+    """#5254: short ids in `a..HEAD` that origin's copy of this branch already holds (the pre-push hook does not check them either).
+    No such copy, or another kind of range: none."""
+    def git(*a):
+        r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, creationflags=(0x08000000 if os.name == "nt" else 0))
+        return r.stdout.split() if r.returncode == 0 else []
+    br = git("symbolic-ref", "--short", "-q", "HEAD")
+    ref = br and git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + br[0])
+    if not ref or not rng.endswith("..HEAD"): return set()
+    return set(git("log", "--format=%h", rng)) - set(git("log", "--format=%h", rng, "--not", ref[0]))
+
 def ranges_from_hook(stdin, base="origin/main"):
     out = []
     for ln in stdin.read().splitlines():
@@ -102,13 +115,18 @@ def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None, proj
         f = None
         if not project_names: return 0
     rngs = pos or (ranges_from_hook(stdin) if stdin is not None else ["origin/main..HEAD"])
-    bad, pbad = [], []
+    bad, pbad, done = [], [], set()
     try:
         for r in rngs:
             log = git_log(r, cwd)
+            if not strict and stdin is None: done |= pushed_commits(r, cwd)     # CI (--strict) checks the whole range
             if f is not None: bad += scan_log(log, *f, count=count)
             if project_names: pbad += scan_log(log, project_names, [], count=count_projects)
     except RuntimeError as e: print("name_guard: " + str(e)); return 1
+    old = [x for x in bad + pbad if x[0] in done]
+    bad, pbad = [x for x in bad if x[0] not in done], [x for x in pbad if x[0] not in done]
+    for c, p, n in old: print(f"{c} {p}: {n}")
+    if old: print(f"name_guard: {len(old)} place(s) above are in commits already on GitHub: they do not block this push (CI checks the whole branch)")
     for c, p, n in bad: print(f"{c} {p}: {n}")
     for c, p, n in pbad: print(f"{c} {p}: {n} (private project name)")
     if pbad: print(f"name_guard: a private project name is in {len(pbad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing")
