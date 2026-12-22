@@ -6,7 +6,7 @@ os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import health as H
 
-T0 = 1_800_000_000; M = 60; HR = 3600
+T0 = 1_800_000_000; M = 60; HR = 3600; DAY_S = 86400
 iso = lambda t: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(t))
 def val(id, ctx):
     """-> (value, colour) of one collector on a ctx (the same path tick() uses)."""
@@ -154,6 +154,21 @@ assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 -
 assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
+# #5078: an issue held on purpose is not stuck: a hold label, or a Due line still in the future (due.due_of)
+def held(*labels_, body=""): return {"open": [{"number": 1, "labels": lab("blocked", *labels_), "body": body}]}
+due = lambda t: "Due: " + __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(t))
+old = {1: T0 - 90 * HR}
+for hold in ("manual", "later", "parked-final", "owner-merge", "no-automerge"):
+    for id in ("F5", "S4"):
+        assert val(id, {**base, "cache": held(hold), "blocked_seen": old}) == (0.0, "g"), (id, hold)
+for id in ("F5", "S4"):
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 + 2 * DAY_S)), "blocked_seen": old}) == (0.0, "g"), (id, "future Due")
+    assert val(id, {**base, "cache": held(body="x\n" + due(T0 - 2 * DAY_S)), "blocked_seen": old}) == (5400.0, "r"), (id, "passed Due counts")
+mix = {"open": [{"number": 1, "labels": lab("blocked", "manual")}, {"number": 2, "labels": lab("blocked", "needs-orchestrator")},
+                {"number": 3, "labels": lab("blocked"), "body": due(T0 + 2 * DAY_S)}]}
+for id in ("F5", "S4"):
+    for x, col in ((359, "g"), (360, "y"), (1439, "y"), (1440, "r")):
+        assert val(id, {**base, "cache": mix, "blocked_seen": {1: T0 - 90 * HR, 2: T0 - x * M, 3: T0 - 90 * HR}}) == (float(x), col), (id, x)
 # F6 review fix rate
 def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] + [ev(T0 - 3600 - 100 - i, 50 + i, "review_fix") for i in range(f)]
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
