@@ -72,8 +72,8 @@ now[0] += 11 * 60; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWER
 
 # 7 a refused CONFIRM (ROY NACK) gets ONE short reply to the dot, never an owner answer
 br, hc, slack, flags = wired()
-rid = br.factory.create("check", "page up", "inspector")
-cid = "cf-dup01"; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY CONFIRM {cid}: is this approval from the owner?"})
+rid = E.old_task(br, "check", "page up", "inspector")
+cid = "cf-dup01"; E.say(br, f"FACTORY CONFIRM {cid}: is this approval from the owner?")
 now[0] += 11; n0 = len(slack.posts)
 br.handle(dot(f"ROY NACK {cid} duplicate of an earlier card", "300.1"))
 assert br.factory.acks[cid]["state"] == "nacked", "the NACK is recorded"
@@ -83,7 +83,7 @@ assert "duplicate" in replies[0][1] and "not an owner answer" in replies[0][1] a
 now[0] += 11; br.flush(); br.flush(); assert len([p for p in slack.posts if p[1].startswith("FACTORY NOTED") and cid in p[1]]) == 1, "never replied twice"
 assert not [t for r, t in hc if "approval" in t.lower() and "counts" in t.lower()], "a NACK never counts as an owner answer"
 for why, word in (("stale head, the PR moved", "stale head"), ("scope is fixed already", "scope")):
-    k = "cf-" + word.split()[0][:5] + "02"; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY CONFIRM {k}: ok?"}); now[0] += 11
+    k = "cf-" + word.split()[0][:5] + "02"; E.say(br, f"FACTORY CONFIRM {k}: ok?"); now[0] += 11
     n0 = len(slack.posts); br.handle(dot(f"ROY NACK {k} {why}", "301." + k[-2:])); br.flush()
     assert any(f"({word})" in p[1] for p in slack.posts[n0:] if k in p[1]), f"the reply names the {word} reason"
 # nacks recorded before this fix (no reply yet) are answered once, in ONE line

@@ -482,6 +482,11 @@ def _watch(d, ctx):
     cur["_watch"], cur["_ctx"], cur["_ctx_limit"] = w, out, thr         # keep what _tick wrote (_auto, _req, role times)
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
 
+
+def typed_to(role, addr):
+    """#5286: the inspector is sent to by name, so the line goes to its queue (inspector_queue.hold), never typed by window address."""
+    return "inspector" if role == "inspector" else addr
+
 def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
     busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), orch_alarm(role, text) (optional: alerts.py route), log(msg), state_file, mem (dict kept by the caller).
@@ -590,7 +595,7 @@ def _tick(d):
         due = pending or hard or (overdue and stt.get("state") in ("done", "idle")) or (never_on and role in never_roles and w.get("kind") == "over" and now - w.get("since", now) >= never_after and stt.get("state") == "working")
         if talking and due and role not in hold_st and d.get("send") and stt.get("state") in ("working", "done", "idle"):      # #5063: it saves now, the owner is told, the restart waits
             ask = d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)
-            try: d["send"](addr, ask + OWNER_WAITS.format(n=f"{hold_min:g}"))
+            try: d["send"](typed_to(role, addr), ask + OWNER_WAITS.format(n=f"{hold_min:g}"))
             except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
             else:
                 hold_st[role] = now; hard_dirty = True
@@ -603,7 +608,7 @@ def _tick(d):
             nv = nev_st.get(role)
             if skip and not nv: pass      # #4810: fresh handoff: no HANDOFF NOW; a busy role is never restarted mid-turn on it, the restart waits for idle (or the hard size, below)
             elif not nv and d.get("send"):
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, over the limit and never idle: sent HANDOFF NOW once")
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait; nsent = nv.get("sent_at")
@@ -626,14 +631,14 @@ def _tick(d):
             mem["_why"][role] = key
             if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
         if why and not hard and tokens is not None and tokens >= rthr and d.get("send") and stt.get("state") in ("working", "done", "idle") and role not in notice_st and role not in hold_st and not skip:      # #4810: no notice turn while the handoff is fresh (idle = restarted at once; busy = waits)
-            try: d["send"](addr, NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
+            try: d["send"](typed_to(role, addr), NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
             except Exception as e: d["log"](f"handoff: notice to {role} failed ({e!r})")
             else: d["log"](f"handoff: {role} at {int(tokens / 1000)}k: sent the context notice once")
         if hard and why:
             # #1383: a hard-size role that stays busy gets ONE HANDOFF NOW (it saves while the turn runs, nothing is killed before the save) and is refreshed at the next turn end
             # only a running turn ('working'): 'blocked' = an open menu/permission dialog and an unknown state could take the text + Enter as an answer (review of #1383)
             if stt.get("state") == "working" and not talking and not ep.get("sent_at") and d.get("send"):      # #4810: over the hard size and busy: the old ask, fresh handoff or not
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k over the hard size and busy: sent HANDOFF NOW once")
             # one alarm if it still cannot be refreshed after the time from config: names the role and the reason

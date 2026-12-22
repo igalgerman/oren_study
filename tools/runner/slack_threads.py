@@ -28,7 +28,7 @@ class DotLink:
         self.cfg = cfg or allow()["dot"]; self.channel = channel
         self.pending, self.queue, self.sent = st.setdefault("dot_pending", {}), st.setdefault("dot_queue", []), st.setdefault("dot_sent", [])
         self.deliv = st.setdefault("dot_deliv", {})      # #2626 id -> {"at", "status": FOUND|NOT VERIFIED|FAILED, "tries", "lines"}: every post read back and logged
-        self.verify = lambda ch, tss, lines: ""; self.alarm_dot = lambda m: None      # #2626 the glue sets the read-back and the alarm to the dot
+        self.verify = lambda ch, tss, lines: ""      # #2626 the glue sets the read-back
         self.n = st.get("dot_n", 0); self.log = lambda line: None      # #1959 log(line): the glue writes it to the bridge log (result + ts or failure reason, never the text)
     def ids_ok(self):
         """Both bot ids are known and different before anything is posted or believed."""
@@ -70,7 +70,7 @@ class DotLink:
         d = self.deliv.get(rid)
         if d is not None and d.get("status") != "FOUND": d["status"] = "ANSWERED"; d.pop("lines", None)
     def _deliv_check(self):
-        """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm (Slack + dot), logged FAILED."""
+        """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm, logged FAILED."""
         import dot_delivery as DD
         for rid, d in list(self.deliv.items()):
             if d.get("status") != "NOT VERIFIED": continue
@@ -81,7 +81,7 @@ class DotLink:
             if d["status"] == "NOT VERIFIED" and (d["tries"] >= 2 or self.clock() - d["at"] >= DD.ALARM_S):
                 d["status"] = "FAILED"; DD.log(rid, "FAILED", d["tries"], self.clock())
                 m = f"DOT LINK NOT DELIVERED (#2626): request {rid} could not be read back in Slack after {d['tries']} post(s) ({d.get('why', '')}). Check the bridge and the dot channel, then re-send."
-                self.alarm(m); self.alarm_dot(m)
+                self.alarm(m)
     def feed(self, ev):
         """A message event: -> ('OK'|'NO', id) once, only from the dot's id, in the thread of that request. A bot echo, a stranger or another thread never matches."""
         if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None
