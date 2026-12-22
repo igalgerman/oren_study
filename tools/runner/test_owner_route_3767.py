@@ -2,13 +2,14 @@
 every sender uses the Dot route (a top-level `FACTORY INFO ...` line in the private dot channel). A failed send is never silent.
 Part 1 walks EVERY sender of an owner-meant message through a real Bridge and fails with the list of those that still use a forbidden route.
 Part 2 is a static scan of the runner sources for a send to the owner id / owner channel or an owner mention.
+News, reports and the ask escalation are not sent to Slack at all (#5270, test_no_slack_reports.py).
 Fakes only (fake ids, no token). Run: python3 tools/runner/test_owner_route_3767.py"""
 import os, re, sys, tempfile, json, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-route3767-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-route3767-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, tiers as TI, dot_approve as DA, roy_push as RP, ask_registry as AR
+import slack_bridge as B, tiers as TI, dot_approve as DA, roy_push as RP
 
 OWNER, DOT, DCH, OCH, ICH = "U0OWNER01", "U0DOT0001", "C0DOTCHAN1", "C0OWNERCH1", "C0INSPECT1"
 now = [5000.0]
@@ -47,16 +48,9 @@ ACT = "merge PR 2197 head abc1234def56"
 
 def s_dm(br): return br.outbox(op("dm", text="build is red"))
 def s_ask(br): return br.outbox(op("post", topic="owner-ask", text="Is the test ok?"))
-def s_news(br): return br.outbox(op("post", topic="news", text="A merge landed"))
-def s_status(br): return br.outbox(op("status", topic="news", text="SOS lane stuck", urgent=True))
 def s_question_dot(br): return br.outbox(inst("QUESTION FOR OWNER: pay the invoice?"))
 def s_ledger(br):
     br.handle({"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": OWNER, "channel": "CMAIN", "text": "what is open?", "ts": "9.9"}}})
-def s_news_batch(br):
-    br.noise.news("PR 14 merged"); now[0] += 4 * 3600; br.noise.st["last_out"] = 0; br.flush()
-def s_ask_escalation(br):      # #2439/#3370: a dot ask with no answer after the last reminder
-    aid = AR.new(home=br.home, now=now[0], aid="dq-aaaaaa"); d = AR.load(br.home); d["asks"][aid]["sent"] = AR.MAX_REMINDERS; AR.save(d, br.home)
-    now[0] += 4 * AR.DEFAULT_TIMEOUT_S; br.flush()
 def s_approval_counted(br):
     br.approvals.expect("oq-a1b2c3d4e5f6-111111", "A", ref="abc1234def56", action=ACT, kind="merge_ok")
     br.handle({"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": DOT, "channel": DCH, "text": 'ROY APPROVE oq-a1b2c3d4e5f6-111111 "yes"', "ts": "9.1"}}})
@@ -67,9 +61,9 @@ def s_approval_code(br):      # the one-time code: it has NO private route any m
     br.approvals.expect("oq-k-3", "A", action=ACT)
 
 # (name, runner, must_reach_the_dot_channel)
-SENDERS = [("dm op (slack_io.py dm, slack_accept.deliver)", s_dm, True), ("owner-ask (slack_io.py post --topic owner-ask)", s_ask, True), ("news post", s_news, True),
-           ("status op, urgent news", s_status, True), ("QUESTION FOR OWNER in the dot channel", s_question_dot, True), ("ledger 'what is open' list", s_ledger, True),
-           ("news summary (flush)", s_news_batch, True), ("ask escalation (ask_registry)", s_ask_escalation, True), ("approval counted read-back", s_approval_counted, True),
+SENDERS = [("dm op (slack_io.py dm, slack_accept.deliver)", s_dm, True), ("owner-ask (slack_io.py post --topic owner-ask)", s_ask, True),
+           ("QUESTION FOR OWNER in the dot channel", s_question_dot, True), ("ledger 'what is open' list", s_ledger, True),
+           ("approval counted read-back", s_approval_counted, True),
            ("approval expired notice", s_approval_expired, True), ("approval code (no route)", s_approval_code, False)]
 
 # ---------- part 1: every sender, one fresh bridge each ----------
@@ -87,7 +81,7 @@ assert not silent, "owner-meant senders that did not use the Dot route:\n  " + "
 print("ok every sender uses the Dot route:", len(SENDERS))
 
 # every Dot-route line is a FACTORY INFO line (or the dot channel's own protocol text), top-level
-br, out = mk(); s_dm(br); s_ask(br); s_news(br)
+br, out = mk(); s_dm(br); s_ask(br)
 assert all(t.startswith("FACTORY INFO ") for ch, t in out.posted if ch == DCH), out.posted
 assert out.posted[1][1] == "FACTORY INFO QUESTION FOR OWNER: Is the test ok?", out.posted
 

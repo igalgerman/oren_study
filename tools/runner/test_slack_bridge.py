@@ -331,8 +331,6 @@ assert (B.RT_BURST, B.RT_RATE_S) == (10, 1.0), "limits: burst 10, 1 per second"
 for topic in ("inspector", "alarms", "merges"):      # (fake topics accept any name: the real allow-list is tested above)
     b, out, clk = mki(); assert b.outbox({"op": "post", "topic": topic, "text": f"hello {topic}", "by": "inspector"}) == "posted", topic
     assert out.posted == [("C" + topic, f"hello {topic}")], f"{topic}: posted at once, nothing waits for an hourly digest"
-b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "news", "text": "hello news", "by": "inspector"}) == "posted" and out.posted == [("CDOT1", "FACTORY INFO hello news")], "#3767 news is for the owner: the Dot route (dot channel), at once"
-b, out, clk = mki(dot_channel=""); assert b.outbox({"op": "post", "topic": "news", "text": "hello news", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-route-missing" in out.flags, "#3767 no dot channel: news is refused and flagged, never posted elsewhere"
 b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "dot", "text": "status please", "by": "inspector"}) == "posted" and out.posted == [("CDOT1", "status please")], "post --topic dot = top-level post in the dot channel"
 b, out, clk = mki()
 for i in range(25): b.outbox({"op": "post", "topic": "alarms", "text": f"burst {i}", "by": "inspector"})
@@ -360,9 +358,10 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-# #3767 a set owner channel id changes nothing: news still goes the Dot route, with no mention
-b, out, clk = mki(); b.owner_channel = "COWN"
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("CDOT1", "FACTORY INFO noise")], out.posted
+# #5270 no news to Slack, with or without the owner channel
+for chan in ("COWN", ""):
+    b, out, clk = mki(); b.owner_channel = chan
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [], out.posted
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)

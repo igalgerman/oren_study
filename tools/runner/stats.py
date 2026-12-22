@@ -70,8 +70,8 @@ def owner_wait_prs(prs, state):
     return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("owner") and state[str(p["number"])]["owner"] == p.get("headRefOid")}
 
 def declined_prs(prs, state):
-    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined'): held by his answer, not waiting for it."""
-    return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("declined") and state[str(p["number"])]["declined"] == p.get("headRefOid")}
+    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined', or 'notnow' = carried over merges of main, #3952): held by his answer, not waiting for it."""
+    return {p["number"] for p in prs if p.get("headRefOid") and p["headRefOid"] in ((state.get(str(p["number"])) or {}).get("declined"), (state.get(str(p["number"])) or {}).get("notnow"))}
 
 def mergegap_state():
     try: return json.loads((LOG.parent / "mergegap.json").read_text(encoding="utf-8"))

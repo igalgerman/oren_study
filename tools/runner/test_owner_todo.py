@@ -259,7 +259,7 @@ T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ �
 # #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
 snap = T.open_snapshot(NOW + 180)
 assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
-assert all(set(x) == {"key", "kind", "title", "issue", "at"} and x["kind"] == "step" for x in snap), snap
+assert all(set(x) - {"issue", "repo", "steps"} == {"key", "kind", "title", "at", "auto"} and x["kind"] == "step" for x in snap), snap   # #3954: issue, repo, steps for the panel's "do now" card
 assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
 _st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # #4992: a step that waits on other work (#3954 waits_pass) is not in the needs-you list: the tile, the console count and the chat card count what the board counts (9, not 12)
@@ -338,6 +338,37 @@ import seen_in_play as _SP, time as _t                                     # the
 _h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
 assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
+# #5250/#5255: no seed step names a script that is not in the tree (a path, a bare file name, or `--only <registry id>` / `ONE_COMMAND:<id>`)
+_root = T.HERE.parents[1]
+_reg_files = {e["id"]: e["file"] for e in _json.loads((_root / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"]}
+def missing_scripts(steps):
+    txt = " ".join(steps).replace("\\", "/"); bad = []
+    for n in re.findall(r"[\w./:-]*\w\.(?:py|ps1|sh|js)\b", txt):
+        if n.startswith("../"): continue      # a temp copy the step itself makes (git show origin/main:<path> > ../x.py): the source path is checked
+        n = n.split("origin/main:")[-1]
+        if "tools/" in n: ok = (_root / n[n.index("tools/"):]).is_file()
+        else: ok = any(_root.glob(f"tools/**/{n}"))
+        if not ok: bad.append(n)
+    for i in re.findall(r"(?:owner_run\.py --only |ONE_COMMAND:)([\w.-]+)", txt):
+        f = _reg_files.get(i, i)
+        if not (_root / "tools/owner_scripts" / f).is_file(): bad.append(i)
+    return bad
+assert missing_scripts(["python3 tools/owner_scripts/999_gone.py"]) and missing_scripts(["run gone_tool.py"]) and missing_scripts(["owner_run.py --only 862"]) and missing_scripts(["C:\\x\\tools\\gone.py"])
+assert not missing_scripts(["python3 tools/owner_scripts/1831_slack_bridge_setup.py --check", "owner_run.py --only 3295", "game_settings.py --apply"])
+_bad = {s["slug"]: missing_scripts(s["steps_he"]) for s in _json.loads(REAL_SEED.read_text(encoding="utf-8")) if missing_scripts(s["steps_he"])}
+assert not _bad, ("seed steps name scripts that are not in the tree", _bad)
+
+# #5255: a removed seed entry leaves its card on the console: an OPEN one closes as retired, with no '✓' notice
+_h5255 = Fake(); _old_http = CM.http; CM.http = _h5255.http; _sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed5255-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8"); T._save({})
+_gone_cards = {"claude-md-approver-1607": "main-has:CLAUDE.md=approver.py", "merge-app-secrets": "secret:MERGE_APP_KEY", "slack-factory-prefix": "slack-prefix"}
+for _slug, _chk in _gone_cards.items(): T.push(C, _B("infra", "o/i", 1, _slug, "x", _chk, "step", _slug))
+_sent = []
+T.tick(now=NOW, send=_sent.append, ctx=ctx(), c=C, notices=[])
+for _slug in _gone_cards:
+    _row = _h5255.rows[T.make_key("infra", "o/i", _slug)]; assert _row["status"] == "done" and _row["done_by"] == "retired", _row
+assert not [m for m in _sent if m.startswith("✓")], _sent
+CM.http = _old_http; T.SEED = _sd; T._save({})
+
 # #1899/#5224: slack-dot-ids = the flag dot:ids-missing is gone: dot_id + dot_channel, and a bot id (file, else auth.test) that differs from dot_id
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:
@@ -383,6 +414,7 @@ import io, contextlib, credit_review as CR
 fk.rows.clear(); it = _B("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
 assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
 T.push(C, _B("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+assert T._open_of([fk.rows[k]], NOW)[0]["auto"] is False
 _conf = CM.conf; CM.conf = lambda: C
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
@@ -494,30 +526,6 @@ assert [u for u in fk.log if "/todos" in u] == ["GET https://x.test/api/console/
 fk.log = []; T.seed(C, x)
 assert len([u for u in fk.log if "/todos" in u]) == 1, ("seed must read the list once, not per entry", fk.log)
 assert T.POLL_MIN_S >= 60
-# ---- #2968: a new item reaches the dot once; baseline first; a failed post is retried; no path, no other project's title ----
-st_d, got = {}, []
-a_, b_ = {"key": "k1", "project": "game", "title_he": "one"}, {"key": "k2", "project": "game", "title_he": "two"}
-ok_post = lambda it: got.append(it["key"]) or True
-T.push_dot([a_], st_d, ok_post); assert got == [] and st_d["dot_sent"] == ["k1"]          # baseline: nothing sent
-T.push_dot([a_, b_], st_d, lambda it: False); assert st_d["dot_sent"] == ["k1"]            # failed: not marked
-def boom(it): raise OSError("down")
-T.push_dot([a_, b_], st_d, boom); assert st_d["dot_sent"] == ["k1"]                        # never raises
-for _ in range(2): T.push_dot([a_, b_], st_d, ok_post)
-assert got == ["k2"], got                                                                  # once
-many, got2 = {"dot_sent": []}, []
-T.push_dot([{"key": str(n)} for n in range(5)], many, lambda it: got2.append(1) or True); assert len(got2) == T.DOT_PER_TICK == 3, got2
-line = T.dot_text({"project": "game", "title_he": r"run C:\Users\x\a.py and ~/.hidden/key at https://x.test/p now"}, {"game"})
-assert "Users" not in line and ".hidden" not in line and "x.test" not in line and "run" in line and "now" in line, line
-assert "secretproj" not in T.dot_text({"project": "other", "title_he": "secretproj step"}, {"game"})
-assert "Zzname" not in T.dot_text({"project": "game", "title_he": "ask Zzname"}, {"game"}, names=("Zzname",))
-# a tick with a fake sender posts to the dot only through an explicit `dot`; an item added after the baseline is posted once
-CM.http = fk.http; fk.rows.clear(); T._save({}); posted = []
-dot = lambda it: posted.append(it["key"]) or True
-T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
-base = len(posted)
-T.push(C, _B("game", "o/game", 1, "later item", "a"))
-for dt in (60, 120): T.tick(now=NOW + dt, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
-assert base == 0 and len(posted) == 1, (base, posted)
 # the SQL: both reads are bounded (read from the worker source)
 js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
 assert "WHERE answered_at IS NULL OR answered_at>?" in js and "WHERE status=\\'open\\' OR done_at>?" in js, "conQuestions reads every row"
@@ -660,7 +668,7 @@ def _gh4431(p):
 _c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
 _r = seed_all(C, _c4431)
 assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
-for _slug in ("claude-md-approver-1607", "slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
+for _slug in ("slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
     _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
     assert _row is not None and _row["status"] == "done", (_slug, "an item that is already done must be recorded done, never an open card", _row and _row["status"])
 assert not any(k.split(":")[-1].startswith("claude-md-privacy-merge-3290") for k, r in _sk.rows.items() if r["status"] == "open"), "an item whose owner script is held (registry status blocked) shows no card"

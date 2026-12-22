@@ -30,7 +30,7 @@ def progress_note(issue):
             "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 KEEP_GOING = (" Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate (review PASS, CI green, card_now.py run). "
-              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue) or RESULT: DONE.")      # #5069
+              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue), RESULT: DONE, or the fresh restart at a context notice (update the progress file, then end the turn).")      # #5069; review of 5116: the ~120k restart needs the turn to end (handoff.py)
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -293,7 +293,7 @@ def workers_of(gh, runs=None):
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
-                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
+                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -499,12 +499,13 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     """#2655 The end of an owner worker run; `result` is the string the runner got (DONE ... / BLOCKED ... / STUCK ... / PARKED ...).
     DONE (the PR merged) -> outcome 'merged'; BLOCKED/STUCK (review or CI failed) -> fast_path.finish reverts the live local commits -> 'reverted'
     (or 'revert-failed', said loudly). Either way the tab is closed (cloud has none) and ONE end log line (outcome, PR) is written.
-    Anything else (PARKED, ...) is still waiting: nothing closed, nothing logged. close(cmd)->rc and finish(n, result, labels, checkout) are injected."""
+    Anything else (PARKED, ...) is still waiting: nothing closed, nothing logged. close(cmd)->rc and finish(n, result, labels, checkout) are injected.
+    #4870: a worker the owner marked keep-open keeps its tab (close_finished closes it once he unmarks it)."""
     import fast_path as F
     out = (finish or F.finish)(issue, result, labels, checkout)
     if out in (None, "waiting"): return "waiting"
     now = now or time.strftime("%Y-%m-%d %H:%M")
-    if where == "local":
+    if where == "local" and KEEP_LABEL not in (labels or []):
         import runner as R
         for c in close_cmds(hc or os.environ.get("HC", "hc"), issue): (close or (lambda c: R.run(c, timeout=30)[0]))(c)
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)

@@ -352,5 +352,17 @@ check("totals(): the new first task is counted in prs_added", SB._totals([{"sb":
 mp = G.proposal(2, "SPLIT", None, [], "r", source="model", children=[{"title": "a", "body": "- [ ] talents change (oren2/talents.js)\n- [ ] b works (tools/b2.py)"}, {"title": "b", "body": "- [ ] c works (tools/c2.py)\n- [ ] the general line, no file named"}])
 ok, why = G.verify(mp, c); check("a model SPLIT still goes the old way (no blocked-split rules)", ok, why)
 
+# the body of every task filed by tools/file.py: a plain line after a blank one ends the list (it was refused as "not a point"); a plain line INSIDE the list still refuses
+_filed = "Why.\n\n## Acceptance\n- [ ] one `tools/a.py`\n- [ ] two\n\nIf never done: x keeps failing.\nFiles: tools/a.py, tools/b.py"
+_segs, _why = SB.parse_body(_filed)
+assert _why == "" and [k for k, _ in _segs if k in ("point", "files")] == ["point", "point", "files"], (_why, _segs)
+assert SB.parse_body("## Acceptance\n- one\nplain words\n- two")[1] and SB.parse_body("## Acceptance\n\nplain words\n- two")[1], "an irregular list is still refused"
+# review of 5093: points after a plain line that ended the list are refused (never copied into every part); a plain bullet list after it is still text; the cap is a parameter
+_r = SB.parse_body("## Acceptance\n- [ ] one\n\nAdded by the owner:\n- [ ] two\n- [ ] three")
+check("points after 'Added by the owner:' refuse the task", _r[0] is None and "Acceptance point" in _r[1], _r)
+check("a plain bullet list after the list's end is still text", SB.parse_body("## Acceptance\n- [ ] one\n\nIf never done:\n- run it")[1] == "")
+check("a later section's checkboxes are not judged", SB.parse_body("## Acceptance\n- [ ] one\n\nNote:\n## Later\n- [ ] x")[1] == "")
+_cap = SB.MAX_SPLITS; SB.would(c); check("would() leaves MAX_SPLITS alone and the Files pattern is the shared one", SB.MAX_SPLITS == _cap and SB.FILES_LINE is __import__("churn").FILES_ANY)
+
 print("\n".join("FAIL " + f for f in fails) if fails else "OK split_blocked: every class, every refusal, the run, the undo")
 sys.exit(1 if fails else 0)

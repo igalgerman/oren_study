@@ -55,14 +55,6 @@ check("an empty fix-round prompt gives no owner card", N.card_gate("QUESTION: ",
 check("a routine worker question gives no owner card", N.card_gate("QUESTION: should I rename this variable?", "issue-77")[0] == "orchestrator")
 check("a real KEEP decision gives a card", N.card_gate("QUESTION: money: raise the paid limit by $20 for PR #12? Recommended: no.", "issue-77")[0] == "card")
 
-# 6 batching: non-urgent waits, SOS and decisions are immediate
-br, sent, flags, log, clk = bridge(); n = br.noise
-check("SOS is immediate", n.news("SOS lane stuck") == "now" and n.news("QUESTION: merge?") == "now")
-check("news is batched", n.news("PR 12 merged") == "batched" and n.news("PR 13 merged") == "batched")
-clk[0] += 10; first = n.batch_due(); check("first summary after the gap is not early", first == "" or "News summary" in first)
-n.news("PR 14 merged"); check("nothing before the gap", n.batch_due() == "")
-clk[0] += N.BATCH_S; s = n.batch_due(); check("ONE summary after the gap", s.startswith("News summary") and "PR 14 merged" in s and n.batch_due() == "")
-
 # 7 daily count
 d = N.daily_line({"dot_noise": br.noise.st}, clk[0])
 check("daily line shows delivered and suppressed", d.startswith("Dot chat today:") and "delivered" in d and "suppressed" in d)
@@ -96,13 +88,9 @@ dl = DL(); dl._send("dq-ddba23", "UPDATE tasks are merged"); dl._send("dq-222222
 check("DotLink does not track a status post for an ACK, but tracks a real one", "dq-ddba23" not in dl.pending and "dq-222222" in dl.pending)
 
 br, sent, flags, log, clk = bridge(); posted = []
-br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1", "_check": lambda s, t: None})()
-br.dot_channel = "CDOT"; br.state["rt"] = {"tokens": 10.0, "t": clk[0], "queue": [], "last": {}}      # #3767 news goes the Dot route only
+br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.dot_channel = "CDOT"
 r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "PR 9 merged"})
-check("outbox status (non-urgent) is batched, not posted", r == "queued" and posted == [])
-r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "SOS lane stuck", "urgent": True})
-check("outbox status urgent is posted at once", r == "posted" and posted == ["FACTORY INFO SOS lane stuck"])
-clk[0] += N.BATCH_S; br.flush(); check("flush posts the ONE summary", any("News summary" in p and "PR 9 merged" in p for p in posted))
+br.flush(); check("#5270 the news summary op is refused, nothing posted", r == "refused" and posted == [])
 
 # fix round: old 3-field queue item never blocks the drain
 br, sent, flags, log, clk = bridge(); posted = []
@@ -138,9 +126,9 @@ class R:
         if s.fail: raise OSError("disk")
         s.res[rid] = d
 br, sent, flags, log, clk = bridge(); r = R(); br.post = r.post; br.result = r.result
-br.api_topics = type("T", (), {"allowed": ("news",), "_check": lambda s, t: None, "ensure": lambda s, t: "C1"})()
+br.api_topics = type("T", (), {"allowed": ("alarms",), "_check": lambda s, t: None, "ensure": lambda s, t: "C1"})()
 secret_text = "my xoxb-123456789 token"
-out = br.outbox({"op": "post", "topic": "news", "text": secret_text, "by": "inspector", "rid": "rq-1"}) if hasattr(br, "outbox") else br._outbox({"op": "post", "topic": "news", "text": secret_text, "by": "inspector", "rid": "rq-1"})
+out = br.outbox({"op": "post", "topic": "alarms", "text": secret_text, "by": "inspector", "rid": "rq-1"}) if hasattr(br, "outbox") else br._outbox({"op": "post", "topic": "alarms", "text": secret_text, "by": "inspector", "rid": "rq-1"})
 check("#2743 a dropped post is still dropped (filter not weakened, nothing posted)", out == "dropped" and r.posted == [])
 check("#2743 the sender result names the rule", r.res.get("rq-1", {}).get("status") == "DROPPED" and r.res["rq-1"].get("rule") == "secret")
 check("#2743 the log names the rule, never the text", any("rule=secret" in l for l in log) and not any("xoxb" in l for l in log) and not any("xoxb" in str(v) for v in r.res.values()))

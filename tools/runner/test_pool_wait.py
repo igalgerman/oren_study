@@ -31,23 +31,23 @@ assert P.decide({"since": 5}, T0, None)[0] == "unreadable" and P.decide({"since"
 # one slow job in ten does not breach (p90 nearest rank)
 assert P.decide({}, T0, [job(T0 - 600, 20)] * 9 + [job(T0 - 600, 900)])[0] == "ok"
 
-# tick: one alarm to Slack dot AND the orchestrator, then silent; no owner mention; failing sender never raises
-sf = Path(tempfile.mkdtemp()) / "p.json"; sent = {"post": [], "tell": []}
-tick = lambda now, jobs: P.tick(now, lambda: jobs, sent["post"].append, sent["tell"].append, sf, 5, 30, lambda *_: None)
-assert tick(T0, backlog(T0)) == "breach" and not sent["post"]
-assert tick(T0 + 31 * 60, backlog(T0 + 31 * 60)) == "alarm" and len(sent["post"]) == 1 and len(sent["tell"]) == 1
-assert "@" not in sent["post"][0] and "owner" not in sent["post"][0].lower() and "30+ min" in sent["post"][0]
-assert tick(T0 + 36 * 60, backlog(T0 + 36 * 60)) == "again" and len(sent["post"]) == 1
+# tick: one alarm to the orchestrator, never Slack (#5270), then silent; no owner mention; failing sender never raises
+sf = Path(tempfile.mkdtemp()) / "p.json"; sent = {"tell": []}
+tick = lambda now, jobs: P.tick(now, lambda: jobs, sent["tell"].append, sf, 5, 30, lambda *_: None)
+assert tick(T0, backlog(T0)) == "breach" and not sent["tell"]
+assert tick(T0 + 31 * 60, backlog(T0 + 31 * 60)) == "alarm" and len(sent["tell"]) == 1
+assert "@" not in sent["tell"][0] and "owner" not in sent["tell"][0].lower() and "30+ min" in sent["tell"][0]
+assert tick(T0 + 36 * 60, backlog(T0 + 36 * 60)) == "again" and len(sent["tell"]) == 1
 def bad(t): raise RuntimeError("slack down")
 got = []; sf2 = Path(tempfile.mkdtemp()) / "p.json"
-P.tick(T0, lambda: backlog(T0), bad, got.append, sf2, 5, 0, lambda *_: None); assert len(got) == 1
+assert P.tick(T0, lambda: backlog(T0), bad, sf2, 5, 0, lambda *_: None) == "alarm"
 def boom(): raise OSError("gh down")
-assert P.tick(T0, boom, got.append, got.append, sf2, 5, 30, lambda *_: None) == "unreadable"
+assert P.tick(T0, boom, got.append, sf2, 5, 30, lambda *_: None) == "unreadable"
 
 # run(): gated by MIN_GAP_S; a test run without an injected read makes no gh call
 class R: CFG = {"pool_wait_p90_min": 5, "pool_wait_for_min": 30}
 sf3 = Path(tempfile.mkdtemp()) / "p.json"
-assert P.run(R, print, got.append, now=T0, state_file=sf3, read=lambda: backlog(T0), post=got.append) == "breach"
-assert P.run(R, print, got.append, now=T0 + 100, state_file=sf3, read=lambda: backlog(T0), post=got.append) is None
+assert P.run(R, print, got.append, now=T0, state_file=sf3, read=lambda: backlog(T0)) == "breach"
+assert P.run(R, print, got.append, now=T0 + 100, state_file=sf3, read=lambda: backlog(T0)) is None
 assert P.run(R, print, got.append) is None
 print("test_pool_wait: ok")

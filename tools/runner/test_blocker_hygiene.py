@@ -3,7 +3,7 @@ Pure (no import of runner / watchdog / board): the other files are read as TEXT 
 import ast, json, os, re, sys, tempfile
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import blocker_hygiene as BH, owner_task as OT
+import blocker_hygiene as BH
 
 def I(n, labels=(), body="", title=None):
     return {"number": n, "title": title or f"task {n}", "body": body, "labels": [{"name": l} for l in labels]}
@@ -78,8 +78,8 @@ for body in ("Blocked by: #1, #2, #3\nBlocked by: #4 (x)\ntext #1", "> Blocked b
 
 # 4. clean(): live state decides; an open or unreadable blocker is never dropped; the blocked label is left to the groomer
 class Live:
-    def __init__(s, issues): s.i = issues; s.writes, s.notes, s.fail = [], [], False
-    def read(s, n): return s.i.get(n)
+    def __init__(s, issues): s.i = issues; s.writes, s.notes, s.fail, s.reads = [], [], False, []
+    def read(s, n): s.reads.append(n); return s.i.get(n)
     def write(s, n, body): s.writes.append((n, body)); return not s.fail
     def note(s, n, t): s.notes.append((n, t))
 L = Live({160: {"state": "OPEN", "body": "Blocked by: #999, #150", "labels": [{"name": R}]}, 999: {"state": "CLOSED"}, 150: {"state": "OPEN"}})
@@ -117,7 +117,7 @@ assert T(1100, blocked_most) is not None and len(al) == 1, al      # still the s
 assert T(1200, [I(1, [R]), I(2, [R])]) is not None and len(al) == 1      # the share fell: it clears
 assert T(1300, blocked_most) is not None and len(al) == 2, al      # a new episode, one more
 assert json.loads(open(os.path.join(runs, BH.STATE), encoding="utf-8").read())["share_told"] is True
-open(os.path.join(runs, BH.STATE), "w").write("{broken"); assert BH._load(__import__("pathlib").Path(runs) / BH.STATE) == {"last": 0, "share_told": False}      # a bad file starts again
+open(os.path.join(runs, BH.STATE), "w").write("{broken"); assert BH._load(__import__("pathlib").Path(runs) / BH.STATE) == {"last": 0, "share_told": False, "skip": {}}      # a bad file starts again
 # the held roots, the chains and the 15 min / 24 h clocks are NOT here (stuck.py): tick raises no BLOCKER-HELD / LANES-ZERO
 al.clear(); BH.tick(5000, tempfile.mkdtemp(prefix="bh-"), OPEN, CLOSED, {"at": 5000, "n": 0, "ready": 3, "held": HELD}, alarm, none, lambda *a: True, lambda *a: None)
 assert [a[0] for a in al] == [] or [a[0] for a in al] == ["BLOCKED-SHARE"], al
@@ -133,26 +133,35 @@ def func(path, name):
         if isinstance(n, ast.FunctionDef) and n.name == name: return n, src
     raise AssertionError(f"{name} not found in {path}")
 def lift(path, name):
-    n, src = func(path, name); ns = {"re": re}; exec(ast.get_source_segment(src, n), ns); return ns[name]
+    n, src = func(path, name); ns = {"re": re, "BH": BH}; exec(ast.get_source_segment(src, n), ns); return ns[name]
 runner_blockers, board_blockers = lift("runner.py", "blockers"), lift("../herdr/factory-board/board.py", "_blockers")
 CORPUS = ["Blocked by: #1, #2", "- blocked by #3", "> Blocked by #4", "**Blocked by:** #5", "blocked by none", "Blocked bystander #6", "text Blocked by #7", "  *  Blocked by: #8 and #9",
-          "\tBlocked by: #10", "BLOCKED BY #11", "x\nBlocked by: #12\nBlocked by: #13, #14\n#15", "Blocked by#16", "Blocked by: #17 (was #18)", "> - Blocked by #19", "Not blocked by #20"]
+          "\tBlocked by: #10", "BLOCKED BY #11", "x\nBlocked by: #12\nBlocked by: #13, #14\n#15", "Blocked by#16", "Blocked by: #17 (was #18)", "> - Blocked by #19", "Not blocked by #20", "Blocked by: owner/repo#21, #22", "Blocked by owner/repo#23 and #24", "Blocked by: a-b/c.d#25"]
 bad = [c for c in CORPUS if not (BH.in_line(c) == runner_blockers(c) == board_blockers(c))]
 assert not bad, "in_line, runner.blockers and board._blockers read different lines:\n  " + "\n  ".join(map(repr, bad))
-# the picker, the board, the filing check and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
-for path, name in (("runner.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("churn.py", "overlap_blockers")):
+# the picker, the board and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
+for path, name in (("runner.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
     n, src = func(path, name)
     assert "never_blocks" in ast.get_source_segment(src, n), f"{path}: {name} does not use blocker_hygiene.never_blocks: a rolling list or a later issue could block again"
 # the rolling titles are the ones the creators write
 assert 'POLISH = "Polish backlog ("' in open(os.path.join(HERE, "groom.py"), encoding="utf-8").read() and 'FOLLOWUP_ROLL = "Follow-up ("' in open(os.path.join(HERE, "severity.py"), encoding="utf-8").read()
 assert BH.ROLLING == ("Polish backlog (", "Follow-up (")
-# the filing check (churn) no longer lets a rolling, later or held issue block the new one
-import churn
-opens = [I(5, [R], "edit tools/zzz.py", "a"), I(6, [R], "edit tools/zzz.py", "Polish backlog (tools): x"), I(7, ["later"], "edit tools/zzz.py"), I(8, ["manual"], "edit tools/zzz.py"), I(9, ["ready-for-human"], "edit tools/zzz.py")]
-assert churn.overlap_blockers("New", "see tools/zzz.py", opens) == [5], churn.overlap_blockers("New", "see tools/zzz.py", opens)
-assert churn.overlap_blockers("New", "see tools/zzz.py", [{"number": 1, "title": "x", "body": "tools/zzz.py"}]) == [1]      # a REST list without labels still works
-prio = [I(11, [R, "P1"], "edit tools/zzz.py", "a"), I(12, [R, "P2"], "edit tools/zzz.py", "b"), I(13, [R, "P3"], "edit tools/zzz.py", "c"), I(14, [R], "edit tools/zzz.py", "d")]
-got = {p: churn.overlap_blockers("New", "see tools/zzz.py", prio, [p, "pack"] if p else []) for p in ("P1", "P2", "P3", "")}
-assert got == {"P1": [11, 14], "P2": [11, 12, 14], "P3": [11, 12, 13, 14], "": [11, 12, 13, 14]}, f"a less important task holds a more important one: {got}"
+# 8. #5068 review notes
+# a cross-repo reference is never a local number (in_line, strip_closed, runner.blockers and board._blockers agree, see the corpus above)
+assert BH.in_line("Blocked by: owner/repo#12, #13") == [13] and S("Blocked by: owner/repo#12", 12) == ("Blocked by: owner/repo#12", [])
+assert S("Blocked by #12, owner/repo#12", 12) == ("Blocked by owner/repo#12", [12]), S("Blocked by #12, owner/repo#12", 12)      # the other repo's blocker stays, whole
+# a hold needs text after `Hold:` (a bare one is no reason); the picker never starts a held issue whatever its reason (ready_issues: blocked / manual / hand / later)
+assert BH.broken([I(1, ["later"], "Hold:")], {}, ()) == ["#1: held with no written reason"] and BH.broken([I(1, ["later"], "Hold: 1 Jan")], {}, ()) == []
+assert BH.broken([I(1, ["manual"], "x") | {"comments": [{"body": "Hold:"}]}], {}, ()) == ["#1: held with no written reason"]
+# clean(): an issue read and left alone is not read again for a day, a `blocked` one is not read at all
+skip = {}; L = Live({160: {"state": "OPEN", "body": "Blocked by: #999", "labels": []}, 999: {"state": "MERGED"}})      # a merged PR number: never cleanable
+assert BH.clean({160: [999]}, L.read, L.write, L.note, skip=skip, now=1000) == [] and L.reads == [160, 999] and skip == {160: 1000}
+assert BH.clean({160: [999]}, L.read, L.write, L.note, skip=skip, now=2000) == [] and L.reads == [160, 999], "read again inside the day"
+assert BH.clean({160: [999]}, L.read, L.write, L.note, skip=skip, now=1000 + BH.SKIP_S) == [] and L.reads == [160, 999, 160, 999], "not read again after the day"
+runs = tempfile.mkdtemp(prefix="bh-"); L = Live({160: {"state": "OPEN", "body": "Blocked by: #999", "labels": []}, 161: {"state": "OPEN", "body": "Blocked by: #999", "labels": [{"name": "blocked"}]}, 999: {"state": "MERGED"}})
+iss = [I(160, [R], "Blocked by: #999"), I(161, ["blocked"], "Blocked by: #999")]
+for now in (5000, 5100, 5200): BH.tick(now, runs, iss, {999}, None, alarm, L.read, L.write, L.note)
+assert L.reads == [160, 999], f"live reads per pass: {L.reads}"      # 161 (blocked label) never, 160 once for the day
+assert json.loads(open(os.path.join(runs, BH.STATE), encoding="utf-8").read())["skip"] == {"160": 5000}
 
 print("ok")

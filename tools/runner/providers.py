@@ -250,7 +250,9 @@ def view(c=None, runs=None, now=None, usage=None):
     """What the panel and the console draw (a screen never starts a Codex read: the runner's pass keeps the reading fresh): one row per enabled provider, and the last move while its provider is still blocked."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = shown(usage or usage_now(runs, now, read=None), now); st = state(runs)
-    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now)}
+    pct = lambda v: v if isinstance(v, (int, float)) and 0 < v <= 100 else None
+    rows = [{"name": k, "title": NAMES.get(k, k), "mode": "/".join(modes(p)), "week": (usage.get(k) or {}).get("pct"), "state": word(c, st, usage, k, now),
+             "stop": pct(p.get("stop_pct")) or (pct(c.get("governor_week_stop")) if k == "claude" else None), "limit": pct(p.get("limit_pct"))}      # owner 21 Dec: the week's stop (no new task) and end (every run ends) lines; Claude's stop = the governor's week stop
             for k, p in (c.get("providers") or {}).items() if p.get("enabled")]
     mv = st.get("move")
     live = bool(mv) and any(k.startswith(mv["from"] + "/") and b.get("until", 0) > now and b.get("kind") != "busy" for k, b in (st.get("blocks") or {}).items())

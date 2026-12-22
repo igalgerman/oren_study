@@ -21,15 +21,15 @@ State per request (kept in the bridge state): `received` -> `answered` | `eta-gi
 | request arrives | posts `FACTORY ACK <id>`, state `received` |
 | status-type request: the WHOLE request is `status`, `what is running`, `how is it going` (also with please); a request that only mentions status, like `change the status of issue 5`, goes to the inspector | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
 | 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and writes ONE board count line per hour (open requests, no inspector wake, no model run, #4788) |
-| Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told |
+| Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told. A `ROY ACK\|NACK <other id>` line is that request's ack, never a nudge (#5244) |
 | inspector answers | `python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector` (also `no --reason`, `eta --reason`, `blocked --reason`) |
 
 Examples of 4 Dec evening:
 - `r-live-1853` ("what is running"): our side sent only a receipt (`FACTORY OK`, no text); the status never reached Roy and he had to nudge. Now: ACK, then the status text in the same thread within one tick; if no live state, an ETA after 10 min and an alarm.
 - A 1900-character status lost its Credit/Usage part: the dot-channel post was cut at about 1000 characters (`[cut]`). Now see section 4.
 
-## 2. The factory asks the dot (`FACTORY TASK <id> ...`, `REQ dq-...`)
-Same tracking in the other direction: the dot answers `ROY ACK <id>` (or `ROY NACK <id> <reason>`) within **15 min**, then `ROY RESULT <id>` within the stated window. No ACK/NACK in 15 min = ONE alarm to the inspector (`DOT NO ROY ACK`, ids, at most once per hour). The quiet reposts of #2032 stay. A NACK is answered by a changed request or by its recorded reason: the reason is kept on the record (`acks[<id>]["reason"]`). Syncs (`sy-`) and handshakes (`dq-new`) are info: no ACK expected.
+## 2. The factory asks the dot (`REQ dq-...`)
+The factory sends no `FACTORY TASK`, `CONFIRM` or `ACTION` and opens no task thread (#5270): the bridge refuses them, and an old unanswered task is never sent again. Tracking in the other direction: the dot answers `ROY ACK <id>` (or `ROY NACK <id> <reason>`) within **15 min**, then `ROY RESULT <id>` within the stated window. No ACK/NACK in 15 min = ONE alarm to the inspector (`DOT NO ROY ACK`, ids, at most once per hour). The quiet reposts of #2032 stay. A NACK is answered by a changed request or by its recorded reason: the reason is kept on the record (`acks[<id>]["reason"]`). Syncs (`sy-`) and handshakes (`dq-new`) are info: no ACK expected.
 
 ## 3. Read after write
 Every reply and post is read back (`conversations.history`, or `conversations.replies` for a thread reply) and the result is kept on the request (`verified`) and in `slack_bridge.log`:
@@ -174,22 +174,13 @@ Every message meant for the owner reaches him through the Dot: one top-level `FA
 ## Automatic push of owner questions to Roy (#2281)
 `tools/runner/roy_push.py` (watchdog `roy_push_tick`) posts every new open owner question (merge-OK / KEEP card; never a test card) once as a top-level `FACTORY CONFIRM oq-<key>-<rev> ...` with a decision brief: scope and revision, background, options incl. defer/no change, trade-offs, recommendation, answer route. No link, no dollar amount, no secret. Again only when the PR head changes; two cards for one PR head push once; a closed or answered card posts nothing and its code is revoked; a card open over 10 min and not pushed raises one alarm. Works on the older route; with the private dot channel the card is registered for the Dot yes too (#3767: no private owner channel, no one-time code). A push is not an approval. Test: `tools/runner/test_roy_push.py`.
 
-New to-do items (#2968): `owner_todo.tick` (watchdog `todo_tick`) posts each new open item once as `FACTORY INFO new item waits for the owner ...` in `factory-to-dot`: one line with the title (links, paths and amounts removed; withheld for another project or when the safety scan matches), at most 3 per tick, a failed post is tried again, the items open at the first run are the baseline. A post that cannot be read back counts as sent. Information only, never an approval. Test: `tools/runner/test_owner_todo.py`.
+## No reports in Slack (#5270, owner 22 Dec)
+Slack is used only to talk with the Dot: its questions and our answers, and the approval requests. No task thread and no `FACTORY TASK` (the ops `dot_task` and `factory_task` are gone). No report, digest, news summary, to-do notice or alarm is posted there; the bridge refuses the ops `report` and `status` and the topic `news`. Alarms reach the roles and the board. A new send fails `tools/runner/test_no_slack_reports.py`. Reports are files: `.runs/usage_report.txt`, `owner_auto.py digest`, the private `reports/` folder.
 
-## Reports reach the Dot through the private Slack channel (#2440)
-The Dot has NO plain HTTPS GET, so there is no drop read tool (`/api/drop` is not read by the Dot). The Factory posts a finished report into the PRIVATE channel (the verified allow-list of #2425; kid data is allowed there, never on GitHub or a public channel). Code: `tools/runner/report_delivery.py`, test `tools/runner/test_report_delivery.py` (synthetic `dummy-delivery-*` only).
-- One `REPORT <id> READY: N part(s)` notification per report, then `REPORT <id> part N of M` posts (each <= 900 characters, no silent cut, any M). Every part is read back.
-- Missing part: only that part is posted again. Part blocked by the privacy scan (for example a long file name read as a secret): not posted, not dropped; a `BLOCKED` line gives part number and reason, never the text.
-- Anything missing or blocked: one `INCOMPLETE: missing [...]; blocked [...]` line and NO receipt. When every part is read back: one `RECEIPT` line. A marker file per report makes a second send post nothing.
-- Caller: `slack_io.py report --id <id> --text <report>` (inspector) queues the outbox op `report`; the bridge refuses unless the dot channel is on the verified private allow-list (#2425), posts the parts and reads them back through the channel history. The marker per report lives in the bridge state.
-- Proven 6 Dec 2026 09:12 Israel (#2493): the Dot answered the dummy report `dummy-delivery-1` with only the first line, as a thread reply under the report part in the private channel. Reading it needs `read(channel, ts, thread_ts)`: the channel history never shows thread replies.
-- Producer (#2493): `usage_report.tick` queues the daily usage report with the outbox op `report` (id `usage-report-<day>`).
-
-## Dot traffic filter, batching and send queue (#2641)
-Code: `tools/runner/dot_noise.py`, wired in `slack_bridge.py` (`Bridge.send` to the inspector, `flush`, outbox op `status`) and `slack_threads.py` (Dot cap, status posts). Test: `tools/runner/test_dot_noise.py`.
+## Dot traffic filter and send queue (#2641)
+Code: `tools/runner/dot_noise.py`, wired in `slack_bridge.py` (`Bridge.send` to the inspector, `flush`) and `slack_threads.py` (Dot cap, status posts). Test: `tools/runner/test_dot_noise.py`.
 - Dot ACK, NACK on a duplicate and an already-handled RESULT go to the bridge log (`noise suppressed ...`), not the inspector chat. One request id = one chat line at most; the suppressed count is kept and shown in the daily line (`Dot chat today: N delivered, M suppressed`, in the health daily line). Owner answers, SOS, dot questions and alarms are never suppressed.
 - Dot posts are split into numbered parts of about 200 characters after the `REQ <id>:` head (never cut), each part read back.
 - A routine or empty question is no owner card (`owner_q.non_decision`, goes to the orchestrator); a fix round never starts with an empty point list (#2618, #1997).
-- `slack_io` outbox op `status`: non-urgent news waits for ONE summary every 3 h; `urgent` (SOS, decision) is posted at once.
 - Send queue: length and oldest age are in the heartbeat (`queue`) and the health daily line; the oldest waiting post over 60 s, or more than 40 of 50 queued, or a full queue raises ONE `SLACK QUEUE ALARM` per 10 min (held for the 3 h dot alarm digest, #5038). A waiting post is never dropped by the alarm; when it is finally sent its proof is re-written as FOUND.
 - A status post (`UPDATE` / `STATUS` kind, no question) expects no `ROY ACK`: it is not tracked, so no `DOT NO ROY ACK` alarm.

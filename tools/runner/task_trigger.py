@@ -1,6 +1,8 @@
 """#4352 task trigger: the watchdog starts an executor task by itself (owner order 16 Dec: one report when all asked tasks are done).
 - tools/runner/task_watch.json names watched groups of issues. The last issue of a group closes -> ONE TASK (partial report) to the executor;
-  all groups closed -> ONE TASK for the final report (file named in the list, outside the public repo, delivered by the Dot route).
+  all groups closed -> ONE TASK for the final report only (no partial in the same pass; a partial never lists an issue an earlier report covered).
+- #5203 reports need nobody in between: the executor writes a private file (report_path), nothing sends it (#5270: no report to Slack), and the executor
+  closes the task to "watchdog". No TASK asks for a relay through the inspector or for a NEEDS YOU line.
 - An open issue with a 'Due:' line and a line 'Due-task: executor' -> ONE TASK to the executor when the time has passed (next pass if the PC was off).
   #5068: an issue labelled `hand` (no_lane.HAND: an agent outside the lanes works on it) with a 'Due:' line is the same without the extra line: before the Due time it is WAITING (not idle), at the Due time
   the executor gets it (key due:<n>:<due>, the one message). A `hand` issue with NO Due line that is ready-for-agent, not blocked and has no owner worker tab: ONE TASK at a time (hand_pick: the next waits
@@ -42,27 +44,43 @@ def _send(to, text):
 def _alarm(rule, subject, text):
     import watchdog; watchdog.alarm(rule, subject, text)
 
-def _events(issues, cfg, now):
-    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not)."""
+def report_path(key, cfg):
+    """The private file (never in the repo) for the report of one event key."""
+    import playlog
+    if key == "final": name = Path(cfg.get("final_report", "owner-done-1216.md")).name
+    else: name = ("partial-" + key[6:] if key.startswith("group:") else "due-" + key.split(":")[1] + "-" + key.split(":")[2][:10]) + ".md"
+    return playlog.HOME / "reports" / name.replace(" ", "-")
+
+def _how(key, cfg):
+    return (f" If there is a report for the owner, write it to {report_path(key, cfg)} (plain Hebrew); the file is the report: it is not sent anywhere, never to Slack (#5270). "
+            "Then close this task: python3 tools/runner/msg.py send watchdog RESULT \"done\" --re <this task id>. "
+            "Do not message the inspector, and do not ask anyone to relay it, unless the owner himself must act or answer.")
+
+def _events(issues, cfg, now, done=(), open_only=False):
+    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not). done = keys already sent; text None = nothing new to report.
+    open_only (#4971): `issues` are the open ones only (the watchdog's shared read): a group number not among them is closed."""
     state = {i["number"]: i.get("state", "OPEN") for i in issues}
-    closed = lambda n: state.get(n) == "CLOSED"
-    ev, all_done = [], bool(cfg.get("groups"))
-    for name, nums in cfg.get("groups", {}).items():
-        if nums and all(closed(n) for n in nums):
-            ev.append((f"group:{name}", None, f"Short PARTIAL report for the owner: the group '{name}' is closed (issues {', '.join('#%d' % n for n in nums)}). "
-                       "Per task one plain line: merged or closed, any quality issue. Plain Hebrew, via the Dot route."))
-        else: all_done = False
+    closed = (lambda n: n not in state) if open_only else (lambda n: state.get(n) == "CLOSED")
+    groups = cfg.get("groups", {})
+    ev, reported = [], {n for name, nums in groups.items() if f"group:{name}" in done for n in nums}
+    all_done = bool(groups) and all(nums and all(closed(n) for n in nums) for nums in groups.values())
+    for name, nums in groups.items():
+        key = f"group:{name}"
+        if not (nums and all(closed(n) for n in nums)) or key in done: continue
+        new = [n for n in nums if n not in reported]; reported.update(nums)
+        ev.append((key, None, None if all_done or not new else
+                   f"Short PARTIAL report: the group '{name}' is closed (issues {', '.join('#%d' % n for n in new)}). "
+                   "Per task one plain line: merged or closed, any quality issue. Only these issues, nothing already reported." + _how(key, cfg)))
     if all_done:
-        rep = cfg.get("final_report", "reports/owner-done-1216.md")
-        ev.append(("final", None, f"FINAL report: every watched group is closed. Write {rep} (outside the public repo): per task one plain line, merged or closed, "
-                   "any quality issue. Deliver it by the Dot route. Plain Hebrew."))
+        ev.append(("final", None, "FINAL report: every watched group is closed. Per task one plain line, merged or closed, any quality issue." + _how("final", cfg)))
     import due
     for i in issues:
         if i.get("state", "OPEN") != "OPEN" or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
-            ev.append((f"due:{i['number']}:{d[0]}", d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it carries 'Due-task: executor'. Do what the issue says, "
-                       "then report to the owner in plain Hebrew via the Dot route."))
+            key = f"due:{i['number']}:{d[0]}"
+            why = "the label hand" if NL.is_hand_work(i.get("labels")) else "Due-task: executor"
+            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _how(key, cfg)))
     return ev
 
 def _live_workers(runs=None):
@@ -105,14 +123,15 @@ def _pass_failed(st, alarm, now, reason):
         alarm("TASK-TRIGGER-PASS-FAILED", "pass", f"The task-trigger pass could not run for over 2 h: {str(reason)[:200]}. Due or finished tasks are not being sent; check gh and the watchdog.")
         st["fail_alarmed"] = True
 
-def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
-    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests)."""
+def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, issues=False):
+    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests).
+    issues (#4971): the open issues the watchdog already read this pass (due.read_open; None = unreadable); left out -> one list of all issues."""
     send, alarm, now = send or _send, alarm or _alarm, now or time.time()
     disk = st is None; st = _load_state() if disk else st
     try:
         if gh is None: import runner as R; gh = R.gh
         cfg = cfg or load_cfg()
-        res = _pass(gh, send, alarm, now, cfg, st)
+        res = _pass(gh, send, alarm, now, cfg, st, issues)
         if res is not None: st.pop("fail_since", None); st.pop("fail_alarmed", None)      # a good pass clears the failure state
         else: _pass_failed(st, alarm, now, st.pop("_why", "issue list unreadable"))
     except Exception as e:
@@ -120,13 +139,17 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
     if disk: _save_state(st)
     return res
 
-def _pass(gh, send, alarm, now, cfg, st):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
-    if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+def _pass(gh, send, alarm, now, cfg, st, issues=False):
+    if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
+    shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
+    if not shared:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
+        if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+        issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
-    issues = json.loads(out or "[]")
-    for key, ready, text in _events(issues, cfg, now):
+    for key, ready, text in _events(issues, cfg, now, done, open_only=shared):
         if key in done: continue
+        if text is None: done[key] = now; continue      # covered by the final report or an earlier one
         if key not in seen: seen[key] = ready if ready is not None else now; ch = True
         if send("executor", text) == 0: done[key] = now; sent.append(key); ch = True; continue
         if now - seen[key] > MISSED_S and key not in st.setdefault("alarmed", []):
