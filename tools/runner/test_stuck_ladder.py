@@ -172,6 +172,11 @@ r = S.tick(T0 + 4000, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f[
 check("at most max_actions (2) actions per pass", len(n) == 2 and len(r["actions"]) == 2, n)
 S.tick(T0 + 4060, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
 check("the rest follows on the next pass, nobody twice", len(n) == 4 and len(set(n)) == 4, n)
+runs = {}; n = []; many9 = lambda now: base(prs=[{"n": 6100 + i, "kind": "red", "since": T0, "labels": [], "head": str(i)} for i in range(9)])
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+S.tick(T0 + 4000 + 3 * 60, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+check("a pass 3 min after the last may do 3 x max_actions (a slow PC does not starve the newest item)", len(n) == 2 + 6 and len(set(n)) == 8, n)
+check("the cap grows with the gap, at most 15 minutes' worth", S.pass_cap(RULES, 10000, 10000 - 3600) == 15 * RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, None) == RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, 90) == RULES.get("max_actions", 2), None)
 ev = []; runs = {}
 for t in range(T0, T0 + 4 * 3600, 60): S.tick(t, runs, FAKE["pr_red"](t), RULES, {"fix_round": lambda f: (_ for _ in ()).throw(OSError("gh down"))}, lambda k, x: ev.append(x))
 check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and "failed" in ev[0] and "gh down" in ev[0], ev)

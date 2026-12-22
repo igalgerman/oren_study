@@ -20,9 +20,10 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: 'decide by the written rules or ask the role that decides'; it NEVER approves an action) -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
-gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
+gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per minute since the last pass (a slow PC runs a pass
+every 10-15 min, not every minute: the cap grows with the gap, at most 15 minutes' worth, so the newest item is not starved behind older ones).
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
-State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
+State .runs/stuck_ladder.json {at, items: {key: {first, tries, last, alarmed, told, dry}}} (at = the last pass): a missing or bad file starts the clocks again."""
 import json, re, time
 from pathlib import Path
 import tree_check as TC
@@ -182,7 +183,13 @@ def _load(p):
     try: d = p if isinstance(p, dict) else json.loads(Path(p).read_text(encoding="utf-8"))      # a dict = the caller's own memory (tests)
     except (OSError, ValueError): d = {}
     it = d.get("items") if isinstance(d, dict) else None
-    return {"items": {k: v for k, v in (it or {}).items() if isinstance(v, dict)} if isinstance(it, dict) else {}}
+    at = d.get("at") if isinstance(d, dict) else None
+    return {"items": {k: v for k, v in (it or {}).items() if isinstance(v, dict)} if isinstance(it, dict) else {}, **({"at": float(at)} if isinstance(at, (int, float)) else {})}
+
+def pass_cap(rules, now, last_at):
+    """Actions this pass: max_actions for each whole minute since the last pass, at least 1 minute, at most 15 (first pass: one minute)."""
+    mins = 1 if last_at is None else min(15, max(1, int((now - float(last_at)) // 60)))
+    return int(rules.get("max_actions", DEFAULTS["max_actions"])) * mins
 
 def _save(p, st):
     if isinstance(p, dict): p.clear(); p.update(st); return
@@ -200,6 +207,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
     if facts.get("frozen"):
         for e in items.values(): e["first"] = now                       # frozen: nothing is done, every clock starts again
         _save(p, st); return out
+    cap = pass_cap(rules, now, st.get("at")); st["at"] = now
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
     for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
     for c in cand:      # review of 5093: a list item (labels) starts its tries again when an issue JOINS it, so a later issue still gets its line and, if nothing helps, the ONE alarm; one that leaves changes nothing
@@ -245,7 +253,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             if not rules.get("act", True):
                 if rung not in e.setdefault("dry", []): e["dry"].append(rung); out["planned"].append((f["key"], rung)); log(f"stuck: would do {rung} for {f['key']} (act = false)")
                 continue
-            if spent >= int(rules.get("max_actions", DEFAULTS["max_actions"])): continue         # at most max_actions per pass; the rest next pass
+            if spent >= cap: continue         # at most max_actions per minute since the last pass; the rest next pass
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
