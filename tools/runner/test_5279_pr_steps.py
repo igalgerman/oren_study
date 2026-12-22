@@ -98,6 +98,14 @@ HEADS[401] = "c" * 40
 for _ in range(3): remote.launch(401, "t", "/tmp", run=lambda c, env=None: (1, "boom") if "run" in c else (0, ""), name="review-401")
 check(launch(401, "review-401")["ok"], "a start that failed ran nothing and does not use up the brake")
 
+# hc run answers 0 but the start window shows an error: no session was created, the brake is not used up
+HEADS[402] = "d" * 40
+def no_session(cmd, env=None): return (0, "Error: request timed out" if "read" in cmd else "")
+del told[:]
+res = [remote.start(402, "t", "/tmp", run=no_session, name="review-402", sleep=lambda s_: None) for _ in range(3)]
+check(all(not r["ok"] and not r.get("limit") for r in res), f"a start with no session is never refused by the brake, got {res}")
+check(not told and launch(402, "review-402")["ok"], f"a start with no session does not use up the brake, told {told}")
+
 # ---------- 3. the token ceiling counts only worker and fix tokens
 stats(tok(500, 100), *[tok(500, 5000, r) for r in ("reviewer", "resolver", "tester", "approver")] * 5)
 check(run_cap.token_block(500, {}, RUNS) == "", "many reviews alone do not park a task")

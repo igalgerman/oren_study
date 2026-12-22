@@ -189,6 +189,8 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
+    if not res["ok"]:
+        starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
