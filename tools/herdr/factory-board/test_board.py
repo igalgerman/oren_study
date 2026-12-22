@@ -537,6 +537,11 @@ class Install(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertEqual(b["running"][0]["state"], "ci")
+    def test_5219_a_pr_on_a_suffixed_lane_branch_belongs_to_its_issue(self):
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}],
+              "prs": [{"number": 50, "state": "OPEN", "url": U + "/pull/50", "headRefName": "lane/5-part", "body": "Part of #5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
+        row = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5]}}), NOW)["running"][0]
+        self.assertEqual((row["state"], row["pr"]), ("ci", {"n": 50, "url": U + "/pull/50"}))
     def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
         import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})

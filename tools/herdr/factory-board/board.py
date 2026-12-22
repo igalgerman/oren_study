@@ -462,10 +462,10 @@ def _names(item):
     return {(l.get("name") if isinstance(l, dict) else l) for l in (item or {}).get("labels") or []}
 
 def _issue_of(p):
-    """The issue a PR works on: its closing references, lane/<n>, or a `Fixes #n` line; else None."""
+    """The issue a PR works on: its closing references, lane/<n> or lane/<n>-<part> (#5219), or a `Fixes #n` line; else None."""
     for r in p.get("closingIssuesReferences") or []:
         if isinstance(r, dict) and isinstance(r.get("number"), int): return r["number"]
-    m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
+    m = re.fullmatch(r"lane/(\d+)(?:-.*)?", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
     return int(m[1]) if m else None
 
 GAME_LABELS = {"core", "game"}         # #1228 split / repos.route: an item is game work only with one of these; everything else is infra (the default project)
