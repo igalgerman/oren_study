@@ -124,7 +124,7 @@ handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be rea
 handoff_blind_h = 6             # #3350: fallback when there is no transcript at all: this many hours since the last refresh = counts as over the limit
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
-handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
+handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it, except handoff_owner_hold_min #5063; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
@@ -135,6 +135,8 @@ handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to
 handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)
 handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
+handoff_owner_hold_min = 10     # #5063: a role the owner wrote to in the last 10 min is not restarted (no size, overdue, hard-size or mid-turn restart): it gets ONE HANDOFF NOW with 'tell the owner in one line', and is restarted after the quiet; 0 = off
+handoff_owner_hold_tokens = 250000   # #5063: ... except at this many tokens or more, where the rules above apply although he is talking
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 handoff_every_h_role = { orchestrator = 1.5, executor = 1.5 }   # #3886: orchestrator 1.0 -> 1.5 h (re-measure #3524: 25.7 refreshes a day, above the bound of about 24; 60000 limit and 130k hard size unchanged)   # #3430: the executor too: 1.5 h (a 4 h gap left it over 70k for hours, the CONTEXT-OVER line repeating)   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after the per-role gap when over handoff_context_tokens; the orchestrator gap is now 1.0 h, #3330)
 handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
@@ -512,6 +514,7 @@ chain_min = 60             # a Blocked-by chain with no startable root: ONE line
 card_min = 1440            # an owner card unanswered: ONE reminder through the existing reminder path (never a block, never an alarm)
 # the groomer (failed run / missed hour) is not in this table: groom_health.py re-runs it once and raises GROOM-FAILED (#5068 b)
 labels_min = 60             # `manual` with no owner card, `later` over 7 days: one line to the orchestrator (area c)
+tree_min = 30              # an issue left OUT of the task tree (tree_check.py: no state, closed or missing blocker, ready but unpickable, batch orphan / duplicate, cycle): the fix first (a number off its line, the filing rule's labels, needs-triage), then ONE line to the orchestrator; ONE item per fault class
 question_min = 10          # a control role tab idle with a question in its own tab: ONE msg.py message, then the alarm
 tries = 2                  # automatic actions per item before the alarm
 retry_min = 60             # the second try comes after min(the rule's limit, this) minutes

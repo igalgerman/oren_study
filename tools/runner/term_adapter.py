@@ -6,14 +6,9 @@ and the journal line (#2895) stay exactly as they were. A second backend later i
 Herdr-only UI mods (`herdr-app do ...`, the board and dock) are not part of this seam.
 Callers outside this file go through runner.hc or runner.TERMS; tools/runner/test_term_adapter_4647.py lists any direct call site."""
 import json
-from pathlib import Path
 
 VERBS = ("list", "read", "send", "keys", "status", "run", "kill", "wait")
 CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to the dot's command runner (dot_ops._run) is a seam call: it goes to runner.hc_raw, never to a subprocess
-
-def available(hc_path):
-    """Is the herdr CLI there? False -> the runner keeps its old hidden `claude -p` path."""
-    return bool(hc_path) and Path(hc_path).exists()
 
 class Herdr:
     """The herdr backend. exe: a callable that gives the hc path at call time (tests swap runner.HC); run(argv, timeout=) -> (rc, out)."""
