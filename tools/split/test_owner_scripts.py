@@ -115,3 +115,8 @@ for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"):
     assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
     assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
 print("ok #3366 registry")
+# #5085 (#5140): the approver reads the docstring, so it states the three-repos rule, not "agents never run it"
+for m in (C, W):
+    d = " ".join(m.__doc__.split())
+    assert "never run it" not in d and "script_gate.py after an independent Opus approver" in d, (m.__name__, d[:200])
+print("ok #5085 docstrings")

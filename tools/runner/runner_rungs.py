@@ -1,12 +1,12 @@
 """Runner rungs (#4912 split, move 1 #5050): models, effort, fix rungs, red escalation, review plan. Moved unchanged from runner.py;
 runner.py re-exports every name here (`from runner_rungs import *`). Names the tests patch on runner (and runner's own config) are read
 through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
-import re, sys
+import json, re, sys
 import causes, fast_path, owner_order, tester
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan']
+__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
 
 def lane_a_cli(tools):
     """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
@@ -36,10 +36,17 @@ def tier_of(labels):
 
 OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first in the queue, nothing else changes (no extra lane, no brake bypass)
 
-def queue_key(i):
+def queue_key(i, eff=None):
     """#1860: owner-order first; #437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
-    l = i["labels"]; p = priority_of(l)
+    l = i["labels"]; own = priority_of(l); p = min(own, (eff or {}).get(i["number"], own)) if eff else own
     return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, tier_of(l), "bug" not in l, p, i["createdAt"])
+
+def order_key(issues):
+    """#5068 (i): queue_key with the effective priority: a task that blocks others is as urgent as what it blocks (unblock_priority.py; never above P1). Unreadable = the plain order."""
+    try:
+        import unblock_priority as UP; eff = UP.effective(issues)
+    except Exception: eff = {}
+    return lambda i: queue_key(i, eff)
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
 _MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]
@@ -84,6 +91,20 @@ def floors(role, model, effort=None, labels=()):
         return "opus", eff
     if model in (None, "haiku") and role not in STATUS_ROLES: model = "sonnet"
     return model or "haiku", eff
+
+def resolver_pick(k):
+    """#714: (model, effort) of resolve round k: sonnet medium; opus medium from the 2nd failure of the same conflict. #5108: one place for the run, the watchdog and the hand start."""
+    return _R().floors("resolver", "opus" if k >= 2 else "sonnet")
+
+def label_pick(n):
+    """#5108: (model, effort) of a start outside a runner lane (a fix round by hand, an owner worker): the issue's labels (what the inbox chose), through the floors. Unreadable labels = the config default."""
+    labels = []
+    try:
+        rc, out = _R().gh("issue", "view", str(n), "--json", "labels")
+        if rc == 0: labels = [l["name"] for l in json.loads(out).get("labels", [])]
+        else: _R().log_line(f"{_R().now()} #{n}: labels unreadable: this start runs on the default model")
+    except Exception as e: _R().log_line(f"{_R().now()} #{n}: labels unreadable ({e!r}): this start runs on the default model")
+    return _R().floors("worker", _R().model_of(labels), _R().effort_of(labels))
 
 # #716: each failed review/test moves the next fix run one rung up; max/fable stay owner-only. #4806: Sonnet high is no rung: Sonnet medium climbs straight to Opus medium.
 LADDER = [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
