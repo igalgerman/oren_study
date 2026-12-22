@@ -3040,13 +3040,13 @@ TOKEN_GRACE_CAP_S = 300                                      # #4976: the by-PR 
 TOKEN_GRACE_S = min(int(CFG.get("token_grace_min", 5)) * 60, TOKEN_GRACE_CAP_S)      # #4884: how long a worker ended "by PR" may still post its TOKENS line
 
 def token_grace(st, get_status, sleep, clock, grace_s=None, poll_s=30):
-    """#4884: a worker ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
-    TOKENS line before its worker_done line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec).
-    -> st, with the newer comments when a TOKENS line came; unchanged when none came, when the run is not a by-PR end, or when the status cannot be read."""
+    """#4884: a run ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
+    TOKENS line before its run line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec). #2051: 'ended' too (closed / merged under it). -> st, with the newer comments when a TOKENS line came; unchanged when none came, when the run ended neither way, or when the status cannot be read."""
     grace_s = min(TOKEN_GRACE_S if grace_s is None else grace_s, TOKEN_GRACE_CAP_S)    # #4976: capped
-    if grace_s <= 0 or remote.BY_PR not in str(st.get("line") or "") or usage_monitor.parse_tokens(st.get("comments") or []): return st
+    if grace_s <= 0 or (st.get("state") != "ended" and remote.BY_PR not in str(st.get("line") or "")) or usage_monitor.parse_tokens(st.get("comments") or []): return st
     end = clock() + grace_s
-    while clock() < end:
+    for _ in range(-int(-grace_s // poll_s)):                    # bounded by polls: a frozen clock cannot hang it
+        if clock() >= end: break
         sleep(max(1, min(poll_s, end - clock())))                # #4976: the last sleep ends at the cap, not up to poll_s past it
         try: new = get_status()
         except Exception: continue
@@ -4997,8 +4997,8 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
+    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])      # #4337 TOKENS -> resolve_done line; #2051 late ones too
     if st["state"] == "ended": raise Ended("cloud resolve")
-    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", st.get("comments") or [])      # #4337: the resolve run's TOKENS line -> its resolve_done line
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
@@ -5385,7 +5385,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
             return f"RESULT: STUCK remote fix silent for {min(timeout_s, FIX_WALL_S) // 60} min (wall cap, #4355)"
-        note_tokens(n, "fix", st.get("comments") or [])            # #2051: this round's comments only (status since the round start)
+        note_tokens(n, "fix", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])            # #2051: this round's comments only (status since the round start), late ones too
         return st["line"]
     finally:
         if mine: lock[1]()
