@@ -923,7 +923,17 @@ def _approver_retrying(runs):
     except OSError: pass
     return out
 
-def _work(gh, working, ready, held, proj=None, cards=None, running=None):
+def _carded_holder(n, gh, cards, runs):
+    """#5191: the task with an open card that n's PR is stacked behind (any number of steps, runner_stack.stack_holders), else None."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import runner_stack
+    open_ = {i.get("number") for i in gh.get("open") or [] if isinstance(i, dict)}
+    seen, todo = {n}, [n]
+    while todo and cards:
+        for b in sorted(runner_stack.stack_holders(todo.pop(0), gh.get("prs"), open_, Path(runs))):
+            if b in cards: return b
+            if b not in seen: seen.add(b); todo.append(b)
+
+def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
@@ -946,6 +956,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None):
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif n in set(held.get("owner") or []) and runs and (b := _carded_holder(n, gh, cards, runs)): k, why = "parked", f"ה-PR שלה מחכה לאישור המיזוג של #{b}, הכרטיס שם"      # #5191: covered by that card
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "parked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
@@ -1321,7 +1332,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start,
               "extra": None if working_n is None or running is None else max(0, len(running) - working_n)}   # #5068: rows outside the lane count (owner workers, held runs): working + extra = the rows, on every screen
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny if i["kind"] != "todo"} | {g for i in ny if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs)
     if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, part_of, now, prev_done)
