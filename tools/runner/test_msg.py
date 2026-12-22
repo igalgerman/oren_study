@@ -187,3 +187,11 @@ assert not M.inspector_refused("orchestrator", "inspector", "RESULT", "done")   
 assert not M.inspector_refused("orchestrator", "executor", "TASK", "do Y")
 assert not M.inspector_refused("inspector", "orchestrator", "TASK", "do Z")
 print("ok #4909")
+
+# #5203: "watchdog" is a script, not a window: a reply to it closes the ask and sends nothing, so a task it started never needs the inspector
+W = tempfile.mkdtemp(prefix="runs-wd-"); calls = []
+ok_hc = lambda *a, **k: (calls.append(a) or (0, ""))
+t = M.send("watchdog", "executor", "TASK", "report x", runs=W, hc=ok_hc, now=T)
+r = M.send("executor", "watchdog", "RESULT", "done", re=t["id"], runs=W, hc=lambda *a, **k: (1, "no such window"), now=T + 60)
+assert r["rc"] == 0 and t["id"] not in M.load(W)["open"] and len(calls) == 1, (r, M.load(W), calls)
+print("ok #5203 reply to watchdog")
