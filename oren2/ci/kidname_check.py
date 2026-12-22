@@ -18,7 +18,7 @@ ALLOW = [
     "<n>-pregen", "<n>-voicecheck", "<n>-page-", "<n>-audio-",   # cache and tool folders, service-worker caches
     "<n>-dayq", "<n>-console", "<n>-day", "<n>-deploy-smoke",   # a storage key, MCP server names, the smoke-check user agent
     "<n>.test", "<n>\\.test",   # the fake origin of the tests (also inside a regex)
-    "<N>_study", "<n>_study",  # the PC folder C:\\work\\<N>_study and the repo name in docs
+    "<n>_study",  # the PC folder C:\\work\\<N>_study and the repo name in docs and paths, in any letter case (#5254)
     "<n>-lanes", "<n>-model", "space `<n>`",   # the INFRA tool folders tools/mods/<n>-lanes, <n>-model (named in tests.yml) and the Herdr space name in GLOSSARY.md
     "<n>-study-bot", "~/.<n>/", "`<N> beatcheck`",   # #1371: the runner's bot login (trust.py, the GAME config stub), the private folder ~/.<n>/ and the Windows task name in FLOW.md
     "pushState({<n>:", "history.state.<n>",   # the back-button history marker
@@ -32,7 +32,7 @@ def allow_res(en):
         for ph, form in (("<n>", en.lower()), ("<U>", en.upper()), ("<N>", en)):
             if ph in e:
                 k = e.index(ph)
-                out.append((k, re.compile(re.escape(e[:k]) + re.escape(form) + re.escape(e[k + len(ph):]))))
+                out.append((k, re.compile(re.escape(e[:k]) + re.escape(form) + re.escape(e[k + len(ph):]), re.I if e.endswith("_study") else 0)))
     return out
 
 def patterns(fs):
