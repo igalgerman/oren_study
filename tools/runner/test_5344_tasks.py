@@ -59,6 +59,10 @@ check("dashboard: open counts tasks only", m["open"] == len(TASKS), m["open"])
 check("dashboard: the five groups add up", len(D.STATES) == 5 and sum(len(v) for v in m["by_state"].values()) == len(TASKS), {k: len(v) for k, v in m["by_state"].items()})
 check("dashboard: the group names", [n for _, n in D.STATES] == ["Running", "Can start now", "Waits for another task", "Waits for you", "Later"], D.STATES)
 
+import blocker_hygiene as BH
+epic = iss(40, "Epic: big", ["not-a-task"])      # marking must not change what holds a task: the runner still waits for an open epic
+check("a marked epic still blocks, a rolling list still does not", not BH.never_blocks(epic) and BH.never_blocks(NOT[1]), (BH.never_blocks(epic), BH.never_blocks(NOT[1])))
+
 rep = PK.night_report([{**i} for i in NOT + TASKS], [], set(), 1.8e9)
 check("night report lists no non-task", not any(f"#{i['number']} " in rep for i in NOT), rep)
 
