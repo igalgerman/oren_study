@@ -51,3 +51,17 @@ assert sweep(failed) == [] and "no TEST: PASS" in refusal(failed)
 alien = pr(MERGED); alien["comments"][0]["author"] = {"login": "stranger"}
 assert sweep(alien) == [] and "no TEST: PASS" in refusal(alien)
 print("ok #5149 a real change, a later FAIL or a stranger's PASS needs a new test")
+
+# 3. the live shape of PR #5133: the review PASS names the OLD head only (no comment names the merged head) - it carries by the same test as the TEST line
+def live(head, later=()):
+    p = pr(head); p["comments"] = [p["comments"][0], comment(f"Review of PR #7 at head {TESTED[:7]}.\nTEST: T2\nVERDICT: PASS-NOTES small note", "2030-01-02T00:30:00Z"), *later]
+    return p
+assert sweep(live(MERGED)) == [(7, MERGED)], (sweep(live(MERGED)), R.pr_resume_info(live(MERGED)))
+assert refusal(live(MERGED)) == "", refusal(live(MERGED))
+info = R.pr_resume_info(live(MERGED)); assert "Review of PR #7" in info["review"] and info["verdict"].startswith("VERDICT: PASS-NOTES"), info   # the body too: the tester level is read from it
+assert sweep(live(CHANGED)) == [] and "no review PASS" in refusal(live(CHANGED)), refusal(live(CHANGED))
+later_fix = live(MERGED, later=[comment(f"head {TESTED}\nVERDICT: FIX 5 button dead", "2030-01-02T02:00:00Z")])     # only the NEWEST verdict counts
+assert sweep(later_fix) == [] and "no review PASS" in refusal(later_fix), R.pr_resume_info(later_fix)
+alien = live(MERGED); alien["comments"][1]["author"] = {"login": "stranger"}
+assert sweep(alien) == [] and "no review PASS" in refusal(alien)
+print("ok #5149 main-only head keeps the review PASS; a real change, a later FIX or a stranger's PASS does not")
