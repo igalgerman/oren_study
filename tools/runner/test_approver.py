@@ -28,6 +28,10 @@ for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/mer
     assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/runner.py", p)), p
 for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
     assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
+# #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
+eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry.json"}]}, lambda n: [])
+assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
+print("ok #5187 registry PR is held without a PR label")
 assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
 for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
