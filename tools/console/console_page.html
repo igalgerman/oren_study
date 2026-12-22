@@ -48,7 +48,7 @@ textarea,select,input{background:var(--bg);border:1px solid var(--line);border-r
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{min-block-size:44px;background:none;border:0;font-weight:600;color:var(--mute)}.seg button[aria-pressed=true]{background:var(--raise);color:var(--text)}.seg button:focus-visible{outline-offset:-2px}
 #pj .seg{display:flex;overflow-x:auto}#pj .seg button{flex:1 0 auto;padding:0 12px;white-space:nowrap}
 .pill{display:inline-flex;align-items:center;min-block-size:22px;padding-inline:10px;border-radius:11px;font-size:12px;font-weight:600;white-space:nowrap;flex:none;color:var(--mute);background:var(--raise)}
-.pill.st-green{color:var(--done);background:color-mix(in srgb,var(--done) 12%,transparent)}.pill.st-red{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.pill.st-green{color:var(--done);background:color-mix(in srgb,var(--done) 12%,transparent)}.pill.st-blue{color:var(--run);background:color-mix(in srgb,var(--run) 12%,transparent)}.pill.st-amber{color:var(--need);background:color-mix(in srgb,var(--need) 12%,transparent)}.pill.st-red{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
 code{font-family:Consolas,"Cascadia Mono","Courier New",monospace;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;direction:ltr;unicode-bidi:isolate;color:var(--mute);overflow-wrap:anywhere}
 summary{cursor:pointer;list-style:none;min-block-size:44px;align-content:center}summary::-webkit-details-marker{display:none}
 .chev{color:var(--mute);font-size:15px;line-height:1;transition:transform .15s}details[open]>summary .chev{transform:rotate(-90deg)}@media(prefers-reduced-motion:reduce){.chev{transition:none}}
@@ -94,16 +94,21 @@ button.strip,button.daysum,button.golink{display:flex;flex-direction:column;gap:
 .later{border:1px dashed var(--line);border-radius:12px}.later>summary{display:flex;align-items:center;gap:8px;padding:11px 12px;flex-wrap:wrap}.later h3{font-size:14px;font-weight:700;color:var(--mute)}.later .chev{margin-inline-start:auto}
 .later ul{padding:0 12px 6px}.later li{padding:9px 0;border-block-start:1px solid var(--line);display:flex;flex-direction:column;gap:3px;align-items:flex-start}.later .lf{font-size:12px;color:var(--mute);padding:8px 12px 10px;border-block-start:1px solid var(--line)}
 .dash{display:flex;gap:4px}.dash i{flex:1;block-size:4px;border-radius:2px;background:var(--raise)}.dash i.on{background:var(--need)}.nav{display:flex;gap:8px}
-/* work, done today, health (#3410): the shared pieces only; their layout is part 2 of the mockup */
+/* work, done today, health (#3410), in the layout of the approved mockup (#5124) */
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{font-size:11.5px;color:var(--mute);background:var(--raise);border-radius:6px;padding:1px 7px;overflow-wrap:anywhere}.chip.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.hero{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}.hero .slots{display:flex;gap:6px}.hero .t{color:var(--mute)}.hero .pill{margin-inline-start:auto;min-block-size:26px;font-size:13px;border-radius:13px}.sq.lg.miss{background:color-mix(in srgb,var(--bad) 16%,transparent);box-shadow:inset 0 0 0 2.5px var(--bad)}.sq.miss{background:none;box-shadow:inset 0 0 0 2px var(--bad)}
+.why2{font-size:13.5px;color:var(--mute)}.why2 b{color:var(--text);font-weight:600}
+.wrow,#wmiss{display:grid;grid-template-columns:11px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border-radius:10px;padding:4px 11px}.wrow b{font-weight:600}.wrow .more{padding-block-end:6px}#wmiss{grid-template-columns:11px minmax(0,1fr);align-items:start;padding-block:9px;background:color-mix(in srgb,var(--bad) 8%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 35%,transparent)}#wmiss .sq{margin-block-start:6px}#wmiss .chips{margin-block-start:4px}
+#app>.wrow+.wrow,#app>.wrow+#wmiss{margin-block-start:-4px}
 .row .row.t{background:none;padding:0;border-radius:0;border-block-start:1px solid var(--line)}.row>.row.t:first-child,#wrows>.row.t:first-child{border-block-start:0}.row.t .more{padding-block-end:8px}.row.t>.more{margin-block-start:0}
-.row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}
+.row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}.row.trow summary{flex-direction:column;align-items:stretch;justify-content:center;gap:1px}.row.mrow summary{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;align-items:start}.mrow .ico{color:var(--done)}.mrow summary .sm{grid-column:2}
 .bar5{display:flex;gap:2px;block-size:44px}.bar5 button{min-inline-size:28px;border:0;border-radius:6px;font-weight:700;color:var(--onbar);padding:0}.bar5 button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
 .k1{--k:var(--run)}.k2{--k:var(--done)}.k3{--k:var(--need)}.k4{--k:var(--bad)}.k5{--k:var(--mute)}.bar5 button{background:var(--k)}.legend [class^=k]:before{content:"";inline-size:11px;block-size:11px;border-radius:3px;background:var(--k)}
-.pvr,.hr{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--line)}.pvr:first-child,.hr:first-child{border-block-start:0}.pvr .sp,.hr .sp{min-inline-size:0;overflow-wrap:anywhere}.pv{display:inline-flex;align-items:center;gap:4px}
+.pvr,.hr{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--line)}.pvr:first-child,.hr:first-child{border-block-start:0}.pvr .sp,.hr .sp{min-inline-size:0;overflow-wrap:anywhere}#checks{gap:0}#checks .hr{align-items:start}#checks .chips{margin-block-start:4px}.pv{display:inline-flex;align-items:center;gap:4px}
 .c-green{color:var(--done)}.c-red{color:var(--bad)}.c-grey{color:var(--mute)}
 .prog{block-size:10px;border-radius:5px;background:var(--raise);overflow:hidden}.prog i{display:block;block-size:100%;background:var(--done)}
 .upd{border-block-start:1px solid var(--line);padding-block-start:7px}
-.wk{display:flex;flex-direction:column;gap:3px;padding-block-start:8px;border-block-start:1px solid var(--line)}.wk h2{font-size:12.5px;color:var(--mute);font-weight:600}.wk li{font-size:13px}.wk .big.g{color:var(--done)}.wk .big.y{color:var(--need)}.wk .big.r{color:var(--bad)}.wk a{display:inline-flex;align-items:center;min-block-size:44px}
+#wkr>summary{display:flex;align-items:center;justify-content:space-between}.cr{display:flex;flex-direction:column;gap:8px;font-size:12.5px}.cr .need{color:var(--need)}.wk{display:flex;flex-direction:column;gap:3px;padding-block-start:8px;border-block-start:1px solid var(--line)}.wk h2{font-size:12.5px;color:var(--mute);font-weight:600}.wk li{font-size:13px}.wk .big.g{color:var(--done)}.wk .big.y{color:var(--need)}.wk .big.r{color:var(--bad)}.wk a{display:inline-flex;align-items:center;min-block-size:44px}
 /* projects (#3735) */
 button.pjrow{display:flex;flex-direction:column;gap:2px;inline-size:100%;min-block-size:44px;background:none;border:0;border-block-start:1px solid var(--line);padding:9px 0;text-align:start}.age.old{color:var(--need)}#usage .kd .sm bdi{font-weight:600;color:var(--text)}
 /* control (#880) */
@@ -816,7 +821,7 @@ function drawDiary(app){
    An issue number is only ever inside a row's details, never in a sentence. */
 const tileOf=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),NOD='<p class="sm">עוד אין נתונים</p>',OLD=()=>nowD&&nowOld()?staleP(nowD.at):'';
 const noNum=t=>String(t||'').replace(/#\d+\s*/g,'').trim(),num=n=>'<bdi>#'+n+'</bdi>';
-const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','בצד','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
+const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','לא בתור כרגע','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
 const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
  const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
@@ -831,18 +836,35 @@ const PVM={local:'מקומי',online:'ענן','local/online':'מקומי+ענן'
 const pvWho=w=>w&&w.p?'<span class="sm pv"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><bdi>'+esc((PVN[w.p]||w.p)+' '+w.d+' '+w.e)+'</bdi></span>':'';
 function provRows(){const p=nowD&&nowD.providers;if(!p||!p.length)return '';
  return '<div class="provs" id="provs">'+p.map(r=>{const [w,c]=PVS[r.state]||[r.state,'grey'];return '<div class="pvr" data-k="'+esc(r.name)+'"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><span class="sp"><b>'+esc(PVN[r.name]||r.name)+'</b> <span class="sm">'+(PVM[r.mode]||esc(r.mode))+' · '+(r.week==null?'שבוע לא ידוע':'שבוע <bdi>'+r.week+'%</bdi>')+'</span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</div>';}
-function workHead(){const t=tf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
+/* #5124 the workers tile in the mockup's words: how many run of how many are recommended (the governor's allowed number), why not more (or why more), why that number. All of it is cut from the tile's own text; what it does not hold is 'לא רשום'. One project has no recommended number: null */
+function workersNow(){const t=tileOf('workers'),m=t&&!t.unknown&&!projFilter?/^(≈?)(\d+) מתוך (\d+)(?: ועוד (\d+))?/.exec(String(t.value)):null;if(!m)return null;
+ const y=String(t.why||''),no=cut(y,/\)\.\s*(.+)$/)||cut(y,/מותרים\.\s*(.+)$/);
+ return {est:m[1],run:+m[2],sug:+m[3],extra:+(m[4]||0),short:no.replace(/^(למה )?אין עוד: /,'').replace(/\.$/,''),rule:cut(y,/מותרים[^(]*\(([^()]*)\)/)};}
+const runN=(e,n)=>n===0?'אף עובד':n===1&&!e?'עובד אחד':e+n+' עובדים',sugN=n=>n===0?'לא מומלץ אף עובד':n===1?'מתוך מומלץ אחד':'מתוך '+n+' מומלצים',NOREC='לא רשום',NOWHY='הסיבה לא רשומה';
+const chips=l=>'<div class="chips">'+l.map(x=>x[0]==='!'?'<span class="chip bad">'+esc(x.slice(1))+'</span>':'<span class="chip">'+esc(x)+'</span>').join(' ')+'</div>';
+function workHead(){const t=tf('workers'),w=nowD&&workersNow();return !nowD?SCREENS.work:w?runN(w.est,w.run)+', '+(w.run===0&&w.sug===0?'כמו המומלץ':sugN(w.sug)):t&&!t.unknown?(String(t.value)==='1'?'עובד אחד':t.value+' עובדים'):'מספר העובדים לא ידוע';}
+function heroHtml(w){
+ const f=w.sug-w.run,sq=Math.max(w.run,w.sug);
+ return '<div class="hero">'+(sq&&sq<=6?'<div class="slots" aria-hidden="true">'+Array.from({length:sq},(_,i)=>'<i class="sq lg '+(i<w.run?'run':'miss')+'"></i>').join('')+'</div>':'')
+  +'<span class="t">'+(w.run===0?'אף עובד לא רץ':w.run===1&&!w.est?'רץ אחד':w.est+w.run+' רצים')+', '+sugN(w.sug)+(w.extra?' ועוד '+w.extra+' מחוץ לנתיבים':'')+'</span>'
+  +'<span class="pill st-'+(f>0?'red">'+missN(f):f<0?'amber">'+(f===-1?'עובד אחד':-f+' עובדים')+' מעל המומלץ':'blue">כמו המומלץ')+'</span></div>'
+  +'<p class="why2" id="wwhy">'+(w.sug===0&&w.run===0?'':'<b>'+(f<0?'למה יותר:</b> '+NOWHY:'למה לא יותר:</b> '+esc(w.short||NOWHY))+'. ')+'<b>'+(w.sug===0?'למה לא מומלץ אף עובד':w.sug===1?'למה מומלץ אחד':'למה '+w.sug+' מומלצים')+':</b> '+esc(w.rule||NOWHY)+'.</p>';}
+const missN=n=>n===1?'חסר עובד אחד':'חסרים '+n+' עובדים';
+function missHtml(w){const f=w.sug-w.run;if(f<=0)return '';const at=cut(w.short,/:? מאז ((?:\d\d\.\d\d )?\d\d:\d\d)$/);      /* who handles a missing worker is not in the pushed data: said, not guessed */
+ return '<div id="wmiss"><i class="sq miss"></i><div><b class="bad">'+missN(f)+'.</b> '+esc((at?w.short.replace(/:? מאז [\d.: ]+$/,''):w.short)||NOWHY)+'. '+chips(['מטפל: '+NOREC,at?'מאז '+at:'מאז: '+NOREC])+'</div></div>';}
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
- const t=tileOf('workers'),why=t&&!projFilter?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=projWork(d);
- const est=estNote();
- let h=OLD()+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+pvWho(x.who)+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+provRows()+'</section>';
+ const t=tileOf('workers'),wn=workersNow(),w=projWork(d),est=estNote(),run=d.running.filter(inP);
+ let h=OLD()+(wn?heroHtml(wn):t&&t.unknown&&!projFilter?'<p class="why2" id="wwhy">'+esc(t.why)+'</p>':'')+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')
+  +(run.length?run.map(x=>'<div class="wrow"><i class="sq run"></i><details><summary><span><b class="tx">'+esc(noNum(x.t))+'</b>'+(x.min!=null?' <span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'</span> '+pvWho(x.who)+'</summary><div class="more sm">משימה '+num(x.n)+'</div></details><span class="pill st-blue">'+esc(x.step)+'</span></div>').join(''):'<p class="sm">אין עובדים עכשיו</p>')
+  +(wn?missHtml(wn):'')+(provRows()?'<section class="row" id="provsec">'+provRows()+'</section>':'');
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
   const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
-  h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
-   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><p id="wreason"><b>'+nm+' ('+cnt(P.n)+')</b> · '+(P.reasons.length?P.reasons.map(r=>esc(noNum(r.w))+(P.reasons.length>1?' ('+r.n+')':'')).join(' · '):'אין משימות כאן')+'</p><div id="wrows">'
+  const known=P.reasons.reduce((a,r)=>a+r.n,0),rc=P.reasons.map(r=>noNum(r.w)+(P.reasons.length>1||known<P.n?' '+r.n:'')).concat(P.n>known?['לא פורט כאן '+(P.n-known)]:[]);      /* #5124 the push carries at most 3 reasons of a part: the rest is counted, so the chips add up to the part */
+  h+='<section class="row" id="worksec"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
+   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><div id="wreason"><p><b>'+nm+' ('+cnt(P.n)+')</b></p> '+(rc.length?chips(rc):'<p class="sm">'+(P.n===0?'אין משימות כאן':NOWHY)+'</p>')+'</div><div id="wrows">'
    +shown.map(r=>rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
  }
  app.insertAdjacentHTML('beforeend',h);
@@ -868,17 +890,32 @@ function healthHead(){
  const fo=h.filter(r=>r.state==='failing'&&/^בשבילך:/.test(r.text)).length,no=h.filter(r=>r.state==='failing'&&/^לא בשבילך:/.test(r.text)).length,who=!b?'':fo?(fo===b?', בשבילך':', '+fo+' מהן בשבילך'):no===b?', לא בשבילך':'';      /* #5061 a problem says whom it is for (the row's own prefix) */
  return b?(b===1?'בעיה אחת':b+' בעיות')+who:u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
 }
+/* #5124 who handles a row that is not ok, read from the row's own sentence (board.py _health): his PC = he does; a fix task = that task, and when it is closed to work or missing nobody does; the watchdog when the sentence names it. Anything else is not recorded: said, never guessed */
+function handler(t){t=String(t||'');
+ if(/^בשבילך:/.test(t))return 'מטפל: אתה';
+ if(/אין משימת תיקון פתוחה/.test(t))return '!אף אחד לא מטפל: אין משימת תיקון';
+ const st=cut(t,/משימת תיקון (?:#\d+ )?\(([^)]+)\)/);
+ if(st&&st!=='מצב לא ידוע')return st==='בעבודה'?'מטפל: משימת תיקון, בעבודה':'!אף אחד לא מטפל כרגע: משימת התיקון '+st;
+ return /השומר של המחשב הזה אחראי|השומר ינסה שוב/.test(t)?'מטפל: השומר של המחשב':'מטפל: '+NOREC;}
+/* the API credit in the mockup's words, one text for the health and the projects screens; an estimate, not the provider's balance */
+function creditHtml(c,age){
+ const ok=c&&isNum(c.left)&&isNum(c.per_day)&&isNum(c.need_per_day),end=ok&&dm(c.ends);
+ return '<section class="row" id="credit"><div class="hd"><span>קרדיט API</span><span class="sp"></span>'+(ok?'<b>'+Math.round(c.left)+' דולר</b>':'')+'</div>'+(age||'')+(!ok?'<p class="sm">אין נתונים</p>':'<div class="cr"><p>ב-24 השעות האחרונות הוצאו '+c.per_day.toFixed(2)+' דולר. '+(end?'הקרדיט מתחדש ב-'+end+'.':'מועד החידוש לא רשום.')+'</p>'
+  +(isNum(c.runs_out_days)?'<p class="need">כדי שיספיק עד החידוש אפשר להוציא עד '+c.need_per_day.toFixed(2)+' דולר ליום. בקצב של היום הוא ייגמר בעוד כ-'+c.runs_out_days.toFixed(1)+' ימים. זו הערכה.</p>'
+   :'<p class="sm">אפשר להוציא עד '+c.need_per_day.toFixed(2)+' דולר ליום עד החידוש.'+(isNum(c.unused)?' בקצב של היום יישארו כ-'+Math.round(c.unused)+' דולר לא מנוצלים.':'')+' זו הערכה.</p>')
+  +'<p class="sm">הקצב: '+esc(PACE_HE[c.status]||c.status)+'</p></div>')+'</section>';}
 const nInP=n=>!projFilter||normP(n.project)===projFilter;
 function drawHealth(app){
  const d=nowD,h=d&&d.health&&d.health.filter(inH),t=tileOf('week'),al=!projFilter&&d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
  let o=OLD();
  if(!d)o+=NOD;
  else if(!h)o+='<p class="sm">אין נתוני בדיקות</p>';
- else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(noNum(r.text))+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
- if(d)o+='<section class="row"><div class="kd"><b>תקציב שבועי</b><span class="sp"></span><span class="sm">'+(wv==null?'אין נתון':'<bdi>'+wv+'%</bdi>')+'</span></div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div>'+(provRows()?'<details id="provb"'+(pvOpen?' open':'')+'><summary class="sm">לפי ספק</summary>'+provRows()+'</details>':'')+'</section>';
+ else o+='<section class="row" id="checks">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><div class="sm">'+esc(noNum(r.text))+(r.state==='ok'&&r.since_local?' · תקין מאז <bdi>'+esc(r.since_local)+'</bdi>':'')+'</div>'+(r.state==='ok'?'':chips([handler(r.text),r.since_local?'מאז '+r.since_local:'מאז: '+NOREC]))+'</span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
+ if(d)o+='<section class="row" id="week"><div class="hd"><span>תקציב שבועי</span><span class="sp"></span>'+(wv==null?'<span class="sm">אין נתון</span>':'<b><bdi>'+wv+'%</bdi></b>')+'</div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div>'+(provRows()?'<details id="provb"'+(pvOpen?' open':'')+'><summary class="sm">לפי ספק</summary>'+provRows()+'</details>':'')+'</section>';
+ if(d)o+=creditHtml(d.credit);
  if(al>0)o+='<section class="row" id="agal"><b>לא בשבילך</b><div class="sm">'+(al===1?'התראה אחת של סוכנים':al+' התראות של סוכנים')+'. הסוכנים מטפלים.</div></section>';
- o+='<section class="row"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
- o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary>הדוח השבועי</summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
+ o+='<section class="row" id="upd"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
+ o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary><span>הדוח השבועי</span><span class="chev" aria-hidden="true">›</span></summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
  app.insertAdjacentHTML('beforeend',o);
  const m=app.querySelector('#umore');if(m)m.onclick=()=>{updAll=true;draw();};
  const w=app.querySelector('#wkr');if(w)w.ontoggle=()=>{wkOpen=w.open;};
@@ -920,19 +957,13 @@ function drawProjects(app){
  else h+=[['5 שעות',u.five_h,u.five_h_reset],['שבוע',u.week,resetHe(u.week_reset)]].map(([n,v,r])=>'<div class="kd"><span>'+n+'</span><span class="sp"></span><span class="sm">'+(isNum(v)?'<bdi>'+v+'%</bdi>':'אין נתון')+(r?' · האיפוס <bdi>'+esc(r)+'</bdi>':'')+'</span></div>'
    +(isNum(v)?'<div class="prog" role="progressbar" aria-label="'+n+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+v+'"><i style="width:'+Math.min(100,Math.max(0,v))+'%"></i></div>':'')).join('');
  h+='</section>';
- /* the API credit: the panel's pace line and the line under it (an estimate, not the provider's balance) */
- const c=d.credit,ok=c&&isNum(c.left)&&isNum(c.per_day)&&isNum(c.need_per_day);
- h+='<section class="row" id="credit">'+secHead('קרדיט API',snap);
- if(!ok)h+='<p class="sm">אין נתונים</p>';
- else h+='<p class="ln">נשארו $'+Math.round(c.left)+'. הוצאו $'+c.per_day.toFixed(2)+' ב-24 שעות, צריך $'+c.need_per_day.toFixed(2)+' ליום: <b>'+esc(PACE_HE[c.status]||c.status)+'</b></p>'
-   +(isNum(c.runs_out_days)?'<p class="sm">בקצב הזה הקרדיט נגמר בעוד כ-'+c.runs_out_days.toFixed(1)+' ימים, לפני '+dm(c.ends)+', הערכה</p>':isNum(c.unused)?'<p class="sm">בקצב הזה יישארו כ-$'+Math.round(c.unused)+' לא מנוצלים בסיום ב-'+dm(c.ends)+', הערכה</p>':'');
- h+='</section>';
+ h+=creditHtml(d.credit,'<div class="sm age">'+snap+'</div>');
  /* the owner's topic rows (title, status; 'דורש אותך' when it needs him, 'ישן' when its feed is old) */
  const tp=d.topics;
  h+='<section class="row" id="topics">'+secHead('נושאים',snap);
  if(tp==null)h+='<p class="sm">אין נתונים</p>';
  else if(!tp.length)h+='<p class="sm">אין נושאים</p>';
- else{h+=sh(tp,tpAll).map(x=>'<div class="hr tprow"><span class="sp"><b>'+latin(x.title)+'</b><br><span class="sm">'+latin(x.status)+'</span></span>'+(x.needs_owner?'<span class="pill">דורש אותך</span>':x.stale?'<span class="pill st-grey">ישן</span>':'')+'</div>').join('');
+ else{h+=sh(tp,tpAll).map(x=>'<div class="hr tprow"><span class="sp"><b>'+latin(x.title)+'</b><br><span class="sm">'+latin(x.status)+'</span></span>'+(x.needs_owner?'<span class="pill st-amber">דורש אותך</span>':x.stale?'<span class="pill st-grey">ישן</span>':'')+'</div>').join('');
   if(!tpAll&&tp.length>MAXR)h+='<button type="button" class="more" id="tpmore">עוד '+(tp.length-MAXR)+'</button>';}
  h+='</section>';
  app.insertAdjacentHTML('beforeend',h);
@@ -945,10 +976,10 @@ function weekHtml(){
  const sec=(t,h)=>'<section class="wk"><h2>'+t+'</h2>'+h+'</section>';
  const reds=(l,st)=>l.length?'<ul>'+l.map(r=>'<li><bdi>'+esc(r.id)+'</bdi> '+esc(r.label)+(st&&r.state?' · <span class="sm">'+esc(r.state)+'</span>':'')+'</li>').join('')+'</ul>':'';
  const sy=w.system,gm=w.game,fx=w.fixed||{items:[],count:0};
- return '<p class="sm">שבוע <bdi>'+esc(w.week)+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>'
+ return '<p class="sm">שבוע <bdi>'+esc(String(w.week).replace(/^(\d{4})-W0?(\d+)$/,(_,y,n)=>n+' של '+y))+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>'
   +sec('בריאות המערכת',sy?'<p class="big '+col(sy.overall)+'">'+esc(sy.word)+'</p>'+(sy.counts?'<p class="sm">'+esc(sy.counts)+'</p>':'')+reds(sy.reds,1)+(sy.more?'<p class="sm">ועוד '+sy.more+'</p>':''):'<p class="sm">אין נתונים</p>')
   +sec('בריאות המשחק',gm?'<p class="big '+col(gm.overall)+'">'+esc(gm.word)+'</p>'+reds(gm.reds,0)+(gm.yellow?'<p class="sm">'+gm.yellow+' לתשומת לב</p>':''):'<p class="sm">אין נתונים</p>')
-  +sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a></p>').join('')||'<p class="sm">אין קישור</p>')
+  +sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+' ↗</a></p>').join('')||'<p class="sm">אין קישור</p>')
   +sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
 }
 /* #3403 routes: the address keeps the screen. '#/<screen>' = one screen, '#<card id>' = one exact card (#3035), no fragment = the home. A tile opens a screen with a new history entry, so the phone's back returns to the home. */
