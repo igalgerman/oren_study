@@ -119,3 +119,10 @@ f = "owner_archive_old_repo"
 assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
 assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
 print("ok #3366 registry")
+
+# #5140: each docstring states the same rule as its registry.json note
+for mod in (C, W):
+    rule = by[f"../split/{mod.__name__}.py"]["note"].split("; ")[1]
+    doc = " ".join(mod.__doc__.split())
+    assert rule in doc and "never run" not in doc, (mod.__name__, rule)
+print("ok #5140 docstrings")

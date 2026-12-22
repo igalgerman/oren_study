@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""#1635 (move end T3, plan docs/plan-three-repos.md 4b): OWNER script, agents never run it (#1486). Creates the fresh public INFRA repo
-and applies its settings. Two phases, because the branch rule needs `main` to exist:
+"""#1635 (move end T3, plan docs/plan-three-repos.md 4b): move script; agents run it only via script_gate after an independent Opus approver (#4666, owner order in PR 4661).
+Creates the fresh public INFRA repo and applies its settings. Two phases, because the branch rule needs `main` to exist:
   python tools/split/owner_create_repo.py --repo OWNER/NAME [--check]                   phase 1: create (public, empty) + labels + settings
   python tools/split/owner_create_repo.py --repo OWNER/NAME --settings-only [--check]    phase 2, AFTER the first import: branch rule, then auto-merge
 Safe by design: --check (dry run, #3366) prints the plan and changes nothing; any unknown flag stops with exit 2 before any change; the state it found is saved to a backup file first; it REFUSES ("Nothing changed")
