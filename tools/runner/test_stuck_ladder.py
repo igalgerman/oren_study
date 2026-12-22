@@ -275,13 +275,32 @@ a3, l3 = comes_back(); check("a refused review whose mark comes back: two tries,
 a3, l3 = comes_back(lambda t: "abc" if t < T0 + 2 * 3600 else "new"); check("a new head starts with fresh tries", len([x for x in a3 if x[1].endswith("new")]) == 2 and len(l3) <= 1, (a3, l3))
 check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071 review of abc": T0})[0]["why"])
 
-# 11. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+# 11. review of 5082 (head 9f2893b), its notes
+# many `manual` issues with no card: ONE item that lists them (one line, then at most ONE alarm), a guarded one keeps its own item (its one line, never an alarm)
+labs = lambda now: base(labels={"manual_no_card": [{"n": 4974 + i, "since": T0} for i in range(5)] + [{"n": 4999, "since": T0, "labels": ["keep-owner"]}], "later_old": []})
+items = S.candidates(labs(T0), RULES, T0)
+check("labels: one item for the five, the guarded one apart", sorted(i["item"] for i in items) == ["#4999", "manual_no_card"] and "5 issue(s)" in [i for i in items if i["item"] == "manual_no_card"][0]["why"], items)
+calls, ev, told = hit(labs); check("labels: ONE line and at most ONE alarm for the five", calls.count("line") == 1 and len(ev) <= 1, (calls, ev))
+# a `blocked` issue whose older comments are not in the cache may have a written Hold: never treated as bare
+cut = iss(4901, ["blocked"], "x") | {"comments_cut": True}
+check("facts: cut comments = maybe a reason: not bare", S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [cut, iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1].get("bare") is False)
+# a worker whose open PR is only on a part branch (lane/<n>-part, "Part of #n") has a PR: never told to go on while it waits for the gate
+part = S.build_facts({**src, "gh": {**GH, "prs": [{"headRefName": "lane/5068-part", "createdAt": "2026-12-21T16:00:00Z", "commits": []}]}}, T0)["workers"][0]
+check("facts: a part-branch PR counts as the worker's PR", part["pr"] is True, part)
+check("facts: no PR of its own = no PR", S.build_facts({**src, "gh": {**GH, "prs": [{"headRefName": "lane/50689", "createdAt": "2026-12-21T16:00:00Z", "commits": []}]}}, T0)["workers"][0]["pr"] is False)
+# the gate text belongs to the head it was written for
+import stuck_wire as SW
+why = {"pr-7": {"text": "the owner gate is CLOSED", "at": 1000.0}, "pr-8": "old plain text"}
+check("gate text written after the head: shown", SW.gate_text(why, 7, 900) == "the owner gate is CLOSED")
+check("gate text of an older head: not shown", SW.gate_text(why, 7, 1100) == "" and SW.gate_text(why, 8, 0) == "" and SW.gate_text({}, 9, 0) == "")
+
+# 12. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
 import label_rules as LR
 held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
         iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]
 NOW22 = time.mktime(time.strptime("2026-12-22 08:40", "%Y-%m-%d %H:%M"))
 man = [{"n": f["n"], "since": None, "labels": ["manual"]} for f in LR.findings(held, set(), NOW22) if f["rule"] == LR.RULE_MANUAL]
-flagged = sorted(c["issue"] for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels")
+flagged = sorted(n for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels" for n in (c.get("issues") or [c.get("issue")]))      # review of 5082: the unguarded ones are ONE item listing them
 check("#5195: a future Due or an open Blocked by is not flagged", not {5201, 5202, 5206} & set(flagged), flagged)
 check("#5195: no hold, a past Due, or a closed blocker is still flagged", {5203, 5204, 5205} <= set(flagged), flagged)
 
