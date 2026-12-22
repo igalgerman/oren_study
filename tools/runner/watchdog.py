@@ -3387,14 +3387,19 @@ def owner_auto_digest_tick():
 _imod_lock = globals().get("_imod_lock") or threading.Lock()   # #4980: the slow write and the fast needs-you refresh never overwrite each other's fields
 
 def fresh_card_tick():
-    """#5060: a new merge-OK card is on the needs-you list within 2 minutes. A GitHub read (once a minute, 5 min apart after a failed one): needs_you_tick starts it in the background."""
+    """#5060: a new merge-OK card is on the needs-you list within 2 minutes. A GitHub read (once a minute, 5 min apart after two failed ones in a row): needs_you_tick starts it in the background."""
     import console_mirror; console_mirror.fresh_pass()
+
+def merged_todo_tick():
+    """#5060: a merged PR closes its merge-click to-do within 2 minutes. A GitHub read (once a minute): needs_you_tick starts it in the background."""
+    import owner_todo; owner_todo.merge_pass()
 
 def needs_you_tick():
     """#4980: every fast pass, the needs-you part of inspector_mod.json (the console's listed cards + the open to-do steps) is rewritten from local files, so an answered
     or merged card leaves the needs-you tile and the console within a minute. The slow tail pass (inspector_mod_tick, 12-14 min) still writes the rest."""
     import modcache
     fast_bg("fresh_card_tick", fresh_card_tick)      # #5060: it reads GitHub, so never in this thread
+    fast_bg("merged_todo_tick", merged_todo_tick)    # #5060: the same
     with _imod_lock: modcache.refresh(R.RUNS / "inspector_mod.json", time.time(), _console_listed(), modcache.todos_of(_open_todos()))
 
 def inspector_mod_tick():
