@@ -13,13 +13,14 @@ STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits th
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
 def pr_heads(prs):
-    """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named by Fixes/Closes in the body), one helper for startup and watchdog."""
-    import re
+    """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named in the body by the runner's one rule, runner.pr_issues, #5244), one helper for startup and watchdog."""
     if prs is None: return None          # #2977: the PR list was not read = unknown (fix_rounds then keeps counting by lock age)
+    try: from runner import pr_issues
+    except Exception: return None        # no runner module = unknown too (counted never raises)
     h = {}
     for p in prs:
         if p.get("state") == "OPEN" and p.get("headRefOid"):
-            for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
+            for n in pr_issues(p.get("body")): h[n] = p["headRefOid"]
     return h
 
 HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
