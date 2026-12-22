@@ -27,7 +27,7 @@ def git(root, *a):
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 def default_pr(root):
-    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--wait", "--path", "CLAUDE.md", "--head", BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
 
 def user_file(home=None): return Path(home or Path.home()) / ".claude" / "CLAUDE.md"
 

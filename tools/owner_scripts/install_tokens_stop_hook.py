@@ -120,7 +120,7 @@ def branch_name(root):
     return BASE
 
 def default_pr(root, branch):
-    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", ".claude/settings.json", "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--wait", "--path", ".claude/settings.json", "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode
 
 def main(root=None, open_pr=None, tmp=None, check=False):
     """check=True: change nothing (no fetch, no backup, no branch, no PR), print what would happen.

@@ -151,4 +151,41 @@ assert "jobq_kick" in [n for n, _ in W.FAST_STEPS]
 fresh(); assert not Q.alive()
 W.R.RUNS = RUNS; W.jobq_kick(); W.join_bg()
 assert Q.alive()
+# 12 a herdr timeout: the next message is not sent, so it stays queued with no failure and no alarm, and the pass ends
+import ghcache, term_adapter as TA
+fresh(); alarms.clear(); calls = []
+class Hung:
+    def call(self, args, timeout=300): calls.append(args); return 124, "timed out after 30 s"
+M._real_hc = lambda *a, timeout=30: TA.raw(a, Hung(), RUNS, timeout=timeout)
+ids = [Q.enqueue("msg", {"from": "executor", "to": "orchestrator", "kind": "ASK", "text": t}) for t in ("one", "two", "three")]
+os.environ["OREN_TEST"] = "0"; ghcache._TICK.cap = 30; ghcache._TICK.hc_down = False
+assert Q.drain(Q.post, al) == []
+os.environ["OREN_TEST"] = "1"; ghcache._TICK.cap = None; ghcache._TICK.hc_down = False
+left = [j for _, j in Q.jobs()]
+assert len(calls) == 1 and [j["state"] for j in left] == ["stuck", "queued", "queued"], (calls, left)
+assert [j["fails"] for j in left[1:]] == [0, 0] and alarms == [ids[0]], (left, alarms)
+
+# 13 the drain lock survives a reload: a second pass does nothing while the first one runs
+import importlib, threading
+fresh(); ran.clear(); Q.enqueue("x", {}); inside, go = threading.Event(), threading.Event()
+def slow(job): inside.set(); go.wait(10); return True, ""
+t = threading.Thread(target=Q.drain, args=(slow, al)); t.start(); assert inside.wait(10)
+importlib.reload(Q)
+assert Q.drain(run, al) == [] and ran == [] and [j["state"] for _, j in Q.jobs()] == ["running"], Q.jobs()
+go.set(); t.join(10); assert not Q.jobs()
+
+# 14 a retried title or comment is compared as it was posted: names and project names scrubbed
+fresh(); posts.clear()
+real_all, F.scrub.scrub_all = F.scrub.scrub_all, lambda text, *a: text.replace("hidden", "x")
+LIST[:] = [{"number": 45, "title": "x title", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "body": "x body"}]
+for payload in ({"args": [], "repo": "o/r", "title": "hidden title"}, {"args": [], "repo": "o/r", "comment": {"n": 7, "body": "hidden body"}}):
+    assert Q.post({"id": "j", "kind": "gh", "payload": payload, "fails": 1, "at": time.time()}) == (True, "already posted") and not posts
+F.scrub.scrub_all = real_all; LIST[:] = []
+
+# 15 an unknown receiver is never queued: sent at once, exit 1
+fresh(); Q.beat(); M._real_hc = lambda *a, **k: (1, "no such terminal")
+os.environ["OREN_TEST"] = "0"
+rc, out, _ = call(M.main, ["send", "nobody", "ASK", "q", "--from", "executor"])
+os.environ["OREN_TEST"] = "1"
+assert rc == 1 and not out.startswith("queued") and not Q.jobs(), (rc, out)
 print("test_jobq_5283: ok")

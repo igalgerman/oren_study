@@ -5,7 +5,7 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 - Journal (journal_events, source `messages`, event `msg_sent`): from, to, kind, id, re, rc. Never the text.
 - An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
   ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
-- #5283: the CLI queues the send (jobq.py) and prints `queued <id> <header>` while the watchdog drains the queue; `--wait` sends at once.
+- #5283: the CLI queues the send (jobq.py) and prints `queued <id> <header>` while the watchdog drains the queue; `--wait` sends at once. Only a send to a fixed control role (recover.CONTROL) is queued.
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 - #4679: a reply (ANSWER/RESULT) without `--re` closes the ONE open ask/task of that pair (receiver -> sender); with two or more open it closes none and prints their ids. tick() raises no alarm for an ask the journal shows as answered by the receiver after it; the alarm text says to run `--re <id>`.
 - #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead; the open ones are listed in the owner round via owner_cards.py list, kept 7 days); an ask with a done_at is never alarmed.
@@ -82,7 +82,8 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None):
     now = time.time() if now is None else now
     mid = mid or new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
-    rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]; out["rc"] = rc
+    res = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30); rc = res[0]; out["rc"] = rc
+    if rc == 124 and len(res) > 1 and str(res[1]).startswith("skipped:"): return {**out, "not_sent": True}      # #5283: herdr was not called (term_adapter.raw)
     try:
         import journal_events
         journal_events.note(_runs(runs), "messages", "msg_sent", "info" if rc == 0 else "warn", detail={"from": frm, "to": to, "kind": kind, "id": mid, "re": re, "rc": rc}, ts=now)
@@ -169,7 +170,8 @@ def main(argv):
     why = inspector_refused(opts["--from"], to, kind, text)
     if why: print(why, file=sys.stderr); return 2
     import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog
-    if not wait and jobq.alive():
+    import recover
+    if not wait and to in recover.CONTROL and jobq.alive():      # only the fixed roles: an unknown receiver is told at once (exit 1)
         mid = new_id(); frm = opts["--from"]
         jobq.enqueue("msg", {"from": frm, "to": to, "kind": kind, "text": text, "re": opts["--re"]}, jid=mid)
         print(f"queued {mid} {header(frm, to, kind, mid, opts['--re'])}")

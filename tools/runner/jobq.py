@@ -4,7 +4,7 @@
 - A job is marked `running` before its post: found so again (restart in the middle) it is never posted again. A job that fails twice stays in the queue. Both raise ONE alarm with the id.
 - State: .runs/jobq/<time>-<id>.json (the job, with its text: local only, deleted once posted), .runs/jobq/filed.json (titles filed here, newer than the GitHub cache), .runs/jobq/done.log.
   python3 tools/runner/jobq.py list | retry <id> | drop <id>"""
-import calendar, json, os, secrets, sys, time
+import calendar, json, os, secrets, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -15,9 +15,13 @@ ALIVE_S = 120      # the fast pass writes the beat every 20 s
 RETRY_S = 60       # after the first failure
 BUDGET_S = 60      # one drain pass; the next kick goes on
 FILED_S = 3600
+_lock = globals().get("_lock") or threading.Lock()      # one drain at a time; kept across a watchdog reload (its thread guard is not)
 
 class Unknown(Exception):
     """The post may or may not have happened: never tried again by itself."""
+
+class Later(Exception):
+    """Nothing was sent (herdr is skipped for this tick): the job stays queued, no failure counted."""
 
 def _root(runs=None): return M._runs(runs)
 def _dir(runs=None): return _root(runs) / "jobq"
@@ -74,8 +78,8 @@ def _posted_already(job, F):
     r = F.gh(["api", url], capture_output=True, text=True)
     if r.returncode: raise RuntimeError("list unreadable")
     got = json.loads(r.stdout or "")
-    if c: return any((i.get("body") or "").strip() == F.scrub.scrub(c["body"]).strip() for i in got)
-    want = F.scrub.scrub(p["title"]).strip()
+    if c: return any((i.get("body") or "").strip() == F.scrub.scrub_all(c["body"]).strip() for i in got)
+    want = F.scrub.scrub_all(p["title"]).strip()
     return any(i.get("title", "").strip() == want and calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) >= since for i in got if "pull_request" not in i)
 
 def post(job, runs=None):
@@ -83,6 +87,7 @@ def post(job, runs=None):
     p = job["payload"]
     if job["kind"] == "msg":
         r = M.send(p["from"], p["to"], p["kind"], p["text"], re=p.get("re"), runs=runs, mid=job["id"], now=job["at"])
+        if r.get("not_sent"): raise Later()
         if r["rc"] == 124: raise Unknown("the send timed out: it may have arrived")
         return r["rc"] == 0, f"hc rc {r['rc']}"
     if job["kind"] == "note":
@@ -107,7 +112,13 @@ def post(job, runs=None):
     return True, (got.get("html_url") if isinstance(got, dict) else "") or ""
 
 def drain(run_job, alarm, runs=None, now=None):
-    """One pass, oldest first -> the ids posted. run_job(job) -> (ok, reason); alarm(job) -> True when delivered. A first failure ends the pass (order)."""
+    """One pass, oldest first -> the ids posted. run_job(job) -> (ok, reason); alarm(job) -> True when delivered. A first failure ends the pass (order).
+    While another pass runs: nothing is done."""
+    if not _lock.acquire(blocking=False): return []
+    try: return _drain(run_job, alarm, runs, now)
+    finally: _lock.release()
+
+def _drain(run_job, alarm, runs, now):
     done, t0 = [], time.monotonic()
     seen = set()
     while time.monotonic() - t0 < BUDGET_S:
@@ -120,6 +131,7 @@ def drain(run_job, alarm, runs=None, now=None):
             if t < job.get("retry_at", 0): break
             job["state"] = "running"; _write(path, job)
             try: ok, why = run_job(job)
+            except Later: job["state"] = "queued"; _write(path, job); break
             except Unknown as e: ok, why, job["fails"] = False, str(e), 1
             except Exception as e: ok, why = False, type(e).__name__
             if ok:
