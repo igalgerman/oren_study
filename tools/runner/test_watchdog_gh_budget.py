@@ -144,7 +144,7 @@ def todo_cases():
     items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
-    owner_todo.dot_post = None; owner_todo.merge_ok_batch = lambda *a, **k: None
+    owner_todo.merge_ok_batch = lambda *a, **k: None
     owner_todo.STATE = pathlib.Path(tempfile.mkdtemp()) / "todo.json"
     per, seen = [], set()
     for k in range(6):
