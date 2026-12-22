@@ -283,6 +283,17 @@ t('3404 review: Working now counts only the rows that stay (finished work leaves
   const b = { ...full, counts: { working: 3, allowed: 3, can_start: 7 }, running: [...full.running, { n: 103, title: 'Done one', url: '', state: 'running', pr: null, since: null }], done: [103] }
   assert.equal(L(b).working.title, 'עובדים עכשיו (2 מתוך 3)'); assert.equal(L(b).working.rows.length, 2); assert.equal(L({ ...b, done: [] }).working.title, 'עובדים עכשיו (3 מתוך 3)')
 })
+t('5272: the number and the Working now list agree; rows that only wait sit under their own heading', () => {
+  const row = (n, state, waits) => ({ n, title: 'T', url: '', state, pr: null, since: null, waits })
+  const b = { ...full, counts: { working: 1, allowed: 4, can_start: 1, extra: 0 }, running: [row(1, 'ci', true), row(2, 'ci', true), row(3, 'running', false)] }
+  const w = L(b).working
+  assert.equal(w.title, 'עובדים עכשיו (1 מתוך 4)'); assert.equal(w.rows.length, Number(w.title.match(/\((\d+)/)[1]), 'the counter and the running list disagree')
+  assert.deepEqual(w.rows.map(r => r.text.slice(-4)), ['(#3)'])
+  assert.equal(w.waiting.title, 'ממתינות, בלי עובד (2)'); assert.deepEqual(w.waiting.rows.map(r => [r.text.slice(-4), r.pill.text]), [['(#1)', 'מחכה לבדיקות'], ['(#2)', 'מחכה לבדיקות']])
+  assert.equal(L(b, { tile: 'workers' }).list.rows.length, 1, 'the workers tile lists the same working rows')
+  assert.equal(L({ ...b, done: [1, 2] }).working.title, 'עובדים עכשיו (1 מתוך 4)', 'a finished waiting row takes nothing off the number')
+  assert.equal(L().working.waiting, null, 'no empty heading')
+})
 t('3404: the icons are the console home\'s icon names, and no row or tile is drawn without one', () => {
   const names = new Set(); const walk = x => { if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (k === 'icon' && typeof v === 'string') names.add(v); else walk(v) } }
   for (const o of [undefined, unknownBoard]) for (const key of [undefined, 'needs', 'workers', 'start', 'health']) walk(L(o, { tile: key }))
