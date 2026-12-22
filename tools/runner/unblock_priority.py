@@ -19,11 +19,18 @@ def on():
 def own(i):
     import runner_rungs as RR; return RR.priority_of(BH.names(i))
 
+def outside(i):
+    """review of 5086: the repo is public: an issue opened by someone other than the owner or the bot never counts as a waiting task (three outside issues with a Blocked-by line
+    would lift a task one level). An issue whose author is not in the data (a REST list) is not judged here: it counts, as before."""
+    import trust
+    return bool(trust.login(i)) and not trust.ok(i)
+
 def waiting_on(issues):
     """-> {blocker: set of the open tasks that wait on it, directly or through a chain}."""
     by = {i["number"]: i for i in issues if not BH.never_blocks(i)}
     direct = {}
     for n, i in by.items():
+        if outside(i): continue
         for b in set(BH.in_line(i.get("body"))):
             if b in by and b != n: direct.setdefault(b, set()).add(n)
     out = {}

@@ -195,8 +195,12 @@ def world(now, cache=None):
     running = {int(k) for k, v in runs.items() if isinstance(v, dict) and v.get("state") == "running"}
     for n, i in issues.items():
         if n in prs_open: i["open_pr"] = True
+    pr_files = {}      # #5068 (g4): the files of the newest PR (open or merged) that belongs to an issue: a source of the file guess (guess_files.py)
+    for _, p in prs:
+        k = WM._pr_issue(p); fl = [f.get("path") for f in p.get("files") or [] if isinstance(f, dict) and f.get("path")]
+        if k and fl and (p.get("number") or 0) > (pr_files.get(k) or {}).get("pr", 0): pr_files[k] = {"pr": p.get("number"), "files": fl}
     return {"now": now, "issues": issues, "open": sorted(i["number"] for i in opn), "merged": merged, "prs_open": prs_open, "fp": w["fingerprint"],
-            "blockers": ob, "running": running, "runs": runs, "next_up": list((wm.get("flow") or {}).get("next_up") or []), "map": wm,
+            "blockers": ob, "running": running, "runs": runs, "pr_files": pr_files, "next_up": list((wm.get("flow") or {}).get("next_up") or []), "map": wm,
             "events": (_io("events") or _events)()}
 
 def _events():
@@ -359,6 +363,9 @@ def verify(p, ctx):
     elif a == "REWRITE":
         if not isinstance(p.get("new_text"), str) or not p["new_text"].strip(): return False, "no new text"
         if p.get("source") == "script" and p.get("kind") == "blocked-move": return __import__("split_blocked").verify_move(p, iss, ctx)      # #5068 (g): the reverse move
+        if p.get("kind") == "guess-files": return __import__("guess_files").verify(p, iss, ctx)      # #5068 (g4): one guessed Files line, the only change
+        ch_ = __import__("churn")
+        if ch_.GUESS.search(p["new_text"]) and not ch_.GUESS.search(str(iss.get("body") or "")): return False, "a guessed file list is added only by the guess-files check, never inside another rewrite"
         lost = lost_points(points(iss.get("body")), p["new_text"])
         if lost: return False, f"{len(lost)} Acceptance point(s) would be lost or weakened: {lost[0][:60]}"
     elif a == "REPAIR":
@@ -478,14 +485,14 @@ def h0_fallback(p, group):
 def memory_block(p, ctx, st, log_entries):
     """-> why it is blocked, or ''."""
     n, fp = p["issue"], ctx["fp_of"](p["issue"])
-    if p["action"] == "NOTE":                                                       # #4486 rule 34: the note follows every new comment; only a rejection on the same facts blocks it
+    if p["action"] == "NOTE" or p.get("kind") == "guess-files":                    # #4486 rule 34: the note follows every new comment; only a rejection on the same facts blocks it (#5068 g4: a guessed Files line too)
         rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
-        return "the reviewer rejected the same action on the same facts" if (n, "NOTE", fp) in rej else ""
+        return "the reviewer rejected the same action on the same facts" if (n, p["action"], fp) in rej else ""
     kept = (st.get("kept") or {}).get(str(n))
     if kept and kept == fp: return "rule 22: the owner kept or reopened it, and it did not change"
     rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
     if (n, p["action"], fp) in rej: return "the reviewer rejected the same action on the same facts"
-    mine = [e for e in log_entries if e.get("issue") == n and e.get("source") == "groomer"]
+    mine = [e for e in log_entries if e.get("issue") == n and e.get("source") == "groomer" and not str(e.get("why") or "").startswith("rewrite: guessed files")]      # #5068 (g4): a guessed Files line is no action that blocks the next one
     if any(e.get("ts", 0) >= ctx["now"] - WEEK for e in mine): return "one action per issue per 7 days"
     if p["action"] in CLOSING and any(e.get("kind") in ("close", "fold", "split") for e in mine): return "one automatic close per issue for its whole life"
     if n in ctx.get("immune", set()) and p["action"] in CLOSING and (st.get("immune_fp") or {}).get(str(n)) in (None, fp): return "immune after a reopen or an undo"
@@ -493,6 +500,7 @@ def memory_block(p, ctx, st, log_entries):
 
 # ---------- caps (design 4.6) ----------
 def capped(p, group, used, total=None):
+    if p.get("kind") == "guess-files": return ""      # #5068 (g4): its own cap, 15 a run (guess_files.MAX_RUN), outside the day's 30
     a = p["action"]; total = CAPS["total"] if total is None else total
     k = "fold" if a in ("MERGE-INTO", "FOLD-LEFTOVER") else a
     if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE", "NOTE") and used.get("total", 0) >= total: return f"the daily cap of {total} actions"
@@ -502,6 +510,7 @@ def capped(p, group, used, total=None):
     return ""
 
 def count_use(used, p, group):
+    if p.get("kind") == "guess-files": return
     a = p["action"]; k = "fold" if a in ("MERGE-INTO", "FOLD-LEFTOVER") else a
     used[k] = used.get(k, 0) + 1
     if a not in ("IMPORTANCE", "TELL", "ROOTCAUSE", "NOTE"): used["total"] = used.get("total", 0) + 1
@@ -719,11 +728,18 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 sbprops, sbi = SB.proposals(ctx); rec["sb"] = {"candidates": sbi["candidates"], "proposed": len(sbprops), "refused": len(sbi["refused"]), "applied": 0, "would": 0, "log": [{**x, "state": "refused"} for x in sbi["costs"]]}
                 for n_, why_ in sbi["refused"]: rec["dropped"].append({"issue": n_, "action": "SPLIT", "why": "split-blocked: " + why_})
             except Exception as e: rec["dropped"].append({"why": f"split-blocked failed: {e!r}"[:120]})
-        if not scope and not stuck and not bprops and not moved and not sbprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
+        gprops, gask, gst = [], [], HF.state("guess-files")
+        if gst != "off" and stage in ("nightly", "weekly") and not (gst == "log" and check):      # #5068 (g4): a file list for a blocked task or a blocker that names none (script first; log = a file of would-be lines, nothing else)
+            try:
+                import guess_files as GF
+                gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
+            except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
+        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
+        props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
         proven = {p["issue"] for p in props}
         rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
         if rest and check: rec["line"] = f"check: {len(rest)} task(s) would go to the proposer (no model session started)"
@@ -732,6 +748,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             if bst is not None:
                 import board_rules as BR
                 pk += BR.due_request(ctx, bst)
+            if gask: import guess_files as GF; pk += GF.request(gask, ctx)      # #5068 (g4): the proposer's one extra job: a file list (with a supporting sentence) for what the script could not fill
             try:
                 import loops as LP
                 pk += LP.repair_packet(rest, runs, now) + LP.stopped_packet(rest, runs)
@@ -751,6 +768,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             else:
                 _write_decisions(runs, rec["run"], text)
                 props += parse_decisions(text, set(rest))
+                if gask: import guess_files as GF; props += [x for x in GF.from_model(text, set(gask), ctx) if x["issue"] not in {q["issue"] for q in props}]
                 try: rec["causes"] = __import__("loops").take_causes(text, runs, now)       # #4347 4C: the 5-whys lines, written inside this read (no extra run)
                 except Exception: pass
         rec["proposed"] = len(props)
@@ -817,6 +835,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             res = GA.apply(p, ctx, rec["run"], now, runs)
             if res.get("ok"):
                 rec["applied"] += 1
+                if p.get("kind") == "guess-files" and rec.get("gf"): rec["gf"]["applied"] += 1
                 if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["log"].append({"issue": p["issue"], **p["count"], "moves": p["moved"], "freed": p["freed"], "split": 1 - p["moved"], "state": "applied"})
             else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
         if rec.get("sb"): rec["sb"]["refused"] += max(0, rec["sb"]["proposed"] - rec["sb"]["applied"] - rec["sb"]["would"])      # proposed but not done: the evidence check, the reviewer, a cap or a failed apply said no

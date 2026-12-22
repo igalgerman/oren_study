@@ -30,7 +30,7 @@ def progress_note(issue):
             "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 KEEP_GOING = (" Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate (review PASS, CI green, card_now.py run). "
-              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue) or RESULT: DONE.")      # #5069
+              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue), RESULT: DONE, or the fresh restart at a context notice (update the progress file, then end the turn).")      # #5069; review of 5116: the ~120k restart needs the turn to end (handoff.py)
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""

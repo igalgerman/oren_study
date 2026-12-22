@@ -4,7 +4,6 @@ Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
 import json, re, time
 from collections import Counter
 from pathlib import Path
-import runner as R
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
@@ -25,7 +24,9 @@ def shared_files(pr, others):
     mine = set(pr.get("files", [])) - set(BUILT)
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
-def log_path(): return R.RUNS / "churn.jsonl"
+def log_path():
+    import runner as R      # #5068 (g4): lazy, so the pure readers below (the tree check, the filing warning, the groomer's file finder) never load the runner
+    return R.RUNS / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())
@@ -59,6 +60,12 @@ def line_now(now=None, path=None):
 
 def paths_in(text): return {m.rstrip(".") for m in PATH.findall(text or "")}
 
+# #5068 (g4): the groomer's file guess for a task that names none is ONE line in its body; paths_in reads it like a normal Files line (the split and the tree check use it), but a guess never makes a task wait: intake, in-progress overlap
+GUESS = re.compile(r"(?im)^[ \t>*-]*files[ \t]*\(groomer-guessed\)[ \t]*:.*$")
+FILES_ANY = re.compile(r"(?i)^\W*files?\s*(?:\(groomer-guessed\)\s*)?:")      # a Files line, written by a person or guessed
+def strip_guess(text): return GUESS.sub("", text or "")
+def plain_paths(text): return paths_in(strip_guess(text))
+
 def already_blocked(body):
     return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
 
@@ -83,9 +90,9 @@ def overlap_blockers(title, body, open_issues, labels=()):
     open_issues = [i for i in open_issues if not BH.never_blocks(i) and not BH.names(i) & set(BH.HOLDS)]
     p = _prio(labels)      # #5068: a shared file never makes an important task wait for a less important one (21 Dec: 16 such lines held P1 4956, the read that kept approved PRs unmerged)
     if p is not None: open_issues = [i for i in open_issues if (q := _prio(BH.names(i))) is None or q <= p]
-    mine = paths_in(f"{title}\n{body}") - set(BUILT)
+    mine = plain_paths(f"{title}\n{body}") - set(BUILT)      # #5068 (g4): plain_paths = a guessed file list never creates a block
     if not mine: return title_overlap(title, open_issues)       # #2916: no file named -> compare title words
-    return sorted(i["number"] for i in open_issues if mine & (paths_in(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))
+    return sorted(i["number"] for i in open_issues if mine & (plain_paths(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))
 
 def with_blocked_by(title, body, open_issues, labels=()):
     """The body with a `Blocked by: #a, #b` line at the top when it overlaps open issues (CLAUDE.md: one after the other)."""

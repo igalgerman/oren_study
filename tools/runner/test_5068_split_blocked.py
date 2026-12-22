@@ -352,5 +352,10 @@ check("totals(): the new first task is counted in prs_added", SB._totals([{"sb":
 mp = G.proposal(2, "SPLIT", None, [], "r", source="model", children=[{"title": "a", "body": "- [ ] talents change (oren2/talents.js)\n- [ ] b works (tools/b2.py)"}, {"title": "b", "body": "- [ ] c works (tools/c2.py)\n- [ ] the general line, no file named"}])
 ok, why = G.verify(mp, c); check("a model SPLIT still goes the old way (no blocked-split rules)", ok, why)
 
+# the body of every task filed by tools/file.py: a plain line after a blank one ends the list (it was refused as "not a point"); a plain line INSIDE the list still refuses
+_filed = "Why.\n\n## Acceptance\n- [ ] one `tools/a.py`\n- [ ] two\n\nIf never done: x keeps failing.\nFiles: tools/a.py, tools/b.py"
+_segs, _why = SB.parse_body(_filed)
+assert _why == "" and [k for k, _ in _segs if k in ("point", "files")] == ["point", "point", "files"], (_why, _segs)
+assert SB.parse_body("## Acceptance\n- one\nplain words\n- two")[1] and SB.parse_body("## Acceptance\n\nplain words\n- two")[1], "an irregular list is still refused"
 print("\n".join("FAIL " + f for f in fails) if fails else "OK split_blocked: every class, every refusal, the run, the undo")
 sys.exit(1 if fails else 0)
