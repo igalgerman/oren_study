@@ -594,7 +594,7 @@ def _running(lanes, gh, base, prs_raw, proj=None):
     return out
 
 OWN_STATES = ("running", "waiting")      # owner_task.WORKING (a test keeps them equal): a gone, resumed, finished or parked worker is no work going on
-OVER_STATES = ("finished", "merged", "closed", "reported")      # #5090: owner_task states read from a merged PR / report; wrong while the worker is still on
+OVER_STATES = ("finished", "merged", "closed", "reported")      # #5090: owner_task states read from a merged PR / report; wrong while the worker is still on. #5204: not waiting-owner: a recorded owner step is listed under Needs you, not as work going on
 
 def _own_rows(ow, seen, gh, base, proj=None, still_on=()):
     """#5068, #4105: the owner's own workers that really run (owner_task.json panel_rows) as rows of Working now, marked `own`; one already listed as a lane, or finished, is no second row.
@@ -1309,7 +1309,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
-    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg, _still_on(gh, windows))    # #5068: the owner's workers are rows of the ONE working list
+    still = _still_on(gh, windows)
+    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg, still)    # #5068: the owner's workers are rows of the ONE working list
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     agent_alarms = _agent_alarms(runs, now)    # #3401: the journal's open alarm incidents, one folded line; never in the health number
@@ -1326,6 +1327,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     # (its tile says so); a stale lane line with NO running work stays unknown (0 and "not read" cannot be told apart)
     working_est = ll_mode == "stale" and lanes is not None and bool(lanes["issues"])
     if own: running = (running or []) + own    # #5068: after the plan: it is about the lanes only
+    for r in running or []:
+        if r["n"] in still: r["still_on"] = True    # #5204: kept on purpose (#5090): board_check.py does not call it finished or closed
     working_n = None if lanes is None or (ll_mode == "stale" and not working_est) else len(counted) if ll_mode == "ok" else len(lanes["issues"])   # #3960: with a fresh lane line its count is the tile's count; held / review / hand-started runs are listed, not counted
     at_working = ll["at"] if ll_mode == "ok" else (_last_at(runs, "lanes.json") or now) if working_est else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
