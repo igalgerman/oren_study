@@ -2066,10 +2066,10 @@ window.TAL_home=function(g){pathLeft();const r=home(g);if(window.TRIO)setTimeout
 let coachEl=null;
 function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
   uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
-  const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=target.getBoundingClientRect();const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
-    hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,innerWidth-24);bub.style.width=bw+'px';
-    let top=r.bottom+48;if(top+90>innerHeight){top=r.top-100;hand.classList.add('up');hand.style.top=(r.top-56)+'px';}else hand.classList.remove('up');
-    bub.style.top=top+'px';bub.style.left=Math.max(12,Math.min(innerWidth-bw-12,r.left+r.width/2-bw/2))+'px';};
+  const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=__zr(target),iw=innerWidth/__uz,ih=innerHeight/__uz;const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
+    hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,iw-24);bub.style.width=bw+'px';
+    let top=r.bottom+48;if(top+90>ih){top=r.top-100;hand.classList.add('up');hand.style.top=(r.top-56)+'px';}else hand.classList.remove('up');
+    bub.style.top=top+'px';bub.style.left=Math.max(12,Math.min(iw-bw-12,r.left+r.width/2-bw/2))+'px';};
   place();el._iv=setInterval(place,400);const off=()=>{if(coachEl===el)uncoach();};setTimeout(()=>{if(el.isConnected)document.addEventListener('pointerdown',off,{once:true,capture:true});},50);el._to=setTimeout(off,D(14000));
   O.later(D(400),()=>{if(el.isConnected)O.say(T.spk(text));},'coach');}/* #1444 not after the kid left this screen */
 function uncoach(){if(coachEl){clearInterval(coachEl._iv);clearTimeout(coachEl._to);coachEl.remove();coachEl=null;}}
@@ -2086,9 +2086,9 @@ function tour(){if(document.querySelector('.tour')||$('#sHome').hidden||!$('#ov'
   let i=-1;const spot=el.querySelector('.tspot'),bub=el.querySelector('.tbub');
   const end=()=>{if(!el.isConnected)return;el.remove();O.hush&&O.hush();};
   const next=()=>{i++;if(i>=steps.length||$('#sHome').hidden)return end();const [sel,text]=steps[i];const t=q(sel);if(!t)return next();
-    t.scrollIntoView({block:'nearest'});const r=t.getBoundingClientRect(),p=8;Object.assign(spot.style,{left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+2*p)+'px',height:(r.height+2*p)+'px'});
-    bub.querySelector('.tt').innerHTML=text;const bw=Math.min(380,innerWidth-24);bub.style.width=bw+'px';bub.style.left=Math.max(12,Math.min(innerWidth-bw-12,r.left+r.width/2-bw/2))+'px';
-    const below=r.bottom+p+14;bub.style.top='';bub.style.bottom='';if(below+130<innerHeight)bub.style.top=below+'px';else bub.style.bottom=(innerHeight-r.top+p+14)+'px';
+    t.scrollIntoView({block:'nearest'});const r=__zr(t),p=8,iw=innerWidth/__uz,ih=innerHeight/__uz;Object.assign(spot.style,{left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+2*p)+'px',height:(r.height+2*p)+'px'});
+    bub.querySelector('.tt').innerHTML=text;const bw=Math.min(380,iw-24);bub.style.width=bw+'px';bub.style.left=Math.max(12,Math.min(iw-bw-12,r.left+r.width/2-bw/2))+'px';
+    const below=r.bottom+p+14;bub.style.top='';bub.style.bottom='';if(below+130<ih)bub.style.top=below+'px';else bub.style.bottom=(ih-r.top+p+14)+'px';
     bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');O.say(T.spk(text));};
   el.onclick=e=>{e.stopPropagation();sfx.pop(1);next();};el._end=end;next();}
 T.tour=tour;O.on('screen',()=>{const t=document.querySelector('.tour');if(t)t._end();});
