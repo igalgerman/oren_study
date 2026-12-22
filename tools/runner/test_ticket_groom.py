@@ -161,6 +161,12 @@ assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 # --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
 res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
 assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #5162: a system item (standing / rolling-list, no_lane.system_item) is never flagged incomplete, whatever its title; an ordinary issue still is
+for _mark in ("standing", "rolling-list"):
+    res = G.analyze([issue(10, "Owner question channel", labels=(_mark, "P2"), body="x")], [], NOW)
+    assert res["fixes"] == [] and res["left"] == [], (_mark, res)
+res = G.analyze([issue(11, labels=("P2",), body="x")], [], NOW)
+assert [f["add"] for f in res["fixes"] if f["kind"] == "incomplete"] == [["needs-triage"]], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key

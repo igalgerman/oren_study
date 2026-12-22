@@ -10,7 +10,6 @@ import argparse, sys, time, tomllib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py
 
-WARN = "DO NOT RUN until the PR for 5098 is merged (Codex could replace a Claude lane)"
 ROLES, TABLE = ("worker", "reviewer", "tester"), "role_routing"
 
 def edit(text, want):
@@ -63,4 +62,4 @@ def parse(argv):
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100, #4113
     except ModuleNotFoundError: pass
-    a = parse(sys.argv[1:]); print(WARN); sys.exit(main(on=() if a.off else tuple(a.on), check=a.check))
+    a = parse(sys.argv[1:]); sys.exit(main(on=() if a.off else tuple(a.on), check=a.check))

@@ -5,7 +5,8 @@ An owner script of this class prints its exact change as a unified diff with `--
   3. the owner's recorded chat yes names THAT diff: a gate answer `yes <code>`, code = first 8 chars of the diff hash. A changed diff = a new code = both again.
 Permissions, settings, keys/secrets, money/limits, privacy, deletes, force pushes, approvals and who may approve are owner-only: refused here.
   decide(diff, approver, owner_yes, home) -> {status: allowed|refused, diff, why}      (pure; tests inject approver and owner_yes)
-  run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then runs the script once (audit line)."""
+  run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then applies THAT diff itself with
+  `git apply` (audit line). The script's real run never happens (#4120), so the effect cannot differ from the approved diff; no commit, push or PR here."""
 import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -19,21 +20,40 @@ OWNER_ONLY = re.compile(   # on every changed line, old and new text; a hit = ow
     r"approv|\bokay?\b|merge ok|sign.?off|who may|owner-only|\bkeep\b|hard stop|gate|\.claude", re.I)
 MEANING = re.compile(r"\b(not|never|no|none|nothing|only|always|any|all|every|must|may|can|cannot|at most|at least|except|unless|without|before|after|until|and|or|if|each|both|either)\b|\d+", re.I)
 
+OTHER_BREAKS = re.compile("[\r\v\f\x1c-\x1e\x85\u2028\u2029]")   # str.splitlines() breaks on these, git does not (#5172)
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+HEADER = re.compile(r"diff --git a/\S+ b/\S+|index [0-9a-f]+\.\.[0-9a-f]+(?: \d+)?|--- a/\S+|\+\+\+ b/\S+")
+NO_EOL = "\\ No newline at end of file"
+
 def dhash(diff): return hashlib.sha256((diff or "").encode("utf-8")).hexdigest()
 
 def _changed(diff):
-    old = [l[1:] for l in diff.splitlines() if l.startswith("-") and not l.startswith("---")]
-    new = [l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    """(old lines, new lines) of the hunks, split on newline only as git does; None when a line outside a hunk is not a header (#5172)."""
+    old, new, minus, plus = [], [], 0, 0      # minus/plus: lines the open hunk still owes
+    for l in diff.removesuffix("\n").split("\n"):
+        if l == NO_EOL: continue
+        if minus > 0 or plus > 0:
+            k = l[:1] or " "
+            if k not in "-+ ": return None
+            if k != "+": minus -= 1
+            if k != "-": plus -= 1
+            if k == "-": old.append(l[1:])
+            if k == "+": new.append(l[1:])
+        elif m := HUNK.match(l): minus, plus = (int(x or 1) for x in m.groups())
+        elif not HEADER.fullmatch(l): return None
     return old, new
 
 def refusal(diff):
     """'' when the diff is a wording-only instruction edit, else the reason it is owner-only."""
     if not (diff or "").strip(): return "empty diff"
+    if OTHER_BREAKS.search(diff): return "a line break other than newline (CR, form feed, U+2028...) in the diff"
     paths = re.findall(r"^\+\+\+ b/(\S+)", diff, re.M) + re.findall(r"^--- a/(\S+)", diff, re.M)
     if not paths: return "no file named in the diff"
     for p in paths:
         if not FILES.match(p): return f"not an instruction file: {p}"
-    old, new = _changed(diff)
+    hunks = _changed(diff)
+    if hunks is None: return "a line outside a hunk that is not a file header"
+    old, new = hunks
     if not old and not new: return "no changed line"
     if len(old) + len(new) > MAX_LINES: return f"more than {MAX_LINES} changed lines (not a wording edit)"
     for l in old + new:
@@ -41,6 +61,19 @@ def refusal(diff):
         if m: return f"owner-only term '{m[0].strip()}' on a changed line"
     c = lambda ls: sorted(x.lower() for l in ls for x in (m[0] for m in MEANING.finditer(l)))
     if c(old) != c(new): return "meaning words or numbers (never/not/only/all/may/3...) differ: not wording-only"
+    return _not_as_read(diff, len(old), len(new))
+
+def _git_apply(diff, *flags):
+    """`git apply` of the diff text (bytes, so Windows adds no CR). Atomic: it applies everything or nothing."""
+    return subprocess.run(["git", "apply", "--unidiff-zero", *flags], input=diff.encode("utf-8"), capture_output=True, cwd=str(ROOT), creationflags=NW)
+
+def _not_as_read(diff, minus, plus):
+    """'' when git would change exactly what the checks above read (the same files and line counts, no mode/rename/create/delete)."""
+    p = _git_apply(diff, "--numstat", "--summary")
+    if p.returncode != 0: return "git cannot read the diff"
+    rows = [l.split("\t") for l in p.stdout.decode("utf-8", "replace").splitlines()]
+    if any(len(r) != 3 or not FILES.match(r[2]) for r in rows): return "git would change more than the text of instruction files"
+    if (sum(int(r[1]) for r in rows), sum(int(r[0]) for r in rows)) != (minus, plus): return "git would change other lines than the ones checked"
     return ""
 
 PROMPT = """You are the independent REVIEWER of a proposed wording-only edit to instruction files (#4112). Read-only, no tools.
@@ -91,13 +124,12 @@ def script_diff(script, timeout=120):
     return p.stdout if p.returncode == 0 else ""
 
 def run(script, who, issue, approver=None, owner_yes=None, home=None):
-    """Only a registry kind 'wording' script, only with the same diff approved and yes'd; the script runs once, no flags."""
+    """Only the diff that was approved and yes'd is applied, by the gate itself; the script only ever runs with --diff."""
     d = script_diff(script); r = decide(d, approver=approver, owner_yes=owner_yes or (lambda dh: _gate_yes(dh, issue)), home=home, who=who)
     if r["status"] != "allowed": return r
-    if dhash(script_diff(script)) != r["diff"]: return {"status": "refused", "diff": r["diff"], "why": "the diff changed after approval"}
-    p = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), stdin=subprocess.DEVNULL, creationflags=NW)
+    p = _git_apply(d)
     _audit(home, who, r["diff"], "RAN" if p.returncode == 0 else "FAILED", f"exit {p.returncode}")
-    return dict(r, status="ran" if p.returncode == 0 else "failed", exit=p.returncode, output=((p.stdout or "") + (p.stderr or ""))[-2000:])
+    return dict(r, status="ran" if p.returncode == 0 else "failed", exit=p.returncode, output=p.stderr.decode("utf-8", "replace")[-2000:])
 
 def _gate_yes(dh, issue):
     sys.path.insert(0, str(HERE)); import owner_q

@@ -87,6 +87,8 @@ def files_of(text):
     import churn
     return set(re.findall(PATH_RE, churn.strip_guess(text)))
 
+SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
+
 def overlap_why(n, body, others):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
     `rule` words (the Acceptance title is not compared, only named files). The caller holds n (Blocked by) so only one runs."""
@@ -95,5 +97,5 @@ def overlap_why(n, body, others):
     for m, b in others:
         if m == n: continue
         same = sorted(mine & files_of(b))
-        if same: return f"#{m} is in progress and names the same file {same[0]}"
+        if same: return f"#{m} is in progress and {SAME_FILE} {same[0]}"
     return ""

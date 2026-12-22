@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """#3364 (part of #3315): the GO line before the deploy flip. Read-only: nothing here writes to GitHub or flips anything.
   python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
-Preconditions (the existing functions of deploy_flip.py, #1372, plus two): mirror lag 0; `tests` green on main in both repos; the last preview
-comparison green for GAME's main; no deploy running; no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
+Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
+comparison green for GAME's main; no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
+no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
 (the `merges` item is left out: GAME has no merges before the flip).
 The watchdog step tick() records since when GO / NO-GO holds (.runs/deploy_go.json; `three_repos.py line` shows it) and, when GO has held
 8 h with at least 3 mirrored merges (the owner's proof rule of 4 Dec), asks ONE owner question (Hebrew, one recommended slot) through owner_q.
@@ -58,6 +59,7 @@ def check(infra, game, lag0, run, watch, now=None):
             (f"tests green on main ({infra})", F.tests_green(infra, run)), (f"tests green on main ({game})", F.tests_green(game, run)),
             ("last preview comparison green", F.preview_green(game, run)),
             ("no deploy running", F.deploy_running(infra, run) or F.deploy_running(game, run)),
+            ("deploy switch readable, and the role allows write, in both repos", "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),
             ("no open P0 issue", open_p0(infra, run)),
             ("cutover watch, last 24 h", watch_fails(watch, now))]
     bad = [w for _, w in rows if w]

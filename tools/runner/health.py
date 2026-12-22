@@ -26,6 +26,7 @@ CONTROL_URL = "https://api.github.com/"   # #4766: another provider than the sit
 RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
+HELD_LABELS = {NL.OWNER_STEP, "later", "parked-final"} | OWNER_ONLY   # #5078: put aside on purpose, nobody can act on it
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
 
 def hdir(runs=None):
@@ -192,6 +193,13 @@ def _chain(i, open_nums):
         if any(int(n) in open_nums for n in re.findall(r"#(\d+)", m[1])): return True
     return False
 
+def _held(i, now):
+    """#5078: True when the issue is held on purpose: a hold label, or a Due line still in the future."""
+    if labels(i) & HELD_LABELS: return True
+    import due                     # lazy: due imports the runner
+    d = due.due_of(i.get("body"))
+    return bool(d) and d[1] > now
+
 def _blocked_age(c):
     if "open" not in (c.get("cache") or {}): return None          # no issue list = no data (grey), not "nothing blocked"
     seen, ages = c["blocked_free"] if "blocked_free" in c else (c.get("blocked_seen") or {}), []   # #1832: same free-lane rule as F1
@@ -199,6 +207,7 @@ def _blocked_age(c):
     for i in c["cache"]["open"] or []:
         l = labels(i)
         if _chain(i, opn): continue    # #1833: waits behind an open blocker = a chain, not stuck
+        if _held(i, c["now"]): continue
         if "blocked" in l and "ready-for-human" not in l: ages.append((c["now"] - seen.get(i["number"], c["now"])) / 60)
     return max(ages) if ages else 0.0
 
@@ -395,10 +404,12 @@ def _sustained(c, key, bad):
 @metric("C1", "CAPACITY", "lanes busy / allowed (colour = the #1067 IDLE decision)", dir="high", unit="")
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
-    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is only the shown value."""
+    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
+    out of date (written by an earlier tick) and the colour is green."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
+    if v is not None and v >= 1: return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 
@@ -431,7 +442,7 @@ def c5(c):
 
 @metric("C6", "CAPACITY", "usage per merged PR (week-% per merge, 24 h)", unit="pts")
 def c6(c):
-    merges = len({e.get("issue") for e in c.get("events") or [] if e.get("event") == "merged" and c["now"] - DAY < e.get("ts", 0) <= c["now"]})
+    merges = stats.merged_count(c.get("events") or [], c["now"] - DAY, c["now"])      # #3557: PRs, not issues: a task with many PRs counted as one merge
     hist = sorted((h for h in c.get("hist") or [] if c["now"] - DAY <= h.get("at", 0) <= c["now"] and h.get("week") is not None), key=lambda h: h["at"])
     if merges < MIN_N or len(hist) < 2: return None
     moved = sum(max(0.0, b["week"] - a["week"]) for a, b in zip(hist, hist[1:]))
@@ -447,7 +458,7 @@ def ready_split(cache, R=None):
         R = R or __import__("runner")
         open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
         issues, _ = R.gate(open_)
-        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R)
+        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(cache))
     except Exception: return None
 
 def idle_split(c):
@@ -737,7 +748,6 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"blocked", "in-progress", "ready-for-human"} | NL.NO_LANE)]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -753,12 +763,13 @@ def track(st, ctx, now):
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
+        marks = {e.get("issue"): e.get("ts", 0) for e in ctx.get("events") or [] if e.get("event") == "reopen"}   # #4213: the runner's own reopens (stats.mark_reopen): back in the flow, not a regression
         for i in ca.get("open") or []:
             if i["number"] in closed:
-                closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not labels(i) & _FLOW_LABELS: reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
+                since = closed.pop(i["number"])
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not (i["number"] in marks and marks[i["number"]] >= since - HOUR): reop.append(now)   # #1865: by-design reopens are not regressions; an HOUR of slack: a stale cache shows "closed" after the reopen
         for i in ca.get("closed") or []:
-            if "in-progress" not in labels(i): closed.setdefault(i["number"], now)   # #2028: closed at merge while the runner still works on it: its reopen by finish_issue is the flow, not a regression
+            closed.setdefault(i["number"], now)
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop
         ctx["reopened"] = reop
     return ctx
