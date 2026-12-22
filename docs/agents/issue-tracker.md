@@ -44,3 +44,7 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+
+## Queued writes (#5283)
+
+While the watchdog runs, `python3 tools/file.py issue|pr|comment` (`comment --issue N --body B` = a plain comment), `msg.py send` and `journal_events.py note` print `queued <id>` and return; the watchdog posts in order. Refusals (duplicate, missing Acceptance, wrong receiver) are still told at once. Need the issue number or URL now (e.g. for a `Blocked by` line)? Add `--wait`. Without a running watchdog (cloud) they post at once. A job that failed twice or was cut by a restart stays queued and raises one alarm: `python3 tools/runner/jobq.py list|retry <id>|drop <id>`.

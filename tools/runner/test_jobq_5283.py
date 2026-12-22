@@ -1,0 +1,144 @@
+"""#5283: file.py and msg.py queue the write and return at once; the watchdog posts the queue in order. Fakes only, no gh, no herdr.
+Run: python3 tools/runner/test_jobq_5283.py"""
+import contextlib, io, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+RUNS = Path(tempfile.mkdtemp(prefix="runs-jobq-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-jobq-"); os.environ["HYGIENE_MEASURED"] = "off"
+HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import jobq as Q
+import msg as M
+import file as F
+
+def fresh():
+    for p in sorted((RUNS / "jobq").glob("*")) if (RUNS / "jobq").exists() else []: p.unlink()
+    for n in ("jobq.beat", "msg_open.json"): (RUNS / n).unlink(missing_ok=True)
+
+def call(fn, argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = fn(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+posts, reads = [], []
+LIST = []
+def fake_gh(args, **kw):
+    if args[:3] == ["api", "-X", "POST"]:
+        posts.append(args); return subprocess.CompletedProcess(args, 0, json.dumps({"number": 900 + len(posts), "html_url": f"https://x/issues/{900 + len(posts)}"}), "")
+    reads.append(args); return subprocess.CompletedProcess(args, 0, json.dumps(LIST), "")
+F.gh = fake_gh
+BODY = "text\n\n## Acceptance\n- x"
+ISSUE = ["issue", "--title", "Alpha thing", "--body", BODY, "--creator", "owner"]
+
+# 1 no watchdog (no beat): as before, posted at once
+fresh(); rc, out, _ = call(F.main, ISSUE)
+assert rc == 0 and "https://x/issues/901" in out and len(posts) == 1, (rc, out)
+assert len(reads) == 1, ("the issue list is read once", reads)
+
+# 2 watchdog alive: queued, nothing posted, the list read at most once
+fresh(); Q.beat(); posts.clear(); reads.clear()
+rc, out, _ = call(F.main, ["issue", "--title", "Beta thing", "--body", BODY, "--creator", "owner"])
+assert rc == 0 and out.startswith("queued ") and not posts and len(reads) == 1, (rc, out, reads)
+assert "runner" not in sys.modules, "filing does not import the runner module"
+# 2b a second filing of the same title is refused at once, although the first is still in the queue
+rc, _, err = call(F.main, ["issue", "--title", "Beta thing", "--body", BODY, "--creator", "owner"])
+assert rc == 2 and "duplicate" in err and len(Q.jobs()) == 1, (rc, err)
+# 2c refusals are told at once
+rc, _, err = call(F.main, ["issue", "--title", "No list", "--body", "x"])
+assert rc == 2 and "Acceptance" in err and len(Q.jobs()) == 1, err
+# 2d --wait keeps the old behaviour
+rc, out, _ = call(F.main, ["issue", "--title", "Gamma thing", "--body", BODY, "--creator", "owner", "--wait"])
+assert rc == 0 and "https://x/issues/" in out and len(posts) == 1, out
+
+# 3 a fresh cache: no read of the issue list at all, and its titles are duplicates
+import ghcache
+fresh(); reads.clear(); posts.clear()
+now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 99999))
+cache = {"ts": time.time(), "open_complete": True, "open": [{"number": 5, "title": "Cached title", "body": "", "labels": [], "createdAt": now_iso}], "closed": [], "closed_total": 0}
+real_usable, ghcache._usable = ghcache._usable, lambda now, max_age=None: cache
+real_repo, ghcache.REPO = ghcache.REPO, F.P.get(F.P.load()["default"])["repo"]
+rc, out, _ = call(F.main, ["issue", "--title", "Delta thing", "--body", BODY, "--creator", "owner", "--wait"])
+assert rc == 0 and not reads, (out, reads)
+rc, _, err = call(F.main, ["issue", "--title", "Cached title", "--body", BODY, "--creator", "owner"])
+assert rc == 2 and "duplicate of #5" in err and not reads, err
+ghcache._usable, ghcache.REPO = real_usable, real_repo
+
+# 4 plain comments and PRs are queued too
+fresh(); Q.beat(); posts.clear()
+rc, out, _ = call(F.main, ["comment", "--issue", "7", "--body", "hello"])
+assert rc == 0 and out.startswith("queued ") and not posts, out
+rc, out, _ = call(F.main, ["pr", "--title", "P", "--body", "b", "--head", "lane/1", "--label", "pack"])
+assert rc == 0 and out.startswith("queued ") and not posts, out
+
+# 5 the watchdog posts in order; a PR's labels follow it
+assert len(Q.drain(Q.post, lambda j: True)) == 3, Q.jobs()      # comment, pr, its labels
+assert [p[3].split("/")[-1] for p in posts] == ["comments", "pulls", "labels"] and not Q.jobs(), posts
+assert Q.drain(Q.post, lambda j: True) == [] and len(posts) == 3
+
+# 6 a job that fails twice: ONE alarm with its id, it stays; order is kept until then
+fresh(); alarms, ran = [], []
+a = Q.enqueue("x", {}); b = Q.enqueue("x", {})
+def run(job): ran.append(job["id"]); return job["id"] != a, "boom"
+al = lambda job: (alarms.append(job["id"]), True)[1]
+assert Q.drain(run, al, now=1000) == [] and ran == [a] and not alarms, "first failure: wait, the later job waits too"
+assert Q.drain(run, al, now=1001) == [] and ran == [a], "not retried at once"
+assert Q.drain(run, al, now=2000) == [b] and ran == [a, a, b] and alarms == [a], (ran, alarms)
+assert Q.drain(run, al, now=9000) == [] and ran == [a, a, b] and alarms == [a], "one alarm, no third try"
+assert [j["id"] for _, j in Q.jobs()] == [a], "it stays in the queue"
+# 6b an alarm that was not delivered is tried again
+fresh(); alarms.clear(); c = Q.enqueue("x", {})
+Q.drain(lambda j: (False, "n"), lambda j: False, now=1000); Q.drain(lambda j: (False, "n"), lambda j: False, now=2000)
+Q.drain(run, al, now=3000); Q.drain(run, al, now=4000)
+assert alarms == [c], alarms
+
+# 7 a restart in the middle of a post: never posted again, one alarm
+fresh(); ran.clear(); alarms.clear(); d = Q.enqueue("x", {})
+class Kill(BaseException): pass
+def die(job): raise Kill()
+try: Q.drain(die, al)
+except Kill: pass
+assert Q.drain(run, al) == [] and ran == [] and alarms == [d], (ran, alarms)
+Q.drain(run, al); assert alarms == [d] and ran == []
+# 7b retry puts it back
+assert Q.retry(d) and Q.drain(run, al) == [d]
+
+# 8 a retried issue or comment that did reach GitHub is not posted again
+fresh(); posts.clear()
+LIST[:] = [{"number": 44, "title": "Eps", "state": "open", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "body": "hello"}]
+for payload in ({"args": ["api", "-X", "POST", "repos/o/r/issues", "-f", "title=Eps"], "repo": "o/r", "title": "Eps"},
+                {"args": ["api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=hello"], "repo": "o/r", "comment": {"n": 7, "body": "hello"}}):
+    ok, _ = Q.post({"id": "j", "kind": "gh", "payload": payload, "fails": 1, "at": time.time()})
+    assert ok and not posts, posts
+LIST[:] = []
+
+# 9 msg.py send: queued with its id, posted later with the same header; a wrong receiver is refused at once; no runner import
+fresh(); Q.beat(); sent = []
+rc, out, _ = call(M.main, ["send", "orchestrator", "ASK", "q", "--from", "executor"])
+assert rc == 0 and out.startswith("queued m"), out
+mid = out.split()[1]; assert f"ASK {mid} " in out
+rc, _, err = call(M.main, ["send", "inspector", "TASK", "do", "--from", "executor"])
+assert rc == 2 and "refused" in err and len(Q.jobs()) == 1, err
+M._real_hc = lambda *a, **k: (sent.append(a), (0, ""))[1]
+os.environ["OREN_TEST"] = "0"      # the send itself goes to the fake above
+assert Q.drain(Q.post, al) == [mid]
+os.environ["OREN_TEST"] = "1"
+assert sent[0][1] == "orchestrator" and f"ASK {mid} " in sent[0][2] and mid in M.load()["open"], sent
+# 9b the real send path never imports the runner
+code = ("import sys, msg\nimport term_adapter as TA\nTA.gated = lambda a, raw, runs, timeout=300: (0, '')\nmsg._real_hc('send', 'x', 't', timeout=1)\n"
+        "sys.exit(1 if 'runner' in sys.modules else 0)")
+assert subprocess.run([sys.executable, "-c", code], cwd=HERE).returncode == 0
+
+# 10 journal notes: queued; a refused one is told at once
+import journal_events as E
+fresh(); Q.beat()
+rc, out, _ = call(E.main, ["note", "executor", "all", "good"])
+assert rc == 0 and out.startswith("queued ") and len(Q.jobs()) == 1, out
+rc, out, _ = call(E.main, ["note", "executor", "mail", "someone@example.com"])
+assert rc == 1 and "refused" in out and len(Q.jobs()) == 1, out
+assert len(Q.drain(Q.post, al)) == 1 and any((e.get("detail") or {}).get("note") == "all good" for e in E.J.read(event="note", runs=RUNS))
+
+# 11 the watchdog drains from its fast pass and keeps the queue's beat
+import watchdog as W
+assert "jobq_kick" in [n for n, _ in W.FAST_STEPS]
+fresh(); assert not Q.alive()
+W.R.RUNS = RUNS; W.jobq_kick(); W.join_bg()
+assert Q.alive()
+print("test_jobq_5283: ok")

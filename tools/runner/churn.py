@@ -1,10 +1,9 @@
 """#2052: cut conflict-resolve churn. (1) A daily line with the top causes of conflict-resolve runs (overlapping open PRs,
 shared built files, stale base). (2) At intake an open issue that names the same files gets `Blocked by: #n` automatically.
 Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
-import json, re, time
+import json, os, re, sys, time
 from collections import Counter
 from pathlib import Path
-import runner as R
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
@@ -25,7 +24,9 @@ def shared_files(pr, others):
     mine = set(pr.get("files", [])) - set(BUILT)
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
-def log_path(): return R.RUNS / "churn.jsonl"
+def log_path():
+    R = sys.modules.get("runner")      # #5283: file.py must not load the runner just to find the run folder
+    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())

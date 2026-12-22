@@ -321,6 +321,8 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
+OTHER["jobq.beat"] = "#5283: one epoch in plain text; a missing or bad file means writes are posted by the caller, as before"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}} rewritten on a change; a missing or bad file means at worst one repeated log line"
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
 OTHER["label_first_seen.json"] = "#5068: {\"<issue>|<label>\": first epoch} (label_rules.first_seen); a missing or bad file starts the 7-day clock of `later` again"

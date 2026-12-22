@@ -112,7 +112,7 @@ def file_all(conclusions, uni, dry=True, run=None):
     if dry: return out
     run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0), **kw))
     for it in out["issues"]:
-        cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"], "--creator", "health"]
+        cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"], "--creator", "health", "--wait"]
         for l in it["labels"]: cmd += ["--label", l]
         r = run(cmd)
         out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:], "err": (r.stderr or "").strip()[-300:]})
@@ -157,7 +157,7 @@ def file_trials(conclusions, reg, dry=True, run=None):
     if dry: return out
     run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0), **kw))
     for it in out["issues"]:
-        cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"], "--creator", "health"]
+        cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"], "--creator", "health", "--wait"]
         for l in it["labels"]: cmd += ["--label", l]
         r = run(cmd)
         out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:]})

@@ -97,7 +97,7 @@ def measure_line(m):
     return f"SPLIT #4340: first-pass by size: {', '.join(parts) or 'no data'}; PRs above {MAX_LINES}: {share} ({m['above']} of {m['prs']})"
 
 def _file_via_tool(title, body):
-    r = subprocess.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body], capture_output=True, text=True, encoding="utf-8",
+    r = subprocess.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--wait"], capture_output=True, text=True, encoding="utf-8",
                        creationflags=0x08000000 if os.name == "nt" else 0)   # #1861: no console window
     m = re.search(r"/issues/(\d+)", r.stdout or "")
     if r.returncode or not m: raise RuntimeError(f"filing failed: {(r.stderr or r.stdout)[-300:]}")

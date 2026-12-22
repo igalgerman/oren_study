@@ -273,7 +273,7 @@ def _release(gh, n, ctx):
 
 def file_args(title, body, labels, owner):
     """The one filing path (tools/file.py) with the creator tag: `groomer` for its own parts and root causes, `owner` for a part of his task (it keeps his label)."""
-    args = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--creator", "owner" if owner else "groomer"]
+    args = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--creator", "owner" if owner else "groomer", "--wait"]
     for l in labels:
         if not l.startswith("creator:"): args += ["--label", l]
     return args

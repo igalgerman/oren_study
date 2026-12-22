@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""#5283 The local queue of writes: file.py (issue, pr, comment), msg.py send and the journal notes save a job here and return "queued <id>"; the watchdog (fast pass) posts the jobs in order.
+- Jobs are queued only while the watchdog drains them (.runs/jobq.beat fresh); else (cloud session, watchdog down) the caller posts itself, as before. `--wait` always does.
+- A job is marked `running` before its post: found so again (restart in the middle) it is never posted again. A job that fails twice stays in the queue. Both raise ONE alarm with the id.
+- State: .runs/jobq/<time>-<id>.json (the job, with its text: local only, deleted once posted), .runs/jobq/filed.json (titles filed here, newer than the GitHub cache), .runs/jobq/done.log.
+  python3 tools/runner/jobq.py list | retry <id> | drop <id>"""
+import calendar, json, os, secrets, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import atomic_io as AW
+import msg as M
+
+ALIVE_S = 120      # the fast pass writes the beat every 20 s
+RETRY_S = 60       # after the first failure
+BUDGET_S = 60      # one drain pass; the next kick goes on
+FILED_S = 3600
+
+class Unknown(Exception):
+    """The post may or may not have happened: never tried again by itself."""
+
+def _root(runs=None): return M._runs(runs)
+def _dir(runs=None): return _root(runs) / "jobq"
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True); AW.write_text(path, json.dumps(data, ensure_ascii=False))
+def _read(path, default):
+    try: return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return default
+
+def beat(runs=None, now=None):
+    p = _root(runs) / "jobq.beat"; p.parent.mkdir(parents=True, exist_ok=True)
+    AW.write_text(p, str(int(time.time() if now is None else now)))
+
+def alive(runs=None, now=None):
+    """True when the watchdog drains the queue now. A test without its own run folder never queues into the real one."""
+    if runs is None and os.environ.get("OREN_TEST") == "1" and not os.environ.get("RUNNER_RUNS"): return False
+    try: at = int((_root(runs) / "jobq.beat").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return (time.time() if now is None else now) - at <= ALIVE_S
+
+def enqueue(kind, payload, runs=None, jid=None, now=None):
+    jid = jid or "j" + secrets.token_hex(3)
+    _write(_dir(runs) / f"{time.time_ns():020d}-{jid}.json",
+           {"id": jid, "kind": kind, "payload": payload, "at": time.time() if now is None else now, "state": "queued", "fails": 0, "alarmed": False})
+    return jid
+
+def jobs(runs=None):
+    """[(path, job)] oldest first."""
+    out = [(p, _read(p, None)) for p in sorted(_dir(runs).glob("[0-9]*.json"))]
+    return [(p, j) for p, j in out if isinstance(j, dict) and j.get("id")]
+
+def known_issues(repo, since, runs=None):
+    """Issues the GitHub list may not show yet: still in the queue, or filed here after `since`."""
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    out = [{"number": j["id"], "title": j["payload"]["title"], "state": "OPEN", "created_at": iso(j["at"]), "body": "", "labels": []}
+           for _, j in jobs(runs) if j.get("kind") == "gh" and j["payload"].get("repo") == repo and j["payload"].get("title") and not j["payload"].get("pr")]
+    return out + [{"number": e["number"], "title": e["title"], "state": "OPEN", "created_at": iso(e["at"]), "body": e.get("body", ""), "labels": []}
+                  for e in _read(_dir(runs) / "filed.json", []) if e.get("repo") == repo and e.get("at", 0) >= since]
+
+def record_filed(repo, number, title, body="", runs=None, now=None):
+    if runs is None and os.environ.get("OREN_TEST") == "1" and not os.environ.get("RUNNER_RUNS"): return
+    now = time.time() if now is None else now
+    try:
+        p = _dir(runs) / "filed.json"
+        _write(p, [e for e in _read(p, []) if now - e.get("at", 0) < FILED_S] + [{"repo": repo, "number": number, "title": title, "body": body, "at": now}])
+    except OSError: pass
+
+def _posted_already(job, F):
+    """A second try of an issue or a comment: did the first one reach GitHub? An unreadable list raises (nothing is posted)."""
+    p, since = job["payload"], job["at"] - 60
+    c = p.get("comment")
+    if not c and not (p.get("title") and not p.get("pr")): return False
+    url = f"repos/{p['repo']}/issues/{int(c['n'])}/comments?per_page=100&since={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}" if c else f"repos/{p['repo']}/issues?state=all&per_page=100"
+    r = F.gh(["api", url], capture_output=True, text=True)
+    if r.returncode: raise RuntimeError("list unreadable")
+    got = json.loads(r.stdout or "")
+    if c: return any((i.get("body") or "").strip() == F.scrub.scrub(c["body"]).strip() for i in got)
+    want = F.scrub.scrub(p["title"]).strip()
+    return any(i.get("title", "").strip() == want and calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) >= since for i in got if "pull_request" not in i)
+
+def post(job, runs=None):
+    """Post one job -> (ok, short reason). Raises Unknown when it may have been posted."""
+    p = job["payload"]
+    if job["kind"] == "msg":
+        r = M.send(p["from"], p["to"], p["kind"], p["text"], re=p.get("re"), runs=runs, mid=job["id"], now=job["at"])
+        if r["rc"] == 124: raise Unknown("the send timed out: it may have arrived")
+        return r["rc"] == 0, f"hc rc {r['rc']}"
+    if job["kind"] == "note":
+        import journal_events as E
+        return bool(E.note(_root(runs), p["source"], "note", detail={"note": p["text"]}, ts=job["at"])), "journal refused it"
+    import file as F
+    if job["fails"] and _posted_already(job, F): return True, "already posted"
+    r = F.gh(p["args"], capture_output=True, text=True)
+    if r.returncode: return False, f"gh exit {r.returncode}"
+    try: got = json.loads(r.stdout)
+    except (ValueError, TypeError): got = {}
+    n = got.get("number") if isinstance(got, dict) else None
+    if p.get("pr") and p.get("labels"):
+        if n is None: raise Unknown("the PR was created but its number is unreadable: labels not added")
+        enqueue("gh", {"args": F.label_args(p["repo"], n, p["labels"]), "repo": p["repo"]}, runs=runs)
+    elif p.get("title") and n is not None: record_filed(p["repo"], n, p["title"], runs=runs)
+    return True, (got.get("html_url") if isinstance(got, dict) else "") or ""
+
+def drain(run_job, alarm, runs=None, now=None):
+    """One pass, oldest first -> the ids posted. run_job(job) -> (ok, reason); alarm(job) -> True when delivered. A first failure ends the pass (order)."""
+    done, t0 = [], time.monotonic()
+    seen = set()
+    while time.monotonic() - t0 < BUDGET_S:
+        nxt = next(((p, j) for p, j in jobs(runs) if p not in seen), None)      # read again each time: a post may add a follow-up job
+        if not nxt: break
+        path, job = nxt; seen.add(path)
+        t = time.time() if now is None else now
+        if job["state"] == "running": job.update(state="stuck", why="the post was interrupted: it may already be posted")
+        if job["state"] != "stuck":
+            if t < job.get("retry_at", 0): break
+            job["state"] = "running"; _write(path, job)
+            try: ok, why = run_job(job)
+            except Unknown as e: ok, why, job["fails"] = False, str(e), 1
+            except Exception as e: ok, why = False, type(e).__name__
+            if ok:
+                try:
+                    with open(_dir(runs) / "done.log", "a", encoding="utf-8") as f: f.write(f"{int(t)} {job['id']} {why}\n")
+                except OSError: pass
+                path.unlink(); done.append(job["id"]); continue
+            job["fails"] += 1; job["why"] = why
+            job["state"] = "stuck" if job["fails"] >= 2 else "queued"
+            if job["state"] == "queued": job["retry_at"] = t + RETRY_S; _write(path, job); break
+        if not job.get("alarmed"):
+            try: job["alarmed"] = bool(alarm(job))
+            except Exception: pass
+        _write(path, job)
+    return done
+
+def alarm_text(job):
+    return (f"WATCHDOG (#5283): queued job {job['id']} ({job['kind']}) was not posted and stays in the queue: {job.get('why', '')}. "
+            f"Check, then: python3 tools/runner/jobq.py retry {job['id']} (or drop {job['id']}).")
+
+def retry(jid, runs=None):
+    for p, j in jobs(runs):
+        if j["id"] == jid:
+            j.update(state="queued", fails=1, alarmed=False, retry_at=0); _write(p, j); return True      # fails=1: an issue or comment is looked up first
+    return False
+
+def drop(jid, runs=None):
+    for p, j in jobs(runs):
+        if j["id"] == jid: p.unlink(); return True
+    return False
+
+def main(argv):
+    if argv == ["list"]:
+        for _, j in jobs(): print(f"{j['id']} {j['kind']} {j['state']} fails={j['fails']} {j.get('why', '')}")
+        return 0
+    if len(argv) == 2 and argv[0] in ("retry", "drop"):
+        ok = (retry if argv[0] == "retry" else drop)(argv[1])
+        print("ok" if ok else "no such job"); return 0 if ok else 1
+    print("usage: jobq.py list | retry <id> | drop <id>", file=sys.stderr); return 2
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

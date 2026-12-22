@@ -5,6 +5,7 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 - Journal (journal_events, source `messages`, event `msg_sent`): from, to, kind, id, re, rc. Never the text.
 - An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
   ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
+- #5283: the CLI queues the send (jobq.py) and prints `queued <id> <header>` while the watchdog drains the queue; `--wait` sends at once.
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 - #4679: a reply (ANSWER/RESULT) without `--re` closes the ONE open ask/task of that pair (receiver -> sender); with two or more open it closes none and prints their ids. tick() raises no alarm for an ask the journal shows as answered by the receiver after it; the alarm text says to run `--re <id>`.
 - #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead; the open ones are listed in the owner round via owner_cards.py list, kept 7 days); an ask with a done_at is never alarmed.
@@ -60,15 +61,26 @@ def save(st, runs=None):
     p = _runs(runs) / STATE; p.parent.mkdir(parents=True, exist_ok=True)
     AW.write_text(p, json.dumps(st))
 
-def _real_hc(*a, **k):
-    sys.path.insert(0, str(HERE)); import runner; return runner.hc(*a, **k)
+def _real_hc(*a, timeout=30):
+    """runner.hc without the runner module (#5283: its import took 2.5 s): the same seam (spam gate, factory marker, journal line) over the herdr backend of the config."""
+    sys.path.insert(0, str(HERE)); import subprocess, localcfg, term_adapter as TA, testguard
+    cfg = localcfg.load(HERE); runs = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+    def run(argv, timeout=None):
+        testguard.run("hc " + " ".join(map(str, argv[1:3])))      # #2802
+        env = dict(os.environ)
+        env["PATH"] = cfg.get("extra_path", "").replace("/c/", "C:/", 1) + os.pathsep + env.get("PATH", "")
+        try: p = utf8run.run(list(map(str, argv)), env=env, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired: return 124, f"timed out after {timeout:.0f} s"
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
+    back = TA.Herdr(lambda: cfg.get("hc", ""), run)
+    return TA.gated(a, lambda *x, timeout=300: TA.raw(x, back, runs, timeout=timeout), runs, timeout=timeout)
 
-def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None):
+def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None):
     """-> {"id", "rc", "header", "skipped"?}. Delivered (rc 0) ASK/TASK opens an ask; ANSWER/RESULT with re closes that ask. Never raises on bookkeeping."""
     kind = str(kind).upper()
     if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
     now = time.time() if now is None else now
-    mid = new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
+    mid = mid or new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
     rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]; out["rc"] = rc
     try:
@@ -142,7 +154,8 @@ def tick(runs, alarm, now=None):
     return got
 
 def main(argv):
-    usage = "usage: msg.py send <to> <ASK|ANSWER|TASK|RESULT|ALARM> <text> [--re <id>] [--from <role>]"
+    usage = "usage: msg.py send <to> <ASK|ANSWER|TASK|RESULT|ALARM> <text> [--re <id>] [--from <role>] [--wait]"
+    wait = "--wait" in argv[4:]; argv = argv[:4] + [x for x in argv[4:] if x != "--wait"]
     if len(argv) < 4 or argv[0] != "send":
         print(usage, file=sys.stderr); return 2
     to, kind, rest = argv[1], argv[2].upper(), argv[3:]
@@ -155,6 +168,14 @@ def main(argv):
         print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
     why = inspector_refused(opts["--from"], to, kind, text)
     if why: print(why, file=sys.stderr); return 2
+    import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog
+    if not wait and jobq.alive():
+        mid = new_id(); frm = opts["--from"]
+        jobq.enqueue("msg", {"from": frm, "to": to, "kind": kind, "text": text, "re": opts["--re"]}, jid=mid)
+        print(f"queued {mid} {header(frm, to, kind, mid, opts['--re'])}")
+        if kind in CLOSES and not opts["--re"]:
+            print(reply_hint({"open": [i for i, a in load()["open"].items() if a.get("from") == to and a.get("to") == frm and not a.get("done_at")]}), end="")
+        return 0
     r = send(opts["--from"], to, kind, text, re=opts["--re"])
     print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else ""))
     if r.get("closed"): print(f"closed the open ask {r['closed'][0]}")      # #4679

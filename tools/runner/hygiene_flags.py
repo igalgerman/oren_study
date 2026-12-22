@@ -32,8 +32,8 @@ FLAGS = {   # name -> default state
 }
 
 def _runs():
-    import runner as R
-    return R.RUNS
+    R = sys.modules.get("runner")      # #5283: never import the runner just to find the run folder (file.py: 2.5 s)
+    return R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
 
 def state(name, path=None):
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")

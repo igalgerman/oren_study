@@ -190,7 +190,7 @@ def g_fake(machine_30):
     def g(args, **kw):
         a = " ".join(args)
         if "POST" in args: posted.append(list(args)); return R(json.dumps({"number": 56, "html_url": "https://x/issues/56"}))
-        if "sort=created" in a: return R(json.dumps([{"number": 1000 + j, "title": "t", "created_at": iso(time.time() - 600), "labels": [{"name": "creator:followup"}]} for j in range(30 if machine_30 else 0)]))
+        if "state=all&per_page=100&page=1" in a or "sort=created" in a: return R(json.dumps([{"number": 1000 + j, "title": "t", "state": "open", "created_at": iso(time.time() - 600), "labels": [{"name": "creator:followup"}]} for j in range(30 if machine_30 else 0)]))
         if "labels=rolling-list" in a: return R("[]")
         return R("[]")
     return g
