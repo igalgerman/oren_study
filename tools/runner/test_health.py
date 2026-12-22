@@ -360,7 +360,10 @@ assert val("C1", cb(5, {"active": [], "state": {}})) == (1.0, "g")
 assert val("C1", cb(1, {"active": [], "state": {}})) == (0.2, "g"), "low use alone is not red: IDLE has not fired"
 assert val("C1", cb(1, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (0.2, "y"), "the IDLE clock runs = yellow"
 assert val("C1", cb(1, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (0.2, "r"), "IDLE active = red"
-assert val("C1", cb(5, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "the decision wins over the shown value"
+assert val("C1", cb(4, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "a free lane: the decision wins over the shown value"
+# #3574 (2nd red, shown 1.0): the stored decision is older than the live count (usage_alarm_tick runs in a tail group); IDLE needs a free lane, so full lanes are never red/yellow
+assert val("C1", cb(5, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (1.0, "g"), "lanes full now = the old IDLE decision has ended"
+assert val("C1", cb(6, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (1.2, "g"), "over the cap is not idle either"
 assert val("C1", cb(1, None)) == (0.2, "n") and val("C1", cb(None, None, allowed=None)) == (None, "n"), "no decision file = grey"
 assert val("C1", cb(None, {"active": ["IDLE"]}, allowed=None)) == (0.0, "r")
 assert "total_lanes" not in __import__("inspect").getsource(H.c1), "C1 never recomputes IDLE"
