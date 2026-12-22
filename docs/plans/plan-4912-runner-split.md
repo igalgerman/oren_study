@@ -10,7 +10,7 @@ Goal: runner.py under 2,000 lines, in about 15 small PRs. Each PR moves one bloc
 
 1. **Re-export, so imports and tests stay the same.** runner.py imports each new module and re-exports its names
    (`from runner_picks import *`, with an `__all__` list in the module). `import runner as R; R.select(...)` keeps working.
-   Other tools import runner in 271 files, so none of them change.
+   About 280 `.py` files import runner (grep, 21 Dec), so none of them change.
 
 2. **Patch points stay in runner.py and are called through it.** Tests replace runner attributes
    (`R.gh = fake`, `R.RUNS = tmp`, `R._approver_files = ...`): 141 different names today. If moved code called its own copy of `gh`,

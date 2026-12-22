@@ -321,13 +321,13 @@ check(AT.cause_of("Board false alarm WAITS-NO-CARD: a") == AT.cause_of("WAITS-NO
 sent_ = {"CI|x": {"last": T0 - 60}, "WATCHDOG|x": {"last": T0 - 60}}
 check(AT.alarm_active("Seen on day 2: WATCHDOG slow", T0, sent_) is True and AT.alarm_active("Seen on day 2: a special decide", T0, sent_) is False and AT.alarm_active("t", T0, "bad") is None, "row 8: the live fact comes from the alert log, whole words only")
 import file as FILE
-saved8 = {k: getattr(FILE, k) for k in ("gh", "issue_list", "duplicates", "add_blocked_by", "open_issues")}
+saved8 = {k: getattr(FILE, k) for k in ("gh", "issue_list", "duplicates", "overlap_note", "open_issues")}
 calls8 = []
 class _P:
     returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 5}), ""
 def fake_gh8(args, **kw): calls8.append(list(args)); return _P()
 import io, contextlib
-FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.add_blocked_by = lambda repo, t, b, run=None, labels=(), items=None: (b, [])
+FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.overlap_note = lambda repo, t, b, run=None, items=None: []
 (R.RUNS / "alerts.json").write_text(json.dumps({"sent": {"WAITS-NO-CARD|x": {"last": time.time()}}}), encoding="utf-8")   # the alarm is raised now: the live fact
 openrows = []; FILE.open_issues = lambda repo, run=None, items=None: openrows
 try:

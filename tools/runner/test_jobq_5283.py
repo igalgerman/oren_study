@@ -109,15 +109,14 @@ for payload in ({"args": ["api", "-X", "POST", "repos/o/r/issues", "-f", "title=
     assert ok and not posts, posts
 LIST[:] = []
 
-# 8b two issues queued back to back on the same file: the second is posted with `Blocked by` the first one's number, never a job id
+# 8b two issues queued back to back on the same file: both are posted as written, no `Blocked by` line (#5268: the start rule keeps them apart)
 fresh(); Q.beat(); posts.clear()
 for t in ("Zeta one", "Zeta two"):
     rc, out, _ = call(F.main, ["issue", "--title", t, "--body", f"change tools/runner/jobq.py for {t}\n\n## Acceptance\n- x", "--creator", "owner"])
     assert rc == 0 and out.startswith("queued "), out
-assert not any("Blocked by: #j" in json.dumps(j) for _, j in Q.jobs()), Q.jobs()
 Q.drain(Q.post, al)
 bodies = [next(a for a in p if a.startswith("body=")) for p in posts]
-assert "Blocked by" not in bodies[0] and bodies[1].startswith(f"body=Blocked by: #{901}"), bodies
+assert len(bodies) == 2 and not any("Blocked by" in b for b in bodies), bodies
 
 # 9 msg.py send: queued with its id, posted later with the same header; a wrong receiver is refused at once; no runner import
 fresh(); Q.beat(); sent = []

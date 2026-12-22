@@ -96,10 +96,6 @@ def post(job, runs=None):
     import file as F
     if job["fails"] and _posted_already(job, F): return True, "already posted"
     args, body = p["args"], p.get("body")
-    if body is not None:      # an issue filed just before this one had no number when this one was checked: the overlap rule (#2052) again, on those only, no read
-        filed = [i for i in known_issues(p["repo"], job["at"] - FILED_S, runs=runs) if isinstance(i["number"], int)]
-        body = F.add_blocked_by(p["repo"], p["title"], body, labels=p.get("labels", ()), items=filed)[0]
-        args = [f"body={body}" if str(a).startswith("body=") else a for a in args]
     r = F.gh(args, capture_output=True, text=True)
     if r.returncode: return False, f"gh exit {r.returncode}"
     try: got = json.loads(r.stdout)

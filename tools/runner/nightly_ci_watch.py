@@ -1,5 +1,5 @@
 """#2453: a failing nightly CI run (.github/workflows/tests-nightly.yml: phone twins, test_bench, weekly full infra run) raises ONE alarm
-to the orchestrator and Slack + Dot. Pure part: check(); the watchdog calls tick() every pass (it reads GitHub once an hour)."""
+to the orchestrator (never Slack, #5270). Pure part: check(); the watchdog calls tick() every pass (it reads GitHub once an hour)."""
 import json, time
 
 WORKFLOW = "tests-nightly.yml"
