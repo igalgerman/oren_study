@@ -1282,6 +1282,15 @@ class Snapshot3397(unittest.TestCase):
         m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
         self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
 
+    def test_5191_a_task_stacked_on_a_carded_task_is_covered_by_that_card(self):
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג", "en": "", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / "stacked_on").write_text(json.dumps({"5": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])      # #5 has no record and no card yet
+        (d / "5").mkdir(exist_ok=True); (d / "5" / "stacked_on").write_text(json.dumps({"6": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        w = B.build(d, NOW)["work"]                                # two steps: #3 -> #5 -> #6 (has the card)
+        self.assertNotIn(3, w["no_card"])
+        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}[3])
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
