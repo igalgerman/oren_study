@@ -1126,7 +1126,7 @@ class Panel2786(unittest.TestCase):
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
                 "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'board_check_tick', 'console_views_kick']", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'board_check_tick', 'console_views_kick', 'jobq_kick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
