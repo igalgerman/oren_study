@@ -188,6 +188,7 @@ Four parts, each with its own switch in `.runs/hygiene_flags.json` (all land OFF
 `tools/runner/gap_check.py`, every 5 min, no AI, in its own daemon thread (`gap_check_tick` in the watchdog only starts it; a slow watchdog loop cannot delay it). `gap = min(wanted, startable) - running` (`running` = the one lane count `lane_count.counted`, fix rounds included, plus just-started workers, #5151); it acts only when the gap is above 0 two checks in a row. Every unstarted task gets one reason code (shared with #3373):
 - GOOD: `SAME-FILE`, `BLOCKED-BY`, `WAIT-REVIEW`, `WAIT-MERGE`, `CAP`, `FREEZE`, `PACE-BRAKE`, `USAGE-RESET`, `DAY-LIMIT` (#4031: the day room is used and the governor plans 0 lanes or the floor worker runs).
 - BAD: `GH-READ-FAILED`, `POLLER-DEAD`, `START-CRASH`, `USAGE-READ-FAILED`, `UNKNOWN`.
+- WAIT (#5165): `WAIT-PASS`, a free lane that only waits for a runner pass: one is running, the last one started work, or a run freed its lane after it (each at most 15 min), or the lanes were just raised. Never `UNKNOWN` or a new `HELD`, no alert, no request (a cap would hold back that pass); one log line. A task reason or a BAD flag wins over it.
 Modes (`.runs/gap_check.json`, also the governor's request file, honoured by `runner.gap_step` only while younger than 15 min):
 - `OK`: no gap, or the first check with one.
 - `EXPLAINED`: all reasons GOOD. The request is lowered to what can run, ONE log line per change, no alert.
