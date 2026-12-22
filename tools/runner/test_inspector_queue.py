@@ -4,6 +4,7 @@ Run: python3 tools/runner/test_inspector_queue.py"""
 import os, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")      # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"
 import term_adapter as TA, inspector_queue as Q
 
