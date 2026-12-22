@@ -94,4 +94,9 @@ with PL.reusing(300):
     PL.read(good, FIELDS); views.clear()
     got = PL.read(no_state, FIELDS)
 assert got and len(got) == 4 and not views, (got and len(got), views)
+# 5. an entry in the form of older code (a step that was still running over a reload wrote it) is read again, it never fails the reader
+reset(); views = []; gh = fake(3, views)
+with PL.reusing(90):
+    PL.read(gh, FIELDS); views.clear(); k = next(k for k in PL._heavy if k[1] == 2); PL._heavy[k] = tuple(PL._heavy[k])
+    assert len(PL.read(gh, FIELDS)) == 3 and views == [2], views
 print("ok #5068 pr_list reuse: shared, single flight, merge state in the signature")

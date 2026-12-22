@@ -142,9 +142,13 @@ def candidates(facts, rules, now):
     lab = f.get("labels") or {}
     if "labels" in ok:
         for why, k in (("`manual` with no open owner card", "manual_no_card"), ("`later` for over 7 days", "later_old")):
-            for x in lab.get(k) or []:
-                n, since = (x.get("n"), x.get("since")) if isinstance(x, dict) else (x, None)
-                out.append(_item("labels", f"#{n}", why, since, x.get("labels") if isinstance(x, dict) else (), n, issue=n))
+            xs = [(x.get("n"), x.get("since"), x.get("labels") or ()) if isinstance(x, dict) else (x, None, ()) for x in lab.get(k) or []]
+            for n, since, labs in xs:      # a guarded issue keeps its own item (its ONE line, never an alarm)
+                if guard_of(labs, n): out.append(_item("labels", f"#{n}", why, since, labs, n, issue=n))
+            rest = [(n, since) for n, since, labs in xs if not guard_of(labs, n)]
+            if rest:      # review of 5082: ONE item per kind that lists the issues, never one line and one alarm per issue
+                known = [s for _, s in rest if s is not None]
+                out.append(_item("labels", k, f"{len(rest)} issue(s) {why}: " + ", ".join(f"#{n}" for n, _ in rest[:12]) + (" ..." if len(rest) > 12 else ""), min(known) if len(known) == len(rest) else None, (), None, issues=[n for n, _ in rest]))
     if "tree" in ok:
         for fault, ents in ((f.get("tree") or {}).get("faults") or {}).items():
             if fault in TC.COUNT_ONLY or fault not in TC.LADDER: continue
@@ -287,8 +291,7 @@ def build_facts(src, now):
         pr = [p for p in gh.get("prs") or [] if mine(p.get("headRefName"))]
         last = max([mt or 0] + [_iso(v) for b, v in (gh.get("lanes") or {}).items() if mine(b)] + [_iso(p.get("createdAt")) for p in pr] + [_iso(c.get("committedDate")) for p in pr for c in p.get("commits") or []])
         f["workers"].append({"issue": n, "tab": t.get("name"), "status": t.get("status"), "idle_s": t.get("idle_s"), "state": "running", "where": "local", "labels": sorted(BH.names(own[n])) if n in own else ["owner-worker"],      # the issue's real labels: keep-owner and the like guard a worker too
-                            
-                             "pr": bool(wk.get("pr")), "asked": n in (src.get("asked") or ()), "open_items": bool(open_items(text)) if text is not None else False, "last_change": last or None})
+                             "pr": bool(wk.get("pr") or pr), "asked": n in (src.get("asked") or ()), "open_items": bool(open_items(text)) if text is not None else False, "last_change": last or None})
     if w is not None and gh is not None:
         by = {i["number"]: i for i in gh.get("open") or []}
         f["lanes"] = {"allowed": int(src.get("allowed") or 0), "working": int(w.get("n") or 0), "ready": int(w.get("ready") or 0), "held": w.get("held") or {}, "waiting": src.get("waiting") or ""}
@@ -296,7 +299,7 @@ def build_facts(src, now):
         r = BH.review(list(by.values()), w.get("held"), named - set(by) if gh.get("open_complete") else ())
         def root(x):
             L, i = BH.names(by[x["n"]]), by[x["n"]]
-            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & ({"later", "ready-for-human", "needs-info", "needs-orchestrator"} | NL.NO_LANE), "triage": "needs-triage" in L}
+            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not i.get("comments_cut") and not L & ({"later", "ready-for-human", "needs-info", "needs-orchestrator"} | NL.NO_LANE), "triage": "needs-triage" in L}
         f["roots"] = [root(x) for x in r["roots"]]
         f["chains"] = _chains(by, set(w.get("ready_nums") or ()))
         f["stale"] = sum(len(v) for v in r["stale"].values())
