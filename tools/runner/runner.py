@@ -4974,8 +4974,8 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
+    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])      # #4337 TOKENS -> resolve_done line; #2051 late ones too
     if st["state"] == "ended": raise Ended("cloud resolve")
-    if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", st.get("comments") or [])      # #4337: the resolve run's TOKENS line -> its resolve_done line
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
@@ -5362,7 +5362,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
             return f"RESULT: STUCK remote fix silent for {min(timeout_s, FIX_WALL_S) // 60} min (wall cap, #4355)"
-        note_tokens(n, "fix", st.get("comments") or [])            # #2051: this round's comments only (status since the round start)
+        note_tokens(n, "fix", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])            # #2051: this round's comments only (status since the round start), late ones too
         return st["line"]
     finally:
         if mine: lock[1]()
