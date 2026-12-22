@@ -42,6 +42,7 @@ from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_gra
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
+from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -2075,6 +2076,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     k = max(0, slots - len(hand))
+    going = files_going(issues)      # #5268
     capped, full = cap_skip(issues), issues; pick_order = order_key(full)   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
     issues = [i for i in issues if i["number"] not in capped]
     def rounds(skip):
@@ -2084,9 +2086,11 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                            open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            if not bad: return picks
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)))      # #5268: two picks of ONE pass never name the same file either
+            if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
-                if c["number"] in bad and c["number"] not in dropped and not count_only(): log_line(f"{now()} pick #{c['number']} refused: " + _refuse_why(c, locked, refuse, gv))
+                if c["number"] in bad | set(clash) and c["number"] not in dropped and not count_only(): log_line(f"{now()} pick #{c['number']} refused: " + (clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv)))
+            bad |= set(clash)
             dropped |= bad
         return []
     held_n = {i["number"] for i in issues if _held_file(i["number"])} if refuse else set()      # #4643: a held PR's check reads GitHub (merge-OK hold): the fresh issues of the whole pool are checked first, across all rounds
@@ -3663,15 +3667,6 @@ def pr_waits(n, lookup=None, gate=None):
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
     return bool(info and info.get("pr") and (not resume_of(info)[0] or base_why(info)))      # #5222: base_why: only the merge is left and the base is not main
-
-def overlap_probe(n):
-    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
-    try:
-        rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
-        rc2, mine = gh("issue", "view", str(n), "--json", "body")
-        if rc or rc2: return ""
-        return doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
-    except (OSError, ValueError, KeyError): return ""
 
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
@@ -6454,14 +6449,15 @@ def start_waits(issue):
         try: body = (issue_by_number(n) or {}).get("body")
         except (Exception, SystemExit): body = None
     bl = open_uncovered_blockers(n, body)
-    if not bl or find_pr(n):
+    why = "" if bl else same_file_wait(n, body)      # #5268
+    if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
             waiting = _unchained(owner_waiting())
             if any(b in waiting for b in blockers(body)) and not find_pr(n): note_stack({**issue, "body": body}, waiting)   # PR lookup only when there is something to stack
         return ""
     set_labels(n, remove=["in-progress"])
-    txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
+    txt = why or "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
     log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
     note_guard_refusal(n, txt)
     return "WAITING: " + txt
