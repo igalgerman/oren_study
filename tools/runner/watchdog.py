@@ -1822,8 +1822,8 @@ def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None
     find_pr = find_pr or R.find_pr
     comments = {}
     if snap:
-        try: comments = {i["number"]: i.get("comments") for i in (ghcache_load() or {}).get("open") or []}
-        except Exception: comments = {}
+        try: comments = {i["number"]: i.get("comments") for i in (ghcache_load() or {}).get("open") or []}      # ghcache.load never raises; only a bad row shape can
+        except (KeyError, TypeError, AttributeError): comments = {}
     done = []
     for t in ts:
         m = re.match(r"^run-(\d+)$", t.get("name") or "")
@@ -2487,6 +2487,17 @@ def pace_tick():
     pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
+def orphan_alarm(ws, terms, runs, alarm_fn):
+    """#4031: alarm each finished owner-task tab outside the registry ONCE (owner_task.orphan_tabs); the names already said live in runs/owner_task_orphans.json.
+    Test: test_4870_round3_watch.py (#4870)."""
+    import owner_task as OT
+    of = Path(runs) / "owner_task_orphans.json"
+    try: seen = json.loads(of.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = []
+    texts, seen2 = OT.orphan_tabs(ws, terms, seen if isinstance(seen, list) else [])
+    for t in texts: alarm_fn("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
+    if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
+
 _otask = {"last": 0.0, "idle": {}}
 def owner_task_tick():
     """#2654 every minute: owner workers (#2649): state line / panel rows / alarms (parked, stale, idle) into .runs/owner_task.json, the tracker's real tokens + week % into
@@ -2517,13 +2528,7 @@ def owner_task_tick():
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")
-        try:      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
-            of = R.RUNS / "owner_task_orphans.json"
-            try: seen = json.loads(of.read_text(encoding="utf-8"))
-            except (OSError, ValueError): seen = []
-            texts, seen2 = OT.orphan_tabs(ws, terms, seen if isinstance(seen, list) else [])
-            for t in texts: alarm("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
-            if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
+        try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
     # #5068 f: an idle worker with open items is told to go on, then restarted from its progress file, then ONE alarm: stuck_ladder_tick owns it (one actor)
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
@@ -2933,12 +2938,18 @@ def stall_alarm_tick():
     if not c: return
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
     except Exception: cards = []
-    held = []                                  # #3991: the owner answered 'no' / 'not now' for this head (local record, no gh call): nothing to unblock
-    for p in c.get("prs") or []:
+    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=owner_held(c.get("prs")))
+
+def owner_held(prs):
+    """#3991: the open PRs whose head the owner answered 'no' / 'not now' (merge_ok.noted, a local record, no gh call): nothing to unblock. One bad PR is skipped.
+    Test: test_4870_round3_watch.py (#4870)."""
+    import merge_ok, owner_q
+    held = []
+    for p in prs or []:
         try:
             if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.append(p["number"])
         except Exception: pass
-    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=held)
+    return held
 
 _wfill = {"last": 0.0}
 def week_fill_tick():

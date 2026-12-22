@@ -66,7 +66,12 @@ REPRODUCE = {"tools": "python3 tools/run_tool_tests.py, and for the build check 
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
+# #4037: a point only a live read or a person can finish. Built from named parts (#4870) so each rule reads on its own line:
+_LIVE_NOUN = r"(?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)"   # #4883: 'live' + one of these nouns
+_LIVE_END = r"(?=[ \t]*(?:[.,;!)\n]|$))"                                                                   # '... is live.' / 'LIVE:' at a clause end
+_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\blive\s+\(?(?:on|in|after)\b"     # #4870: 'goes live', 'live on/in/after', 'live (on ...)'
+_PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
+STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
