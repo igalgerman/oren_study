@@ -27,7 +27,12 @@ ghcache.CACHE.parent.mkdir(parents=True, exist_ok=True); ghcache.CACHE.write_tex
 assert [q["key"] for q in CM.listed_snapshot(NOW + 10)] == ["old"], "the PR merged: its card is gone before it was ever mirrored"
 # an unreadable list reads nothing and breaks nothing
 OQ.open_list = lambda: None; CM.FRESH_FILE.unlink(); assert CM.fresh_pass(NOW + 400) is False
-tries = []; OQ.open_list = lambda: tries.append(1); assert CM.fresh_pass(NOW + 460) is False and not tries, "GitHub failed a minute ago: no new try yet"
-assert CM.fresh_pass(NOW + 400 + CM.FRESH_FAIL_S) is False and tries == [1], "5 minutes later it tries again"
+tries = []; OQ.open_list = lambda: tries.append(1); assert CM.fresh_pass(NOW + 430) is False and not tries, "GitHub failed 30 s ago: no new try yet"
+assert CM.fresh_pass(NOW + 400 + CM.FRESH_EVERY_S) is False and tries == [1], "one failed read is tried again after 1 minute (the card still shows within 2)"
+assert CM.fresh_pass(NOW + 460 + CM.FRESH_EVERY_S) is False and tries == [1], "two failed reads in a row wait 5 minutes"
+assert CM.fresh_pass(NOW + 460 + CM.FRESH_FAIL_S) is False and tries == [1, 1]
+OQ.open_list = lambda: []; assert CM.fresh_pass(NOW + 1100) is True
+OQ.open_list = lambda: None; assert CM.fresh_pass(NOW + 1200) is False
+OQ.open_list = lambda: []; assert CM.fresh_pass(NOW + 1200 + CM.FRESH_EVERY_S) is True, "a good read forgets the failures"
 CM.FRESH_FILE.write_text("null", encoding="utf-8"); assert CM.fresh_cards([], NOW) == [], "a file that is not a dict is no list"
 print("ok")
