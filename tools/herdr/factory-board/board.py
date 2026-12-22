@@ -312,16 +312,18 @@ def _lock_since(runs, n):
     try: return float((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[2])
     except (OSError, ValueError, IndexError): return None
 
-def _still_on(gh, windows):
-    """#5090: issue numbers that are not finished, whatever merged before: a live owner-task-<n> terminal, or an open PR on a lane/<n>-<something> branch."""
+def _still_on(gh, windows, ow):
+    """#5090: issue numbers that are not finished, whatever merged before: a live owner-task-<n> terminal, or an open PR on a lane/<n>-<something> branch.
+    Never a worker of `ow` (owner_task.json) whose last report is RESULT: DONE: its tab may be kept open, its work is over."""
     on = [re.fullmatch(r"owner-task-(\d+)", str(w.get("name", ""))) for w in windows or [] if isinstance(w, dict) and w.get("state") == "live"]
     on += [re.match(r"lane/(\d+)-", str(p.get("headRefName") or "")) for p in (gh or {}).get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"]
-    return {int(m[1]) for m in on if m}
+    said_done = {r.get("issue") for r in (ow or {}).get("panel_rows") or [] if isinstance(r, dict) and r.get("reported_done")}
+    return {int(m[1]) for m in on if m} - said_done
 
 def _finished(runs, now, windows=None):
     """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
     (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
-    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR)."""
+    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR) unless it reported done."""
     raw = _raw(runs, "gh_cache.json") or {}
     ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
     by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
@@ -338,7 +340,7 @@ def _finished(runs, now, windows=None):
         if since is not None and since > at: continue
         if n in open_pr and ts > at + 60: continue
         out.add(n)
-    return {n for n in out if isinstance(n, int) and n > 0} - _still_on(raw, windows)
+    return {n for n in out if isinstance(n, int) and n > 0} - _still_on(raw, windows, _raw(runs, "owner_task.json"))
 
 def _five_h_note(runs, u, now):
     """#2786: why the usage reading is missing, in words; None when there is a reading. #3547: a reading with no 5-hour figure is normal (the plan has no 5-hour limit): no note."""
@@ -1309,7 +1311,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
-    still = _still_on(gh, windows)
+    still = _still_on(gh, windows, ow)
     own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg, still)    # #5068: the owner's workers are rows of the ONE working list
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)

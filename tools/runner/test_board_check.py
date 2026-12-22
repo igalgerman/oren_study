@@ -124,4 +124,17 @@ x = copy.deepcopy(kb)
 for r in x["running"]: r.pop("still_on", None)
 got = [m for m in BC.mismatches(d, x, NOW) if m.startswith("workers: #")]
 assert len(got) == 3, ("a row the board did not keep on purpose is still reported", got)
+# ---- 8. #5090: a kept-open tab whose last report is RESULT: DONE is finished: no row, no mismatch
+done_iss = {**iss(9024, "Owner task: reported done, tab kept"), "comments": [{"author": {"login": "igalgerman"}, "body": "RESULT: DONE"}]}
+gh3 = {**gh2, "prs": gh2["prs"] + [pr(84, 9024)], "open": gh2["open"] + [done_iss]}
+write(d, gh3)
+ws = OT.workers_of(gh3, d)
+(d / "owner_task.json").write_text(json.dumps({"at": NOW, "workers": ws, "panel_rows": OT.panel_rows(ws), "alarms": []}), encoding="utf-8"); os.utime(d / "owner_task.json", (NOW - 5, NOW - 5))
+assert {r["issue"]: r["reported_done"] for r in OT.panel_rows(ws)}[9024] is True
+kb = B.build(d, NOW, windows=live + [{"name": "owner-task-9024", "state": "live"}])
+assert 9024 not in {r["n"] for r in kb["running"]} and 9020 in {r["n"] for r in kb["running"]}, kb["running"]
+got = [m for m in BC.mismatches(d, kb, NOW) if m.startswith("workers")]
+assert got == [], got
+x = copy.deepcopy(kb); x["running"].append({"n": 9024, "own": True, "still_on": True, "state": "running"})
+assert any(m.startswith("workers: #9024 ") for m in BC.mismatches(d, x, NOW)), "a reported worker shown as working is reported, not excused"
 print("ok: board_check")

@@ -997,9 +997,9 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
         self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
 
-    def own_listed(self, state, windows=None, branch=None, lane=False):
+    def own_listed(self, state, windows=None, branch=None, lane=False, reported=False):
         """#5090: an owner task (#5) whose first PR merged: the numbers of the running rows, and the done list."""
-        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own"}
+        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own", "reported_done": reported}
         gh = {"ts": NOW - 10, "open": [{"number": 5, "title": "own", "labels": [{"name": "in-progress"}] if lane else []}], "closed": [],
               "prs": [{"number": 906, "state": "OPEN", "headRefName": branch, "labels": []}] if branch else []}
         d = mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row]}})
@@ -1011,6 +1011,11 @@ class Panel2786(unittest.TestCase):
         live = [{"name": "owner-task-5", "state": "live"}]
         for lane in (False, True):
             self.assertEqual(self.own_listed("finished", live, lane=lane), ([5], []), lane)
+
+    def test_kept_open_tab_that_reported_done_is_finished(self):
+        live = [{"name": "owner-task-5", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", live, lane=lane, reported=True), ([], [5]), lane)
 
     def test_open_pr_on_a_suffixed_lane_branch_is_not_finished(self):
         for lane in (False, True):
