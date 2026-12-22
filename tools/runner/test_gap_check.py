@@ -177,6 +177,34 @@ e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED"
 e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)                   # a worker started meanwhile: still explained, no alert
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts
 
+# ---------- #5151: UNKNOWN alone alerts but never lowers the lane request ----------
+e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+for k in range(2): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "HELD" and len(e.alerts) == 1 and st["request"] is None and G.governor_cap(e.runs, NOON + 300) is None, st
+assert "no lane cap" in e.alerts[0][0].lower(), e.alerts[0][0]
+st = e.tick(NOON + 4 * 3600 + 600); assert len(e.alerts) == 2 and st["request"] is None and "no lane cap" in e.alerts[1][0].lower(), (st, e.alerts)
+assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 4 * 3600 + 600)["lanes"] == 3
+# ---------- #5151: lanes just raised and no runner pass finished since: no HELD, and the check's own cap is lifted ----------
+e = Env(); e.world = {**snap(wanted=1, running=1, tasks={}), "pass_at": NOON - 60}
+e.tick(NOON)
+e.world = {**snap(wanted=3, running=1, tasks={1: {}, 2: {}}), "pass_at": NOON - 60}
+for k in (1, 2, 3): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "OK" and not e.alerts and G.governor_cap(e.runs, NOON + 900) is None, (st, e.alerts)
+e.world["pass_at"] = NOON + 1000                                      # a pass finished after the raise: judged again, two checks in a row
+assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
+assert e.tick(NOON + 1500)["mode"] == "HELD" and len(e.alerts) == 1
+e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)       # no pass ever finishes: the wait ends after RAISE_GRACE_S, never silent for ever
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+for k in range(1, 8): e.tick(NOON + 300 * k)
+assert len(e.alerts) == 1 and G.RAISE_GRACE_S == 900, e.alerts
+e = Env(); e.world = snap(wanted=1, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}); e.tick(NOON)   # an EXPLAINED cap never holds down raised lanes
+e.world = snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}})
+e.tick(NOON + 300); assert e.tick(NOON + 600)["mode"] == "OK"
+e.world = {**snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
+e.tick(NOON + 900); assert e.tick(NOON + 1200)["mode"] == "EXPLAINED"
+e.world = {**snap(wanted=4, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
+assert e.tick(NOON + 1500)["mode"] == "OK" and G.governor_cap(e.runs, NOON + 1500) is None
+
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
@@ -195,6 +223,15 @@ import lanes; lanes.queue(runs, {"number": 11})
 c = G.collect(R, now, runs); assert c["global"]["poller_dead"]              # a handed-over pick and no live poller = dead
 ex = G.explain(c); assert ex["per_task"] == {10: "SAME-FILE", 11: "WAIT-REVIEW", 13: "POLLER-DEAD"} and ex["codes"] == ["POLLER-DEAD", "USAGE-READ-FAILED"], ex
 (runs / "usage.json").write_text("{}"); assert not G.collect(R, now, runs)["global"]["usage_read_failed"]
+# #5151: running = the lane count (lane_count.counted): a live fix round counts and is no unstarted task; a finished worker does not count
+assert G.collect(R, now, runs)["pass_at"] == 0
+(runs / "pass.json").write_text(json.dumps({"at": now - 30})); assert G.collect(R, now, runs)["pass_at"] == now - 30; (runs / "pass.json").unlink()
+(runs / "fixlock").mkdir(exist_ok=True); (runs / "fixlock" / "13-nohead.json").write_text(json.dumps({"at": now}))
+ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now, "prs": [{"number": 93, "state": "OPEN", "headRefName": "lane/13", "headRefOid": "abc", "body": "Fixes #13", "labels": []}]})
+c = G.collect(R, now, runs); assert c["running"] == 2 and 13 not in c["tasks"], c
+(runs / "12").mkdir(exist_ok=True); (runs / "12" / "worker1.out").write_text("RESULT: DONE x\n")
+assert G.collect(R, now, runs)["running"] == 1
+(runs / "fixlock" / "13-nohead.json").unlink(); (runs / "12" / "worker1.out").unlink()
 (runs / "frozen").write_text("1"); assert G.collect(R, now, runs)["global"]["frozen"]; (runs / "frozen").unlink()
 os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now - 3600})
 assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)
@@ -226,8 +263,8 @@ ev = [{"event": "start", "issue": 7, "ts": NOWT - 120}, {"event": "start", "issu
       {"event": "start", "issue": 9, "ts": NOWT - 60}, {"event": "merged", "issue": 9, "ts": NOWT - 30}]
 assert G.just_started(ev, NOWT) == {7}, G.just_started(ev, NOWT)             # 8 is old, 9 already merged
 open_ = [{"number": 7, "labels": ["ready-for-agent"]}, {"number": 5, "labels": ["in-progress"]}, {"number": 6, "labels": ["in-progress", "manual"]}]
-assert G.count_running(open_, {7}) == 2                                      # 5 (label) + 7 (just started, label not in the cache yet); manual not counted
-assert G.count_running(open_ + [{"number": 7, "labels": ["in-progress"]}], {7}) == 2   # no double count once the label shows
+assert G.running_set(open_, {7}) == {5, 7}                                   # 5 (label) + 7 (just started, label not in the cache yet); manual not counted
+assert G.running_set(open_ + [{"number": 7, "labels": ["in-progress"]}], {7}) == {5, 7}   # no double count once the label shows
 b = G.blocked_fact("Blocked by: #1, #2", [{"number": 1, "labels": []}])
 assert b is True and G.blocked_fact("Blocked by: #3", [{"number": 1, "labels": []}]) is False
 # 3 slots wanted, 1 running + 1 just started (counted), 1 blocked task named: gap 0 or only known reasons -> no HELD, no alert
