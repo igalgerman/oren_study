@@ -275,13 +275,66 @@ a3, l3 = comes_back(); check("a refused review whose mark comes back: two tries,
 a3, l3 = comes_back(lambda t: "abc" if t < T0 + 2 * 3600 else "new"); check("a new head starts with fresh tries", len([x for x in a3 if x[1].endswith("new")]) == 2 and len(l3) <= 1, (a3, l3))
 check("a refused review names its reason", "review start was refused" in S.findings(rf(T0), RULES, T0 + 3700, {"pr_red:PR 5071 review of abc": T0})[0]["why"])
 
-# 11. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+# 11. review of 5082 (head 9f2893b), its notes
+# many `manual` issues with no card: ONE item that lists them (one line, then at most ONE alarm), a guarded one keeps its own item (its one line, never an alarm)
+labs = lambda now: base(labels={"manual_no_card": [{"n": 4974 + i, "since": T0} for i in range(5)] + [{"n": 4999, "since": T0, "labels": ["keep-owner"]}], "later_old": []})
+items = S.candidates(labs(T0), RULES, T0)
+check("labels: one item for the five, the guarded one apart", sorted(i["item"] for i in items) == ["#4999", "manual_no_card"] and "5 issue(s)" in [i for i in items if i["item"] == "manual_no_card"][0]["why"], items)
+calls, ev, told = hit(labs); check("labels: ONE line and at most ONE alarm for the five", calls.count("line") == 1 and len(ev) <= 1, (calls, ev))
+# a `blocked` issue whose older comments are not in the cache may have a written Hold: never treated as bare
+cut = iss(4901, ["blocked"], "x") | {"comments_cut": True}
+check("facts: cut comments = maybe a reason: not bare", S.build_facts({**src, "gh": {**GH, "open": GH["open"] + [cut, iss(4902, ["ready-for-agent"], "Blocked by #4901")]}}, T0 + 10)["roots"][-1].get("bare") is False)
+# a worker whose open PR is only on a part branch (lane/<n>-part, "Part of #n") has a PR: never told to go on while it waits for the gate
+part = S.build_facts({**src, "gh": {**GH, "prs": [{"headRefName": "lane/5068-part", "createdAt": "2026-12-21T16:00:00Z", "commits": []}]}}, T0)["workers"][0]
+check("facts: a part-branch PR counts as the worker's PR", part["pr"] is True, part)
+check("facts: no PR of its own = no PR", S.build_facts({**src, "gh": {**GH, "prs": [{"headRefName": "lane/50689", "createdAt": "2026-12-21T16:00:00Z", "commits": []}]}}, T0)["workers"][0]["pr"] is False)
+# the gate text belongs to the head it was written for
+import stuck_wire as SW
+why = {"pr-7": {"text": "the owner gate is CLOSED", "at": 1000.0}, "pr-8": "old plain text"}
+check("gate text written after the head: shown", SW.gate_text(why, 7, 900) == "the owner gate is CLOSED")
+check("gate text of an older head: not shown", SW.gate_text(why, 7, 1100) == "" and SW.gate_text(why, 8, 0) == "" and SW.gate_text({}, 9, 0) == "")
+
+# 12. review of 5093: the labels list item has a stable key; an issue that JOINS after the alarm starts its tries again (a line, then ONE more alarm); one that leaves changes nothing
+def joins(extra_at, leave_at=None):
+    acts4, al4, res4 = [], [], []
+    def facts(t):
+        ns = [4974, 4975] + ([4976] if t >= extra_at else [])
+        if leave_at and t >= leave_at: ns = [4974]
+        return base(labels={"manual_no_card": [{"n": n, "since": T0} for n in ns], "later_old": []})
+    st = {}
+    for t in range(T0, T0 + 4 * 86400, 600):
+        S.tick(t, st, facts(t), RULES, {r: (lambda f, t=t: (acts4.append((t, f["key"])) or (True, "x"))) for r in set(sum(S.LADDER.values(), ()))}, lambda k, x: al4.append((t, k)), lambda k: res4.append((t, k)))
+    return acts4, al4, res4
+a4, l4, r4 = joins(T0 + 2 * 86400)
+check("labels list: a later issue gets a line and ONE more alarm, the old alarm is cleared first", len(l4) == 2 and len(r4) == 1 and l4[0][1] == l4[1][1] == "labels:manual_no_card" and any(t >= T0 + 2 * 86400 for t, _ in a4), (a4, l4, r4))
+a4, l4, r4 = joins(T0 + 9 * 86400, leave_at=T0 + 2 * 86400)
+check("labels list: an issue that leaves changes nothing (no new line, no new alarm)", len(l4) == 1 and not r4 and not [t for t, _ in a4 if t >= T0 + 2 * 86400], (a4, l4, r4))
+
+# 13. review of 5332: an action that says "wait" (every issue waits for its next repair) is no try and no line; the ladder asks again after the gap
+tf = lambda now: base(tree={"faults": {"no-state": [{"n": 5301}]}})
+st5, res5, notes5 = {}, iter([(None, "just tried", "wait")] * 3 + [(True, "x")] * 9), []
+for t in range(T0, T0 + 6 * 3600, 60):
+    S.tick(t, st5, tf(t), RULES, {r: (lambda f: next(res5)) for r in set(sum(S.LADDER.values(), ()))}, lambda k, x: None, note=lambda f, l: notes5.append(l))
+e5 = [v for k, v in st5["items"].items() if k.startswith("tree")]
+check("a wait is no try and no line", e5 and all("just tried" not in l for l in notes5) and len(notes5) >= 1, (e5, notes5))
+
+# 14. review of 5332: an issue that joins a tree class after its ladder is spent gets the repair, with no second alarm
+calls6, al6 = [], []
+def tf6(t): return base(tree={"faults": {"no-state": [{"n": 5401}] + ([{"n": 5402}] if t >= T0 + 2 * 86400 else [])}})
+def fix6(f): calls6.append((t6, sorted(x["n"] for x in f.get("fix") or []))); return (True, "repaired", "progress") if any(x["n"] == 5402 for x in f.get("fix") or []) else (None, "no safe edit")
+st6 = {}
+for t6 in range(T0, T0 + 3 * 86400, 600):
+    S.tick(t6, st6, tf6(t6), RULES, {**{r: (lambda f: (True, "x")) for r in set(sum(S.LADDER.values(), ()))}, "tree_fix": fix6}, lambda k, x: al6.append(k))
+late = [c for c in calls6 if c[0] >= T0 + 2 * 86400]
+check("tree: the joined issue gets tree_fix after the ladder was spent, still ONE alarm", late and late[0][1] == [5402] and len(al6) == 1, (calls6, al6))
+
+# 15. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
 import label_rules as LR
 held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
         iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]
 NOW22 = time.mktime(time.strptime("2026-12-22 08:40", "%Y-%m-%d %H:%M"))
 man = [{"n": f["n"], "since": None, "labels": ["manual"]} for f in LR.findings(held, set(), NOW22) if f["rule"] == LR.RULE_MANUAL]
-flagged = sorted(c["issue"] for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels")
+flagged = sorted(n for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels" for n in (c.get("issues") or [c.get("issue")]))      # review of 5082: the unguarded ones are ONE item listing them
 check("#5195: a future Due or an open Blocked by is not flagged", not {5201, 5202, 5206} & set(flagged), flagged)
 check("#5195: no hold, a past Due, or a closed blocker is still flagged", {5203, 5204, 5205} <= set(flagged), flagged)
 

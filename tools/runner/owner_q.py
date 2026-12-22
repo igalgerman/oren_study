@@ -896,7 +896,7 @@ def alarm(msg):
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
 def nd_alarm(msg, window=""):
-    """#2379: its own alarm rule, so the repeat counting and the digest show a worker that keeps asking non-decisions (Slack + Dot if it repeats)."""
+    """#2379: its own alarm rule, so the repeat counting and the digest show a worker that keeps asking non-decisions (if it repeats)."""
     import alerts
     try: alerts.raise_alarm("owner-q-non-decision", str(window), msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")

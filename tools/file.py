@@ -124,10 +124,10 @@ def open_issues(repo, run=None):
     except (ValueError, TypeError): return []
     return [i for i in got if isinstance(i, dict) and "pull_request" not in i]
 
-def add_blocked_by(repo, title, body, run=None, labels=()):
-    """#2052: an issue that names the same files as an open issue gets `Blocked by: #n` (CLAUDE.md: one after the other). -> (body, blockers)"""
+def overlap_note(repo, title, body, run=None):
+    """#2052, #5268: the open issues that name the same files, for a note to the filer; the body is never changed (the start-time rule keeps them apart)."""
     import churn
-    return churn.with_blocked_by(title, body, open_issues(repo, run), labels)
+    return churn.overlaps(title, body, open_issues(repo, run))
 
 def cached_duplicates(repo, title):
     """#2196: same match as duplicates(), read from the watchdog's gh cache (open + last closed issues) when it is fresh. None = cache stale, missing or without this repo."""
@@ -151,6 +151,16 @@ def pool_for(repo, run=None):
         got = json.loads(r.stdout or "") if not r.returncode else []
         return [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if isinstance(i, dict) and "pull_request" not in i]
     except Exception: return []
+
+FILES_WARN = ("note: the task text names no file. Add a `Files: path, path` line (the files the work will change) so a task that shares only a part with another can start while the rest waits "
+              "(the groomer can split it) and the intake names only a real shared file. Not refused; the groomer may add a guessed line later.")
+
+def files_warning(title, body, labels=(), project_kind="infra"):
+    """#5068 (g4): '' or the one-line warning for a new task (issue) whose text names no file and has no Files line. Not for a game task, an owner order or a question (the caller passes issues only)."""
+    import churn
+    if project_kind == "game" or {"game", "area:game", "owner-order"} & set(labels): return ""
+    if churn.paths_in(f"{title}\n{body}") - set(churn.BUILT) or any(churn.FILES_ANY.match(l) for l in str(body or "").split("\n")): return ""
+    return FILES_WARN
 
 def stage1(o, pl):
     """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
@@ -217,6 +227,10 @@ def main(argv=None):
         import triage_auto; o.label = triage_auto.labels_for(o.path, o.label, o.title, write=not o.dry_run)
     try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
     except ValueError as e: print(e, file=sys.stderr); return 2
+    if o.kind == "issue" and not o.owner_order:           # #5068 (g4): asks for a Files line, never refuses, never changes the exit code
+        try: w = files_warning(o.title, o.body, pl["labels"], P.get(proj).get("kind", "infra"))
+        except Exception: w = ""
+        if w: print(w, file=sys.stderr)
     if o.kind != "pr":
         src, d = "live", None
         if o.dry_run:
@@ -261,8 +275,8 @@ def main(argv=None):
             if "ready-for-agent" in pl["labels"] and groom_events.creator_paused(o.creator, labels=pl["labels"]):
                 pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
         except Exception: pass
-        o.body, bl = add_blocked_by(pl["repo"], o.title, o.body, labels=pl["labels"])
-        if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
+        near = overlap_note(pl["repo"], o.title, o.body)
+        if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (two on one file never run at once)", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))

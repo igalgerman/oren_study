@@ -2,6 +2,7 @@
 Fake gh, fake send, fake alarm: group close, all close, due passed, sent only once, missed = named alarm."""
 import os, tempfile; os.environ["RUNNER_RUNS"] = RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, sys, time
+os.environ["OREN_HOME"] = HOME = tempfile.mkdtemp(prefix="home-5203-")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import task_trigger as T
 
@@ -35,10 +36,10 @@ assert run(now + 60, st) == [] and len(sent) == 1               # only once
 st2 = json.loads(json.dumps(st))                                # restart: state survives
 assert run(now + 120, st2) == [] and len(sent) == 1
 issues[3] = "CLOSED"
-assert sorted(run(now + 180, st)) == ["final", "group:b"], sent  # all closed -> partial for b + ONE final
+assert run(now + 180, st) == ["final"], sent   # all closed -> ONE final; no partial that repeats it (#5203)
 fin = [s for _, s in sent if "owner-done-1216" in s]
-assert len(fin) == 1 and "Dot" in fin[0], sent
-assert run(now + 240, st) == [] and len(sent) == 3
+assert len(fin) == 1 and len(sent) == 2, sent
+assert run(now + 240, st) == [] and len(sent) == 2
 # state file on disk survives a restart (default state path)
 T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 300, cfg=CFG)   # loads+saves .runs/task_trigger.json
 n = len(sent); T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 400, cfg=CFG); assert len(sent) == n, "disk state: once only"
@@ -113,6 +114,42 @@ extra[:] = [{"number": 30, "state": "OPEN", "title": "owner worker", "body": "pl
 sent.clear(); st = {}
 assert run(local("2026-12-25 10:00"), st) == [] and sent == [], "a live owner worker has it"
 extra[:] = []
+
+# --- #5203: no task asks for a relay or a NEEDS YOU line; the report is a private file, sent nowhere (#5270); the executor closes to the watchdog ---
+issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"}); sent.clear(); st = {}
+def run_d(t): return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
+d0 = local("2026-12-26 10:00")
+extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
+issues[1] = issues[2] = "CLOSED"
+assert run_d(d0) == ["group:a", "due:9:2026-12-26 09:00"], sent
+for _, t in sent:
+    assert "do not message the inspector" in t.lower() and "msg.py send watchdog RESULT" in t and "Dot route" not in t, t
+    assert "NEEDS YOU:" not in t and "NEEDS OWNER:" not in t, t
+reports = os.path.join(HOME, "reports")
+assert all(os.path.join(reports, f) in t for f, (_, t) in zip(("partial-a.md", "due-9-2026-12-26.md"), sent)), sent
+extra[:] = []
+# the final report task still comes, and no report text is queued for Slack
+issues[3] = "CLOSED"; assert run_d(d0 + 180) == ["final"], sent
+assert "never to Slack" in sent[-1][1], sent
+os.makedirs(reports, exist_ok=True); open(os.path.join(reports, "owner-done-1216.md"), "w", encoding="utf-8").write("all done")
+import slack_io as SIO
+run_d(d0 + 240); assert SIO._outbox() == [], "no report is queued for Slack"
+# a partial report does not repeat an issue an earlier report already covered
+CFG2 = {"final_report": "x/f.md", "groups": {"a": [1, 2], "c": [2, 4], "d": [1]}}
+issues.update({1: "CLOSED", 2: "CLOSED", 4: "OPEN", 5: "OPEN"}); CFG2["groups"]["z"] = [5]; sent.clear(); st = {"sent": {"group:a": d0}}
+assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st) == [] and sent == [], (sent, "d holds only reported issues")
+assert "group:d" in st["sent"]
+issues[4] = "CLOSED"
+assert T.tick(gh=mk_gh(), send=send, alarm=alarm, now=d0, cfg=CFG2, st=st) == ["group:c"]
+assert "#4" in sent[0][1] and "#2" not in sent[0][1], sent
+del issues[4], issues[5]
+
+# #5203 two items queued within one millisecond (two Dot replies) never share a file name
+real_time = time.time; time.time = lambda: d0
+try:
+    for n in ("one", "two"): SIO.queue_as({"op": "reply", "text": n}, "inspector")
+finally: time.time = real_time
+assert sorted(i["text"] for i in SIO._outbox()) == ["one", "two"]
 
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN

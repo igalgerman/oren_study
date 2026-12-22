@@ -3,7 +3,7 @@ hand work of the executor / codex / the orchestrator, "no lane takes it"), so an
   OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual (a task held by a future Due or an open Blocked by is not flagged, #5195).
   HAND       = 'hand'  : an agent outside the lanes works on it (owner worker tab, executor, codex, the orchestrator's parked run). Never the owner.
   no_lane(labels): no lane may start it = either of the two. Every lane-skip test in tools/ calls this (test_5068_labels.py fails with the list of files that test the bare literal).
-Live issues still carry `manual` until the change-over (reports/5068-label-golive.md), so every reader accepts both: lane(), no_lane(), is_hand_work()."""
+An issue that still carries the older `manual` for hand work is kept away from the lanes by no_lane(), but reads as an owner step until it is relabelled; label_rules.findings names it (no open card)."""
 OWNER_STEP = "manual"
 HAND = "hand"
 LIST = "rolling-list"      # a rolling list (polish backlog, follow-ups, health readings, intake lists): collects notes, is never worked as one task, never blocks
@@ -24,5 +24,5 @@ def system_item(labels):
 def is_owner_step(labels): return OWNER_STEP in _set(labels)
 
 def is_hand_work(labels):
-    """Agent work outside the lanes: `hand`, or the older `manual` on an issue that is not an owner step. During the change-over a `manual` issue is told apart by label_rules (an open owner card = owner step)."""
+    """Agent work outside the lanes: the label `hand` only. A `manual` issue always reads as an owner step; label_rules.findings names the ones with no open owner card."""
     return HAND in _set(labels)

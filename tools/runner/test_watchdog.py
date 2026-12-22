@@ -36,7 +36,7 @@ assert "all" not in lists[0], f"no list of every issue (open AND closed): {lists
 views = [c[2] for c in calls if c[:2] == ("issue", "view")]
 assert "10" not in views and "12" not in views, f"no per-issue read when the listed comments hold the reminder: {views}"
 assert [c[2] for c in calls if c[:2] == ("issue", "comment")] == ["11"], calls
-assert any("g1" in t for t in sent), f"task_trigger still sees a group closed (not in the open list): {sent}"
+assert any("FINAL report" in t for t in sent), f"task_trigger still sees a group closed (not in the open list): {sent}"
 assert any("#12" in t for t in sent), f"task_trigger still sees the Due-task issue: {sent}"
 assert any("HAND task #13" in t for t in sent), f"the shared list carries the labels: a ready hand issue still goes to the executor (#5068): {sent}"
 

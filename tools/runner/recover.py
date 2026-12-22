@@ -35,6 +35,14 @@ INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. 
                     "then read INSPECTOR_HANDOFF.md (the path is `inspector_handoff` in tools/runner/config.toml) and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no copy to the orchestrator (FLOW.md, Task and report rule). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) with ONE command (#3359): `python3 tools/file.py issue --owner-order A|B|C --quote '<owner words>' --title ... --body ...` adds the owner-order and lane labels, runs eta.py and posts the one triage message with the ETA and its basis; do not do the three steps by hand (docs/agents/flow-runner.md 'Owner orders').")
 INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
+# #5286: only the inspector talks to the owner. Agent lines never enter its chat: it reads them from a queue (inspector_queue.py).
+INSPECTOR_PROMPT += (" Messages from other roles and the watchdog are NOT typed into this chat (#5286): start `python tools/runner/inspector_queue.py wait` in the background (run_in_background) "
+                     "at once, and again each time it returns. Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
+ONLY_INSPECTOR_ASKS = (" Only the inspector asks the owner (#5286): never ask him in your own chat or by popup; send it: python tools/runner/msg.py send inspector ASK with a text that starts NEEDS OWNER. "
+                       "When he writes to you, answer him.")
+ORCH_PROMPT += ONLY_INSPECTOR_ASKS
+INBOX_PROMPT += ONLY_INSPECTOR_ASKS
+EXECUTOR_PROMPT += ONLY_INSPECTOR_ASKS
 PACKET_LINE = "First run `python tools/runner/state_packet.py` (the shared state packet: lanes, ready issues, merge rate) and look up only what it lacks (#4451)."
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 # #4810: the start pack. Before a control role starts, recover writes its handoff, a fresh state packet and the live state into ONE file, so the
@@ -669,6 +677,12 @@ def _defer_note(d, role):
         except Exception: pass
     _defer_put(d, role, v)
 
+def _ask(d, role, addr, text):
+    """HANDOFF NOW + Enter. #5286: the inspector is asked by name (its queue); when queued nothing is typed, so no Enter (it would send the owner's half-written line)."""
+    import handoff
+    r = d["hc"]("send", handoff.typed_to(role, addr), text)
+    if not (isinstance(r, tuple) and str(r[1]).startswith("queued")): d["hc"]("keys", addr, "enter")
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -709,12 +723,14 @@ def refresh(role, d):
     fresh = skip or (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
     saved_before = pend["saved_before"] if pend else saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
+    import inspector_queue as _IQ      # #5286: an inspector that does not read its queue never sees HANDOFF NOW (nor the owner-wrote one): restart from the last saved handoff
+    deaf = role == "inspector" and before is not None and _IQ.stale(d.get("runs"), d["now"]())
+    if deaf: fresh, ot, ol = True, None, None
     if fresh: sent_at = None
     elif pend: pass      # #4204: asked by the first call: no second HANDOFF NOW
     elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
-        d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
-        d["hc"]("keys", addr, "enter")
+        _ask(d, role, addr, handoff_now_text(role, hpy, sd))
     deadline = pend["deadline"] if pend else d["now"]() + d["wait_min"] * 60
     retried = bool(pend["retried"]) if pend else (sent_at is not None or fresh)      # #3251: ONE more HANDOFF NOW when the first window ends with nothing (never in mid_turn: its ask went out already)
     if not fresh: say("waiting for handoff")
@@ -731,7 +747,7 @@ def refresh(role, d):
             if not retried:
                 retried = True; say("no handoff yet, asking once more")
                 hpy = d.get("handoff_py") or "tools/runner/handoff.py"
-                d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+                _ask(d, role, addr, handoff_now_text(role, hpy, d.get("state_dir")))
                 deadline = d["now"]() + d["wait_min"] * 60
                 continue
             cause = fail_cause(d["hc"]("read", addr)[1] if addr else "")
@@ -748,7 +764,7 @@ def refresh(role, d):
         # #2429: ONE new HANDOFF NOW (the old file predates the owner's last message), then the wait continues; still stale at the end = nothing killed
         say("owner wrote after handoff, asking for a new HANDOFF NOW")
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"
-        d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+        _ask(d, role, addr, handoff_now_text(role, hpy, d.get("state_dir")))
         deadline = d["now"]() + d["wait_min"] * 60
         if nowait:      # #4204: the wait for the new handoff goes on in the next ticks (the loop above, with the stale file as the 'before')
             _pend_put(d, role, dict(addr=addr, before=live.stat().st_mtime, sent_at=None, saved_before=saved_count(d["hc"]("read", addr)[1]), deadline=deadline, retried=True, restale=True))
@@ -768,7 +784,8 @@ def refresh(role, d):
     rc = d["start"](role)
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
-    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip else "")
+    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip and not deaf else "")
+    if deaf: line += f"; its queue was unread, no save turn (#5286, handoff saved {int((d['now']() - before) / 60)} min before)"
     d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
@@ -795,7 +812,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)) * max(1, wait_scale),      # #3350: a retry after a failed (rc 124) refresh waits longer
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force, runs=R.RUNS,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
         skip_save=bool(skip_save) and role in handoff.skip_save_roles(R.CFG), skip_save_min=handoff.skip_save_min(R.CFG),      # #4810
         subagent=_role_subagent(R, role),      # #3999: a manual refresh sees the transcript signal too

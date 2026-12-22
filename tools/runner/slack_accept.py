@@ -1,4 +1,4 @@
-"""#1963 Slack + dot acceptance: the owner's scenarios, one table (scenario, works / NOT WORKING / PENDING, evidence, reason).
+"""#1963 Dot link acceptance: the owner's scenarios, one table (scenario, works / NOT WORKING / PENDING, evidence, reason).
 Run: python3 tools/runner/slack_accept.py [--live] [--deliver --as inspector (needs --live or --report PATH)] [--report PATH]      exit 0 ONLY when every row works
 Default = the real wired bridge on fake Slack events with the real event shapes (what CI runs, nothing leaves the machine).
 --live (executor, on the PC that runs the bridge) = every scenario against the REAL bridge (the real .runs, never a temp folder): the factory side queues
@@ -50,13 +50,7 @@ def s1():
     E.drive(br, clk, [], [(1, dot_answer(rid, "OK", rts, "2.1"))], seconds=12)
     got = to(hc, "inspector", f"request {rid}: OK")
     assert len(got) == 1 and not flags, f"the dot's FACTORY OK reaches the inspector once, no drop flag (got {len(got)}, flags {flags})"
-    for who in ("inspector", "orchestrator"):      # a dot task per role: the dot answers each with its own result
-        assert br.outbox({"op": "factory_task", "kind": "check", "text": f"look at lane state for {who}", "requester": who, "by": "inspector"}) == "queued"
-    tasks = list(br.factory.t); assert len(tasks) == 2, f"two dot tasks open (got {tasks})"
-    for i, k in enumerate(tasks): br.handle(dot_post(f"ROY RESULT {k} done {i}", f"3.{i}"))
-    r_ins, r_orc = to(hc, "inspector", "[for inspector]"), to(hc, "inspector", "[for orchestrator]")
-    assert len(r_ins) == 1 and len(r_orc) == 1, f"each role gets its own result (inspector {len(r_ins)}, orchestrator {len(r_orc)})"
-    return f"request posted, FACTORY OK reached the inspector in {clk.t - t0:.0f} fake s; result per role: inspector 1, orchestrator 1"
+    return f"request posted, FACTORY OK reached the inspector in {clk.t - t0:.0f} fake s"
 
 def s2():
     """The dot pings the inspector, the inspector answers in the dot's thread."""
@@ -73,7 +67,6 @@ def s3():
     ids = [f"acc-3{c}" for c in "abcd"]
     frames = [(1 + i, E.ROYEV(rid, f"question {c}", f"20.{i}")) for i, (rid, c) in enumerate(zip(ids, "abcd"))]
     assert br.outbox({"op": "dot", "text": "inspector asks the dot", "by": "inspector"}) == "queued"
-    for who in ("inspector", "orchestrator"): br.outbox({"op": "factory_task", "kind": "check", "text": f"task for {who}", "requester": who, "by": "inspector"})
     E.drive(br, clk, [], frames, seconds=12)
     assert len(to(hc, "inspector", "id acc-3")) == 4, f"all 4 dot requests reach the inspector (got {len(to(hc, 'inspector', 'id acc-3'))})"
     verdicts = {ids[0]: "ok", ids[1]: "no", ids[2]: "ok", ids[3]: "no"}
@@ -83,10 +76,10 @@ def s3():
     for i, rid in enumerate(ids):
         want = f"FACTORY OK {rid} reason {rid}" if verdicts[rid] == "ok" else f"FACTORY NO {rid} reason {rid}"
         assert by_thread.get(f"20.{i}") == want, f"request {rid} got '{by_thread.get(f'20.{i}')}', wanted '{want}' (mixed up)"
-    rq = next(iter(br.dot.pending)); tasks = list(br.factory.t)
-    E.drive(br, clk, [], [(1, dot_answer(rq, "OK", br.dot.pending[rq]["ts"], "30.1"))] + [(2 + i, dot_post(f"ROY RESULT {k} r{i}", f"31.{i}")) for i, k in enumerate(tasks)], seconds=12)
-    assert len(to(hc, "inspector", f"request {rq}: OK")) == 1 and len(to(hc, "inspector", "[for inspector]")) == 1 and len(to(hc, "inspector", "[for orchestrator]")) == 1, "the dot's answer to the inspector and its result for each role arrive once each"
-    return "4 dot requests answered out of order, each in its own thread with its own verdict; the inspector's request and one task per role answered once each"
+    rq = next(iter(br.dot.pending))
+    E.drive(br, clk, [], [(1, dot_answer(rq, "OK", br.dot.pending[rq]["ts"], "30.1"))], seconds=12)
+    assert len(to(hc, "inspector", f"request {rq}: OK")) == 1, "the dot's answer to the inspector arrives once"
+    return "4 dot requests answered out of order, each in its own thread with its own verdict; the inspector's request answered once"
 
 def s4():
     """The dot asks a status question and posts it to the owner; the owner answers ok (Slack, or the console card); the dot relays it to the inspector."""
@@ -241,14 +234,7 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=1
         if why: return BAD, "", why
         a = answered(rid)
         if a is not True: return BAD, f"request {rid} posted", a
-        before = set(((state() or {}).get("factory") or {}))
-        for who in ("inspector", "orchestrator"):
-            queue({"op": "factory_task", "kind": "check", "text": f"acceptance {tag}: reply ROY RESULT with one status line for the {who}", "requester": who})
-        def done():
-            new = {k: v for k, v in (((state() or {}).get("factory")) or {}).items() if k not in before}
-            return new if sorted(v.get("requester") for v in new.values()) == ["inspector", "orchestrator"] and all(v.get("state") == "done" for v in new.values()) else None
-        if not until(done): return BAD, f"request {rid} answered", f"the dot did not send ROY RESULT for both role tasks (inspector, orchestrator) within {wait_s} s"
-        return OK, f"request {rid} answered; result per role: inspector, orchestrator", ""
+        return OK, f"request {rid} answered", ""
     def l2():
         r = f"{tag}-2"; recs, why = asked_dot(2, f"post this line top-level in this channel now: ROY REQUEST {r} is the build green?", [r])
         if why: return BAD, "", why
