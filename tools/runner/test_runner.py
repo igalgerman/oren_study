@@ -2063,6 +2063,7 @@ try:                                                                            
     _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
     _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
     _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert any((e["issue"], e["event"]) == (7, "reopen") for e in r.stats.read_events(r.RUNS / "stats.jsonl")), "#4213: the runner's reopen is marked for health Q5"
     assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
     assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False

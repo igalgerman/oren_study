@@ -2,6 +2,7 @@
 gap = min(wanted, startable) - running. Act only when gap > 0 two checks in a row. Every unstarted task gets ONE reason code:
   GOOD (explained): SAME-FILE, BLOCKED-BY, WAIT-REVIEW, WAIT-MERGE, CAP, FREEZE, PACE-BRAKE, USAGE-RESET, DAY-LIMIT (#4031).
   BAD  (a fault):   GH-READ-FAILED, POLLER-DEAD, START-CRASH, USAGE-READ-FAILED, UNKNOWN.
+  WAIT (#5165):     WAIT-PASS: the free lane waits for a running or the next runner pass (pass_wait). Neither GOOD nor BAD: no alert, no cap (a cap would hold back that pass).
 Modes (.runs/gap_check.json, which is also the governor's request file):
   OK        no gap, or the first check with one.
   EXPLAINED every reason is GOOD: the governor request is lowered to what can run (running; a GOOD reason means that task cannot start), ONE log line per change, no alert.
@@ -37,6 +38,7 @@ NIGHT = (23, 7)            # Israel hours with no phone push
 
 GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET", "DAY-LIMIT")
 BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
+WAIT = "WAIT-PASS"
 REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
 GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("day_limit", "DAY-LIMIT"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
@@ -48,14 +50,14 @@ def gap(s):
     return min(int(s.get("wanted") or 0), int(s.get("startable") or 0)) - int(s.get("running") or 0)
 
 def explain(s):
-    """-> {per_task: {issue: code}, codes: sorted incident key, bad: bool}. A task fact (same file, blocked by, waiting PR) wins, then a global GOOD reason, then the first active BAD flag, else UNKNOWN.
+    """-> {per_task: {issue: code}, codes: sorted incident key, bad: bool}. A task fact (same file, blocked by, waiting PR) wins, then a global GOOD reason, then the first active BAD flag, else WAIT-PASS when a runner pass is due (#5165), else UNKNOWN.
     codes = the BAD codes (every active BAD flag when any task is BAD) or, when nothing is BAD, the GOOD codes seen."""
     g = s.get("global") or {}
     flags = [code for key, code in GLOBAL_BAD if g.get(key)]
     glob_good = next((code for key, code in GLOBAL_GOOD if g.get(key)), None)
     per = {}
     for n, facts in (s.get("tasks") or {}).items():
-        code = next((c for key, c in TASK_GOOD if (facts or {}).get(key)), None) or glob_good or (flags[0] if flags else "UNKNOWN")
+        code = next((c for key, c in TASK_GOOD if (facts or {}).get(key)), None) or glob_good or (flags[0] if flags else WAIT if g.get("pass_wait") else "UNKNOWN")
         per[n] = code
     bad = sorted({c for c in per.values() if c in BAD} | (set(flags) if any(c in BAD for c in per.values()) else set()))
     return {"per_task": per, "codes": bad or sorted(set(per.values())), "bad": bool(bad)}
@@ -169,10 +171,15 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
     if g <= 0:
         if st["mode"] != "OK": log(f"gap check: gap closed ({st['mode']} -> OK), running {s.get('running')}")
         st.update(mode="OK", streak=0, request=None, codes=[], rounds=0); save(runs, st); return st
-    if raising and st["mode"] != "HELD":      # #5151: the start pass for the new lanes is still running: no verdict, and no cap of ours on the new lanes
-        st.update(mode="OK", streak=0, request=None, codes=[], logged=None); save(runs, st); return st
-    st["streak"] = int(st.get("streak", 0)) + 1
     ex = explain(s); key = ex["codes"]
+    if raising: ex, key = explain({**s, "global": {**(s.get("global") or {}), "pass_wait": True}}), [WAIT]      # #5151: the start pass for the new lanes is not finished
+    waiting = raising or (WAIT in ex["per_task"].values() and not ex["bad"])
+    if waiting and not (st["mode"] == "HELD" and cleared):      # #5165: no verdict and no cap of ours; a HELD incident already running stays
+        if st["mode"] != "HELD":
+            if st.get("logged") != key: log(f"gap check {WAIT}: {_why(ex, s)}")
+            st.update(mode="OK", streak=0, request=None, codes=key, logged=key)
+        save(runs, st); return st
+    st["streak"] = int(st.get("streak", 0)) + 1
     if st["mode"] == "HELD":
         if cleared or key != st.get("codes") or st["running"] > int(st.get("held_running", 0)):
             log("gap check: HELD ended (" + ("manual clear" if cleared else "reasons changed" if key != st.get("codes") else "a worker started") + ")")
@@ -275,7 +282,7 @@ def collect(R, now=None, runs=None):
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), **pass_flags(runs, now)}
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), "pass_wait": pass_wait(R, runs, now), **pass_flags(runs, now)}
     return {"wanted": wanted, "pass_at": float(pass_.get("at") or 0), "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
 
 PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed
@@ -285,6 +292,15 @@ def pass_flags(runs, now):
     p = _rj(runs, "pass.json")
     if not p: return {"pass_killed": False, "factory_cap": False}
     return {"pass_killed": now - float(p.get("at") or 0) > PASS_STALE_S, "factory_cap": "factory cap holds" in str(p.get("step") or "") or "factory share cap" in str(p.get("step") or "")}
+
+def pass_wait(R, runs, now):
+    """#5165: True while a free lane only waits for a pass: one is running, the last one started work (the next takes the rest), or a run freed its lane after
+    the last one. Each counts for at most RAISE_GRACE_S, so a real stall still shows."""
+    lock = R.FileLock("pass"); info = lock.info()
+    if info and R.pid_alive(info[0]) and now - info[2] <= RAISE_GRACE_S: return True
+    p = _rj(runs, "pass.json"); at = float(p.get("at") or 0)
+    if p.get("idle_cause") == "" and now - at <= RAISE_GRACE_S: return True
+    return R.lane_freed_since(max(at, now - RAISE_GRACE_S), runs)
 
 def default_remedies(R, runs=None):
     """The fixed remedies. Each is one small, reversible action; the re-read after it says whether it worked."""

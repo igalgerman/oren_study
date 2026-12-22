@@ -73,7 +73,7 @@ def issue_body(state, now):
             + link("inbox", INBOX_TITLE, "write a new task, Hebrew ok · כתוב משימה חדשה") + "\n"
             + link("ask", ASK_TITLE, "ask what is running · שאל מה קורה") + "\n\n"
             + f"Updated {_iso(now)}.\n\n"
-            + "(#306: written by the watchdog, edited in place. Label `manual`: the runner ignores this issue.)")
+            + "(#306: written by the watchdog, edited in place. Label `standing`: the runner ignores this issue.)")
 
 def probe_hours(cfg):
     """#1218: desk_probe_hours (24); usage_cuts_3 = false brings back the old 12."""
