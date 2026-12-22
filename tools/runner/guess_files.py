@@ -1,7 +1,7 @@
 """#5068 (g4) (owner, 21 Dec 2026: "make the split useful"): a blocked task, or an open blocker, that names no file cannot be split (split_blocked leaves it: "names no file"). The groomer fills the
 file list: ONE line `Files (groomer-guessed): a, b` in the issue body, a read-only guess marked as such. The same readers read it as a normal Files line (churn.paths_in, split_blocked, the tree check), and it
 stays recognisable (churn.GUESS). A guess never overwrites a Files line somebody wrote, never changes another word, never adds or removes a Blocked-by, and never makes a task wait: the intake
-(churn.overlap_blockers) and the in-progress overlap (doublework.files_of) do not read it.
+(churn.overlaps) and the in-progress overlap (doublework.files_of) do not read it.
 Who needs one (lacking): a task with an open blocker that names no file, or an open blocker that names none. Counted by the tree check as `no-files` (counted only, never "outside the tree").
 The finder, script first (zero tokens), the first source that finds something wins:  (a) a bare file name in the text (`board.py`) that is exactly ONE tracked file of the repo;  (b) a function, class or
 constant name in backticks that is defined in exactly ONE tracked source file;  (c) the files of the PR that belongs to the issue (lane/<n> branch or a Fixes line, open or merged). Only tracked files,

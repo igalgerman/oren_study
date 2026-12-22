@@ -76,9 +76,9 @@ check("SB.parse_body reads it as a Files line, so a task with only a guess can b
 plain = b0.replace("Fix `render_board`", "Files: tools/a.py\nFix `render_board`")
 guess_i = [{"number": 50, "title": "an open one", "body": nb, "labels": [{"name": "ready-for-agent"}]}]
 plain_i = [{"number": 50, "title": "an open one", "body": plain, "labels": [{"name": "ready-for-agent"}]}]
-check("intake: a new task naming tools/a.py is NOT blocked by an open task that only has a guessed line", churn.overlap_blockers("zzz new", "Files: tools/a.py\n", guess_i) == [], churn.overlap_blockers("zzz new", "Files: tools/a.py\n", guess_i))
-check("intake (control): the same task IS blocked by an open task with a person's Files line", churn.overlap_blockers("zzz new", "Files: tools/a.py\n", plain_i) == [50])
-check("intake: a guessed line in the NEW text names nothing either", churn.overlap_blockers("zzz new", "Files (groomer-guessed): tools/a.py\n", plain_i) == [])
+check("intake: no overlap is noted for a new task naming tools/a.py against an open task that only has a guessed line", churn.overlaps("zzz new", "Files: tools/a.py\n", guess_i) == [], churn.overlaps("zzz new", "Files: tools/a.py\n", guess_i))
+check("intake (control): the same task IS noted as overlapping an open task with a person's Files line", churn.overlaps("zzz new", "Files: tools/a.py\n", plain_i) == [50])
+check("intake: a guessed line in the NEW text names nothing either", churn.overlaps("zzz new", "Files (groomer-guessed): tools/a.py\n", plain_i) == [])
 check("in-progress overlap (doublework.files_of): the guessed line is not read, a person's is", doublework.files_of(nb) == set() and "tools/a.py" in doublework.files_of(plain), (doublework.files_of(nb), doublework.files_of(plain)))
 check("a guess never adds or removes a Blocked-by line", all(WM_b == WM_a for WM_a, WM_b in [(__import__("world_map").blockers(b0), __import__("world_map").blockers(nb))]))
 

@@ -139,22 +139,13 @@ CORPUS = ["Blocked by: #1, #2", "- blocked by #3", "> Blocked by #4", "**Blocked
           "\tBlocked by: #10", "BLOCKED BY #11", "x\nBlocked by: #12\nBlocked by: #13, #14\n#15", "Blocked by#16", "Blocked by: #17 (was #18)", "> - Blocked by #19", "Not blocked by #20", "Blocked by: owner/repo#21, #22", "Blocked by owner/repo#23 and #24", "Blocked by: a-b/c.d#25"]
 bad = [c for c in CORPUS if not (BH.in_line(c) == runner_blockers(c) == board_blockers(c))]
 assert not bad, "in_line, runner.blockers and board._blockers read different lines:\n  " + "\n  ".join(map(repr, bad))
-# the picker, the board, the filing check and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
-for path, name in (("runner.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("churn.py", "overlap_blockers"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
+# the picker, the board and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
+for path, name in (("runner.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
     n, src = func(path, name)
     assert "never_blocks" in ast.get_source_segment(src, n), f"{path}: {name} does not use blocker_hygiene.never_blocks: a rolling list or a later issue could block again"
 # the rolling titles are the ones the creators write
 assert 'POLISH = "Polish backlog ("' in open(os.path.join(HERE, "groom.py"), encoding="utf-8").read() and 'FOLLOWUP_ROLL = "Follow-up ("' in open(os.path.join(HERE, "severity.py"), encoding="utf-8").read()
 assert BH.ROLLING == ("Polish backlog (", "Follow-up (")
-# the filing check (churn) no longer lets a rolling, later or held issue block the new one
-import churn
-opens = [I(5, [R], "edit tools/zzz.py", "a"), I(6, [R], "edit tools/zzz.py", "Polish backlog (tools): x"), I(7, ["later"], "edit tools/zzz.py"), I(8, ["manual"], "edit tools/zzz.py"), I(9, ["ready-for-human"], "edit tools/zzz.py")]
-assert churn.overlap_blockers("New", "see tools/zzz.py", opens) == [5], churn.overlap_blockers("New", "see tools/zzz.py", opens)
-assert churn.overlap_blockers("New", "see tools/zzz.py", [{"number": 1, "title": "x", "body": "tools/zzz.py"}]) == [1]      # a REST list without labels still works
-prio = [I(11, [R, "P1"], "edit tools/zzz.py", "a"), I(12, [R, "P2"], "edit tools/zzz.py", "b"), I(13, [R, "P3"], "edit tools/zzz.py", "c"), I(14, [R], "edit tools/zzz.py", "d")]
-got = {p: churn.overlap_blockers("New", "see tools/zzz.py", prio, [p, "pack"] if p else []) for p in ("P1", "P2", "P3", "")}
-assert got == {"P1": [11, 14], "P2": [11, 12, 14], "P3": [11, 12, 13, 14], "": [11, 12, 13, 14]}, f"a less important task holds a more important one: {got}"
-
 # 8. #5068 review notes
 # a cross-repo reference is never a local number (in_line, strip_closed, runner.blockers and board._blockers agree, see the corpus above)
 assert BH.in_line("Blocked by: owner/repo#12, #13") == [13] and S("Blocked by: owner/repo#12", 12) == ("Blocked by: owner/repo#12", [])
