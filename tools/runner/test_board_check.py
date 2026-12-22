@@ -123,7 +123,8 @@ assert got == [], got
 x = copy.deepcopy(kb)
 for r in x["running"]: r.pop("still_on", None)
 got = [m for m in BC.mismatches(d, x, NOW) if m.startswith("workers: #")]
-assert len(got) == 3, ("a row the board did not keep on purpose is still reported", got)
+assert {w["issue"]: w["state"] for w in ws}[9021] == "running", "#5198: an open lane/<n>-suffix PR is running in owner_task.py itself"
+assert got == ["workers: #9020 is shown as working, but its worker is finished", "workers: #9022 is shown as working, but its issue is closed"], ("a row the board did not keep on purpose is still reported", got)
 # ---- 8. #5210: both sides on a finished record: a live terminal = no mismatch; no terminal and no open PR = a row shown as working is one
 def finished_row(windows):
     d = Path(tempfile.mkdtemp(prefix="runs-5210-"))
