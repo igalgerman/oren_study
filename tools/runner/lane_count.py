@@ -444,6 +444,7 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
+    # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
@@ -462,7 +463,7 @@ def claim(runs, n, now):
     if not r or n in r.get("labels", []): return
     write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1)
 
-FIX_WAIT_S = 7200 + 600           # #4694: a fix-wait marker older than the longest wait (max_wait_s) plus a margin is a dead waiter
+FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
 def mark_fix_wait(runs, n, labels, now):
     """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises."""

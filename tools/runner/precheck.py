@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_rules
+from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
@@ -66,14 +67,20 @@ REPRODUCE = {"tools": "python3 tools/run_tool_tests.py, and for the build check 
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
+# #4037: a point only a live read or a person can finish. Built from named parts (#4870) so each rule reads on its own line:
+_LIVE_NOUN = r"(?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)"   # #4883: 'live' + one of these nouns
+_LIVE_END = r"(?=[ \t]*(?:[.,;!)\n]|$))"                                                                   # '... is live.' / 'LIVE:' at a clause end
+_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\blive\s+\(?(?:on|in|after)\b"     # #4870: 'goes live', 'live on/in/after', 'live (on ...)'
+_PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
+STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
     that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
     if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
     m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
-    return "an Acceptance point needs a live or owner step" if m and STEP_RE.search(m[1]) else ""
+    points = "\n".join(l for l in m[1].split("\n") if not FP_TOKEN.search(l)) if m else ""   # #5173: a rolling list keeps its review findings (fp: lines) here; a quoted word there is no step
+    return "an Acceptance point needs a live or owner step" if STEP_RE.search(points) else ""
 
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""

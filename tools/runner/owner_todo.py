@@ -49,6 +49,8 @@ KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix")   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
@@ -288,6 +290,7 @@ def run_check(check, repo, ctx):
     return "unknown"
 
 def run_item(it, ctx):
+    if retired(it): return True
     if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
@@ -522,7 +525,7 @@ def queue_notice(project, issue, text, today):
     NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
 
 def post_notice_seed(c, st, now, cfg=None):
-    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only. -> True when one failed."""
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only (an older one is logged once). -> True when one failed."""
     try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
@@ -530,7 +533,8 @@ def post_notice_seed(c, st, now, cfg=None):
         k = _notice_key(e)
         if k in sent: continue
         try:
-            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS: continue
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS:     # #4870: said once (kept in notice_sent), never posted
+                log(f"notice seed entry #{e['issue']} of {e['date']} skipped: older than {NOTICE_SEED_DAYS} days, not posted"); sent.add(k); continue
             p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
         except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
         if post_notice(c, p): sent.add(k)
@@ -798,8 +802,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
-                if close(c, it, "retired" if it.get("check") in RETIRED else "owner" if no_check(it.get("check")) else "check"):
-                    if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
+                if close(c, it, "retired" if retired(it) else "owner" if no_check(it.get("check")) else "check"):
+                    if not retired(it): send("✓ " + it["title_he"])
                     it["status"] = "done"
                 else: failed = True
             elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open

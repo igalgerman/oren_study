@@ -514,6 +514,7 @@ chain_min = 60             # a Blocked-by chain with no startable root: ONE line
 card_min = 1440            # an owner card unanswered: ONE reminder through the existing reminder path (never a block, never an alarm)
 # the groomer (failed run / missed hour) is not in this table: groom_health.py re-runs it once and raises GROOM-FAILED (#5068 b)
 labels_min = 60             # `manual` with no owner card, `later` over 7 days: one line to the orchestrator (area c)
+tree_min = 30              # an issue left OUT of the task tree (tree_check.py: no state, closed or missing blocker, ready but unpickable, batch orphan / duplicate, cycle): the fix first (a number off its line, the filing rule's labels, needs-triage), then ONE line to the orchestrator; ONE item per fault class
 question_min = 10          # a control role tab idle with a question in its own tab: ONE msg.py message, then the alarm
 tries = 2                  # automatic actions per item before the alarm
 retry_min = 60             # the second try comes after min(the rule's limit, this) minutes
