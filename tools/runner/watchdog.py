@@ -975,20 +975,33 @@ def privacy_tick(now=None, cache=None, gh=None):
     if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
 
-def due_tick():
-    """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
-    import due
-    due.tick(tell=tell, log=log)
-    import task_trigger, time as _t
-    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
-        _task_trigger_at[0] = _t.time()
-        try: task_trigger.tick()
+DUE_SLOW_S = 5     # #4971: a part of due_tick slower than this is named in the log (the step budget is 20 s)
+
+def due_tick(gh=None, now=None):
+    """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup).
+    #4971: ONE GitHub read per pass (open issues with comments, due.read_open), shared by due.tick and task_trigger.tick (it used to list
+    every issue, open and closed, again); each part's time is logged when slow, so a slow call is named."""
+    import due, task_trigger, p0_watch, time as _t
+    now = now or _t.time()
+    if gh is None: gh = R.gh
+    times = {}
+    def part(name, fn):
+        t0 = _t.monotonic()
+        try: return fn()
+        finally: times[name] = _t.monotonic() - t0
+    tt_due = now - _task_trigger_at[0] >= task_trigger.EVERY_S
+    issues = part("read", lambda: due.read_open(gh)) if (due.due_now(now) or tt_due) else False
+    part("due", lambda: due.tick(gh=gh, tell=tell, log=log, now=now, issues=issues))
+    if tt_due:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
+        _task_trigger_at[0] = now
+        try: part("task_trigger", lambda: task_trigger.tick(gh=gh, now=now, issues=issues))
         except Exception as e: log(f"task_trigger: {e!r}")
-    import p0_watch
-    if _t.time() - _p0_watch_at[0] >= p0_watch.EVERY_S:      # #4371: an open P0 with no worker for 2 h -> one alarm with the reason
-        _p0_watch_at[0] = _t.time()
-        try: p0_watch.tick()
+    if now - _p0_watch_at[0] >= p0_watch.EVERY_S:      # #4371: an open P0 with no worker for 2 h -> one alarm with the reason
+        _p0_watch_at[0] = now
+        try: part("p0_watch", p0_watch.tick)
         except Exception as e: log(f"p0_watch: {e!r}")
+    slow = {k: v for k, v in times.items() if v > DUE_SLOW_S}
+    if slow: log("due_tick slow parts: " + ", ".join(f"{k} {v:.1f} s" for k, v in sorted(slow.items(), key=lambda kv: -kv[1])))
 
 _task_trigger_at = [0]
 _p0_watch_at = [0]
@@ -1471,7 +1484,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
 STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
-SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")   # #3632: the ticks that went over budget reading GitHub live
+SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
 _abandon_n = {}
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
