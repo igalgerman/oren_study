@@ -41,7 +41,8 @@ def workers(b, src):
     closed = {i.get("number") for i in gh.get("closed") or []} - open_n
     for r in rows or []:
         n = r.get("n"); w = own.get(n) or {}
-        why = "its issue is closed" if n in closed else "its worker tab is gone" if n in gone else f"its worker is {w['state']}" if w.get("state") and w["state"] not in OT.WORKING and r.get("own") else ""
+        kept = r.get("still_on")      # #5204: the board keeps it though an earlier merge or the closed issue says otherwise (#5090)
+        why = "its issue is closed" if n in closed and not kept else "its worker tab is gone" if n in gone else f"its worker is {w['state']}" if w.get("state") and w["state"] not in OT.WORKING and r.get("own") and not (kept and w["state"] in B.OVER_STATES) else ""
         if why: out.append(f"workers: #{n} is shown as working, but {why}")
     shown = {r.get("n") for r in rows or []}
     if rows is not None:

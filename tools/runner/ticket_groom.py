@@ -171,7 +171,9 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print, for
         for st_, lim in (("open", OPEN_LIMIT), ("closed", CLOSED_LIMIT)):
             rc, out = gh("issue", "list", "--state", st_, "--limit", str(lim), "--json", FIELDS)
             if rc: _fail(runs, st, now, f"GitHub unreadable (rc {rc})", log); return None
-            for i in json.loads(out or "[]"): rows.setdefault(i["number"], i)
+            got = json.loads(out or "[]")
+            if st_ == "open" and len(got) >= OPEN_LIMIT: log(f"ticket_groom: the open list hit OPEN_LIMIT ({OPEN_LIMIT} rows): older open issues may be left out (#4870)")
+            for i in got: rows.setdefault(i["number"], i)
         if events is None:
             import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
         # a failed issue in neither list: look it up (state + closedAt); unreadable = left unknown, never filed

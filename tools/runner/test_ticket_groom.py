@@ -226,3 +226,13 @@ out, gh, filed = tick4897([issue(5001 + 1200, state="CLOSED")] + newer, [{"ts": 
 assert not [c for c in gh.calls if c[:2] == ("issue", "view")], "a failed issue already in the lists: no lookup"
 assert G.analyze([{"number": 7, "state": "OPEN", "title": "", "body": "", "labels": [], "lookup": True}], [{"ts": NOW - 60, "issue": 7, "event": "blocked"}], NOW) == {"fixes": [], "left": [], "file": []}, "a lookup row only gives the state"
 print("ok: #4897 old open issues checked, unknown state never filed")
+# #4870: an open list that comes back exactly OPEN_LIMIT rows long may be cut off: one log line says so (never silent)
+_lim = G.OPEN_LIMIT; G.OPEN_LIMIT = 3; said = []
+try:
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 5)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert any("OPEN_LIMIT" in l and "3" in l for l in said), said
+    said.clear()
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 3)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert not any("OPEN_LIMIT" in l for l in said), said
+finally: G.OPEN_LIMIT = _lim
+print("ok: #4870 a full open list is logged")

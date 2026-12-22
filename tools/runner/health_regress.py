@@ -264,7 +264,8 @@ def make_filer(gh, repo):
 EVIDENCE_ROWS, BODY_MAX = 48, 5600                                     # #4898: < 6000 with room for the Acceptance block file_express adds on create
 
 def _num(x):
-    return f"{x:.6g}" if isinstance(x, (int, float)) else str(x if x is not None else "")
+    if isinstance(x, (int, float)): return f"{x:.6g}" if abs(x) < 1e6 else f"{x:.0f}"   # #4870: large values as plain integers, never 1.23457e+08
+    return str(x if x is not None else "")
 
 def evidence_rows(rows, id, k=EVIDENCE_ROWS):
     """#4898: this metric's last k hourly rollup rows, newest first, as table lines '| hour | p50 | max | n |' (numbers only, no play data)."""
