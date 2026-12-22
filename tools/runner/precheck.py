@@ -66,7 +66,12 @@ HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
+# #4037: a point only a live read or a person can finish. Built from named parts (#4870) so each rule reads on its own line:
+_LIVE_NOUN = r"(?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)"   # #4883: 'live' + one of these nouns
+_LIVE_END = r"(?=[ \t]*(?:[.,;!)\n]|$))"                                                                   # '... is live.' / 'LIVE:' at a clause end
+_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\b(?:is|are|be|been|stays?)\s+(?:now\s+)?live\s+(?:on|in|after)\b|\blive\s+\((?:on|in|after)\b"     # #4870: 'goes live', 'is live on/in/after', 'live (on ...)'; #5177: never the verb ('the scripts live in tools/')
+_PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
+STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
@@ -147,10 +152,10 @@ def main(argv):
     f = check(pr, issue, cfg_max_lines(), info=issue_info(issue))
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
-def issue_info(issue, gh=None):
-    """#4037: {labels: [names], body} of the issue (gh issue view), or None when unreadable (the old rule then)."""
+def issue_info(issue, gh=None, repo=""):
+    """#4037: {labels: [names], body} of the issue (gh issue view, in `repo` when given, #5177), or None when unreadable (the old rule then)."""
     try:
-        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body"])
+        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body", *(["--repo", repo] if repo else [])])
         d = json.loads(out) if not rc else None
         return {"labels": [l.get("name") for l in d.get("labels") or [] if isinstance(l, dict)], "body": d.get("body") or ""} if isinstance(d, dict) else None
     except Exception: return None

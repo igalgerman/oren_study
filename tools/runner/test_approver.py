@@ -324,7 +324,10 @@ for _bad in ((1, ""), (0, ""), (0, "not json")):
     R.gh = lambda *a, _b=_bad, **k: _b if a[:2] == ("pr", "view") else (0, "")
     assert R._approver_carried(7, HD, [31]) == "", _bad
     assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is None, _bad      # #4983: still no merge (falsy), but 'unreadable, retry', not a 'no'
+    _w = R.approver_head_rejected_why(7, HD, [31])      # #4870 (fp 3b55f800): the #1910-path check fails closed too, naming the head
+    assert HD[:7] in _w and "could not be read" in _w, (_bad, _w)
 R.gh = _gh1
+assert R.approver_head_rejected_why(7, HB, [31]) == ""      # a head without its own approver run: nothing to refuse
 # only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
 assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm

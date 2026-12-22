@@ -166,6 +166,10 @@ assert P.needs_refs([], _acc("a live check after the deploy passes")), "I: a liv
 assert P.needs_refs([], _acc("works on the live site")), "J: on the live site still counts"
 assert P.needs_refs([], _acc("seen in production")), "K: in production still counts"
 assert P.needs_refs([], _acc("the new page is live.")), "L: 'is live' at the end still counts"
+# ---- #4870: the adverb 'live' mid-sentence is a live step; the adjective still is not ----
+for t in ("the card goes live after deploy", "the line is shown live on the board", "the page is live (on the site) and readable", "it works live in the dock"):
+    assert P.needs_refs([], _acc(t)), ("adverb live counts", t)
+assert P.needs_refs([], _acc("a live tab on the board is counted")) == "", "M: live tab (adjective) is still no live step"
 assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"

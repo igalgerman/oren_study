@@ -12,6 +12,8 @@ import idle_kind
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
+EXPRESS_LABELS = ("express", "P0", "fast-path")      # #4104: the work that runs above the lane cap (#5177: the panel reads this one copy)
+
 def pr_heads(prs):
     """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named by Fixes/Closes in the body), one helper for startup and watchdog."""
     import re
@@ -367,7 +369,10 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         merged = JE.merged_between(runs, prev, now) if isinstance(prev, (int, float)) and 0 < now - prev <= 900 else None
         try: pb = len(JE.incidents_view(runs, now)["open"])
         except Exception: pb = None
-        JE.record_sample(runs, now, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
+        by_n = {i.get("number"): lab(i) for i in issues or []}
+        ex = sum(1 for n in nums or [] if by_n.get(n, set()) & set(EXPRESS_LABELS)) if known else None       # #4104: how many of the counted workers are express
+        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & ({"owner-worker", "owner-now"} | NL.NO_LANE) and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
+        JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
                          blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
         S["sample_slot"], S["sample_at"] = slot, now
@@ -441,6 +446,7 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
+    # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
@@ -459,7 +465,7 @@ def claim(runs, n, now):
     if not r or n in r.get("labels", []): return
     write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1)
 
-FIX_WAIT_S = 7200 + 600           # #4694: a fix-wait marker older than the longest wait (max_wait_s) plus a margin is a dead waiter
+FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
 def mark_fix_wait(runs, n, labels, now):
     """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises."""

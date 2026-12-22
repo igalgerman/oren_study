@@ -74,13 +74,10 @@ js = ("import {layout} from '" + (HERE.parent / "herdr" / "factory-board" / "boa
       "const b=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(JSON.stringify(layout(b," + str(NOW) + ")))")
 out = subprocess.run(["node", "--input-type=module", "-e", js.replace("require('fs')", "(await import('node:fs'))")], input=json.dumps(b), capture_output=True, text=True)
 assert out.returncode == 0, out.stderr[-400:]
-lay = json.loads(out.stdout); lines = " ".join(l["text"] for l in lay["budget"]["lines"])
+lay = json.loads(out.stdout)["panel"]; budget = next(f for f in lay["folds"] if f["id"] == "budget"); lines = " ".join(l["t"] for l in budget["lines"])      # #3954: the new panel: the budget fold
 assert f"{s['usage']['week']}%" in lines, (s["usage"], lines)
-days = {"Sun": "ראשון", "Mon": "שני", "Tue": "שלישי", "Wed": "רביעי", "Thu": "חמישי", "Fri": "שישי", "Sat": "שבת"}
-wr = s["usage"]["week_reset"]
-assert f"האיפוס {days.get(wr[:3], wr[:3])}{wr[3:]}" in lines, (wr, lines)
-assert f"${round(s['credit']['left'])}" in lines and f"${s['credit']['per_day']:.2f}" in lines and f"${s['credit']['need_per_day']:.2f}" in lines, lines
-assert [t["title"] for t in lay["folds"][0]["body"] if t["kind"] == "topic"] == [t["title"] for t in s["topics"]], "the panel's topic rows = the console's"
+assert f"{round(s['credit']['left'])} דולר" in lines and f"{s['credit']['per_day']:.2f} דולר" in lines and f"{s['credit']['need_per_day']:.2f} דולר" in lines, lines      # #3954: the new panel writes the amount in words, same numbers
+assert [t["name"] for t in lay["table"]["extra"]] == [t["title"] for t in s["topics"]], "the panel's topic rows = the console's"      # #3954: no area rows here, so every topic is a row of its own
 # ---- no money amount or key on a public page: the page file holds none (the numbers arrive from the private API only), and neither does this fixture's source of real data
 page = (HERE.parent / "console" / "console_page.html").read_text(encoding="utf-8")
 import re
