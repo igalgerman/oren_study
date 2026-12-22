@@ -5,7 +5,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   restarted-after-main  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
   slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
-  slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
+  slack-dot-ids (#1899/#5224: the flag dot:ids-missing is gone: dot_id and dot_channel in the private slack folder, and a bot id (file, else auth.test) other than dot_id)
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
@@ -214,12 +214,20 @@ def run_check(check, repo, ctx):
             if not conf: return None
             have = {c.get("name") for c in SIO.SlackTopicsApi(conf.bot).list()}
             return all(SB.channel_name(t) in have for t in SB.ALLOWED_TOPICS)
-        if name == "slack-dot-ids":  # #1899: the three private files exist and are not empty (names only, never a value)
+        if name == "slack-dot-ids":  # #1899/#5224: the bridge's own rule for the flag dot:ids-missing (values never leave this check); Slack unreadable = stays open
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
-            def has(n):
-                try: return bool((d / n).read_text(encoding="utf-8").strip())
-                except OSError: return False
-            return all(has(n) for n in ("dot_id", "bot_id", "dot_channel"))
+            def val(n):
+                try: return (d / n).read_text(encoding="utf-8").strip()
+                except OSError: return ""
+            if not (val("dot_id") and val("dot_channel")): return False
+            bot = val("bot_id")
+            if not bot:      # as in slack_io.make_bridge: our own user id from auth.test
+                import slack_bridge as SB, slack_io as SIO
+                conf = SB.load_conf()
+                if not conf: return None
+                bot = SIO.api("auth.test", conf.bot).get("user_id") or ""
+            import slack_threads as ST
+            return ST.ids_ok(val("dot_id"), bot)
         if name in ("slack-dot-channels", "slack-owner-channel"):  # (#2084 owner_channel: the id of the private factory-owner channel) # #2010: both ids (factory-to-dot, factory-from-dot) are in the private slack folder; dot_from_channel only exists once the owner script made the two channels (names only, never a value)
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
             def has2(n):

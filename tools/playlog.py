@@ -14,7 +14,7 @@
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
 Pages secret; never committed, printed or posted), else the parent key from ~/.oren/diag.key (never printed). The events go to ~/.oren/playlog/<day>.json: private, outside
 the repo (the repo is public, never commit or post raw events). The day is the PC's local day. Paging: /api/log/raw,
-5000 events a page, oldest first (from/to/after), until next is null.
+5000 events a page, oldest first (from/to/after), until next is null; a day read before asks only for the newer rows (since, #5092).
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
@@ -85,21 +85,8 @@ def day_range(day):
     return int(a * 1000), int(b * 1000)
 
 
-def fetch_all(get, frm, to):
-    """get(params) -> {ev, next}. Every event from..to, page after page, oldest first."""
-    out, cur = [], None
-    for _ in range(MAX_PAGES):
-        q = {"from": frm, "to": to, "n": PAGE}
-        if cur: q["after"] = cur
-        j = get(q)
-        out += j.get("ev") or []
-        cur = j.get("next")
-        if not cur: return out
-    raise RuntimeError(f"more than {MAX_PAGES} pages")
-
-
 def fetch_new(get, frm, to, since):
-    """#4886 like fetch_all, but only the rows that arrived after row id `since` (0 = all) -> (events, top). top = the newest row id read, to pass as since next time;
+    """get(params) -> {ev, next, top}. Every event from..to, page after page, oldest first, only of the rows that arrived after row id `since` (0 = all, #4886) -> (events, top). top = the newest row id read, to pass as since next time;
     None when the site does not know since (an older worker): the events are then the whole window."""
     out, cur, top = [], None, since
     for _ in range(MAX_PAGES):
@@ -335,18 +322,24 @@ def merge(old, new):
     return out
 
 
-def save(day, ev):
-    """Writes ~/.oren/playlog/<day>.json merged with the existing file (#1059). Returns (path, merged events, local count before)."""
-    d = HOME / "playlog"; d.mkdir(parents=True, exist_ok=True)
+def fetch_day(get, day):
+    """The day's events through the private copy ~/.oren/playlog/<day>.json, merged with it (#1059) -> (path, events, fetched, local count before, whole).
+    #5092 D1 rows_read: <day>.top keeps the newest row id read and its site (#5085: another site's ids mean nothing), so only the first read of a day is whole; the next ones ask for the newer rows only.
+    No readable copy = a whole read. The copy is written before its .top, so a cut run reads a row again and never skips one."""
+    d = HOME / "playlog"; p, tp = d / f"{day}.json", d / f"{day}.top"
+    try: old = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): old = None
+    try: n, site = tp.read_text(encoding="utf-8").split(); since = int(n) if isinstance(old, list) and site == SITE else 0
+    except (OSError, ValueError): since = 0
+    if not isinstance(old, list): old = []
+    ev, top = fetch_new(get, *day_range(day), since)
+    d.mkdir(parents=True, exist_ok=True)
     try: os.chmod(d, 0o700)
     except OSError: pass
-    p = d / f"{day}.json"
-    try: old = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError): old = []
-    if not isinstance(old, list): old = []
     merged = merge(old, ev) if old else ev
     p.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-    return p, merged, len(old)
+    if top is not None: tp.write_text(f"{top} {SITE}", encoding="utf-8")
+    return p, merged, len(ev), len(old), not since
 
 
 def main(argv, get=None):
@@ -354,22 +347,21 @@ def main(argv, get=None):
     if len(argv) != 2 or argv[0] != "day":
         print("usage: playlog.py day YYYY-MM-DD [--all]   (--all: also the automated sessions, #1455)"); return 2
     day = argv[1]
-    try: frm, to = day_range(day)
+    try: day_range(day)
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
     if get is None:
         key, kf = read_token(), HOME / "diag.key"
         if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
         get = http_get(key)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
     else: key = "x"
-    try: ev = fetch_all(get, frm, to)
+    try: p, merged, n_new, n_old, whole = fetch_day(get, day)
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         if getattr(e, "code", 0) == 401 and not key:
             print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); return 2
         print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
-    p, merged, n_old = save(day, ev)
     for line in summary(merged, inc): print(line)
-    if len(ev) < n_old:
-        print(f"server returned {len(ev)} events, local copy has {n_old}: kept the local events (merged by id)")
+    if whole and n_new < n_old:
+        print(f"server returned {n_new} events, local copy has {n_old}: kept the local events (merged by id)")
     print(f"saved {len(merged)} events to {p}")
     return 0
 

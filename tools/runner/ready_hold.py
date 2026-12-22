@@ -42,7 +42,11 @@ def _hold_file(R, n):
         import json; d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def cached_lookup(prs, R):
+def game_prs(cache):
+    """#5047: the GAME repo's PR list of the gh cache (None when both projects share one repo)."""
+    return ((cache or {}).get("game") or {}).get("prs")
+
+def cached_lookup(prs, R, game=None):
     """#4707: runner.resume_lookup's answer built from the gh cache's PR list (no gh read): n -> pr_resume_info of n's open PR, None when n has no open PR,
     the PR is a draft (resume_info: a draft resumes at the worker) or its cached comments are cut (unknown: the issue keeps its old reading)."""
     by_n = {}
@@ -50,21 +54,22 @@ def cached_lookup(prs, R):
         if p.get("state", "OPEN") != "OPEN": continue
         for n in open_pr_issues([p]): by_n.setdefault(n, p)
     def f(n):
-        p = by_n.get(n)
+        p = by_n.get(n) or next((g for g in game or [] if g.get("state", "OPEN") == "OPEN"      # #5047: a GAME PR (its bare #n is a GAME number: remote.belongs)
+                                 and R.remote.belongs(n, g.get("headRefName"), g.get("body"), R.remote.repos.GAME)), None)
         if not p or p.get("isDraft") or p.get("comments_cut") or p.get("_nocomments"): return None
         return R.pr_resume_info(p)
     return f
 
-def _pr_wait_fn(prs, R):
+def _pr_wait_fn(prs, R, game=None):
     """#4707: n -> True when runner.pr_waits would refuse n (an open PR with no resume step), from the cache. Same rule, same function as the pass."""
     if prs is None or not (hasattr(R, "pr_waits") and hasattr(R, "pr_resume_info")): return lambda n: False
-    look = cached_lookup(prs, R)
+    look = cached_lookup(prs, R, game)
     def f(n):
         try: return bool(R.pr_waits(n, lookup=look))
         except Exception: return False
     return f
 
-def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
+def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=None):
     """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}.
     #4408: only the owner really holds an issue in "owner". Extra keys, present only when used: "approver" (the hold is the Opus approver's, model: true: no owner card by design),
     "refused" (the owner answered 'not now' on the head's card: nothing to ask). An owner LABEL on an issue with no open PR holds nothing (prs None = unknown: the label counts as before)."""
@@ -75,7 +80,7 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
     waits = waits or (lambda n: _hold_file(R, n) is not None)      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
-    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R)
+    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs)
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
         elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
@@ -153,11 +158,11 @@ def blocked(issues, runner=None):
         if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
     return out
 
-def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
+def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=None):
     """#3118: why each open ready-for-agent issue did or did not start -> {n: reason}. Every ready-labelled issue is in it. 'startable ...' = split()'s startable
     list (the governor's queue and the idle alarm use the same split), so the counts cannot disagree."""
     R = runner or __import__("runner")
-    sp = split(issues, prs, max_core, core_held, runner=R, waits=waits)
+    sp = split(issues, prs, max_core, core_held, runner=R, waits=waits, game_prs=game_prs)
     held = owner_held(prs)
     pend = R.pending_nums(issues)
     out = {}
@@ -180,9 +185,9 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out
 
-def owner_line(issues, prs, max_core, core_held=0, runner=None, waits=None):
+def owner_line(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=None):
     """#3118: the one plain line for the owner: how many ready issues can run now, and the biggest reason the rest cannot."""
-    why = reasons(issues, prs, max_core, core_held, runner=runner, waits=waits)
+    why = reasons(issues, prs, max_core, core_held, runner=runner, waits=waits, game_prs=game_prs)
     n = sum(v.startswith("startable") for v in why.values())
     rest = [v.split(" (")[0] for v in why.values() if not v.startswith("startable")]
     top = max(set(rest), key=rest.count) if rest else ""
@@ -208,7 +213,7 @@ def owner_line_cached(cache="load", runner=None):
         R = runner or __import__("runner")
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
         prs = cache.get("prs")
-        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R)
+        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
     except Exception: return ""
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)

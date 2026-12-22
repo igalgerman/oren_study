@@ -1,6 +1,6 @@
 """#4794: the alarm digest never arrived: `hc send orchestrator <digest>` failed on Windows with WinError 206 (the text was too long
 for the command line), the digest kept its alarms and failed again every tick. The digest message now stays below a safe length
-(the rest waits for the next digest, a "+N more" line says so), and an hc that cannot start because of 206 says "too long".
+(the rest is counted by kind in a "+N more" line, #5232), and an hc that cannot start because of 206 says "too long".
 Run: python3 tools/runner/test_digest_toolong_4794.py"""
 import os, sys, tempfile
 from pathlib import Path
@@ -11,7 +11,7 @@ import alerts as A
 
 # 1 a digest of 40 KB of alarm text: the sent message stays below the safe length, the rest is kept with a "+N more" line
 P = Path(tempfile.mkdtemp()) / "alerts.json"
-items = [f"ALARM {i}: " + "x" * 400 for i in range(100)]      # 100 x ~400 chars = ~40 KB
+items = [f"ALARM w{i}: " + "x" * 400 for i in range(100)]      # 100 different alarms x ~400 chars = ~40 KB
 assert sum(len(i) for i in items) >= 40000
 A._save({"digest": {"first": 0, "items": items}}, P)
 sent = []
@@ -19,17 +19,8 @@ def tell(t): sent.append(t); return 0
 n = A.flush_digest(tell, now=10 * 3600, path=P, digest_h=3)
 assert len(sent) == 1 and len(sent[0]) <= A.DIGEST_MAX_CHARS, len(sent[0])
 assert A.DIGEST_MAX_CHARS < 8000, "far below the Windows command line limit (32767) with the hc path and the handoff marker"
-assert 0 < n < 100 and f"+{100 - n} more" in sent[0], (n, sent[0][-200:])
-left = A.load(P)["digest"]["items"]
-assert left == items[n:], "the alarms not sent wait for the next digest, none is lost"
-assert A.load(P)["digest"]["first"] == 10 * 3600, "the rest waits a full digest period again"
-
-# 1b the next flushes send the rest, until it is empty
-while A.load(P).get("digest", {}).get("items"):
-    t = A.load(P)["digest"]["first"] + 3 * 3600
-    assert A.flush_digest(tell, now=t, path=P, digest_h=3) > 0
-assert all(len(s) <= A.DIGEST_MAX_CHARS for s in sent)
-assert sum(s.count("- ALARM ") for s in sent) == 100, "every alarm reached the orchestrator once"
+assert n == 100 and "more, by kind: " in sent[0], (n, sent[0][-200:])
+assert A.load(P)["digest"] == {}, "#5232: the rest is counted by kind in the same message, nothing waits for a later digest"
 
 # 1c one single huge alarm is cut, never sent whole
 P2 = Path(tempfile.mkdtemp()) / "alerts.json"

@@ -48,14 +48,24 @@ def issue_body(task, quote, where, requested=""):
     return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\n" + (f"Requested: {requested}\n" if requested else "") + f"Where: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
             "## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n")
 
-def spawn_cmd(hc, issue, task, where, cwd, space="", model="", effort=""):
+def label_pick(issue):
+    """#5108: (model, effort) of a start whose owner named none: the issue's labels (what the inbox chose), else the default (Sonnet medium)."""
+    import runner as R
+    return R.label_pick(issue)
+
+def note_who(issue, model, effort, logpath=None):
+    """#5061: the board's running row says who runs it (provider, model, effort). Never raises."""
+    try: import providers; providers.note_record(issue, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
+    except Exception: pass
+
+def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="medium"):
     """The herdr command: a named terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead).
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
-            *(["--label", f"herdr.space={space}"] if space else []), "claude", *(["--model", model, "--effort", effort] if model and effort else []), first]      # #4513: the exact model + effort of the request
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first]      # #4513: the exact model + effort of the request; #5108: always named
 
 def find_tab(ls_json, issue):
     """The tab ({id, name, ...}) of `herdr-app ls` that holds the worker's terminal, or None. ValueError when the text is not that list."""
@@ -261,14 +271,15 @@ def mark_gone(workers, terminals, before=()):
 
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
-    state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> (or, while open, lane/<issue>-*) or that says Fixes #<issue>."""
     gh = gh or {}; out = []
     open_nums = {i.get("number") for i in gh.get("open") or []}
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
         if "owner-worker" not in ls: continue
         n = i.get("number")
-        prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))
+               or str(p.get("headRefName")).startswith(f"lane/{n}-") and str(p.get("state", "")).upper() == "OPEN"]      # #5198: a later PR on lane/<n>-suffix is still open work
         prs = [p for p in prs if str(p.get("state", "")).upper() == "OPEN" or not re.search(rf"(?i)\bpart of\s+(\S*#)?{n}\b", str(p.get("body") or ""))]      # #5068: a job in several PRs: a merged "Part of" PR does not finish the worker, its last PR says Fixes
         pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
@@ -440,17 +451,15 @@ def _flag(argv, name):
 
 def resume_cmd(hc, issue, row, cwd):
     """#4964: the herdr command of the fresh worker that replaces the tab of `issue` at ~120k context: the same tab name, space, model and effort as the old terminal `row` (hc get),
-    first message = resume from the progress file. A plain start (claude with no --model, the default spawn) resumes plain too, exactly like its start (review of PR 4979).
-    None when the old argv is missing or holds no claude start (a restart never changes the model or effort silently)."""
+    first message = resume from the progress file. An old tab that was started with no --model gets the model of the issue's labels (#5108: no start on the PC default).
+    None when the old argv is missing or holds no claude start (a restart never changes a named model or effort)."""
     import recover
     argv = recover._argv(row or {})
     if "claude" not in argv: return None
     model, effort = _flag(argv, "--model"), _flag(argv, "--effort")
-    cmd = spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
-                    "local", cwd, recover._labels(row).get("herdr.space", ""))
-    i = cmd.index("claude")
-    if model: cmd[i + 1:i + 1] = ["--model", model, *(["--effort", effort] if effort else [])]
-    return cmd
+    if not model: model, effort = label_pick(issue)
+    return spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
+                    "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
 
 def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     """#4964: close the worker's tab and start the fresh one under the same name (run(cmd)->rc). -> (ok, why). Not started when the new command cannot be built
@@ -459,6 +468,7 @@ def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     if not cmd: return False, "model of the old terminal unknown"
     for c in close_cmds(hc, issue): run(c)
     rc = run(cmd)
+    if rc == 0: note_who(issue, _flag(cmd, "--model"), _flag(cmd, "--effort"), logpath)
     write_log(log_line("-", now or time.strftime("%Y-%m-%d %H:%M"), "owner worker", "local", issue, None, "restarted" if rc == 0 else f"restart-failed rc={rc}", rule="restart:120k"), logpath)
     return rc == 0, "" if rc == 0 else f"start rc={rc}"
 
@@ -536,12 +546,14 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
     title = "Owner task: " + " ".join(task.split())[:70]
-    n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), list(LABELS))
+    named = [f"model:{model}", f"effort:{effort}"] if where == "cloud" and model else []      # #5130: the runner starts a cloud order from the labels
+    n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), [*LABELS, *named])
     if where == "cloud":
         if label: label(n, ["cloud"])      # #2978: listed as cloud from the first second, before any run record exists
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
+    if not model: model, effort = label_pick(n)      # #5108: no model named by the owner = the inbox's choice, never the PC default
     cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space, model, effort)
     res = spawn(cmd) if spawn else 1
     rc, said = res if isinstance(res, tuple) else (res, "")
@@ -554,14 +566,12 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
     if label: label(n, [NL.HAND])
-    if model:      # #5061: the board's running row says who runs it; a plain start (no model named) stays without a record: nothing is invented
-        try: import providers; providers.note_record(n, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
-        except Exception: pass
+    note_who(n, model, effort, logpath)
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
-    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)}"
-    return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
+    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)} ({model} {effort})"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)} ({model} {effort})"
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
@@ -605,7 +615,8 @@ def main(argv=None):
         except SystemExit: return 2
         import runner as R, fast_path as F
         def mk(title, body, labels):
-            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner"], timeout=120)
+            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner",
+                             *[x for l in labels if l.startswith(("model:", "effort:")) for x in ("--label", l)]], timeout=120)      # #5130: at filing, so no default is added
             m = re.search(r"/issues/(\d+)", out or "")
             if rc != 0 or not m: raise SystemExit(f"issue not created ({rc}): {(out or '')[-200:]}")
             R.gh("issue", "edit", m.group(1), "--add-label", ",".join(["ready-for-agent", "pack", *labels]))

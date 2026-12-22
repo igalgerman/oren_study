@@ -12,7 +12,7 @@ again next tick; a command older than MAX_AGE_S (the PC was off) does nothing.
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
 There is no release command: an unknown command does nothing. Only titles and counts, scrubbed (#783/#876); never play data (#786)."""
-import hashlib, json, subprocess, sys, threading, time
+import hashlib, json, re, subprocess, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -100,6 +100,16 @@ def provider_rows(view):
     return [{"name": CS.cut(str(r["name"]), 20), "mode": CS.cut(str(r.get("mode") or ""), 20), "week": r.get("week") if isinstance(r.get("week"), (int, float)) and not isinstance(r.get("week"), bool) else None,
              "state": CS.cut(str(r.get("state") or ""), 20)} for r in (view or {}).get("rows") or [] if isinstance(r, dict) and r.get("name")]
 
+HEALTH_PLAIN = (      # #3842.3: the Hebrew page says no commit sha and no CI run name (the panel keeps them)
+    (r"הבדיקה .+? נכשלה בענף הראשי", "בדיקה נכשלה בענף הראשי"),
+    (r" \((?=[a-f]*\d)[0-9a-f]{7,40}\)", ""),
+    (r"השוותה את (?=[a-f]*\d)[0-9a-f]{7,40}", "השוותה גרסה קודמת"),
+    (r"(הפריסה|לפריסה) (?:החדשה )?(?=[a-f]*\d)[0-9a-f]{7,40}", r"\1 האחרונה"))
+
+def plain_health(text):
+    for pat, to in HEALTH_PLAIN: text = re.sub(pat, to, text)
+    return text
+
 def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, prov=None, rec=None):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
@@ -122,7 +132,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
               "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
     work = {"total": (b.get("work") or {}).get("total"), "parts": {k: {"n": v["n"], "reasons": [{"w": CS.cut(scrub(r["why"]), 90), "n": r["n"]} for r in v["reasons"][:MAX_REASONS]]} for k, v in parts.items()}} if parts else None
     ld = b.get("deploy")
-    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(scrub(r["text"]), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
+    hl = [{"key": r["key"], "label": CS.cut(scrub(r["label"]), 40), "state": r["state"], "text": CS.cut(plain_health(scrub(r["text"])), 160), "since_local": CS.cut(str(r["since_local"]), 12), "project": CS.cut(str(r.get("project") or ""), 60)}
           for r in b.get("health") or [] if r.get("key") in BD_HEALTH_SHOWN] or None      # #3410: the fixed checks of #3401 with why and since (the sixth, no worker, is the strip's red mark, not a row)
     al = (b.get("agent_alarms") or {}).get("count")      # #3410: the folded agent alarms: only their number, never their names
     prs = [{"n": x["n"], "t": t(x, 60), "w": CS.cut(scrub(STEP_HE.get(str(x.get("why")), str(x.get("why") or ""))), 20), "project": CS.cut(str(x.get("project") or ""), 60)}
@@ -143,7 +153,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
          "providers": provider_rows(prov) or None,      # #5061 one row per enabled provider (the panel's rows)
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None,
-         "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "usage": usage, "credit": credit, "topics": topics}
+         "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "gh_at": b.get("gh_at"), "usage": usage, "credit": credit, "topics": topics}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         for k in ("tasks", "blocked", "running", "prs", "topics"):
             if s[k]: s[k] = s[k][:-1]; break
@@ -158,6 +168,7 @@ def stable(body):
     """The pushed json without the source times: a change of only a time is no change (#3397: on change, at most once a minute)."""
     s = json.loads(json.dumps(body))
     for x in (s.get("state") or {}).get("tiles") or []: x.pop("at", None)
+    (s.get("state") or {}).pop("gh_at", None)      # a new GitHub read with the same content is no change (the 5-min resend carries the new time)
     return s
 
 def board_build(now):
