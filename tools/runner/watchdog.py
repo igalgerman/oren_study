@@ -686,9 +686,13 @@ def orphan_tick(rts):
     seen = read_state(f)
     import lanes
     comments = {i["number"]: i.get("comments") for i in issues}
+    unreadable = False
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
-        pj = _snap_pr(n, comments.get(n))
-        if pj is _SNAP_UNKNOWN: return R.resume_lookup(n)
+        nonlocal unreadable
+        pj = _SNAP_UNKNOWN if unreadable else _snap_pr(n, comments.get(n))
+        if pj is _SNAP_UNKNOWN:
+            unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
+            return R.resume_lookup(n)
         return R.resume_info(n, pj) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
