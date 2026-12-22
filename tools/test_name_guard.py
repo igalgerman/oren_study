@@ -69,6 +69,13 @@ with tempfile.TemporaryDirectory() as d:
     assert rc == 1 and "new.md: 1" in out, (rc, out)                             # an unpushed finding still blocks
     git(d, "checkout", "-q", "-b", "other", "lane/9")                             # no origin/other: the whole range blocks
     assert run("main..HEAD", names=NAMES, env={}, cwd=d)[0] == 1
+    # a private project name still blocks, also in an already pushed commit (CI --strict may not know the list)
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "lane/10")
+    commit(d, "proj.md", "Acmeproj\n", "already pushed project name")
+    git(d, "update-ref", "refs/remotes/origin/lane/10", "HEAD")
+    commit(d, "clean.md", "clean\n", "not pushed yet")
+    rc, out = run("main..HEAD", names=NAMES, project_names=["Acmeproj"], env={}, cwd=d)
+    assert rc == 1 and "proj.md: 1 (private project name)" in out and "Acmeproj" not in out, (rc, out)
 # #2131: CI runs the same guard on every lane push and every PR, with full history
 wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
 assert "lane/**" in wf and "tools/name_guard.py" in wf and "fetch-depth: 0" in wf and "secrets.KID_NAME" in wf, "kidname.yml misses the branch guard"

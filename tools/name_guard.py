@@ -8,8 +8,8 @@ private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never fro
 Usage: python3 tools/name_guard.py [--check] [--hook] [--strict] [RANGE]    RANGE default origin/main..HEAD
        as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
 No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
-#5254: a finding in a commit that origin's copy of the current branch already has is printed but does not block (same range as the
-pre-push hook); --strict blocks on the whole range.
+#5254: a kid's-name finding in a commit that origin's copy of the current branch already has is printed but does not block (same
+range as the pre-push hook); --strict blocks on the whole range. Private project names block on the whole range either way.
 Exit 0 clean, 1 name found, 2 unknown flag."""
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -123,8 +123,8 @@ def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None, proj
             if f is not None: bad += scan_log(log, *f, count=count)
             if project_names: pbad += scan_log(log, project_names, [], count=count_projects)
     except RuntimeError as e: print("name_guard: " + str(e)); return 1
-    old = [x for x in bad + pbad if x[0] in done]
-    bad, pbad = [x for x in bad if x[0] not in done], [x for x in pbad if x[0] not in done]
+    old = [x for x in bad if x[0] in done]                      # only the kid's name: CI rechecks it; project names keep blocking
+    bad = [x for x in bad if x[0] not in done]
     for c, p, n in old: print(f"{c} {p}: {n}")
     if old: print(f"name_guard: {len(old)} place(s) above are in commits already on GitHub: they do not block this push (CI checks the whole branch)")
     for c, p, n in bad: print(f"{c} {p}: {n}")
