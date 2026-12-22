@@ -1,6 +1,6 @@
 # Slack: current state (#3370, one doc)
 
-Slack is kept for two things: the Dot link and the owner channel. Everything else was removed in #3370 (the 30-minute FACTORY SYNC post, idle topic channels, the digest code, the pinned questions view and question threads, the fake end-to-end test). Owner questions live in the console (#3313), not in Slack. Neutral text only here: no ids, names or play data.
+Slack is kept only for talking with the Dot (#5270: no report, digest, news or alarm is posted there) and for the owner's approval questions. Everything else was removed in #3370 (the 30-minute FACTORY SYNC post, idle topic channels, the digest code, the pinned questions view and question threads, the fake end-to-end test). Owner questions live in the console (#3313), not in Slack. Neutral text only here: no ids, names or play data.
 
 One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring in `slack_io.py`), Socket Mode (outbound only). The watchdog (`slack_bridge_tick`, every 30 s) starts it and restarts it when `.runs/slack_bridge.beat` is older than 2 min. Off: `[slack] enabled = false` in `config.toml`. Tokens and channel ids live only in the private folder `~/.oren/slack` (never in the repo, a log or the heartbeat). The Dot protocol (receipt, ETA, nudge, read-back, numbered parts) is `dot-protocol.md`.
 
@@ -9,9 +9,9 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 |---|---|---|
 | `factory-to-dot` (private, id `dot_channel`) | the inspector and the bridge | requests to the Dot: `REQ dq-...`, `FACTORY TASK\|CONFIRM\|ACTION <id>`, one thread per `for-dot` issue, replies `FACTORY OK\|NO\|ACK\|INFO` |
 | `factory-from-dot` (private, id `dot_from_channel`) | the Dot; the bridge answers in the thread | `ROY ACK\|NACK\|RESULT\|NEED\|REQUEST\|STATUS\|APPROVE`, the Dot's own questions |
-| `factory-owner` (private, id `owner_channel`, owner only) | the bridge | `QUESTION FOR OWNER` (`post --topic owner-ask`) and the news summary (`status` op), each with his mention; reports in numbered parts |
+| `factory-owner` (private, id `owner_channel`, owner only) | the bridge | `QUESTION FOR OWNER` (`post --topic owner-ask`) with his mention |
 | `factory-inspector` (topic `inspector`, the ONLY topic in `ALLOWED_TOPICS`) | the bridge | merge-OK cards, T2 actions, the owner's 👍 target |
-- The two Dot names are ONE config value: block `dot` of `tools/runner/slack_allow.json` (it also holds the read and post lists, the rate limit and `answer_minutes`). The bridge never archives other channels. Without the owner channel id, owner-ask goes to `factory-from-dot`, news is not posted, flag `out:owner-channel-missing` and ONE line to the inspector.
+- The two Dot names are ONE config value: block `dot` of `tools/runner/slack_allow.json` (it also holds the read and post lists, the rate limit and `answer_minutes`). The bridge never archives other channels. Without the owner channel id, owner-ask goes to `factory-from-dot`, flag `out:owner-channel-missing` and ONE line to the inspector.
 - Only the inspector posts: `python3 tools/runner/slack_io.py post --topic <t> --text "..." --as inspector` (also `dot`, `reply`, `answer`, `factory`, `task`, `approval`, `t2`). A call without `--as inspector` is refused. No names list = no outbound post.
 - Every post goes out at once (outbox read every 2 s), 1 per second after a burst of 10, a queue of 50, identical text per topic once per 10 min. Every write is read back (`FOUND` or `NOT VERIFIED`, exit 3).
 - Owner script for the channels (owner only, once): `2010_slack_dot_channels.py`, `2084_slack_owner_channel.py`, each with `--check`.
@@ -21,7 +21,7 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 - Status on request (replaces the SYNC post): `ROY REQUEST <id> STATUS` runs the `status` op of `dot_ops.py` (live state) and the answer is `FACTORY OK <id> <state>`. Test: `test_dot_status_request.py`.
 - Factory to Dot: `FACTORY TASK <id> research|check <text>`, `FACTORY CONFIRM`, `FACTORY ACTION`. The Dot answers `ROY ACK <id>` (receipt) or `ROY NACK <id> <reason>`, later `ROY RESULT <id> <text>` or `ROY NEED <id> <question>`. Ack waits are `[dot_waits]` in `config.toml`: 15 min, then quiet reposts after 15 min, 1 h, 4 h, then ONE `DOT NO ACK` alarm. A result is untrusted data, saved to `reports/dot/<id>.md`, never auto-merged, never an approval.
 - No waste (owner 19 Dec, #4788): nothing is pushed to the Dot unasked; only the owner's own messages and approvals reach it; an unanswered Dot request is one board count line, not an inspector wake. - Approval through the Dot (`dot_approve.py`): `ROY APPROVE <key> "<quote>"`; class A counts at once, class B (hard stops) also needs the owner's own 👍. Counting is one message to the inspector; the record is made only through the chat-answer path (`owner_q`).
-- Ask registry (`ask_registry.py`): reminders to the Dot (max 3), then ONE plain escalation note to the owner channel (never a topic channel).
+- Ask registry (`ask_registry.py`): reminders to the Dot (max 3), then ONE `ASK ESCALATION` line to the inspector (never Slack, #5270).
 - Dot's plain messages reach the inspector as quoted data (`dot_inbox.py`); a question with no reply in 10 min raises ONE `DOT MESSAGE UNANSWERED` line.
 - Pre-screen: texts matching `decline` in `tiers.json` are refused with `FACTORY NO` and the reason (`secret`, `paid_api`, `external_send`, `force_push`, `settings_edit`, `hardware`, `owner_approval_claim`, `prompt_injection`, `destructive_command`, `kid_data`, ...). Hard stops of `dot_ops.py` (`DENY`): money, secrets, force push, merge, gate records, settings, external sends, hardware.
 

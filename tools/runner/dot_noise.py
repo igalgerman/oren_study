@@ -4,7 +4,7 @@
     line at most; the suppressed count is kept (`note`) and shown in the daily line. Owner answers, SOS and anything that needs a decision (a dot QUESTION/NEED, an alarm) are never suppressed.
  2. Short posts: `cap_post` splits (never cuts) a Dot post over DOT_CAP characters into numbered parts (dot_protocol.split_parts); the read-back of every part is dot_protocol.verify.
  3. `card_gate`: a routine question is no owner card (goes to the orchestrator); only a real owner decision is. Uses owner_q.non_decision (empty fix-round prompts are #2618 / #1997).
- 4. Batch: non-urgent news waits and goes out as ONE summary every BATCH_S; urgent (SOS, decision, alarm) is immediate.
+ 4. (removed by #5270: no news summary to Slack.)
  5. Daily suppressed/delivered count: `daily_line` (health report).
  6. Send queue: `queue_status` (length, oldest age) and `queue_alarm` (oldest > 60 s or length > 40 of 50) with one alarm per gap.
  7. `expects_ack`: a status post (UPDATE/STATUS kind, no question) expects no ROY ACK (no DOT NO ROY ACK alarm)."""
@@ -50,7 +50,7 @@ class Noise:
     def __init__(self, st, clock=time.time, log=lambda line: None):
         self.suffix = ""
         self.st, self.clock, self.log = st.setdefault("dot_noise", {}), clock, log
-        for k, v in (("ids", {}), ("handled", []), ("daily", {}), ("batch", []), ("batch_at", 0), ("q_alarm_at", 0)): self.st.setdefault(k, v)
+        for k, v in (("ids", {}), ("handled", []), ("daily", {}), ("q_alarm_at", 0)): self.st.setdefault(k, v)
     def _count(self, key):
         d = self.st["daily"].setdefault(day_of(self.clock()), {"suppressed": 0, "delivered": 0}); d[key] += 1
         for old in sorted(self.st["daily"])[:-KEEP_DAYS]: del self.st["daily"][old]
@@ -106,18 +106,6 @@ class Noise:
         self._count("suppressed"); self.log(f"noise suppressed {k} id={rid or '-'} n={self.st['ids'].get(rid, 1)}")
         return False
     def note(self, rid): return f" (+{self.st['ids'][rid]} suppressed)" if self.st["ids"].get(rid) else ""
-    # 4: batch
-    def news(self, text, urgent=False):
-        """-> 'now' (urgent: SOS, decision, alarm: deliver at once) | 'batched' (waits for batch_due)."""
-        if urgent or NEVER.search(str(text or "")): self._count("delivered"); return "now"
-        if text and text not in self.st["batch"]: self.st["batch"].append(str(text)[:DOT_CAP])
-        return "batched"
-    def batch_due(self):
-        """-> ONE summary text when BATCH_S passed and news waits, else ''."""
-        now = self.clock()
-        if not self.st["batch"] or now - self.st["batch_at"] < BATCH_S: return ""
-        items, self.st["batch"], self.st["batch_at"] = self.st["batch"], [], now
-        self._count("delivered"); return f"News summary ({len(items)}): " + " | ".join(items[:10]) + (f" | +{len(items) - 10} more" if len(items) > 10 else "")
 
 def daily_line(st, now=None, day=None):
     """5: the health report line. -> text (always one line, zeros when nothing happened)."""

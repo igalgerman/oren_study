@@ -7,6 +7,7 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
   ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
 - Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 - #4679: a reply (ANSWER/RESULT) without `--re` closes the ONE open ask/task of that pair (receiver -> sender); with two or more open it closes none and prints their ids. tick() raises no alarm for an ask the journal shows as answered by the receiver after it; the alarm text says to run `--re <id>`.
+- #5203: an ANSWER/RESULT to "watchdog" is not sent (it has no window): it closes the ask and is journaled.
 - #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead; the open ones are listed in the owner round via owner_cards.py list, kept 7 days); an ask with a done_at is never alarmed.
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed", "waits_owner"?, "done_at"?}}}. Only ids, role names, times and that flag, never text."""
 import atomic_io as AW
@@ -70,7 +71,9 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None):
     now = time.time() if now is None else now
     mid = new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
-    rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]; out["rc"] = rc
+    if to == "watchdog" and kind in CLOSES: rc = 0      # #5203: a script, no window: the reply only closes the ask; nobody is woken
+    else: rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]
+    out["rc"] = rc
     try:
         import journal_events
         journal_events.note(_runs(runs), "messages", "msg_sent", "info" if rc == 0 else "warn", detail={"from": frm, "to": to, "kind": kind, "id": mid, "re": re, "rc": rc}, ts=now)

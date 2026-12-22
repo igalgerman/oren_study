@@ -1,4 +1,4 @@
-"""#1963 Slack + dot acceptance: the owner's scenarios, one table (scenario, works / NOT WORKING / PENDING, evidence, reason).
+"""#1963 Dot link acceptance: the owner's scenarios, one table (scenario, works / NOT WORKING / PENDING, evidence, reason).
 Run: python3 tools/runner/slack_accept.py [--live] [--deliver --as inspector (needs --live or --report PATH)] [--report PATH]      exit 0 ONLY when every row works
 Default = the real wired bridge on fake Slack events with the real event shapes (what CI runs, nothing leaves the machine).
 --live (executor, on the PC that runs the bridge) = every scenario against the REAL bridge (the real .runs, never a temp folder): the factory side queues

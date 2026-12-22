@@ -70,7 +70,7 @@ class DotLink:
         d = self.deliv.get(rid)
         if d is not None and d.get("status") != "FOUND": d["status"] = "ANSWERED"; d.pop("lines", None)
     def _deliv_check(self):
-        """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm (Slack + dot), logged FAILED."""
+        """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm, logged FAILED."""
         import dot_delivery as DD
         for rid, d in list(self.deliv.items()):
             if d.get("status") != "NOT VERIFIED": continue

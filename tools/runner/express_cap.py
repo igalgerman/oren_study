@@ -2,7 +2,7 @@
 SHOW STOPPER (label `showstopper`) = the factory or live game is broken or unsafe; not capped, needs a reason line and an alarm.
 EXPRESS (label `express`) = owner urgent order with a reason line; capped at CAP_N running and CAP_PCT percent of the running items.
 Over the cap the NEWEST express runs are downgraded to normal (label off, comment why); the owner is not asked.
-Alarm (Slack + Dot, never Telegram) when the express share stays over CAP_PCT for ALARM_H hours. Daily line: express, show stoppers, share.
+Alarm (watchdog alarm, never Slack or Telegram) when the express share stays over CAP_PCT for ALARM_H hours. Daily line (log only): express, show stoppers, share.
 Pure functions (plan, refuse, share, alarm_text, daily_line) + tick(); the share is also written to .runs/express_cap.json for the governor log (#2461 reads it, no second field).
 CLI: `python3 express_cap.py label <issue> express|showstopper` (the labeler: refuses without a `Reason: <one line>` in the body or a comment)."""
 import json, os, re, sys, time

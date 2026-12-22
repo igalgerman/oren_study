@@ -40,10 +40,10 @@ finally: R.run = real_run
 assert A.load(RUNS).get("open", {}) == {} and A.TRACKED == (), "no first-line ask any more"
 assert not hasattr(W, "answer_tick") and hasattr(W, "msg_tick")
 alarms = []
-# the alarm itself: alerts.raise_alarm with the silent orchestrator as unreachable (owner push + inspector), plus Slack + Dot
-got, posts = [], []
-out = W.answer_alarm("ROLE-SILENT", "orchestrator", "ALARM text", raise_alarm=lambda *a, **k: (got.append((a, k)), "fallback")[1], post=lambda t: (posts.append(t), True)[1])
-assert out == ("fallback", True) and got[0][0] == ("ROLE-SILENT", "orchestrator", "ALARM text") and got[0][1]["orch_state"] == "silent" and posts == ["ALARM text"], (out, got, posts)
+# the alarm itself: alerts.raise_alarm with the silent orchestrator as unreachable (owner push + inspector), never Slack (#5270)
+got = []
+out = W.answer_alarm("ROLE-SILENT", "orchestrator", "ALARM text", raise_alarm=lambda *a, **k: (got.append((a, k)), "fallback")[1])
+assert out == "fallback" and got[0][0] == ("ROLE-SILENT", "orchestrator", "ALARM text") and got[0][1]["orch_state"] == "silent", (out, got)
 import alerts as AL
 pushed, ins = [], []
 assert AL.raise_alarm("ROLE-SILENT", "orchestrator", "ALARM text", path=Path(T.mkdtemp()) / "a.json", orch_state="silent", health={}, tell=lambda t: 0,

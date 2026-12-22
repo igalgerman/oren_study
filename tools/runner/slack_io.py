@@ -12,7 +12,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import atomic_io as AW
-import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, re, base64, hashlib, itertools, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -212,11 +212,13 @@ def _outbox():
         except OSError: pass
     return items
 
+_SEQ = itertools.count()      # #5203 two items queued in one millisecond must not share a file name
+
 def queue_as(item, role):
     """THE posting entry (only the inspector calls it): a call without the inspector's marker is refused; the item carries the marker."""
     if role != "inspector": raise PermissionError("only the inspector posts to Slack")
     OUTBOX.mkdir(parents=True, exist_ok=True)
-    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
+    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}-{next(_SEQ):06d}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
 
 def _load_state():
     try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -378,7 +380,6 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
-    rp = sub.add_parser("report"); rp.add_argument("--id", required=True); rp.add_argument("--text", required=True); rp.add_argument("--as", dest="role", default="")      # #2440 a finished report to the private dot channel (numbered parts, receipt when read back)
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     co = sub.add_parser("correct"); co.add_argument("id"); co.add_argument("--text", required=True); co.add_argument("--as", dest="role", default="")      # #2775 a visible note after an automatic refusal
@@ -413,7 +414,6 @@ def main(argv):
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
-    if a.cmd == "report": return queue_wait({"op": "report", "id": a.id, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
     if a.cmd == "correct": return queue_wait({"op": "correct", "id": a.id, "text": a.text}, a.role)      # #2775
     if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
@@ -428,7 +428,7 @@ def main(argv):
     if a.cmd == "dot":
         return queue_wait({"op": "dot", "text": a.text}, a.role, fail="FAILED")      # #2626 posted now, read back: FOUND or FAILED, never only queued (#2439 the bridge registers the ask under its dq- id)
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
-    if a.topic not in B.ALLOWED_TOPICS and not (a.cmd == "post" and a.topic == "news"): print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
+    if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)
     queue_as({"op": a.op, "topic": a.topic}, a.role)
     print("queued"); return 0
