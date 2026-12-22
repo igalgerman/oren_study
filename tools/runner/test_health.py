@@ -445,6 +445,25 @@ sk = {"number": 9, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName
 (Path(os.environ["RUNNER_RUNS"]) / "31" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
 assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [sk]}}) == (0.0, "g"), "stacked on an open owner-held blocker"
 assert val("S2", {**base, "cache": {"open": [{"number": 31, "labels": lab("blocked")}], "prs": [sk]}})[1] == "r", "blocker closed (merged): the stacked PR counts again"
+# #5191: two steps. PR of task 33 has no stack record of its own; it names (Refs) task 32, which is stacked on 30 (owner-held): the merge guard refuses it, so it waits for the owner
+(Path(os.environ["RUNNER_RUNS"]) / "32").mkdir(parents=True, exist_ok=True)
+(Path(os.environ["RUNNER_RUNS"]) / "32" / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+top = {"number": 10, "state": "OPEN", "createdAt": iso(T0 - 800 * M), "headRefName": "lane/33", "labels": [], "body": "Refs o/r#32\n\nFixes o/r#33", "commits": [{"committedDate": iso(T0 - 100 * M)}]}
+two = {"open": [{"number": 33, "labels": lab("in-progress"), "createdAt": iso(T0 - 900 * M)}, {"number": 32, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [top]}
+assert val("S2", {**base, "cache": two}) == (0.0, "g"), "#5191: stack chain of two steps ends at an owner-held PR"
+assert val("S2", {**base, "cache": {**two, "open": two["open"][:2]}})[1] == "r", "#5191: chain end closed: counted again"
+done = {"number": 8, "state": "MERGED", "mergedAt": iso(T0 - 5 * M), "headRefName": "lane/30"}
+assert val("S2", {**base, "cache": {**two, "prs": [top, done]}})[1] == "r", "#5191: the bottom PR merged (its issue stays open, a rolling list): nothing is held any more"
+# #5191: three steps. PR of 34 names 33, whose PR names 32, which is stacked on 30: followed through the open PRs
+third = {**top, 'number': 11, 'headRefName': 'lane/34', 'body': 'Refs o/r#33\n\nFixes o/r#34'}
+three = {'open': [{'number': 34, 'labels': lab('in-progress'), 'createdAt': iso(T0 - 900 * M)}, {'number': 33, 'labels': lab('blocked')}, *two['open'][1:]], 'prs': [third, top]}
+assert val('S2', {**base, 'cache': three}) == (0.0, 'g'), '#5191: stack chain of three steps ends at an owner-held PR'
+assert val('S1', {**base, 'cache': three}) == (0.0, 'g'), '#5191: only waiting on a chain of three steps'
+assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CLOSED'}]}})[1] == 'r', '#5191: the middle PR is closed: the chain is broken, counted again'
+# #5191: S1 skips a task that only waits on such a chain; one that still has work (draft, conflict, red check) or no chain is counted
+assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
+for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):
+    assert val("S1", {**base, "cache": {**two, "prs": [{**top, **more}]}})[1] == "r", f"#5191: still counted: {more}"
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
@@ -602,32 +621,30 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling 
 assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
 print("test_health #1865 ok")
 
-# #2028: the runner's own reopen of an issue GitHub closed at merge (`Fixes #n`, no LIVE proof yet, finish_issue #1343): tick 1 sees it closed WITH
-# in-progress, tick 2 sees it open without labels (the runner removed in-progress meanwhile). Q5 ignores it; a plain closed-then-open issue counts.
-_st = {}
-H.track(_st, {"cache": {"open": [], "closed": [{"number": 5, "title": "Add a mission", "labels": [{"name": "in-progress"}]},
-                                              {"number": 6, "title": "Fix the thing", "labels": [{"name": "bug"}]}]}}, 100000)
-_ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": []}, {"number": 6, "title": "Fix the thing", "labels": []}], "closed": []}}, 100100)
-assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-print("test_health #2028 ok")
-
-# #2028 round 2: Q5 stayed red (35). More runner-made reopens: an issue closed WITHOUT in-progress (runner closed it, or a later tick) and then reopened by
-# the runner (finish_issue no-proof / CAUSES, auto-resume) comes back WITH a flow label (blocked, needs-orchestrator, ready-for-agent, in-progress);
-# trends.py and main_red.py reopen their own titled issues. None of these is a regression; a plain reopen without flow labels still counts.
-_st = {}
-_closed = [{"number": n, "title": t, "labels": []} for n, t in ((10, "A"), (11, "B"), (12, "C"), (13, "Repeated runner failure: x"), (14, "Main red for 30+ minutes"), (15, "D"))]
-H.track(_st, {"cache": {"open": [], "closed": _closed}}, 200000)
+# #2028 / #4213: the runner's own reopens (finish_issue, logkey_check, game-health filer) are told apart by the `reopen` marker they write in stats.jsonl
+# (stats.mark_reopen), never by labels. trends.py and main_red.py reopen their own titled issues. Any other closed-then-open issue counts, whatever its labels.
 _L = lambda *a: [{"name": x} for x in a]
-_ctx = H.track(_st, {"cache": {"open": [{"number": 10, "title": "A", "labels": _L("blocked", "needs-orchestrator")}, {"number": 11, "title": "B", "labels": _L("ready-for-agent")},
-                                          {"number": 12, "title": "C", "labels": _L("in-progress")}, {"number": 13, "title": "Repeated runner failure: x", "labels": []},
-                                          {"number": 14, "title": "Main red for 30+ minutes", "labels": []}, {"number": 15, "title": "D", "labels": _L("bug")}], "closed": []}}, 200100)
-assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
-# round 3: logkey_check keeps #1567 open with ready-for-human; the game-health filer reopens with needs-orchestrator / ready-for-agent
-_st = {}
-H.track(_st, {"cache": {"open": [], "closed": [{"number": 20, "title": "E", "labels": []}]}}, 300000)
-_ctx = H.track(_st, {"cache": {"open": [{"number": 20, "title": "E", "labels": _L("ready-for-human")}], "closed": []}}, 300100)
-assert len(_ctx["reopened"]) == 0, _ctx["reopened"]
-print("test_health #2028 round 2 ok")
+_mk = lambda n, ts: {"ts": ts, "issue": n, "event": "reopen"}
+def _reopened(closed, open_, events, t0=200000, t1=200100):
+    st = {}
+    H.track(st, {"cache": {"open": [], "closed": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in closed]}}, t0)
+    return H.track(st, {"events": events, "cache": {"open": [{"number": n, "title": t, "labels": _L(*l)} for n, t, l in open_], "closed": []}}, t1)["reopened"]
+# closed at merge while the runner still works on it, reopened by finish_issue: the marker drops it
+assert _reopened([(5, "A", ["in-progress"])], [(5, "A", [])], [_mk(5, 200050)]) == []
+# a stale cache: health first saw it closed just after the runner's reopen
+assert _reopened([(5, "A", [])], [(5, "A", ["ready-for-agent"])], [_mk(5, 199900)]) == []
+# a real reopen counts even with a flow label (kept at close, or added by triage before the tick) or closed while in-progress
+for _l in ("ready-for-agent", "blocked", "needs-triage", "needs-orchestrator", "in-progress", "ready-for-human"):
+    assert len(_reopened([(6, "B", [_l])], [(6, "B", [_l])], [])) == 1, _l
+# a marker of another issue, or of an earlier reopen (long before this close), hides nothing
+assert len(_reopened([(6, "B", [])], [(6, "B", [])], [_mk(7, 200050), _mk(6, 100000)])) == 1
+# by-design titled reopens
+for _t in ("Repeated runner failure: x", "Main red for 30+ minutes"):
+    assert _reopened([(8, _t, [])], [(8, _t, [])], []) == []
+# stats.mark_reopen writes the line health reads
+_md = tempfile.mkdtemp(prefix="mark-"); H.stats.mark_reopen(9, _md); _ev = H.stats.read_events(os.path.join(_md, "stats.jsonl"))
+assert [(e["issue"], e["event"]) for e in _ev] == [(9, "reopen")] and _ev[0]["ts"] > 0, _ev
+print("test_health #2028/#4213 ok")
 
 # ---------- #3658: a frozen GitHub cache copy is grey, never a number ----------
 class _R3658:

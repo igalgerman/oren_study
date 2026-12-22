@@ -20,8 +20,8 @@ class Sys:
     def busy(self, i): return self.busy_
     def install(self, i, version):
         self.calls.append(("install", version))
-        if not self.install_ok: return False
-        self.v = version; return True
+        if not self.install_ok and version == self.latest: return False, "npm EBUSY"
+        self.v = version; return True, ""
     def health(self, i):
         self.calls.append(("health", self.v))
         ok = self.health_ok if self.v == self.latest else self.old_ok
@@ -62,10 +62,24 @@ check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"no update-failed al
 
 # #4454 the install command itself fails: nothing to restore, the alarm says the install failed, no owner command
 s = Sys(install_ok=False); st, al, _ = run(s, T0)
-check(s.calls == [("health", "1.0.0"), ("install", "1.1.0")] and s.v == "1.0.0", f"failed install: no restore attempted {s.calls}")
+check(s.calls == [("health", "1.0.0"), ("install", "1.1.0"), ("health", "1.0.0")] and s.v == "1.0.0", f"failed install, old still healthy: no restore {s.calls}")
 r = st["owner-claude"]["result"]
 check("install" in r and "health check" not in r, f"result says the install failed: {r}")
 check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "install" in al[0][2] and "npm install" not in al[0][2], f"install-failed alarm {al}")
+
+# #5235 the service holds files during the install: the status names the reason; an old version left broken is reinstalled
+check("EBUSY" in r and "EBUSY" in al[0][2], f"the reason of the failed install is in the status and alarm: {r}")
+class Half(Sys):
+    broken = False
+    def install(self, i, version):
+        done = super().install(i, version); self.broken = not done[0]; return done
+    def health(self, i):
+        ok = super().health(i)
+        return (False, "codex --version unreadable") if self.broken else ok
+s = Half(install_ok=False); st, al, _ = run(s, T0)
+r = st["owner-claude"]["result"]
+check(s.calls[-1] == ("install", "1.0.0") and not s.broken, f"broken by the failed install: old version reinstalled {s.calls}")
+check("EBUSY" in r and "1.0.0 restored" in r and len(al) == 1 and "restored" in al[0][2], f"restore said in the status and alarm: {r}")
 
 # #4953 the Codex user runs the codex.exe of its settings and has no Node: npm never touches it; the release exe is fetched next to the
 # old one, answers --version, then the settings switch to it
@@ -170,11 +184,47 @@ bak = json.loads((d / "codex.json.bak").read_text(encoding="utf-8"))
 check(bak["codex"] == str(old) and old.exists(), "backup of the old settings, old exe still there")
 real.download = lambda url: None
 check(real.fetch_exe(ui, "0.180.0") is None, "failed download -> None")
+# #4870: once a switch succeeds only the new exe and the previous one (the rollback target) stay; older codex-<X>.exe files are removed
+(d / "codex-0.170.0.exe").write_bytes(b"STALE"); prev = d / "codex-0.178.0.exe"; prev.write_bytes(b"PREV"); new = d / "codex-0.180.0.exe"; new.write_bytes(b"NEW2")
+cfgp.write_text(json.dumps({"codex": str(prev), "work": str(d)}), encoding="utf-8")
+check(real.switch_exe(ui, str(new)), "second switch done")
+check(not (d / "codex-0.170.0.exe").exists() and prev.exists() and new.exists() and old.exists() and not Path(p).exists(),
+      f"only the new and the previous exe stay (the plain codex.exe is never touched): {sorted(x.name for x in d.iterdir())}")
+# #4870: tool_update finds the settings by codex_launch's own rule
+import importlib.util
+_spec = importlib.util.spec_from_file_location("codex_launch_real", str(Path(T.__file__).parent / "codex_launch.py")); CLR = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(CLR)
+check(T.codex_settings_path() == CLR.settings_path() == cfgp, f"one settings rule: {T.codex_settings_path()} {CLR.settings_path()}")
 
 # busy: a plain program or node running the package; an unrelated list is not busy
 check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")
 check(T.busy_in("claude --print hi", "claude") and T.busy_in("C:\\x\\codex.exe exec", "codex"), "own program is busy")
 check(not T.busy_in("bash\nvim notes.txt\nnpm install -g @anthropic-ai/claude-code@2", "codex"), "other tool is not busy")
+
+# #5235 only a real session counts: the program itself, or node running its package (Windows lines are 'name command line')
+for tool, line in [
+    ("codex", r'codex.exe "C:\x\codex.exe" exec'), ("codex", "codex.exe "), ("codex", "codex-0.179.0.exe C:\\cx\\codex-0.179.0.exe exec"),
+    ("codex", r'node.exe "C:\Program Files\nodejs\node.exe" "C:\Users\a b\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js" exec'),
+    ("codex", "node --no-warnings /usr/local/bin/codex"), ("codex", "/usr/local/bin/codex resume"),
+    ("claude", "claude.exe claude --resume"), ("claude", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js")]:
+    check(T.busy_in(line, tool), f"a real {tool} session is busy: {line}")
+for tool, line in [
+    ("codex", r"codex-windows-sandbox-service.exe C:\x\codex-windows-sandbox-service.exe"),
+    ("codex", "codex-windows-sandbox-service.exe "),
+    ("codex", 'claude.exe claude --print "fix the codex updater, see node_modules/@openai/codex/bin/codex.js"'),
+    ("codex", 'powershell.exe powershell -Command "Get-Process codex"'), ("codex", "bash -c grep codex log"),
+    ("codex", r'node.exe node C:\x\node_modules\npm\bin\npm-cli.js install -g @openai/codex@1.2.3'),
+    ("codex", "node server.js --tool codex"),
+    ("claude", "codex.exe codex exec 'update claude-code'"), ("claude", "node server.js /x/node_modules/@anthropic-ai/claude-code/cli.js"),
+    ("claude", "vim claude-code.md")]:
+    check(not T.busy_in(line, tool), f"not a {tool} session: {line}")
+
+# #5235 the real npm install names the npm error code as the reason
+class R:
+    returncode, stdout, stderr = 1, "", "npm error code EBUSY\nnpm error path C:\\x\n"
+keep = T.utf8run.run; T.utf8run.run = lambda *a, **k: R()
+check(T.Sys().install({"name": "o", "tool": "codex"}, "1.1.0") == (False, "npm EBUSY"), "npm error code is the reason")
+R.stderr = ""; check(T.Sys().install({"name": "o", "tool": "codex"}, "1.1.0") == (False, "npm exit 1"), "no code: the exit code")
+T.utf8run.run = keep
 
 # unreadable install: alarm after 3 days, once
 class U(Sys):

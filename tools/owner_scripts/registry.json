@@ -401,19 +401,19 @@
    "id": "1635a",
    "file": "../split/owner_create_repo.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --repo; agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1635b",
    "file": "../split/owner_switch_remote.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --old/--new; agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1637",
@@ -619,7 +619,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-21T16:15:00Z",
-   "note": "DO NOT RUN until the PR for 5098 is merged (Codex could replace a Claude lane). #5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
+   "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   }
  ]
 }

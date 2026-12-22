@@ -278,7 +278,7 @@ assert [a[2] for a in writes(w, ("issue", "comment")) if a[2] == "391"] == ["391
 assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["390"], w["calls"]
 # an unreadable live lookup falls back to the snapshot (no crash, no lost note)
 w = world([due(392, "core", ["later"], c=40)], {392: [cm(1, f"- n{k}") for k in range(11)]}); _g1 = w["gh"]
-w["gh"] = lambda *a, **kw: (1, "502") if a[:2] == ("issue", "list") and "--search" in a else _g1(*a, **kw)
+w["gh"] = lambda *a, **kw: (1, "502") if a[:2] == ("issue", "list") and "--search" in a and "closed" not in a else _g1(*a, **kw)
 run_tick(w); assert len(writes(w, ("issue", "create"))) == 1, w["calls"]
 print("ok #3063 one polish list per lane")
 
@@ -391,3 +391,48 @@ _run = {**_hold, "labels": ["pack", "in-progress"]}
 w = world([_blk, _run, due(341, "pack", ["later"], c=40)], {341: []}); run_tick(w)
 assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "341"], w["calls"]
 print("ok #3649 blocked list frees slot")
+
+# --- #5225: a note that was in the task part of a closed (merged) polish list is not carried into a new one ---
+def closed(n, body, comments=(), reason="COMPLETED"):
+    return {**I(n, ["core"], st="CLOSED", title="Polish backlog (core)", body=body), "stateReason": reason, "comments": [{"body": c} for c in comments]}
+_split = closed(360, "Rolling list..., first batch.\n\n## Notes for this PR\n- d1\n- d2\n\n## Acceptance\n- Exactly the 2 notes under 'Notes for this PR' are done.\n- All suites green.\n",
+                ["- later1"])                                              # comments of a split list were never its task
+_whole = closed(361, P.with_acceptance("Rolling list...\n\n- d3"), ["- d4"])      # an unsplit list: body and comments were the task
+_twin = closed(362, "Rolling list...\n\n- twin1")                                # folded twin / failed promotion: never worked on
+_dropped = closed(363, P.with_acceptance("Rolling list...\n\n- np1"), reason="NOT_PLANNED")
+_closed = [_split, _whole, _twin, _dropped]
+def world5225(lists, cmts, closed_rc=0):
+    w = world(lists, cmts); g0 = w["gh"]
+    def g(*a, **kw):
+        if a[:2] == ("issue", "list") and "closed" in a: w["calls"].append(a); return closed_rc, json.dumps(_closed)
+        return g0(*a, **kw)
+    w["gh"] = g
+    return w
+edit_body = lambda w, n: next(a[a.index("--body-file") + 1] for a in writes(w, ("issue", "edit")) if a[2] == n and "--body-file" in a)
+_new = ["- d1", "- d2 ", "- later1", "- d3", "- d4", "- twin1", "- np1"]
+# 1. a long list: done notes are in neither the task nor the carry
+w = world5225([due(370, "core", ["later"], c=40)], {370: [cm(1, "\n".join(_new + [f"- n{k}" for k in range(8)]))]}); run_tick(w)
+body = edit_body(w, "370"); carried = writes(w, ("issue", "create"))[0][-1]
+task = [l for l in body.split("## Acceptance")[0].splitlines() if l.startswith("- ")]
+assert task == ["- a", "- later1", "- twin1", "- np1", "- n0", "- n1", "- n2", "- n3"], task
+assert [l for l in carried.splitlines() if l.startswith("- ")] == ["- n4", "- n5", "- n6", "- n7"], carried
+# 2. a short list (no split): the done notes are removed from the task, and its comments (which still hold them) are ignored
+w = world5225([due(371, "core", ["later"], c=40)], {371: [cm(1, "- d1\n- fresh")]}); run_tick(w)
+body = edit_body(w, "371")
+assert [l for l in body.split("## Acceptance")[0].splitlines() if l.startswith("- ")] == ["- a", "- fresh"], body
+assert "Exactly the 2 notes" in body and "d1" not in body and not writes(w, ("issue", "create")), body
+# 3. done notes do not count towards a full list, and a list with only done notes is not promoted
+w = world5225([due(372, "core", ["later"], c=2)], {372: [cm(1, "- d1\n- d2\n- d3\n- d4\n- x1\n- x2\n- x3")]}); run_tick(w)
+assert not writes(w, ("issue", "edit")), w["calls"]
+w = world5225([I(373, ["core", "later"], title="Polish backlog (core)", body="Rolling list...\n\n- d1\n- d2", c=40)], {373: []}); run_tick(w)
+assert not writes(w, ("issue", "edit")), w["calls"]
+# 4. closed lists unreadable: nothing is promoted (the next tick tries again)
+w = world5225([due(374, "core", ["later"], c=40)], {374: []}, closed_rc=1); run_tick(w)
+assert not writes(w, ("issue", "edit")), w["calls"]
+# 5. a twin fold moves no done note
+w = world5225([], {380: [cm(1, "- d1\n- keepme")]})
+_on = P.HF.on; P.HF.on = lambda name: True if name == "polish" else _on(name)
+try: assert P._merge_twin(w["gh"], {"number": 381}, I(380, ["core"], title="Polish backlog (core)", body="Rolling list..."), lambda *a: w["api"](*a), done={"- d1"})
+finally: P.HF.on = _on
+assert writes(w, ("issue", "comment"))[0][-1] == "- keepme", w["calls"]
+print("ok #5225 done notes are not re-served")

@@ -28,6 +28,13 @@ def wired():
     br = IO.make_bridge(conf, send=send, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotch-"))
     br.flag = flags.append; flags.clear(); return br, hc, slack, flags
 br, hc, slack, flags = wired()
+# #5224 no private bot_id file: the dot link takes our own user id from auth.test (nobody has to type it)
+_c = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, "", TO, FROM)
+_mk = lambda auth: IO.make_bridge(_c, send=lambda r, t: 0, msgs=E.FakeSlack(), topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotch-"), auth=auth)
+_b = _mk(lambda: {"user_id": E.BOT, "bot_id": "B0BOT"}); assert _b.dot is not None and _b.dot.bot_id == E.BOT and _b.bot_id == E.BOT
+_f0, IO._flag = IO._flag, lambda w: None
+assert _mk(lambda: {}).dot is None, "auth.test says nothing: still no dot link"
+IO._flag = _f0
 assert br.dot_channel == TO and br.dot_from_channel == FROM, "both ids reach the bridge"
 assert br.roy_channels() == {TO, FROM}, "the dot's requests count ONLY in the two dot channels (not the owner channel, questions or tasks)"
 

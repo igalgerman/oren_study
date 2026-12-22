@@ -90,12 +90,12 @@ assert S.reason(pr(20, now, mergeable="CONFLICTING", merge_state="DIRTY")) == "c
 assert S.reason(pr(21, now, mergeable="CONFLICTING", merge_state="BEHIND")) == "conflict"
 assert S.reason(pr(22, now, merge_state="BEHIND")) == "behind main"
 # a PR that waits for the script approver (approver-first files, read from the cache) is not named 'owner card', even with an owner label
-ap = {**pr(23, now, labels=["owner-merge"]), "files": [{"path": "tools/owner_scripts/x.py", "status": "modified"}]}
+ap = {**pr(23, now, labels=["owner-merge"]), "files": [{"path": "tools/owner_scripts/x.py", "additions": 1, "deletions": 0}]}
 assert S.reason(ap) == "script approver", S.reason(ap)
-assert S.reason({**pr(24, now), "files": [{"path": "FLOW.md", "status": "modified"}]}) == "script approver"
+assert S.reason({**pr(24, now), "files": [{"path": "FLOW.md", "additions": 1, "deletions": 0}]}) == "script approver"
 assert S.reason(ap, owner_prs=[23]) == "owner card"                              # a real open owner card (the approver rejected) is an owner card
 assert S.reason({**ap, "files_cut": True}) == "owner card"                         # a cut file list is not read as approver-first
-assert S.reason({**pr(25, now), "files": [{"path": "oren2/talents.js", "status": "modified"}]}) == "other"
+assert S.reason({**pr(25, now), "files": [{"path": "oren2/talents.js", "additions": 1, "deletions": 0}]}) == "other"
 # a PR the owner held ('not now' for its head) is not listed and does not raise the alarm alone
 hd = Fake(); now = T0 + 5 * H
 merged = pr(9, now, state="MERGED", merged_h=4.5)

@@ -7,6 +7,7 @@ import json, os, re, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import trust   # #800: only the owner's and the bot's comments are shown or count as a verdict; GitHub text is data
+from view import _emit   # #5147: UTF-8 bytes even on a cp1255 console
 
 LOG = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "stats.jsonl"
 GOOD = {"success", "neutral", "skipped"}
@@ -113,7 +114,7 @@ def main(argv):
     if len(nums) != 1 or any(a != "--json" and not a.isdigit() for a in argv):
         print("usage: lookup.py <n> [--json]"); return 2
     d = collect(int(nums[0]))
-    print(json.dumps(d, ensure_ascii=False, indent=1) if "--json" in argv else render(d))
+    _emit(json.dumps(d, ensure_ascii=False, indent=1) if "--json" in argv else render(d))
     return 0
 
 if __name__ == "__main__":

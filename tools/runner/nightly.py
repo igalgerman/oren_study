@@ -662,14 +662,16 @@ PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on pur
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
-    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside."""
+    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside
+    (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's)."""
     import conflicts as C
     sym, held = [], []
     for p in prs:
         if not C.is_dirty(p): continue
         why = (skips or {}).get(C.key_of(p))
         if why not in (HELD_OWNER, HELD_PARKED):
-            why = HELD_PARKED if C.issue_of(p) in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+            ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
+            why = HELD_PARKED if ik in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
         (held.append((p["number"], why)) if why else sym.append(p["number"]))
     return sym, held
 
@@ -695,7 +697,8 @@ def dirty_lines_now(api=_rest):
                 full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
                 prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
                             "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
-        parked = {i["number"] for l in sorted(PARKED_LABELS) for i in api(f"repos/{repo}/issues?state=open&labels={l}&per_page=100")}
+        parked = {i["number"] if rp == repo else (rp, i["number"]) for rp in dict.fromkeys([repo, game])      # #4870: each repo's own parked issues
+                  for l in sorted(PARKED_LABELS) for i in api(f"repos/{rp}/issues?state=open&labels={l}&per_page=100")}
         sp = R.RUNS / "conflict_skips.json"
         skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
         return dirty_lines(*dirty_split(prs, skips, parked))

@@ -1,9 +1,10 @@
 """#2875 the owner's busy days (owner 8 Dec: on Friday and Saturday they use the plan more: keep a better margin for them, and use the history).
 Per Israel day it records how much of the week meter was NOT the factory (usage_split: the owner's other sessions on this PC + use outside it),
 .runs/owner_days.json, about 8 weeks. `extras` = the points of the week each weekday needs above a normal day:
-  - history decides once a weekday has 2 recorded days: the HIGHEST of its days in the last WINDOW_WEEKS weeks minus a normal day (the median of the other
-    days), each day weighed WEIGHT ** (weeks since the newest recorded day) so the newest weeks count most and an old heavy day fades, then drops out (#3616),
-    times SAFETY (#4635; no fixed floor any more: a quiet history holds little);
+  - history decides once a weekday has 2 recorded days (1 is enough for a weekday without a config value, #4949): the HIGHEST of its days in the last
+    WINDOW_WEEKS weeks minus a normal day (the median of the other days), each day weighed WEIGHT ** (weeks since the newest recorded day) so the newest
+    weeks count most and an old heavy day fades, then drops out (#3616), times SAFETY (#4635; no fixed floor any more: a quiet history holds little).
+    A past day last read between noon and 18:00 counts too when it was already above a normal day (#4949);
   - until then the config value ([owner_margin] fri / sat) is used, but from CONFIG_DAYS recorded days it is capped at SAFETY x the highest recorded day (#4635).
 ONLINE: from noon, today's own use raises today's margin when it is above what the history expected, and the governor agent may set the factor
 margin_scale (0.5 to 2, time limited).
@@ -67,6 +68,18 @@ def _full(days):
         except (KeyError, TypeError, ValueError): pass
     return out
 
+def _part_spikes(days, typical, newest):
+    """pure: [(date, points)] of the past days last read between LIVE_HOUR and FULL_HOUR that were already above a normal day (#4949: the PC went off early).
+    The newest recorded day may still be running: live() handles it."""
+    from datetime import date
+    out, last = [], max(days, default="")
+    for k, v in sorted(days.items()):
+        try:
+            d, p = date.fromisoformat(k), float(v["pts"])
+            if k != last and LIVE_HOUR <= int(v["hour"]) < FULL_HOUR and p > typical and (newest - d).days // 7 < WINDOW_WEEKS: out.append((d, p))
+        except (KeyError, TypeError, ValueError): pass
+    return out
+
 def _typical(full, set_):
     """pure: (a normal day's points or None, the days inside the window, the newest day). One definition for detail() and live() (#3616): the median of the normal
     (not configured) days of the last WINDOW_WEEKS weeks; with fewer than 3 of them, of all the normal days."""
@@ -87,14 +100,17 @@ def detail(days, cfg):
     set_ = _set(s)
     full = _full(days)
     typical, inwin, newest = _typical(full, set_)
+    spikes = _part_spikes(days, typical, newest) if typical is not None else []
     out = {}
     for w in range(7):
         same = [(d, p) for d, p in inwin if d.weekday() == w]
         x, n, last, src = set_[w], 0, None, "config"
-        if typical is not None and len(same) >= 2:
-            h = max((p - typical) * WEIGHT ** ((newest - d).days // 7) for d, p in same)
+        enough = len(same) >= 2 or not set_[w]      # #4949: without a config value one day decides, else its spike would be kept for only from the second one
+        same = sorted(same + [(d, p) for d, p in spikes if d.weekday() == w])
+        if typical is not None and same and enough:
+            h = max((p - typical) * WEIGHT ** max(0, (newest - d).days // 7) for d, p in same)
             x, n, last, src = max(0.0, h) * SAFETY, len(same), same[-1][0].isoformat(), "history"
-        elif len(full) >= CONFIG_DAYS and x > 0: x = min(x, SAFETY * max(p for _, p in full))   # no 2 days of this weekday yet: the config value, capped by what was really used
+        elif len(full) >= CONFIG_DAYS and x > 0: x = min(x, SAFETY * max(p for _, p in full))   # no 2 days of this configured weekday yet: the config value, capped by what was really used
         if x > 0: out[w] = (min(MAX_EXTRA, x), n, last, src)
     return out
 

@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
+import runner_stack       # #5191: stack_holders only (runner itself is not imported)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 import stats, localcfg, pc_down as PD   # localcfg: #1837
 
@@ -458,7 +459,7 @@ def ready_split(cache, R=None):
         R = R or __import__("runner")
         open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
         issues, _ = R.gate(open_)
-        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R)
+        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(cache))
     except Exception: return None
 
 def idle_split(c):
@@ -482,7 +483,7 @@ def s1(c):
     if not ca or "open" not in ca: return None          # no list = no data (grey)
     for i in ca.get("open") or []:
         l = labels(i)
-        if "in-progress" not in l or NL.no_lane(l): continue
+        if "in-progress" not in l or NL.no_lane(l) or _waits_on_stack(ca, i.get("number")): continue
         t = _issue_signs(i, ca.get("prs") or [])
         if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
@@ -499,12 +500,17 @@ def _owner_waiting(ca, p):
 
 def _stacked_owner(ca, n):
     """#5028: issue n is STACKED (#3047, RUNS/<n>/stacked_on) on a blocker whose PR waits for the owner's merge-OK; while that blocker is open
-    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too."""
+    (the cache's open list) the PR cannot merge (runner.stack_refusal), so it waits for the owner too.
+    #5191: also through an issue the PR names (a stack on a stack), see runner_stack.stack_holders."""
     if not n: return False
-    try: st = json.loads((RUNS / str(n) / "stacked_on").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return False
-    open_ = {i.get("number") for i in ca.get("open") or []}
-    return isinstance(st, dict) and any(int(b) in open_ for b in st)
+    return bool(runner_stack.stack_holders(n, ca.get("prs"), {i.get("number") for i in ca.get("open") or []}, RUNS))
+
+def _waits_on_stack(ca, n):
+    """#5191: issue n's only step left is the merge of its open PR, and the stack holds that merge: no run to be silent. A draft, a conflict or a red check is still work."""
+    import conflicts
+    mine = [p for p in ca.get("prs") or [] if _open_pr(p) and conflicts.issue_of(p) == n]
+    busy = any(p.get("isDraft") or conflicts.is_dirty(p) or any((c.get("conclusion") or "") in ("FAILURE", "ERROR") for c in p.get("statusCheckRollup") or []) for p in mine)
+    return bool(mine) and not busy and _stacked_owner(ca, n)
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
@@ -748,7 +754,6 @@ def ready_numbers(cache, R=None):
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & ({"blocked", "in-progress", "ready-for-human"} | NL.NO_LANE)]
 
 _AUTO_REOPEN = ("Canary:", "Health:", "Health regression:", "Repeated runner failure:", "Main red for 30+ minutes")   # issues the canary / health filer / trends / main_red reopen on purpose
-_FLOW_LABELS = {"needs-triage", "blocked", "needs-orchestrator", "ready-for-agent", "in-progress", "ready-for-human"}   # #2028 (ready-for-human: logkey_check keeps #1567 open): the runner reopens with these (finish_issue, auto-resume): back in the flow, not a regression
 
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
@@ -764,12 +769,13 @@ def track(st, ctx, now):
     if "open" in ca:      # an issue seen closed and open again later = reopened
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
+        marks = {e.get("issue"): e.get("ts", 0) for e in ctx.get("events") or [] if e.get("event") == "reopen"}   # #4213: the runner's own reopens (stats.mark_reopen): back in the flow, not a regression
         for i in ca.get("open") or []:
             if i["number"] in closed:
-                closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not labels(i) & _FLOW_LABELS: reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
+                since = closed.pop(i["number"])
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and not (i["number"] in marks and marks[i["number"]] >= since - HOUR): reop.append(now)   # #1865: by-design reopens are not regressions; an HOUR of slack: a stale cache shows "closed" after the reopen
         for i in ca.get("closed") or []:
-            if "in-progress" not in labels(i): closed.setdefault(i["number"], now)   # #2028: closed at merge while the runner still works on it: its reopen by finish_issue is the flow, not a regression
+            closed.setdefault(i["number"], now)
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop
         ctx["reopened"] = reop
     return ctx

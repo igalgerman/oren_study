@@ -965,9 +965,10 @@ def due(now, st, has_new=False, has_next=False, day_runs=DAY_RUNS):
     return None
 
 def _waiting(gv, now):
-    """#5068 (b): why model runs wait ON PURPOSE ('' = they do not): a budget 0, a stopped governor, the daily token ceiling. A failed call then is waiting, never a failure."""
+    """#5068 (b): why model runs wait ON PURPOSE ('' = they do not): a budget 0, a stopped governor, the daily token ceiling, a tight week budget (the re-run would also spend the owner's one allowance).
+    A failed call then is waiting, never a failure. A stage the ladder holds writes a `skipped` record: groom_health reads that as waiting too."""
     import budget_zero as BZ
-    return "budget zero" if BZ.held(gv, now) else "governor stopped" if (gv or {}).get("stop") else "the daily token ceiling" if model_parts_off(now) else ""
+    return "budget zero" if BZ.held(gv, now) else "governor stopped" if (gv or {}).get("stop") else "the daily token ceiling" if model_parts_off(now) else "the week budget is tight" if week_tight(now) else ""
 
 def health(now, runs, cache, alarm, log=None):
     """#5068 (b): the groom stages' ladder (groom_health.step): a failed or missed run gets ONE re-run on RETRY_MODEL, then ONE alarm GROOM-FAILED. Never raises. -> {name: action}."""
