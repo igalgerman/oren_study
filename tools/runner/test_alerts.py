@@ -180,8 +180,8 @@ assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") 
 assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 1 and len(f.told) == 1 and "inbox 12% of the day" in f.told[0] and "OVERUSE" not in f.told[0], f.told   # the OVERUSE text never reaches the orchestrator digest
 # #2709: a failing inspector send is logged, not swallowed
 import io, contextlib
-f = Fake(); err = io.StringIO(); f.ins_rc = 1
-with contextlib.redirect_stderr(err): r_ = A.raise_alarm("USAGE-OVERUSE", "", "ALARM (usage): OVERUSE: x", now=T0 + 3000 * M, path=P2, inspector=lambda t: 1, tell=f.tell, push=f.push if hasattr(f, "push") else None)
+f = Fake(); err = io.StringIO()
+with contextlib.redirect_stderr(err): r_ = A.raise_alarm("USAGE-OVERUSE", "", "ALARM (usage): OVERUSE: x", now=T0 + 3000 * M, path=P2, inspector=lambda t: 1, tell=f.tell, push=f.push)
 assert r_ == "inspector" and "inspector send of USAGE-OVERUSE failed" in err.getvalue(), err.getvalue()
 print("test_alerts: ok (#1334 alarm digest)")
 # the watchdog wiring of the digest: W.alarm holds a non-urgent alarm, the tick step flush_digest sends them as one

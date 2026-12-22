@@ -338,14 +338,54 @@ import seen_in_play as _SP, time as _t                                     # the
 _h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
 assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
-# #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
+# #5250/#5255: no seed step names a script that is not in the tree (a path, a bare file name, or `--only <registry id>` / `ONE_COMMAND:<id>`)
+_root = T.HERE.parents[1]
+_reg_files = {e["id"]: e["file"] for e in _json.loads((_root / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"]}
+def missing_scripts(steps):
+    txt = " ".join(steps).replace("\\", "/"); bad = []
+    for n in re.findall(r"[\w./:-]*\w\.(?:py|ps1|sh|js)\b", txt):
+        if n.startswith("../"): continue      # a temp copy the step itself makes (git show origin/main:<path> > ../x.py): the source path is checked
+        n = n.split("origin/main:")[-1]
+        if "tools/" in n: ok = (_root / n[n.index("tools/"):]).is_file()
+        else: ok = any(_root.glob(f"tools/**/{n}"))
+        if not ok: bad.append(n)
+    for i in re.findall(r"(?:owner_run\.py --only |ONE_COMMAND:)([\w.-]+)", txt):
+        f = _reg_files.get(i, i)
+        if not (_root / "tools/owner_scripts" / f).is_file(): bad.append(i)
+    return bad
+assert missing_scripts(["python3 tools/owner_scripts/999_gone.py"]) and missing_scripts(["run gone_tool.py"]) and missing_scripts(["owner_run.py --only 862"]) and missing_scripts(["C:\\x\\tools\\gone.py"])
+assert not missing_scripts(["python3 tools/owner_scripts/1831_slack_bridge_setup.py --check", "owner_run.py --only 3295", "game_settings.py --apply"])
+_bad = {s["slug"]: missing_scripts(s["steps_he"]) for s in _json.loads(REAL_SEED.read_text(encoding="utf-8")) if missing_scripts(s["steps_he"])}
+assert not _bad, ("seed steps name scripts that are not in the tree", _bad)
+
+# #5255: a removed seed entry leaves its card on the console: an OPEN one closes as retired, with no '✓' notice
+_h5255 = Fake(); _old_http = CM.http; CM.http = _h5255.http; _sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed5255-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8"); T._save({})
+_gone_cards = {"claude-md-approver-1607": "main-has:CLAUDE.md=approver.py", "merge-app-secrets": "secret:MERGE_APP_KEY", "slack-factory-prefix": "slack-prefix"}
+for _slug, _chk in _gone_cards.items(): T.push(C, _B("infra", "o/i", 1, _slug, "x", _chk, "step", _slug))
+_sent = []
+T.tick(now=NOW, send=_sent.append, ctx=ctx(), c=C, notices=[])
+for _slug in _gone_cards:
+    _row = _h5255.rows[T.make_key("infra", "o/i", _slug)]; assert _row["status"] == "done" and _row["done_by"] == "retired", _row
+assert not [m for m in _sent if m.startswith("✓")], _sent
+CM.http = _old_http; T.SEED = _sd; T._save({})
+
+# #1899/#5224: slack-dot-ids = the flag dot:ids-missing is gone: dot_id + dot_channel, and a bot id (file, else auth.test) that differs from dot_id
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:
     assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "nothing yet"
     (_h / "slack").mkdir()
-    for _n in ("dot_id", "bot_id"): (_h / "slack" / _n).write_text("X\n")
+    (_h / "slack" / "dot_id").write_text("UDOT\n"); (_h / "slack" / "bot_id").write_text("UBOT\n")
     assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "dot_channel missing"
-    (_h / "slack" / "dot_channel").write_text("X\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is True
+    (_h / "slack" / "dot_channel").write_text("C1\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is True
+    (_h / "slack" / "bot_id").write_text("UDOT\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "same ids: the bridge still flags"
+    import slack_io as _SIO; _api = _SIO.api; (_h / "slack" / "bot_id").unlink()
+    try:
+        for _n, _v in (("bot_token", "xoxb-fake"), ("app_token", "xapp-fake"), ("owner_id", "UOWN")): (_h / "slack" / _n).write_text(_v + "\n")
+        _SIO.api = lambda m, tok, **kw: {"ok": True, "user_id": "UBOT", "bot_id": "BBOT"}; assert T.run_check("slack-dot-ids", "o/a", lctx()) is True, "bot id from auth.test"
+        def _down(*a, **k): raise OSError("down")
+        _SIO.api = _down; assert T.run_check("slack-dot-ids", "o/a", lctx()) is None, "Slack unreadable = stays open"
+    finally:
+        _SIO.api = _api
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
@@ -652,7 +692,7 @@ def _gh4431(p):
 _c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
 _r = seed_all(C, _c4431)
 assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
-for _slug in ("claude-md-approver-1607", "slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
+for _slug in ("slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
     _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
     assert _row is not None and _row["status"] == "done", (_slug, "an item that is already done must be recorded done, never an open card", _row and _row["status"])
 assert not any(k.split(":")[-1].startswith("claude-md-privacy-merge-3290") for k, r in _sk.rows.items() if r["status"] == "open"), "an item whose owner script is held (registry status blocked) shows no card"

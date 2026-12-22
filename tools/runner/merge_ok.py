@@ -341,6 +341,14 @@ def noted(pr, head, skip=""):
         if isinstance(r, dict) and r.get("answer") and not (skip and r.get("key") == skip): return r
     return None
 
+def last_refusal(pr):
+    """#3952: the head of the owner's LATEST noted answer on PR `pr` when it is a 'no' / 'not now'; "" when that answer is another one; None with no noted answer."""
+    try:
+        import owner_q as OQ
+        mine = [(k, r) for k, r in (OQ._state().get("merge_answers") or {}).items() if k.startswith(f"{pr}:") and isinstance(r, dict) and r.get("answer")]
+        return (mine[-1][0].split(":", 1)[1] if OQ.refusal(mine[-1][1]["answer"]) else "") if mine else None
+    except Exception: return None
+
 def noted_refusals():
     """#3935: {'pr:head'} of the heads the owner answered 'no' / 'not now' (note_answer): the console and the 'card still open' reminder leave them alone."""
     try:

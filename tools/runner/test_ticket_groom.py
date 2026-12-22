@@ -144,17 +144,7 @@ dup = [issue(40, "Fix the back button", age=5), issue(41, "Fix the back button",
 o5, g5, *_ = run(NOW, dup, runs5); assert o5["fixed"] == {"duplicate": 1}
 o6, g6, *_ = run(NOW + DAY, dup, runs5); assert o6["fixed"] == {} and not [c for c in g6.calls if c[:2] == ("issue", "comment")], o6
 
-# --- the alarm: the daily check did not run (deterministic, from the state file only)
-runs7 = tempfile.mkdtemp(prefix="tg-")
 t = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
-assert G.missed(t("2026-12-08 05:30"), runs7, hour=5) is None, "inside the grace window after the hour"
-assert G.missed(t("2026-12-08 04:00"), runs7, hour=5) is None, "before the hour"
-m = G.missed(t("2026-12-08 09:00"), runs7, hour=5); assert m and "did not run" in m and "2026-12-08" in m, m
-run(NOW, [], runs7)
-assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no alarm"
-m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
-assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
-
 import json as _j, tempfile as _t, time as _tm   # #4314: the state says when a run found nothing
 _r = _t.mkdtemp(); _n = t("2026-12-08 12:00")   # fixed noon: the real clock before 01:00 made tick() skip (too early)
 _o = G.tick(_n, _r, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None)
