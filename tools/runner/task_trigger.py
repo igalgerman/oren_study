@@ -62,7 +62,7 @@ def _events(issues, cfg, now, open_only=False):
         if i.get("state", "OPEN") != "OPEN" or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
-            ev.append((f"due:{i['number']}:{d[0]}", d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it carries 'Due-task: executor'. Do what the issue says, "
+            ev.append((f"due:{i['number']}:{d[0]}", d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({'the label hand' if NL.is_hand_work(i.get('labels')) else 'Due-task: executor'}). Do what the issue says, "
                        "then report to the owner in plain Hebrew via the Dot route."))
     return ev
 
