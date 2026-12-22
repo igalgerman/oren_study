@@ -54,6 +54,14 @@ go, bad, _ = chk(var={"o/i": F403, "o/g": F403}); assert "o/i" in " ".join(bad) 
 go, bad, _ = chk(var={"o/g": (1, "HTTP 502")}); assert not go and F.is_wait(bad[0]), bad               # one unreadable read passes by itself
 go, bad, _ = chk(var={"o/g": (1, "API rate limit exceeded (HTTP 403)")}); assert not go and F.is_wait(bad[0]), bad     # a rate limit is not a missing right
 go, bad, _ = chk(var={"o/g": (1, "HTTP 404: Not Found")}); assert go, bad                              # not set yet = off, the flip creates it
+# #5085: a missing or expired owner login (HTTP 401, or gh asking for `gh auth login`) does not clear by itself, like a 403
+for out in ("gh: Bad credentials (HTTP 401)", "To get started with GitHub CLI, please run:  gh auth login"):
+    go, bad, _ = chk(var={"o/g": (1, out)}); assert not go and len(bad) == 1 and "401" in bad[0] and "o/g" in bad[0] and not F.is_wait(bad[0]), bad
+# #5085: the row does not claim "writable": the write right comes from the repo role, not the token's scopes
+assert any("role allows write" in l for l in chk()[2]) and not any("writable" in l for l in chk()[2]), chk()[2]
+# #5085: the flip itself checks the write right before it switches anything off (GAME missing it: INFRA must not be toggled)
+rc, line = F.flip("o/i", "o/g", run=world(perms={"o/g": False}), runs=tmp / "runs")
+assert rc == 1 and line.startswith("refused") and "may not write" in line and "o/g" in line and line.endswith("nothing changed"), line
 assert not writes, writes
 # #5128: the real runner sends the switch's reads and writes as the owner's login, everything else as the App
 import runner as R, ghauth

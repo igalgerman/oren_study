@@ -7,10 +7,18 @@ import precheck as P, runner as R, remote
 GOOD = {"labels": [], "body": "Fixes #7", "files": [], "statusCheckRollup": []}
 def red(name): return {**GOOD, "statusCheckRollup": [{"name": name, "conclusion": "FAILURE"}]}
 
-# 1. every failed check names a reproduce command (also a check with no entry in HINTS)
+# 1. every failed check names a reproduce command (also a check with no entry in REPRODUCE)
 for name in ("tools", "tests", "check", "kidname", "some-new-check"):
     t = P.run(red(name), 7)
     assert name in t and "reproduce:" in t, (name, t)
+
+# 1b. (#4553) each job of tests.yml that runs tests gets its own command; the `tests` job only sums the others up, so it must not send a tools-only failure to the game suites
+hint = lambda name: P.run(red(name), 7).split(f"CI check failed: {name} (reproduce: ", 1)[1].split("\n")[0]
+assert "bash oren2/tests/run.sh" in hint("shard (3)"), hint("shard (3)")   # a matrix job's check is named "shard (n)"
+assert "bash tools/console/tests/run.sh" in hint("console"), hint("console")
+assert "tools/run_tool_tests.py" in hint("tools") and "oren2/ci/buildcheck.py" in hint("tools"), hint("tools")   # the build check is a step of the tools job (#2468)
+assert "oren2/tests/run.sh" not in hint("tests"), hint("tests")
+assert set(P.REPRODUCE) == {"tools", "shard", "console"} and not hasattr(P, "HINTS"), P.REPRODUCE
 
 # 2. the launched cloud prompt holds the points, also when the line limit is tight (the points come before the long rules)
 pc = P.run(red("kidname"), 7)
