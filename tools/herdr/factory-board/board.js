@@ -220,17 +220,19 @@ function workingOf(b, now) {
   const cn = b.counts || {}, done = new Set(Array.isArray(b.done) ? b.done : [])
   const at = b.input_at && b.input_at.lanes
   const known = isN(cn.working) && isN(cn.allowed)
-  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n) && !r.own).length : 0   // finished work leaves the rows, so it leaves the count too
+  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n) && !r.own && !r.waits).length : 0   // finished work leaves the rows, so it leaves the count too
   const title = known ? `עובדים עכשיו (${Math.max(0, cn.working - gone)} מתוך ${cn.allowed}${cn.extra > 0 ? ` ועוד ${cn.extra} מחוץ לנתיבים` : ''})` : 'עובדים עכשיו'
   if (!Array.isArray(b.running)) return { title, rows: [], why: seg('אין נתוני עבודה רצה', 'unknown'), hover: hov(now, at, 'אין נתון על המשימות שרצות') }
-  const rows = b.running.filter(r => !done.has(r.n)).map(r => {
+  const row = r => {
     const [w0, tone] = RUN_WORD[r.state] || RUN_WORD.running, w = r.own ? `שלך · ${w0}` : w0   // #5068: the owner's own worker
     const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
     const h = hov(now, at, nameOf(r.n, r.title, 60), `${w}${mins != null ? ` כבר ${plh(mins, 'דקה', 'דקות')}` : ''}`, r.pr ? 'ה-PR שלה כבר פתוח' : 'עוד אין לה PR')
     return { icon: tone === 'run' ? 'work' : 'play', text: nameOf(r.n, r.title), sub: byText(r.by), pill: pill(`${w}${mins != null && r.state === 'running' ? ` ${mins} דק'` : ''}`, tone, h), url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n), hover: h }
-  })
+  }
+  const live = b.running.filter(r => !done.has(r.n)), rows = live.filter(r => !r.waits).map(row), idle = live.filter(r => r.waits).map(row)   // #5272: a row that only waits uses no worker
+  const waiting = idle.length ? { title: `ממתינות, בלי עובד (${idle.length})`, rows: idle } : null
   const why = typeof b.why_no_more === 'string' && b.why_no_more ? seg(b.why_no_more, 'mute') : null
-  return { title, rows, why, alarm: providersOf(b, now).alarm, hover: hov(now, at, title, b.why_no_more) }
+  return { title, rows, waiting, why, alarm: providersOf(b, now).alarm, hover: hov(now, at, title, b.why_no_more) }
 }
 
 // 5. All open tasks: ONE bar in five parts (the one work breakdown of the snapshot) and a legend of the counts
