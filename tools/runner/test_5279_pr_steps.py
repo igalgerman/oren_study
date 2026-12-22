@@ -1,0 +1,109 @@
+"""#5279: a task with an open PR is never stopped by the starts limit, the day limit or the token ceiling at its resolve, review,
+approver, test and merge steps; those steps have their own brake (same step, same head: twice); the token ceiling counts only
+worker and fix tokens. Run: python3 tools/runner/test_5279_pr_steps.py"""
+import os, sys, json, time, tempfile
+from pathlib import Path
+RUNS = Path(tempfile.mkdtemp(prefix="runs-5279-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+time.sleep = lambda s_: None
+import fakegh; fakegh.install()
+sys.argv.append("--dry-run")
+import repos; repos.GAME = ""
+import starts, run_cap, remote, runner as R
+R.FACTORY_MAX = 100
+fails = []
+def check(ok, msg):
+    if not ok: fails.append(msg)
+
+NOW = int(time.time())
+def tok(n, t, role="worker"): return {"ts": NOW - 60, "issue": n, "event": "worker_done", "role": role, "input": t, "output": 0}
+def stats(*extra):
+    ev = [e for n in (1, 2, 3) for e in (tok(n, 200), {"ts": NOW - 50, "issue": n, "event": "merged"})]   # ceiling = 600
+    (RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev + list(extra)), encoding="utf-8")
+
+def fake_run(cmd, env=None): return 0, ""
+remote.HC = "hc"
+def launch(n, name): return remote.launch(n, "t", "/tmp", run=fake_run, name=name)
+STEPS = {"resolve": "resolve-{n}", "review": "review-{n}", "approver": "approver-9{n}", "test": "test-{n}"}
+HEADS = {}
+starts.HEAD_OF = lambda n, what: HEADS.get(n, "")
+told, labelled = [], []
+starts.ON_STEP = lambda n, step, head, first: (labelled.append(n), first and told.append((n, step)))
+limit_calls = []
+starts.ON_LIMIT = lambda *a: limit_calls.append(a)
+starts.ON_DAY = lambda *a: limit_calls.append(a)
+
+# ---------- 1. each step starts past every limit: run cap + park, parked for good, the day limit, the token ceiling
+STATES = {"cap + park": {"count": 9, "parked": 1}, "parked for good": {"count": 9, "parked": 1, "stage": "parked-final"}, "token ceiling": {"count": 1}}
+stats(*[tok(n, 5000) for n in range(100, 200)])
+starts.day_limit = lambda: 1
+n = 100
+for why, state in STATES.items():
+    for step, name in STEPS.items():
+        starts._write(n, dict(state), RUNS); starts._day_add(n, 5, RUNS)
+        got = launch(n, name.format(n=n))
+        check(got["ok"], f"{step} step refused ({why}): {got['error']}")
+        n += 1
+check(not limit_calls, f"a PR step never parks the task, got {limit_calls}")
+got = launch(100, "remote-100")
+check(not got["ok"] and got.get("limit"), "a worker start of the same task is still refused")
+got = launch(108, "fix-108")
+check(not got["ok"] and got.get("limit"), "a fix start over the token ceiling is still refused")
+
+# ---------- 1b. the merge step: the dispatcher lets a capped / over-ceiling task with an open PR run; without a PR it does not
+starts.day_limit = lambda: 0
+run_cap.HAS_PR = lambda k: k in (200, 202)
+starts._write(200, {"count": 9}, RUNS); starts._write(201, {"count": 9}, RUNS); stats(tok(202, 5000))
+check(run_cap.refused(200, [], RUNS, 6) == "", "merge: a task at the cap with an open PR runs")
+check(run_cap.refused(201, [], RUNS, 6) != "", "without a PR the cap holds")
+check(run_cap.refused(202, [], RUNS, 6) == "", "merge: a task over the token ceiling with an open PR runs")
+acts = []
+run_cap.watchdog_tick([{"number": 200, "labels": [], "updatedAt": ""}], NOW, set_labels=lambda *a, **k: acts.append(a), file_issue=lambda *a: acts.append(a),
+                      start_planner=lambda *a: acts.append(a), comment=lambda *a: acts.append(a), runs=RUNS, lim=6)
+check(not acts, f"the watchdog does not cap-park a task with an open PR, got {acts}")
+
+# ---------- 1c. a limit hold (cap, parked for good, day limit) is left for a PR step, never for a fix step
+def resume(k, state, labels, verdict="", mergeable="MERGEABLE"):
+    starts._write(k, state, RUNS)
+    R._resume_file(k, "resumes").write_text("2")
+    iss = [{"number": k, "labels": list(labels)}]
+    info = {"pr": k + 1, "sha": "ab12cd3", "mergeable": mergeable, "verdict": verdict, "lane": k}
+    out = R.auto_resume(iss, lambda _: info, lambda *a, **kw: None, lambda *a: None, lambda *a: None)
+    return out, iss[0]["labels"]
+for k, state, labels, step, kw in (
+        (300, {"count": 9, "stage": "replanned", "parked": 1}, ["blocked", "manual"], "review", {}),
+        (301, {"count": 9, "stage": "parked-final", "parked": 1}, ["blocked", "parked-final"], "resolve", {"mergeable": "CONFLICTING"}),
+        (302, {"count": 2, "day_hold": True}, ["blocked", "manual"], "merge", {"verdict": "VERDICT: PASS"})):
+    R._resume_file(k, "resumes").parent.mkdir(parents=True, exist_ok=True)
+    out, left = resume(k, state, labels, **kw)
+    check(out == [(k, step)], f"{step}: a limit hold must be left, got {out}")
+    check(left == ["ready-for-agent"], f"{step}: hold labels removed, got {left}")
+    check(run_cap.refused(k, left, RUNS, 6) == "", f"{step}: the dispatcher lets it run")
+R._resume_file(303, "resumes").parent.mkdir(parents=True, exist_ok=True)
+out, _ = resume(303, {"count": 9, "stage": "replanned", "parked": 1}, ["blocked", "manual"], verdict="VERDICT: FIX\n1. x (a.py:1)")
+check(out == [], f"a fix step stays held, got {out}")
+
+# ---------- 2. the own brake: the same step on the same head runs at most twice, then ONE line
+stats()
+HEADS[400] = "a" * 40
+for step, name in STEPS.items():
+    del told[:]
+    res = [launch(400, name.format(n=400))["ok"] for _ in range(4)]
+    check(res == [True, True, False, False], f"{step}: twice per head, got {res}")
+    check(told == [(400, step)], f"{step}: the orchestrator gets one line, got {told}")
+HEADS[400] = "b" * 40
+check(launch(400, "review-400")["ok"], "a new head may be reviewed again")
+remote.launch(401, "t", "/tmp", run=lambda c, env=None: (1, "boom"), name="review-401")
+HEADS[401] = "c" * 40
+for _ in range(3): remote.launch(401, "t", "/tmp", run=lambda c, env=None: (1, "boom") if "run" in c else (0, ""), name="review-401")
+check(launch(401, "review-401")["ok"], "a start that failed ran nothing and does not use up the brake")
+
+# ---------- 3. the token ceiling counts only worker and fix tokens
+stats(tok(500, 100), *[tok(500, 5000, r) for r in ("reviewer", "resolver", "tester", "approver")] * 5)
+check(run_cap.token_block(500, {}, RUNS) == "", "many reviews alone do not park a task")
+stats(tok(500, 400), tok(500, 400, "fix"))
+check(run_cap.token_block(500, {}, RUNS) != "", "worker + fix tokens still count")
+
+if fails:
+    print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
+print("ok: test_5279_pr_steps")

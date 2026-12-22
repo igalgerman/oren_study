@@ -136,6 +136,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:
+        starts.unstep(n, take_as or name)                        # #5279: nothing ran: the step's brake is not used up
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
