@@ -76,9 +76,9 @@ check("SB.parse_body reads it as a Files line, so a task with only a guess can b
 plain = b0.replace("Fix `render_board`", "Files: tools/a.py\nFix `render_board`")
 guess_i = [{"number": 50, "title": "an open one", "body": nb, "labels": [{"name": "ready-for-agent"}]}]
 plain_i = [{"number": 50, "title": "an open one", "body": plain, "labels": [{"name": "ready-for-agent"}]}]
-check("intake: a new task naming tools/a.py is NOT blocked by an open task that only has a guessed line", churn.overlap_blockers("zzz new", "Files: tools/a.py\n", guess_i) == [], churn.overlap_blockers("zzz new", "Files: tools/a.py\n", guess_i))
-check("intake (control): the same task IS blocked by an open task with a person's Files line", churn.overlap_blockers("zzz new", "Files: tools/a.py\n", plain_i) == [50])
-check("intake: a guessed line in the NEW text names nothing either", churn.overlap_blockers("zzz new", "Files (groomer-guessed): tools/a.py\n", plain_i) == [])
+check("intake: no overlap is noted for a new task naming tools/a.py against an open task that only has a guessed line", churn.overlaps("zzz new", "Files: tools/a.py\n", guess_i) == [], churn.overlaps("zzz new", "Files: tools/a.py\n", guess_i))
+check("intake (control): the same task IS noted as overlapping an open task with a person's Files line", churn.overlaps("zzz new", "Files: tools/a.py\n", plain_i) == [50])
+check("intake: a guessed line in the NEW text names nothing either", churn.overlaps("zzz new", "Files (groomer-guessed): tools/a.py\n", plain_i) == [])
 check("in-progress overlap (doublework.files_of): the guessed line is not read, a person's is", doublework.files_of(nb) == set() and "tools/a.py" in doublework.files_of(plain), (doublework.files_of(nb), doublework.files_of(plain)))
 check("a guess never adds or removes a Blocked-by line", all(WM_b == WM_a for WM_a, WM_b in [(__import__("world_map").blockers(b0), __import__("world_map").blockers(nb))]))
 
@@ -164,6 +164,12 @@ check("flag on: the run record counts script, proposer and applied", rec.get("gf
 check("flag on: one comment per issue, one log line each, kind rewrite, 'guessed files'", len([e for e in HL.read(0, Path(r) / HL.NAME) if str(e.get("why")).startswith("rewrite: guessed files")]) == 5, HL.read(0, Path(r) / HL.NAME))
 res = GA.undo(run=rec["run"], gh=gh, runs=r)
 check("undo (whole run): every issue has its exact old text", all(gh.issues[n]["body"] == orig[n] for n in orig) and all(ok for _, ok, _ in res), res)
+# review of 5093: a quiet night (no task in scope) still asks the proposer for the file lists the script could not fill
+asked.clear(); gh, rec, r = run_with("on", propose=lambda t: (asked.append(t), (True, "", 10))[1], review=K.confirm_all)
+real_scope = G.scope_for; G.scope_for = lambda *a, **k: []
+try: asked.clear(); rec = G.run("nightly", NOW + 7200, r)
+finally: G.scope_for = real_scope
+check("a quiet night still asks the file lists", rec.get("line") != "nothing in scope" and any("FILE LISTS WANTED" in t for t in asked), (rec.get("line"), len(asked)))
 # the second key says no
 gh, rec, r = run_with("on", propose=lambda t: (True, "", 10), review=K.reject_all)
 check("the second Opus check rejects: nothing changes", not gh.writes(), rec)
@@ -203,6 +209,24 @@ check("--would: a bad cache exits 2 and claims nothing", cli("--would", "--cache
 
 # ---------- the filing warning of tools/file.py (pure) ----------
 sys.path.insert(0, str(HERE.parent))
+# review of 5093: what the task says it does not touch is never read as its files ("Out of scope" line or section); the symbol is tried instead
+oos = {"number": 99, "title": "Fix `render_board`", "body": "Out of scope: watchdog.py\n## Out of scope\n- tools/a.py\n## Acceptance\n- [ ] board.py works"}
+txt = GF._body_text(oos)
+oos2 = {"number": 98, "title": "t", "body": "Out of scope:\n- watchdog.py\n- tools/a.py\nThen fix board.py\n## Out of scope\n### Later\n- runner.py\n## Plan\n- groom.py"}
+txt2 = GF._body_text(oos2)
+check("finder (review of 5332): points under an 'Out of scope:' line and a sub-heading inside the section are skipped too", not any(x in txt2 for x in ("watchdog.py", "tools/a.py", "runner.py")) and "board.py" in txt2 and "groom.py" in txt2 and "## Plan" in txt2, txt2)
+txt3 = GF._body_text({"number": 97, "title": "t", "body": "Out of scope:\n\n- watchdog.py\nfix board.py\n## Out of scope\n#5068 owns it\n- runner.py\n## Plan\n- groom.py"})
+check("finder (review of 5332, round 2): a blank line inside the Out of scope points and a '#5068' line inside the section do not end the skip", not any(x in txt3 for x in ("watchdog.py", "runner.py")) and "board.py" in txt3 and "groom.py" in txt3, txt3)
+check("finder: Out of scope line and section are skipped, the other text is kept", "watchdog.py" not in txt and "tools/a.py" not in txt and "render_board" in txt and "## Acceptance" in txt and "board.py works" in txt, txt)
+
+# review of 5093: an undone guess does not come back on the same facts, and the owner's keep holds it, like any other rewrite; new facts free it
+gu, cu = ctx_of(BACKLOG); pu = prop(2, ctx=cu); pu["fp"] = cu["fp_of"](2)
+check("memory: a fresh guess is not blocked", G.memory_block(pu, cu, {}, []) == "", G.memory_block(pu, cu, {}, []))
+cu["immune"] = {2}
+check("memory: after an undo the same guess is blocked", "undo" in G.memory_block(pu, cu, {"immune_fp": {"2": pu["fp"]}}, []), G.memory_block(pu, cu, {"immune_fp": {"2": pu["fp"]}}, []))
+check("memory: after an undo, new facts free it", G.memory_block(pu, cu, {"immune_fp": {"2": "other"}}, []) == "")
+check("memory: the owner kept it on the same facts: blocked", "kept" in G.memory_block(pu, {**cu, "immune": set()}, {"kept": {"2": pu["fp"]}}, []))
+
 import file as F
 W = lambda **kw: F.files_warning(kw.get("title", "t"), kw.get("body", ""), kw.get("labels", ()), kw.get("kind", "infra"))
 check("file.py: a task that names no file gets the warning (it asks for a Files line and says why)", "Files:" in W(body="Do the thing.\n## Acceptance\n- [ ] x") and "shares only a part" in W(body="x"), W(body="x"))

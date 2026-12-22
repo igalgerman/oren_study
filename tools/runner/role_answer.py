@@ -6,7 +6,7 @@ Live wiring:
  - watchdog tick (answer_tick) -> tick(): the role's transcript shows its first answer (the first assistant line after the message arrived
    as a new turn) -> one log line `<epoch> <YYYY-MM-DD HH:MM> <role> first answer <N>s` in .runs/role_answer.log; an ask unanswered for
    ALARM_S -> ONE alarm per ask (alarm(rule, subject, text) = watchdog.answer_alarm: alerts.raise_alarm with the silent role as unreachable,
-   so the owner push + the inspector, and Slack + Dot by dot_digest.slack_post). Only times and role names are kept, never message text.
+   so the owner push + the inspector; never Slack, #5270). Only times and role names are kept, never message text.
 State: .runs/role_answer.json = {"open": {role: sent_ts}, "lat": [(role, secs)], "alarmed": {role: sent_ts}}. Never raises on the live path."""
 import atomic_io as AW
 import json, os, re, threading, time

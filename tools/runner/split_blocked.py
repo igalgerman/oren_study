@@ -22,7 +22,9 @@ GROUPS = ("ordinary", "careful")          # the groomer's own groups; owner, gam
 SKIP_LABELS = {"in-progress", "no-automerge", "owner-merge", "owner-worker", "owner-order", "owner-decision", "owner-reported", "owner-now", "keep-owner", "blocked", "held",
                "parked", "needs-orchestrator", *NL.NO_LANE, "later", "someday", "ready-for-human", "epic"}
 STAGES = ("nightly", "weekly")
-FILES_LINE = re.compile(r"^\W*files?\s*(?:\(groomer-guessed\)\s*)?:", re.I)      # a Files line, or the groomer's guessed one (guess_files.py)
+import churn as _CH
+FILES_LINE = _CH.FILES_ANY      # review of 5093: the ONE Files pattern (a person's line, or the groomer's guessed one)
+BOX = re.compile(r"\s*(?:-|\*|\d+[.)])\s+\[[ xX]\]")      # a checkbox point: an Acceptance point
 POINT = re.compile(r"\s*(?:-|\*|\d+[.)])\s+\S")
 
 def mode(): return HF.state("split-blocked")
@@ -84,17 +86,19 @@ def classify(n, ctx):
 # ---------- the split ----------
 def parse_body(body):
     """-> (segments, '') or (None, why). A segment is (kind, text), kind text | files | block | point. A point keeps its indented continuation lines."""
-    segs, acc = [], False
+    segs, acc, ended = [], False, False
     for l in str(body or "").splitlines():
         s = l.strip().lower()
+        if l.startswith("#"): ended = False
         if acc and (l.startswith("#") or s.startswith(("out of scope", "moved from #"))): acc = False
-        if acc and s and not POINT.match(l) and l[:1] not in " \t" and segs[-1] == ("text", "") and any(k == "point" for k, _ in segs): acc = False      # the list ends at the first plain line after a blank one (`If never done:`, `Files:` of every filed task)
+        if acc and s and not POINT.match(l) and l[:1] not in " \t" and segs[-1] == ("text", "") and any(k == "point" for k, _ in segs): acc = False; ended = True      # the list ends at the first plain line after a blank one (`If never done:`, `Files:` of every filed task)
         if s.startswith("## acceptance"): acc = True; segs.append(("text", l)); continue
         if acc:
             if POINT.match(l): segs.append(("point", l))
             elif not l.strip(): segs.append(("text", l))
             elif l[:1] in " \t" and segs and segs[-1][0] == "point": segs[-1] = ("point", segs[-1][1] + "\n" + l)
             else: return None, "the Acceptance list has a line that is not a point"
+        elif ended and BOX.match(l): return None, "an Acceptance point follows a plain line after the list: it is not clear which points belong to the list"      # review of 5093: never copy such points into every part
         elif FILES_LINE.match(l): segs.append(("files", l))
         elif _is_block(l): segs.append(("block", l))
         else: segs.append(("text", l))
@@ -294,15 +298,16 @@ def _move_prop(n, c, ctx, rv):
     p["facts"] = _facts(c, ctx, None) + f" THE REVERSE MOVE: the blocker #{rv['pull']} gives its lines that name the shared files to this task (NEW TEXT above), so this task has no blocker and is free; the blocker becomes: {G._scrub(rv['b_text'], 900)} PRs before: 2, after: 2."
     return p, {n, rv["pull"]}
 
-def proposals(ctx):
+def proposals(ctx, cap=None):
     """-> (proposals, {candidates, refused: [(issue, why)], costs: [{issue, before, after, saved}]}). Per task the best of the split and the reverse move: most PRs saved, then most tasks freed, then
-    the fewest issues touched. One action per task per run, at most MAX_SPLITS in all; the lowest numbers first."""
+    the fewest issues touched. One action per task per run, at most `cap` (MAX_SPLITS) in all; the lowest numbers first."""
+    cap = MAX_SPLITS if cap is None else cap
     props, cand, refused, costs, used = [], 0, [], [], set()
     for n in sorted(ctx["open"]):
         c = classify(n, ctx)
         if c["kind"] == "leave": continue
         cand += 1; iss = ctx["issues"][n]
-        if len(props) >= MAX_SPLITS: continue
+        if len(props) >= cap: continue
         ch, r, why = plan_split(iss, c, ctx); rv, why2 = plan_reverse(iss, c, ctx)
         opts = ([_split_prop(n, c, ctx, ch, r)] if ch else []) + ([_move_prop(n, c, ctx, rv)] if rv else [])
         if not opts:
@@ -313,7 +318,7 @@ def proposals(ctx):
         if ts & used: refused.append((n, f"another change in this run touches #{sorted(ts & used)[0]}")); continue
         used |= ts; p["blockers"] = list(c["blockers"]); props.append(p)
     for b in sorted({b for x in ctx["open"] for b in ctx["blockers"].get(x) or []}):
-        f, _ = plan_first(b, ctx) if len(props) < MAX_SPLITS else (None, "")
+        f, _ = plan_first(b, ctx) if len(props) < cap else (None, "")
         if f:
             p, ts = _first_prop(b, ctx, f)
             if not ts & used: used |= ts; props.append(p)
@@ -396,10 +401,7 @@ def verify(p, iss, ctx):
 # ---------- by hand, read only: what it would do now (the owner sees this before the switch goes on) ----------
 def would(ctx):
     """-> {splits, moves, firsts, prs_saved, prs_added, freed, candidates, stopped: [(issue, why)], left: {why: n}}: the proposals of the finder now, with NO per-run cap (a real run makes {MAX_SPLITS} at most). Pure."""
-    global MAX_SPLITS
-    cap, MAX_SPLITS = MAX_SPLITS, 10 ** 6
-    try: props, info = proposals(ctx)
-    finally: MAX_SPLITS = cap
+    props, info = proposals(ctx, cap=10 ** 6)      # review of 5093: the cap is a parameter, no global is changed
     left = {}
     for n in ctx["open"]:
         c = classify(n, ctx)

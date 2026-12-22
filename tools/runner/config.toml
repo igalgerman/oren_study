@@ -498,6 +498,7 @@ need = { small = 40, standard = 60, strong = 80 }
 # #4152 Codex plan reading (the week lines themselves are [providers.codex] stop_pct / limit_pct, #5061): a missing reading or one older than max_age_min
 # refuses a run. poll_s = how often a running task's plan percent is read.
 [codex_limits]
+ram_min_pct = 10             # #5346 (owner 22 Dec): free RAM a Codex start needs; other local work keeps 15. Back to 15 here (or config.local.toml) if the PC lags or freezes. One Codex run at a time (its lock).
 max_age_min = 180
 poll_s = 60
 
