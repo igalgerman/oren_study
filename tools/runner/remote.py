@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order, model_pins
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -125,7 +125,8 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
-    task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
+    if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
+        task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
