@@ -179,7 +179,8 @@ export default class FactoryBoard extends View {
     const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.groups ? text(L.needs.groups, "mute", { size: 12 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
       L.needs.oneByOne ? linked(text(L.needs.oneByOne.text, "run", { size: 13 }), L.needs.oneByOne.url) : null) : null;
     const workEl = L.working ? card(L.working.title, L.working.hover, ...L.working.rows.map(row), L.working.why ? tip(text(L.working.why.text, L.working.why.tone, { size: 12.5 }), L.working.hover) : null,
-      L.working.alarm ? tip(text(L.working.alarm.text, L.working.alarm.tone, { size: 12.5 }), L.working.alarm.hover) : null) : null;   // #5061: the one move / stuck line, only while it lasts
+      L.working.alarm ? tip(text(L.working.alarm.text, L.working.alarm.tone, { size: 12.5 }), L.working.alarm.hover) : null,
+      ...(L.working.waiting ? [text(L.working.waiting.title, "mute", { bold: true }), ...L.working.waiting.rows.map(row)] : [])) : null;   // #5061: the one move / stuck line, only while it lasts
 
     // 5. All open tasks: one bar in five parts and a legend line
     const barEl = L.bar ? card(L.bar.title, L.bar.hover, L.bar.parts.length ? S(hrow(), ["w_full"], ["h", 14], ["rounded", 7], ["overflow_hidden"],
