@@ -9,7 +9,8 @@ substitution or subshell, an inline script (python -c, node -e, a heredoc), a `g
 `--no-verify`, a changed hooks path, or by changing the guard, its settings, the hooks or the lane A mark itself. The message tells the agent to stop and report.
 #1860 lane A (owner order, read-only): on UserPromptSubmit a task with the lane A mark (tools/runner/owner_order.LANE_A_MARK)
 marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
-scripts, redirects ...) is blocked. `gh issue comment` (the report) and reads pass. The mark lives in a temp folder per session id."""
+scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
+read from the task and kept with the mark. The mark lives in a temp folder per session id."""
 import json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -228,6 +229,11 @@ def record_ask(d):
         sys.path.insert(0, str(ask_gate.RUNNER)); import ask_ledger; ask_ledger.add(p)
     except Exception: pass
 
+def _own(session):
+    """(repo, issue) kept with the mark; None when the task named none."""
+    try: repo, n = _mark(session).read_text(encoding="utf-8").split(); return (repo, int(n)) if "/" in repo else None
+    except (OSError, ValueError): return None
+
 def lane_a(d):
     """None = not a lane A event. Otherwise the reason to block ('' = allowed). A UserPromptSubmit with the mark sets the session mark."""
     ev, session = d.get("hook_event_name") or "", d.get("session_id") or ""
@@ -236,14 +242,17 @@ def lane_a(d):
         try: oo = _owner_order()
         except Exception: return None
         if oo.is_lane_a_task(d.get("prompt") or ""):
-            try: MARKS.mkdir(parents=True, exist_ok=True); _mark(session).write_text("lane A", encoding="utf-8")
+            own = oo.own_order(d.get("prompt") or "")
+            try: MARKS.mkdir(parents=True, exist_ok=True); _mark(session).write_text(f"{own[0]} {own[1]}" if own else "lane A", encoding="utf-8")
             except OSError: pass
         return None
     if not session or not _mark(session).exists(): return None
     try: oo = _owner_order()
     except Exception: return "lane A, and the read-only check could not load"   # fail closed
     tool = d.get("tool_name") or ""
-    return f"{tool} writes, and an owner order in lane A is read-only" if oo.hook_refuses(tool, d.get("tool_input") or {}) else ""
+    own = _own(session)
+    if not oo.hook_refuses(tool, d.get("tool_input") or {}, own): return ""
+    return f"{tool} writes, and an owner order in lane A is read-only. Only read, and report with `{oo.rest_comment(own)}`"
 
 FINAL = ("This block is final (#4493): do not look for another way (a wrapper, alias, variable, script, other flag or tool). "
          "Stop this step, post `RESULT: STUCK <why>` (or a `QUESTION:`) on the issue and carry on with other work.")
@@ -253,7 +262,7 @@ def main():
     except ValueError: return 0
     why = lane_a(d)
     if why:
-        print(f"BLOCKED by the guard (#1860): {why}. Only read, and report with `gh issue comment <n> --body \"...\"`. {FINAL}", file=sys.stderr)
+        print(f"BLOCKED by the guard (#1860): {why}. {FINAL}", file=sys.stderr)
         return 2
     cmd = (d.get("tool_input") or {}).get("command") or ""
     why = check(cmd)

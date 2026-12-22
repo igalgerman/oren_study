@@ -8,6 +8,8 @@ Pure classifier check(): every open issue gets exactly ONE state class (the coun
                     the filing rule would have given are missing). The acceptance gate, an untrusted author and the day cap are not looked at here (runner.gate / trust / run_cap alarm them)
   batch-orphan      a member whose batch is no longer open, or an open batch that lists a closed member     batch-duplicate  a member listed by two open batches
   manual-no-card, later-old   label_rules.findings (area c; COUNTED only: the 'labels' rule of stuck_ladder alarms them)
+  no-files          a blocked task, or an open blocker, that names no file (g4): the groomer cannot tell whether it shares a part with its blocker, so it cannot split it. COUNTED only, no ladder item, no alarm, and it never
+                    makes the issue "outside the tree" (a weakness, not a lost issue). The groomer's guessed Files line (guess_files.py) counts as naming files; the printed numbers say how many hold such a guess.
 System items (rolling lists, pinned mailboxes, epics) are their own class and are never faulted for a missing lane label. Reused, not copied: blocker_hygiene (Blocked-by reading, live_edges, has_reason,
 never_blocks), label_rules (open_cards, findings, future_plan), batch_lists (members, batch_map, named_batch), no_lane (the label names). The self-heal is stuck_ladder's rule `tree` (one ladder item per fault).
 A list that is not complete, or a read that failed, gives {unknown: True}: never a clean tree and never a fault. The tree prints each issue once (first blocker = its parent, the other blockers refer to it).
@@ -17,20 +19,23 @@ import json, os, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import blocker_hygiene as BH, label_rules as LR, batch_lists as BL, no_lane as NL
+import blocker_hygiene as BH, label_rules as LR, batch_lists as BL, no_lane as NL, guess_files as GF
 
 STATE = "tree_state.json"
 CLASSES = ("system", "running", "hand", NL.OWNER_STEP, "later", "batch", "blocked", "ready", "waiting", "pr", "no-state")
-FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old")
-COUNT_ONLY = ("dead-root", "manual-no-card", "later-old")      # alarmed by stuck_ladder's `held` / `chain` / `labels`: the tree only counts them
+FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old", "no-files", "blocked-bare")
+COUNT_ONLY = ("dead-root", "manual-no-card", "later-old", "no-files")      # alarmed by stuck_ladder's `held` / `chain` / `labels`: the tree only counts them
 TEXT = {"no-state": "has no state label", "blocker-closed": "names a closed blocker", "blocker-missing": "names a blocker that does not exist", "cycle": "is in a Blocked-by cycle",
         "dead-root": "is a root blocker nobody owns", "ready-unpickable": "is ready but no lane takes it", "batch-orphan": "is a batch orphan", "batch-duplicate": "is listed by two open batches",
-        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days"}
+        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days", "no-files": "is a blocked task or a blocker that names no file",
+        "blocked-bare": "is marked blocked with no live blocker, no written reason and nothing waiting on it"}
+NOT_OUTSIDE = ("no-files",)      # a weakness of the text, not a lost issue: the board's "outside the tree" number stays as it was
 LADDER = {"no-state": ("tree_fix", "line"), "blocker-closed": ("tree_fix", "line"), "blocker-missing": ("tree_fix", "line"), "ready-unpickable": ("tree_fix", "line"),
-          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",)}      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
+          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",), "blocked-bare": ("line",)}      # blocked-bare: the daily groomer owns the label (review of 5089)      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
 NEXT = {"no-state": "give it a state label (the inbox triages `needs-triage`)", "blocker-closed": "remove the closed number from its 'Blocked by' line", "blocker-missing": "remove or correct the number in its 'Blocked by' line",
         "ready-unpickable": "give it a lane and a model label, or take off the label that holds it", "cycle": "decide which Blocked-by line is wrong and edit it by hand",
-        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch"}
+        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch",
+        "blocked-bare": "write its reason (Hold: ...) or take the `blocked` label off"}
 TRIAGE = "needs-triage"      # docs/agents/triage-labels.md: the inbox gives it a P-level, an Acceptance list and a lane, then swaps it for ready-for-agent
 STATE_LABELS = frozenset(("ready-for-agent", "blocked", "later", "in-progress", "owner-worker", NL.HAND, NL.OWNER_STEP))
 WAIT_LABELS = ("needs-triage", "needs-info", "ready-for-human", "needs-orchestrator", "parked-final")
@@ -117,6 +122,8 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     # ---- faults
     for n in sorted(by):
         if cls[n] == "no-state": add("no-state", n, "no state label, no Blocked-by, no batch, no open PR")
+        if cls[n] == "blocked" and "blocked" in L[n] and "ready-for-agent" not in L[n] and not edges[n] and not BH.has_reason(by[n]) and not by[n].get("comments_cut") and not any(n in edges[m] for m in by):
+            add("blocked-bare", n, "the `blocked` label alone: no live blocker, no written reason, nothing waits on it")      # review of 5089: the tree called it clean
         l, i = L[n], by[n]
         if "ready-for-agent" in l and cls[n] not in ("system", "running"):
             hold = sorted(l & {"blocked", "later", NL.OWNER_STEP, NL.HAND})
@@ -155,8 +162,13 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     for n, i in sorted(by.items()):
         nb = BL.named_batch(i)
         if nb is not None and nb not in by and not L[n] & {"ready-for-agent", "in-progress"} and cls[n] not in ("system", "running"): add("batch-orphan", n, f"its comment says 'In batch #{nb}', but that batch is not open", batch=nb)
+    lack = GF.lacking(lambda x: f"{_title(by[x])}\n{by[x].get('body') or ''}", {n: bs for n, bs in edges.items() if bs})
+    for x, roles in sorted(lack.items()):
+        add("no-files", x, ("blocked task" if "blocked task" in roles else "open blocker") + " names no file" + (f" (holds {', '.join(f'#{y}' for y in sorted(dep.get(x, ()))[:6])})" if x in dep else ""), roles=sorted(roles))
+    holders = {x for n, bs in edges.items() if bs for x in (n, *bs)}
+    files_info = {"blocked": sum(1 for r in lack.values() if "blocked task" in r), "blockers": sum(1 for r in lack.values() if "blocker" in r), "guessed": sum(1 for x in holders if GF.is_guessed(by[x].get("body")))}
     faults = {f: sorted(v, key=lambda e: (e["n"], e["why"])) for f, v in faults.items() if v}
-    outside = sorted({e["n"] for v in faults.values() for e in v})
+    outside = sorted({e["n"] for f, v in faults.items() if f not in NOT_OUTSIDE for e in v})
     # ---- the tree: first live blocker = parent; a node with no parent is a root; what a cycle holds starts from its lowest member
     kids, also = {}, {}
     for n, bs in edges.items():
@@ -175,7 +187,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     pr = raises if raises is not None else _raises(open_issues, cards)
     prio = {n: {"from": v.get("from"), "to": v.get("to"), "why": v.get("why")} for n, v in pr.items() if n in by and isinstance(v, dict)}
     return {"unknown": False, "total": len(by), "counts": counts, "class_of": cls, "faults": faults, "outside": outside, "unconfirmed": unconfirmed,
-            "tree": {"roots": roots, "standalone": alone}, "prio": prio, "carded": sorted(cards & set(by)) if cards else [], "own_p": {n: _prio(L[n]) for n in by}, "titles": {n: _title(by[n])[:80] for n in by}}
+            "tree": {"roots": roots, "standalone": alone}, "prio": prio, "files": files_info, "carded": sorted(cards & set(by)) if cards else [], "own_p": {n: _prio(L[n]) for n in by}, "titles": {n: _title(by[n])[:80] for n in by}}
 
 def _pline(r, n):
     own, p = r.get("own_p", {}).get(n, "P2"), (r.get("prio") or {}).get(n)
@@ -195,6 +207,8 @@ def render(r, extra=""):
     if r.get("unknown"): return f"Task tree: UNKNOWN ({r.get('why')}); nothing is claimed."
     out = [f"Task tree: {r['total']} open issues, {len(r['outside'])} outside the tree", "Per class: " + ", ".join(f"{c} {r['counts'][c]}" for c in CLASSES if r["counts"].get(c))]
     out += [f"Fault {f} ({len(v)}{', counted only' if f in COUNT_ONLY else ''}): " + ", ".join(f"#{e['n']}" for e in v[:12]) + (f" +{len(v) - 12} more" if len(v) > 12 else "") for f, v in r["faults"].items()]
+    fi = r.get("files")
+    if fi: out.append(f"Names no file (counted only): {fi['blocked']} blocked task(s), {fi['blockers']} open blocker(s); {fi['guessed']} of the tasks in a block chain hold a groomer-guessed file list")
     if extra: out.append(extra)
     if r["unconfirmed"]: out.append("Unconfirmed blocker numbers (no live read yet): " + ", ".join(f"#{n}->" + "/".join(f"#{b}" for b in bs) for n, bs in sorted(r["unconfirmed"].items())[:10]))
     flag = {n: ",".join(f for f, v in r["faults"].items() for e in v if e["n"] == n) for n in r["outside"]}
@@ -212,7 +226,7 @@ def render(r, extra=""):
 def state_of(r, now, live=None):
     """What the state file holds (the board reads total and outside, the ladder the faults)."""
     if r.get("unknown"): return {"at": now, "unknown": True, "why": r.get("why")}
-    return {"at": now, "total": r["total"], "outside": len(r["outside"]), "counts": r["counts"], "faults": r["faults"], "unconfirmed": {str(k): v for k, v in r["unconfirmed"].items()}, "live": live or {}}
+    return {"at": now, "total": r["total"], "outside": len(r["outside"]), "counts": r["counts"], "faults": r["faults"], "unconfirmed": {str(k): v for k, v in r["unconfirmed"].items()}, "live": live or {}, "files": r.get("files")}
 
 def load_state(runs, now, max_age=FRESH_S):
     """The state file when it is fresh and says something (not unknown), else None. The ladder and the board both call this."""

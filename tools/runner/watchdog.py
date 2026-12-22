@@ -732,7 +732,9 @@ def handoff_tick(ts):
         return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
-    def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
+    def send_enter(addr, text):      # #1383: HANDOFF NOW to a busy role (by address; the inspector by name)
+        out = R.hc("send", addr, text, timeout=30)[1]
+        if not str(out).startswith("queued"): R.hc("keys", addr, "enter", timeout=30)      # #5286: nothing typed = no Enter (it would send the owner's half-written line)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
@@ -791,7 +793,9 @@ def msg_tick(ts=None, send=None, now=None):
         if not sender: return True        # nobody to tell (no old record has this: msg.py needs a sender)
         return (send or msg.send)("watchdog", sender, "ALARM", text)      # {"rc": 0} = delivered; anything else is retried at the next tick (msg.tick)
     got = msg.tick(R.RUNS, alarm, now=now)
-    for mid in got: log(f"msg {mid}: no reply after 30 min, alarm sent to its sender")
+    for mid in got: log(f"msg {mid}: no reply after 30 min, named in the alarm to its sender")
+    import inspector_queue      # #5286: queued lines the inspector does not read -> ONE alarm to the orchestrator
+    inspector_queue.tick(R.RUNS, lambda t: (send or msg.send)("watchdog", "orchestrator", "ALARM", t)["rc"] == 0, now=now)
     return got
 
 def qwin_tick(ts):
@@ -1354,26 +1358,46 @@ def local_modules(here=None):
         except OSError: pass
     return sorted(out)
 
+_IMPORTS = {}      # #5068: path -> ((mtime, size), answer): only a changed file is parsed again (all 229 took about 8 s at every reload)
+
 def _imports(path):
-    """Local-looking module names a file imports (top level and inside functions)."""
+    """-> (top, late): the module names a file imports at its top level, and only inside functions. #5068: only the first kind must be loaded before the file itself."""
     import ast
-    try: tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
-    except (OSError, SyntaxError, ValueError): return set()
-    out = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import): out |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: out.add(node.module.split(".")[0])
-    return out
+    try:
+        st = Path(path).stat(); key = (st.st_mtime_ns, st.st_size); old = _IMPORTS.get(str(path))
+        if old and old[0] == key: return old[1]
+        tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError): return set(), set()
+    def names(node): return ({x.name.split(".")[0] for x in node.names} if isinstance(node, ast.Import) else
+                             {node.module.split(".")[0]} if isinstance(node, ast.ImportFrom) and node.module and not node.level else set())
+    top, every, todo = set(), set(), [(tree, True)]
+    while todo:
+        node, outer = todo.pop(); found = names(node); every |= found
+        if outer: top |= found
+        outer = outer and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+        todo += [(c, outer) for c in ast.iter_child_nodes(node)]
+    _IMPORTS[str(path)] = (key, (top, every - top))
+    return top, every - top
 
 def dep_order(names, here=None):
-    """#300: names sorted so a module comes after the local modules it imports (cycles: file order)."""
-    here, names, done, seen = Path(here or HERE), list(names), [], set()
+    """#300: names sorted so a module comes after the local modules it imports. #5068: a top-level import always comes first; an import inside a function comes first too, unless that module itself
+    needs one that is still waiting (a cycle). Before, both kinds counted the same: a new runner.py ran about 45 s with the old ghcache.py while the other modules were reloaded."""
+    here, names, done, seen, open_ = Path(here or HERE), list(names), [], set(), set()
+    known = set(names); deps = {n: [sorted((k & known) - {n}) for k in _imports(here / f"{n}.py")] for n in names}
+    def needs(n):
+        out, todo = set(), [n]
+        while todo:
+            for d in deps[todo.pop()][0]:
+                if d not in out: out.add(d); todo.append(d)
+        return out
+    need = {n: needs(n) for n in names}
     def visit(n):
         if n in seen: return
-        seen.add(n)
-        for d in sorted(_imports(here / f"{n}.py")):
-            if d in names and d != n: visit(d)
-        done.append(n)
+        seen.add(n); open_.add(n)
+        for d in deps[n][0]: visit(d)
+        for d in deps[n][1]:
+            if not need[d] & open_: visit(d)
+        open_.discard(n); done.append(n)
     for n in names: visit(n)
     return done
 
@@ -2303,8 +2327,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     import review_log
     todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS)) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
+    mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
-        seen[str(pr)] = sha
+        seen[str(pr)] = mine[str(pr)] = sha
         if (why := R.skip_model_run(pr, sha)):                                # #4611: only clean merges of main on an Opus-PASSed head (or this head already has its PASS): no cloud review, no alarm
             log(f"#4611 review gap: PR #{pr} head {sha[:7]}: {why}: no review (the PASS carries)")
             continue
@@ -2324,7 +2349,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
-    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
     except OSError: pass
 
@@ -2337,17 +2362,11 @@ def main_only_carry_tick(seen_path=None):
     path = seen_path or MAIN_ONLY_CARRY_SEEN
     rc, out = _pl_read("number,isDraft,headRefName,headRefOid,body")
     if rc: return
-    seen = read_state(path)
-    for p in json.loads(out):
-        sha = p.get("headRefOid") or ""
-        if p.get("isDraft") or not sha or seen.get(str(p["number"])) == sha: continue
-        seen[str(p["number"])] = sha
-        if (why := R.skip_model_run(p["number"], sha)):
-            log(f"#4633 main-only carry: PR #{p['number']} head {sha[:7]}: {why}: no model run, the Opus PASS carries")
-    open_nums = {str(p["number"]) for p in json.loads(out)}
-    seen = {k: v for k, v in seen.items() if k in open_nums}
-    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
-    except OSError: pass
+    def save(seen):
+        try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+        except OSError: pass
+    import review_cut
+    review_cut.carry_new_heads(json.loads(out), read_state(path), R.skip_model_run, save, R.step_cancelled, log)
 
 def merge_gap_note(rule, subject, text, *a, **k):
     """#5068 (owner: one alarm for one fault): MERGE-GAP no longer alarms. A green, reviewed, unmerged PR has ONE alarm, the stuck ladder's STUCK-ITEM; this keeps the line in the log and the text of the
@@ -2357,7 +2376,7 @@ def merge_gap_note(rule, subject, text, *a, **k):
         p = R.RUNS / "mergegap_why.json"
         try: d = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError): d = {}
-        d = d if isinstance(d, dict) else {}; d[str(subject)] = " ".join(str(text).split())[:300]
+        d = d if isinstance(d, dict) else {}; d[str(subject)] = {"text": " ".join(str(text).split())[:300], "at": time.time()}      # review of 5082: with its time, so a later head never shows an older head's gate
         p.write_text(json.dumps(dict(list(d.items())[-100:])), encoding="utf-8")
     except OSError: pass
     return "log"
@@ -2828,7 +2847,8 @@ def blockers_tick():
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
-        import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+        try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
+        except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
@@ -2848,7 +2868,7 @@ def stuck_ladder_tick():
     if R.DRY or now - _stuckl["last"] < 60: return
     _stuckl["last"] = now
     import types, stuck_ladder as SL, stuck_wire as SW; importlib.reload(SL); importlib.reload(SW)
-    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues)
+    W = types.SimpleNamespace(R=R, log=log, tell=tell, asked_issues=asked_issues, mem=_stuckl)      # mem: kept across passes (stuck_wire.tree_fix's per-issue tries)
     def resolve(key):
         try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
         except Exception: pass
@@ -3371,14 +3391,19 @@ def owner_auto_digest_tick():
 _imod_lock = globals().get("_imod_lock") or threading.Lock()   # #4980: the slow write and the fast needs-you refresh never overwrite each other's fields
 
 def fresh_card_tick():
-    """#5060: a new merge-OK card is on the needs-you list within 2 minutes. A GitHub read (once a minute, 5 min apart after a failed one): needs_you_tick starts it in the background."""
+    """#5060: a new merge-OK card is on the needs-you list within 2 minutes. A GitHub read (once a minute, 5 min apart after two failed ones in a row): needs_you_tick starts it in the background."""
     import console_mirror; console_mirror.fresh_pass()
+
+def merged_todo_tick():
+    """#5060: a merged PR closes its merge-click to-do within 2 minutes. A GitHub read (once a minute): needs_you_tick starts it in the background."""
+    import owner_todo; owner_todo.merge_pass()
 
 def needs_you_tick():
     """#4980: every fast pass, the needs-you part of inspector_mod.json (the console's listed cards + the open to-do steps) is rewritten from local files, so an answered
     or merged card leaves the needs-you tile and the console within a minute. The slow tail pass (inspector_mod_tick, 12-14 min) still writes the rest."""
     import modcache
     fast_bg("fresh_card_tick", fresh_card_tick)      # #5060: it reads GitHub, so never in this thread
+    fast_bg("merged_todo_tick", merged_todo_tick)    # #5060: the same
     with _imod_lock: modcache.refresh(R.RUNS / "inspector_mod.json", time.time(), _console_listed(), modcache.todos_of(_open_todos()))
 
 def inspector_mod_tick():
