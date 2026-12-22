@@ -157,7 +157,7 @@ def token_block(n, d=None, runs=None):
 
 # ---------- the dispatcher check
 def cap_hold(n, runs=None, d=None):
-    """#3699: n is in the run cap's own hold (on_cap: blocked + manual, stage replanned, the planner has not freed it yet), not in a hand `manual` hold."""
+    """#3699: n is in the run cap's own hold (on_cap: blocked + hand, stage replanned, the planner has not freed it yet), not in a hand `manual` hold."""
     d = starts._read(n, runs) if d is None else d
     return bool(d.get("cap_pending")) or (d.get("stage") == "replanned" and not d.get("released"))   # #4411: an interrupted on_cap is still the cap's hold
 
@@ -211,10 +211,11 @@ def governor_step(gv):
 # ---------- the at-cap flow
 def _prompt(n, diag, why):
     where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
+    held = " and ".join(sorted({"blocked"} | NL.NO_LANE))                                  # #5173: every label the hold adds, from no_lane, never a second list
     return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
             f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) rewrite its Acceptance list smaller and clearer, or "
             f"(b) split it into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` where they overlap) and close #{n} with a comment. "
-            f"If you re-spec, remove the labels blocked and manual from #{n} and add ready-for-agent. Do not change code. "
+            f"If you re-spec, remove the labels {held} from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
 def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None, now=None, task_state=None, pr_status=None):
@@ -309,7 +310,7 @@ def _still_true_skip(n, d, state, pr, comment, runs, now):
     return True
 
 def release(n, runs=None, now=None):
-    """The planner freed the re-specced task (blocked/manual labels gone): its counter and token base start again; the next cap hit is the second failure."""
+    """The planner freed the re-specced task (blocked/hand labels gone): its counter and token base start again; the next cap hit is the second failure."""
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     d.update(rounds=int(d.get("rounds", 0) or 0) + int(d.get("count", 0) or 0), count=0, released=int(now), tok_since=int(now), stage_at=int(now))

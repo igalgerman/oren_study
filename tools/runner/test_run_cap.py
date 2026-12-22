@@ -155,6 +155,13 @@ check(len(w.planner) == 1 and w.planner[0][0] == 9001 and w.planner[0][1] == 400
 # idempotent: a second call for the same stage does not file or start again
 run_cap.on_cap(400, "6 runs", **w.kw())
 check(len(w.issues) == 1 and len(w.planner) == 1, "on_cap twice at stage 1 must not file/plan again")
+# #5173: the planner is told to remove every label the hold adds, read from no_lane.NO_LANE (a new label there needs no second list here)
+_nl0 = run_cap.NL.NO_LANE
+for lanes in (_nl0, _nl0 | {"zz-new-hold"}):
+    run_cap.NL.NO_LANE = lanes
+    said = re.search(r"remove the labels (.*?) from #400\b", run_cap._prompt(400, 9001, "cap"))
+    check(said and set(re.findall(r"[\w-]+", said[1])) - {"and"} == {"blocked"} | lanes, f"#5173: the planner prompt names blocked + NO_LANE, got {said and said[1]}")
+run_cap.NL.NO_LANE = _nl0
 # the park flag holds every restart path until the planner frees the task; then the watchdog releases it with a fresh counter
 check(starts.hit(400, RUNS) and run_cap.refused(400, list(w.labels[400]), runs=RUNS), "refused while the planner works (blocked + park flag)")
 run_cap.watchdog_tick([{"number": 400, "labels": ["blocked", "manual"], "updatedAt": ""}], **w.kw())

@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_rules
+from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
@@ -73,7 +74,8 @@ def needs_refs(labels, body):
     that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
     if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
     m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
-    return "an Acceptance point needs a live or owner step" if m and STEP_RE.search(m[1]) else ""
+    points = "\n".join(l for l in m[1].split("\n") if not FP_TOKEN.search(l)) if m else ""   # #5173: a rolling list keeps its review findings (fp: lines) here; a quoted word there is no step
+    return "an Acceptance point needs a live or owner step" if STEP_RE.search(points) else ""
 
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
