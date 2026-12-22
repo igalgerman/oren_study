@@ -111,9 +111,9 @@ with tempfile.TemporaryDirectory() as t:
     # #1262: a hard upper size forces the refresh at once (not 30 min), busy or owner chat aside; never mid-turn; the refresh saves the handoff (refresh() = recover refresh)
     def hard_env(**k):
         sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
-        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(300000)])
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(300000)])
         e = Env(sess, **k); e.cfg = {}; e.sf = runs / "h1262.json"; return e   # default hard size 250k, own state file
-    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 5 min ago, status only 60 s"
+    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 15 min ago, status only 60 s"
     e = hard_env(state="working"); e.run(NOW); assert not e.refreshed, "hard size: never mid-turn"
     e = hard_env(busy="a background task is running", rc=3); e.sf = runs / "h1262b.json"; e.run(NOW); assert e.refreshed == ["inspector"] and any("failed" in l for l in e.logs), "hard size: handoff not saved -> nothing killed, failure logged, backoff"
     e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as t:
     # #3356: through alerts.py: the orchestrator unreachable (its send fails) -> the inspector gets the alarm (also when the orchestrator is the role that cannot be refreshed)
     import alerts as AL
     for role in ("inspector", "orchestrator"):
-        got = []; e2 = hard_env(rc=3, roles=(role,)); e2.sess = {role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}; write(H.transcript_path(root, cwd[role], "s-" + role), [user("go", NOW - 300), asst(300000)]); e2.sf = runs / f"h3356-{role}.json"
+        got = []; e2 = hard_env(rc=3, roles=(role,)); e2.sess = {role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}; write(H.transcript_path(root, cwd[role], "s-" + role), [user("go", NOW - 900), asst(300000)]); e2.sf = runs / f"h3356-{role}.json"
         e2.orch_alarm = lambda r, t: AL.raise_alarm("HANDOFF", r, t, tell=lambda x: 1, inspector=got.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=runs / f"al-{role}.json")
         e2.run(NOW); e2.run(NOW + 3700); e2.run(NOW + 3700 + 7300)
         assert len(got) == 1 and f"auto refresh of {role} failed 3 times" in got[0] and not e2.told, (role, got, e2.told, e2.refreshed, e2.logs[-3:])
@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as t:
     assert not e.refreshed and any("refreshed lately" in l for l in e.logs), "hard size: a short minimum gap (config) still stops a refresh loop"
     e.cfg["handoff_hard_min_gap_min"] = 3; e.run(NOW + 1); assert e.refreshed == ["inspector"], "the gap comes from config"
     # under the hard size nothing changes: 200k is over the limit but not hard -> still held by handoff_every_h, no HANDOFF NOW sent
-    e = h1383(); write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(200000)])
+    e = h1383(); write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(200000)])
     e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.state = "working"; e.run(NOW); e.state = "done"; e.run(NOW + 1)
     assert not e.refreshed and not any(x[1].startswith("HANDOFF NOW") for x in e.sent), "under the hard size: every_h still holds, no HANDOFF NOW"
     assert len(e.sent) == 1 and e.sent[0][1].startswith("Context notice: 200k"), "#2098: ONE notice line between the limit and the hard cap"
@@ -154,7 +154,7 @@ with tempfile.TemporaryDirectory() as t:
     assert not e.refreshed, "#2098: not before the handoff wait (120 s) is over"
     assert len(e.sent) == 1 and e.sent[0][0] == "addr-inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
     e.run(NOW + 130)
-    assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 5 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
+    assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 15 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
     e = h1383(state="working"); e.cfg["handoff_never_idle"] = False; e.run(NOW); e.run(NOW + 130); assert not e.refreshed, "switch off: never mid-turn"
     e.state = "done"; e.run(NOW + 400)
     assert e.refreshed == ["inspector"] and len(e.sent) == 1, "refreshed at the next safe point (turn end), still one HANDOFF NOW"
@@ -328,7 +328,7 @@ with tempfile.TemporaryDirectory() as t:
     assert e.kw[0] is True and isinstance(e.kw[1], (int, float)), "#1654 review: the real refresh gets mid_turn + the HANDOFF NOW time (it refuses 'working' otherwise)"
     e = never_idle(1)                                    # the owner wrote 1 min ago (never longer ago in this run): not a quiet moment
     for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
-    assert not any(x[1].startswith("HANDOFF NOW") for x in e.sent) and not e.refreshed, (e.sent, e.refreshed)
+    hn = [x for x in e.sent if x[1].startswith("HANDOFF NOW")]; assert len(hn) == 1 and "tell the owner" in hn[0][1] and not e.refreshed, ("#5063: asked to save and tell him, not restarted", e.sent, e.refreshed)
     e = never_idle(25)
     for i in range(0, 240, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)       # only 4 min over the limit: not yet (handoff_never_idle_after_min)
     assert not any(x[1].startswith("HANDOFF NOW") for x in e.sent) and not e.refreshed
@@ -485,7 +485,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- #2098: hard cap for a busy control session, context notice, 30-min alarm, read-in line
     def busy160(tokens):
         sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
-        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(tokens)])
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(tokens)])
         e = Env(sess, state="working"); e.cfg = {"handoff_hard_tokens": 200000}; e.sf = runs / f"h2098-{next(SEQ)}.json"; return e
     e = busy160(160000)
     for i in range(6): e.run(NOW + i * 60);
@@ -583,5 +583,30 @@ with tempfile.TemporaryDirectory() as t:
     adopted.clear(); e.logs.clear(); e.mem.clear()
     _, dd = tick3431(t / "empty-proj", {"inspector": {"session": "zzz", "cwd": fcwd, "history": []}}, FN)
     assert not adopted and any("no transcript found for inspector" in l for l in e.logs), ("#3431 4", adopted, e.logs)
+    # ---- #5063: the owner is talking to a role: the size rule never restarts it (below handoff_owner_hold_tokens)
+    def talk(owner_min_ago, tokens=171_000, state="done", role="inspector"):
+        lines = [] if owner_min_ago is None else [user("can you check this?", NOW - owner_min_ago * 60)]
+        write(H.transcript_path(root, cwd[role], "s-" + role), lines + [asst(tokens)])
+        e = Env({role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}, state=state, roles=(role,)); e.cfg = {"handoff_hard_tokens": 130_000}; e.sf = runs / f"h5063-{next(SEQ)}.json"; return e
+    e = talk(3)
+    for i in range(3): e.run(NOW + i * 60)
+    assert not e.refreshed, "#5063: owner message 3 min ago + 171k = no restart"
+    assert len(e.sent) == 1 and e.sent[0][1].startswith("HANDOFF NOW") and "tell the owner in one line" in e.sent[0][1] and "waits" in e.sent[0][1], ("#5063: ONE HANDOFF NOW that has the owner told", e.sent)
+    e = talk(None); e.run(NOW - 400); e.run(NOW)
+    assert e.refreshed and set(e.refreshed) == {"inspector"} and not e.sent, ("#5063: no owner message + 171k = restart", e.refreshed, e.sent)
+    e = talk(3); e.run(NOW); e.run(NOW + 8 * 60)
+    assert e.refreshed == ["inspector"], "#5063: 10 min after his last message the restart happens by itself"
+    e = talk(3, tokens=260_000); e.run(NOW); assert e.refreshed == ["inspector"], "#5063: far above (250k) the owner no longer holds it"
+    e = talk(3, state="working")
+    for i in range(3): e.run(NOW + i * 60 * 2)
+    assert not e.refreshed and len(e.sent) == 1, ("#5063: busy while he talks: no mid-turn restart after the handoff wait", e.refreshed, e.sent)
+    e.run(NOW + 20 * 60); assert not e.refreshed, "#5063: the owner-facing role waits for the end of the turn, also after 10 quiet min"
+    e.state = "done"; e.run(NOW + 21 * 60); assert e.refreshed == ["inspector"], "#5063: the turn ended: restarted"
+    e = talk(3, state="working", role="orchestrator"); e.run(NOW); assert not e.refreshed; e.run(NOW + 8 * 60)
+    assert e.refreshed == ["orchestrator"], "#5063: a never-idle role is restarted mid-turn once he is quiet (its turn never ends)"
+    e = talk(3, state="blocked"); e.run(NOW); assert not e.sent and not e.refreshed, "#5063: no text into an open dialog"
+    e = talk(3); d = e.d(NOW); d["pending"] = lambda: {"inspector"}; H.tick(d)
+    assert not e.refreshed, "#5063: a restart already waiting for its handoff is held too when the owner writes"
+    print("ok #5063 owner hold")
 
 print("test_handoff_auto: ok")
