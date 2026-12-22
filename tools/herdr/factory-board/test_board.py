@@ -537,6 +537,11 @@ class Install(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertEqual(b["running"][0]["state"], "ci")
+    def test_5219_a_pr_on_a_suffixed_lane_branch_belongs_to_its_issue(self):
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}],
+              "prs": [{"number": 50, "state": "OPEN", "url": U + "/pull/50", "headRefName": "lane/5-part", "body": "Part of #5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
+        row = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5]}}), NOW)["running"][0]
+        self.assertEqual((row["state"], row["pr"]), ("ci", {"n": 50, "url": U + "/pull/50"}))
     def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
         import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
@@ -997,6 +1002,30 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
         self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
 
+    def own_listed(self, state, windows=None, branch=None, lane=False):
+        """#5090: an owner task (#5) whose first PR merged: the numbers of the running rows, and the done list."""
+        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own"}
+        gh = {"ts": NOW - 10, "open": [{"number": 5, "title": "own", "labels": [{"name": "in-progress"}] if lane else []}], "closed": [],
+              "prs": [{"number": 906, "state": "OPEN", "headRefName": branch, "labels": []}] if branch else []}
+        d = mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row]}})
+        (d / "stats.jsonl").write_text(self.ev("merged", 5, 600), encoding="utf-8")
+        b = B.build(d, NOW, windows=windows)
+        return [r["n"] for r in b["running"]], b["done"]
+
+    def test_live_owner_task_terminal_is_not_finished(self):
+        live = [{"name": "owner-task-5", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", live, lane=lane), ([5], []), lane)
+
+    def test_open_pr_on_a_suffixed_lane_branch_is_not_finished(self):
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", branch="lane/5-board", lane=lane), ([5], []), lane)
+
+    def test_finished_owner_task_still_leaves(self):
+        gone = [{"name": "owner-task-5", "state": "gone"}, {"name": "owner-task-55", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", gone, "lane/55-board", lane=lane), ([], [5]), lane)
+
     def test_counts_follow_github_for_the_israel_day_and_carry_their_age(self):
         day = B._midnight(NOW)
         self.assertEqual(B._il().fmt(day)[11:], "00:00")
@@ -1043,6 +1072,16 @@ class Panel2786(unittest.TestCase):
         _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
         self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
 
+    def test_written_board_has_the_lane_numbers(self):   # #5100: fresh sources -> running and allowed are numbers in the file the panel reads
+        runs = mk({"governor.json": {"at": NOW, "lanes": 3, "stop": False, "line": "rule: pace"},
+                   "working.json": {"at": NOW, "labels": [11, 12], "ready_nums": [13]}})
+        B.write(runs, runs / "board.json", NOW)
+        b = json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8"))
+        self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 3))
+        if "redesign" in b:   # the redesigned panel (PR 3984) reads its own copy of the two numbers
+            w = (b["redesign"] or {}).get("workers") or {}
+            self.assertEqual((w.get("running"), w.get("allowed")), (2, 3))
+
     def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
         (dest / "main.js").write_text(((dest / "main.js").read_text(encoding="utf-8")) + "\n// old", encoding="utf-8")
@@ -1087,7 +1126,7 @@ class Panel2786(unittest.TestCase):
                 "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
                 "print(','.join(seen), 'board' in [n for g in W.TAIL_GROUPS for n, _ in g], [n for n, _ in W.FAST_STEPS])\n")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'console_views_kick']", r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("a,b False ['lane_count_tick', 'needs_you_tick', 'board_tick', 'tile_age_tick', 'board_check_tick', 'console_views_kick']", r.stdout)
 
     def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1186,7 +1225,7 @@ class Snapshot3397(unittest.TestCase):
         line = self.lane_line(d)
         self.assertIn("working 0", line); self.assertIn("allowed 1", line); self.assertIn("ready 3", line)
         b = B.build(d, NOW)
-        self.assertEqual(b["counts"], {"working": 0, "allowed": 1, "can_start": 3})
+        self.assertEqual(b["counts"], {"working": 0, "allowed": 1, "can_start": 3, "extra": 0})
         self.assertEqual(b["lanes"]["issues"], [], "the 10 Dec case: the board no longer says 2 working when the lane line says 0")
         self.assertEqual(b["plan"]["busy"], 0)
         self.assertEqual(b["work"]["parts"]["working"]["n"], 0)
@@ -1216,6 +1255,8 @@ class Snapshot3397(unittest.TestCase):
         for k, x in p.items():
             self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
         self.assertEqual(p["blocked"]["items"][0]["n"], 7)
+        import blocker_hygiene as BH      # #5068: the tile's blocked and free counts are the alarm's own source (BH.review), not a second count
+        rv = BH.review([i for i in json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))["open"]]); self.assertEqual((w["blocked"], w["free"]), (len(rv["blocked"]), rv["free"])); self.assertEqual((w["blocked"], w["free"]), (1, 8))
         self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
@@ -1271,6 +1312,15 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(w["parts"]["waits_for_you"]["n"], 1); self.assertNotIn(6, w["no_card"])
         m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
         self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
+
+    def test_5191_a_task_stacked_on_a_carded_task_is_covered_by_that_card(self):
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג", "en": "", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / "stacked_on").write_text(json.dumps({"5": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])      # #5 has no record and no card yet
+        (d / "5").mkdir(exist_ok=True); (d / "5" / "stacked_on").write_text(json.dumps({"6": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        w = B.build(d, NOW)["work"]                                # two steps: #3 -> #5 -> #6 (has the card)
+        self.assertNotIn(3, w["no_card"])
+        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}[3])
 
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
@@ -1454,7 +1504,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
         self.assertIn("אין נתון עדכני מ", by["workers"]["why"]); self.assertNotIn("ישן מדי", by["workers"]["why"])   # #3397 review: no gender agreement with the label
         self.assertEqual(by["week"]["why"], "לא ידוע: עוד אין נתון מקובץ השימוש")
-        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": 2, "allowed": None, "can_start": None})   # #3591: working 2 = the running work the lanes / locks show (an estimate); allowed is unknown, so the tile stays unknown
+        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": 2, "allowed": None, "can_start": None, "extra": 0})   # #3591: working 2 = the running work the lanes / locks show (an estimate); allowed is unknown, so the tile stays unknown
 
     def test_stale_lane_line_with_running_work_is_an_estimate_not_no_data(self):
         """#3591 (owner 11 Dec: no 'no data' while work runs): a stale lane line but running work in the lanes / locks / labels -> the workers tile shows that count and says it is an estimate."""
@@ -1769,5 +1819,66 @@ class Areas3957(unittest.TestCase):
 
     def test_no_complete_open_list_is_unknown(self):
         self.assertIsNone(B.build(mk({}), NOW)["areas"])
+
+class Provider5061(unittest.TestCase):
+    """#5061 (provider rows, who runs a task) and #3954 / #5060 (the Needs you number is the rows; Later is kept apart)."""
+    CFG = {"providers": {"claude": {"enabled": True, "online": True, "local": False, "roles": ["worker"], "models": {"opus": ["high"]}, "permissions": {"online": "bypassPermissions"}},
+                         "codex": {"enabled": True, "online": False, "local": True, "stop_pct": 50, "limit_pct": 60, "roles": ["worker"], "models": {"astra": ["high"]}, "permissions": {"local": "never/workspace-write"}},
+                         "agy": {"enabled": False, "models": {}}}, "grades": {"start": {}}}
+    def build(self, files, **k):
+        import providers as PR
+        d = mk(files)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): return d, B.build(d, NOW, **k)
+    def test_provider_rows_one_per_enabled_provider_unknown_is_not_zero(self):
+        d, b = self.build({"governor.json": {"at": NOW, "week_pct": 34, "lanes": 2}})
+        rows = {r["name"]: r for r in b["providers"]["rows"]}
+        self.assertEqual(sorted(rows), ["claude", "codex"], "a disabled provider has no row")
+        self.assertEqual((rows["claude"]["mode"], rows["claude"]["week"], rows["claude"]["state"]), ("online", 34, "working"))
+        self.assertEqual((rows["codex"]["mode"], rows["codex"]["week"]), ("local", None), "no reading = unknown, never 0")
+        self.assertEqual((b["providers"]["move"], b["providers"]["stuck"]), (None, None))
+    def test_an_old_week_reading_is_unknown(self):
+        d, b = self.build({"governor.json": {"at": NOW - 7200, "week_pct": 34, "lanes": 2}})
+        self.assertIsNone({r["name"]: r for r in b["providers"]["rows"]}["claude"]["week"])
+    def test_move_and_stuck_show_only_while_they_last(self):
+        import providers as PR
+        d = mk({"governor.json": {"at": NOW, "week_pct": 10, "lanes": 2}})
+        PR.save_state({"move": {"at": NOW, "issue": 7, "from": "codex", "to": "claude", "text": "Codex astra high -> Claude opus high"}, "blocks": {"codex/local": {"kind": "limit", "until": NOW + 600, "at": NOW}}, "stuck": {"at": NOW, "issue": 9, "role": "worker"}}, d)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): b = B.build(d, NOW)["providers"]
+        self.assertEqual(b["move"]["issue"], 7); self.assertEqual(b["stuck"]["issue"], 9)
+        self.assertEqual({r["name"]: r["state"] for r in b["rows"]}["codex"], "blocked")
+        PR.save_state({"move": {"at": NOW, "issue": 7, "from": "codex", "to": "claude", "text": "x"}, "blocks": {}}, d)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): b = B.build(d, NOW)["providers"]
+        self.assertEqual((b["move"], b["stuck"]), (None, None), "the block ended: the line is gone")
+    def test_running_rows_carry_who_runs_them_and_invent_nothing(self):
+        import providers as PR
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "a", "labels": [{"name": "in-progress"}]}, {"number": 6, "title": "b", "labels": [{"name": "in-progress"}]}], "prs": []}
+        d = mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5, 6]}, "owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9", "issue": 9, "where": "local", "pr": None, "state": "running", "title": "own"}]}})
+        PR.note_record(5, "worker", {"provider": "codex", "mode": "local", "model": "astra", "effort": "high"}, d, NOW)
+        PR.note_record(9, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "medium"}, d, NOW)
+        with mock.patch.object(PR, "cfg", return_value=self.CFG): rows = {r["n"]: r for r in B.build(d, NOW)["running"]}
+        self.assertEqual(rows[5]["by"], {"provider": "codex", "mode": "local", "model": "astra", "effort": "high"})
+        self.assertNotIn("by", rows[6], "no record, nothing invented")
+        self.assertEqual(rows[9]["by"]["model"], "opus", "an owner task is a row too, with its record")
+    def test_needs_you_number_is_the_rows_and_a_waiting_or_closed_item_never_counts(self):
+        """#5060 / #3954: the board number equals owner_todo's open list (+ the console cards); an item that waits is not in it, it is in `owner_later`; a closed one leaves at once."""
+        import owner_todo as OT, modcache as MC
+        d = Path(tempfile.mkdtemp()); self.addCleanup(setattr, OT, "STATE", OT.STATE); OT.STATE = d / "owner_todo.json"
+        card = {"key": "c1", "text": "שאלה", "en": "", "window": "#1", "url": "u", "at": iso(60), "gates": []}
+        st = {"open": [{"key": "s1", "kind": "step", "title": "צעד אחד", "issue": None, "at": NOW - 100}, {"key": "s2", "kind": "step", "title": "צעד שתיים", "issue": None, "at": NOW - 50}], "open_at": NOW,
+              "later": [{"key": "s3", "title": "צעד שלוש", "on": "PR 5059 (הבדיקות נכשלו)", "when": "כשה-PR ימוזג"}], "later_at": NOW}
+        OT._save(st)
+        def board():
+            (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 1, "prs_waiting": 0, "qs": [], "todos": MC.todos_of(OT.open_snapshot(NOW)), "console_qs": MC.qs_of([card])}), encoding="utf-8")
+            (d / "owner_todo.json").write_text(OT.STATE.read_text(encoding="utf-8"), encoding="utf-8")
+            return B.build(d, NOW)
+        b = board(); tile = {x["key"]: x for x in b["tiles"]}["needs_you"]
+        self.assertEqual((tile["value"], b["owner_q"], len(b["owner_qs"])), (3, 3, 3), "tile == number == rows")
+        self.assertEqual(tile["value"], len(OT.open_snapshot(NOW)) + 1, "compared with owner_todo's list (+ the one console card)")
+        self.assertEqual([x["on"] for x in b["owner_later"]], ["PR 5059 (הבדיקות נכשלו)"]); self.assertFalse(any(r.get("text") == "צעד שלוש" for r in b["owner_qs"]), "waiting is not in the rows")
+        OT.drop_open("s1")      # the owner script closed it
+        b = board(); self.assertEqual(({x["key"]: x for x in b["tiles"]}["needs_you"]["value"], len(b["owner_qs"])), (2, 2), "a closed item leaves at once")
+    def test_later_is_unknown_when_the_tick_list_is_old(self):
+        d = mk({"owner_todo.json": {"later": [{"title": "x", "on": "y", "when": "z"}], "later_at": NOW - 5000}})
+        self.assertIsNone(B.build(d, NOW)["owner_later"])
 
 if __name__ == "__main__": unittest.main()

@@ -13,6 +13,6 @@ If a day ever gets near a limit the receiver answers 503, GitHub redelivers late
 - PC (`tools/runner/ghwebhook.py`, called inside `watchdog.ghcache_tick`): pulls new rows from our own site (not GitHub). The feed is "live" only while the last pull worked and an event came within 24 h. Live: the GitHub cache refresh runs when an event arrived, else at most every 120 s (the cache is unusable after 180 s). Not live: the old once-a-minute poll. So polling stays the fallback and a broken webhook costs nothing.
 
 ## Owner steps (once; one item in the owner to-do list)
-1. Pages secret `GH_WEBHOOK_SECRET` (a long random string) in project `oren-game`.
-2. Repo webhook on igalgerman/oren_study: URL `https://oren-game.pages.dev/api/gh-webhook`, content type `application/json`, the same secret, events: issues, pull requests, issue comments, check suites, pushes.
+1. Pages secret `GH_WEBHOOK_SECRET` (a long random string) in project `sw-factory` (the console's own site, #3730).
+2. Repo webhook on igalgerman/oren_study: URL `https://sw-factory.pages.dev/api/gh-webhook`, content type `application/json`, the same secret, events: issues, pull requests, issue comments, check suites, pushes.
 Until both are done the receiver answers 503 / no events arrive and nothing changes.

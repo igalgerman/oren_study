@@ -79,7 +79,9 @@ def issue_state(gh):
 def keep_open(gh):
     """401: #1567 is open and `ready-for-human` (the merge of its PR closes it while the key is still missing)."""
     state, labels = issue_state(gh)
-    if state == "CLOSED": gh("issue", "reopen", ISSUE)
+    if state == "CLOSED":
+        gh("issue", "reopen", ISSUE)
+        import stats; stats.mark_reopen(ISSUE)      # #4213: kept open on purpose, not a regression for health Q5
     if state and "ready-for-human" not in labels: gh("issue", "edit", ISSUE, "--add-label", "ready-for-human")
 
 

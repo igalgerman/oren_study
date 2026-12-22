@@ -12,6 +12,7 @@ import json, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 import runner as R
 import parked as PK
 import pc_down as PD
@@ -30,9 +31,9 @@ def leftovers(issues, prs, qs, now):
     return [i for i in sorted(PK._open(issues), key=lambda i: i["number"]) if live(i, issues, prs, qs, bm, now) is None]
 
 def missing(i):
-    return "owner question" if {"manual", "later"} & set(i["labels"]) else "ready-for-agent"
+    return "owner question" if ({"later"} | NL.NO_LANE) & set(i["labels"]) else "ready-for-agent"
 
-HOLD_LABELS = {"needs-info", "needs-triage", "blocked", "owner-worker", "manual", "wontfix", "later", "ready-for-human",
+HOLD_LABELS = {"needs-info", "needs-triage", "blocked", "owner-worker", *sorted(NL.NO_LANE), "wontfix", "later", "ready-for-human",
                "needs-orchestrator", "hold-owner-design"}
 LANE_LABELS = {"core", "pack", "review"}
 

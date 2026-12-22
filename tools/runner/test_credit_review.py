@@ -57,6 +57,23 @@ assert len(rows(r)) == 1 and rows(r)[0]["status"] == "ok" and rows(r)[0]["issue"
 assert KEY not in (Path(r) / "credit_review_ledger.jsonl").read_text(encoding="utf-8")
 assert not A.cooling(ON, T0 + 1, r)                                        # a good run never starts the cool-down
 
+# 2b. #5109: the SDK's bundled CLI only knows the old models, so the options point at the INSTALLED claude (never the bundled one); no call is made
+def tree(*files):
+    d = Path(tempfile.mkdtemp(prefix="cli-", dir=tmp))
+    for f in files: (d / f).parent.mkdir(parents=True, exist_ok=True); (d / f).write_text("x", encoding="utf-8")
+    return d
+NPM = "node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+def finder(**found): return lambda name: found.get(name.replace(".", "_"))
+assert A.installed_cli("posix", finder(claude="/usr/bin/claude"), tmp) == "/usr/bin/claude"
+assert A.installed_cli("nt", finder(claude_exe="C:/x/claude.exe", claude="C:/npm/claude.cmd"), tmp) == "C:/x/claude.exe"
+home = tree(".local/bin/claude.exe")
+assert A.installed_cli("nt", finder(), home) == str(home / ".local/bin/claude.exe")           # native install, not on PATH
+npm = tree("claude.cmd", NPM)
+assert A.installed_cli("nt", finder(claude=str(npm / "claude.cmd")), tmp) == str(npm / NPM)    # the SDK refuses the .cmd shim: the exe behind it
+assert A.installed_cli("nt", finder(claude=str(tree("claude.cmd") / "claude.cmd")), tmp) == "claude.exe"   # none found: a name (the run fails, plan review), never None = bundled
+assert A.installed_cli("posix", finder(), tmp) == "claude"
+assert A._options(".", "opus", "high", KEY, A.settings(ON), ENV).cli_path == A.installed_cli()
+
 # 3. the SDK call itself: read-only tools, Opus + the run's effort, budget limit per run, key in the options env only, no merge/comment tools
 opts = A._options(".", "opus", "high", KEY, A.settings(ON))
 assert opts.model == "opus" and opts.effort == "high" and opts.max_budget_usd == 2.5 and opts.env == {A.KEY_ENV: KEY}, opts
@@ -256,7 +273,7 @@ runner.RUNS = Path(runs()); runner.run = lambda cmd, **k: (1, "boom") if cmd[:3]
 assert runner.api_review(1463, 8, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None
 assert "failed" in lg.read_text(encoding="utf-8")
 # the plan is computed before the API lane in the review round
-assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511') < src.index("api_review(n, pr, rred, plan[")
+assert src.index('review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478/#1511') < src.index("api_review(n, pr, rred, plan[")
 # the expiry alert tells the owner to change the config date too
 assert "key_expires" in A.ALERT and "by itself" not in A.ALERT
 

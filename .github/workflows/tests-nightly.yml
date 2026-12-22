@@ -9,6 +9,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  issues: read          # the task tree step below reads the open issues
+  pull-requests: read
 concurrency:
   group: tests-nightly
   cancel-in-progress: false
@@ -59,6 +61,18 @@ jobs:
       - name: All Python tool tests (test_bench included)
         if: hashFiles('tools/runner/runner.py') != ''
         run: python3 tools/run_tool_tests.py --all
+      - name: "Task tree check (#5068 h, read only; a backlog fault is a warning, never a red run: the watchdog's ladder alarms it once)"
+        if: hashFiles('tools/runner/tree_check.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set +e
+          python3 tools/runner/tree_check.py --gh
+          rc=$?
+          if [ "$rc" = 1 ]; then echo "::warning title=Task tree::some open issues are outside the task tree (the list is printed above)"
+          elif [ "$rc" != 0 ]; then echo "::warning title=Task tree::the open issues could not be read or the list is incomplete: nothing is claimed"; fi
+          exit 0
       - name: Full second run with the game tree removed (Sundays)
         # game-tree-ok: this step DELETES the game tree (tools/test_infra_no_game_tree.py); a PR run repeats only the files that name it
         if: hashFiles('tools/runner/runner.py') != ''

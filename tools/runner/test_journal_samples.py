@@ -102,4 +102,22 @@ check(JV._digest(JV.build(RUNS, T, None, None, {})) == JV._digest(JV.build(RUNS,
 # ---- 6. no play data, no names: only counts and short words in the event
 check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "why"} for x in samples()), "only the nine count fields")
 
+# ---- 7. #5061 a missing-worker sample with no cause of its own takes the reason the last runner pass saved; no pass at all is the cause 'pass stale'
+reset()
+check(JE.why_of_pass("governor", RUNS, T) == "pass stale" and JE.why_of_pass("none ready", RUNS, T) == "none ready", "no pass.json: 'pass stale' for a catch-all; a real cause stays")
+for code, word in (("PR-WAIT", "start refused"), ("NO-READY", "none ready"), ("GH-REFUSED", "poller"), ("PC-LOAD", "pc load")):
+    (RUNS / "pass.json").write_text(json.dumps({"at": T - 60, "ready": 1, "code": code}), encoding="utf-8")
+    check(JE.why_of_pass("unknown", RUNS, T) == word, f"pass code {code} -> {word}: {JE.why_of_pass('unknown', RUNS, T)}")
+(RUNS / "pass.json").write_text(json.dumps({"at": T - 3600, "ready": 1, "code": "PR-WAIT"}), encoding="utf-8")
+check(JE.why_of_pass("governor", RUNS, T) == "pass stale", "a pass older than 15 min is no reason: the runner pass is not running")
+(RUNS / "pass.json").write_text(json.dumps({"at": T - 60, "ready": 1, "code": ""}), encoding="utf-8")
+check(JE.why_of_pass("governor", RUNS, T) == "governor", "a fresh pass that started something says nothing: the kind stays")
+check(all(w in JE.WHY_WORDS for w in JE.PASS_WHY.values()), "every mapped word is one the console has a text for (test_board_check)")
+# through the tick: 0 workers, lanes allowed, a fresh pass with a code
+reset(); (RUNS / "pass.json").write_text(json.dumps({"at": T, "ready": 1, "code": "PC-LOAD"}), encoding="utf-8")
+(RUNS / "governor.json").write_text(json.dumps({"lanes": 4, "why": "zzz"}), encoding="utf-8")
+import unittest.mock as UM
+with UM.patch.object(LC, "factor", lambda *a, **k: "mystery cause"): LC.tick(T, [iss(3, "ready-for-agent")], RUNS, lambda m: None, lambda *a: None, ready_split=lambda i: {"startable": [3], "owner": [], "core": []}, open_prs=0)
+check(samples() and samples()[0]["detail"].get("why") == "pc load", f"the sample of 0 workers got the pass reason: {samples()[0]['detail'] if samples() else None}")
+
 print("FAIL" if fails else "OK", len(fails)); sys.exit(1 if fails else 0)

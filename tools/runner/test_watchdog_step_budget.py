@@ -18,7 +18,7 @@ R.subprocess.run = fake_sub
 R._test_gh_guarded = lambda c: False; R.real_gh_blocked = lambda c, e: ""
 R.ghcache.call = lambda cmd, raw, **k: raw()
 
-NAMED = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")
+NAMED = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #4971: due_tick
 assert set(NAMED) == set(W.SOFT_BUDGET_STEPS), "the test list and SOFT_BUDGET_STEPS must be the same set"   
 for name in NAMED:
     budget = W.budget_of(name)

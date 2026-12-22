@@ -110,13 +110,13 @@ def instant(rule, text):
 # #3374 (alarm diet, 7 days of the factory journal): these rules had no recorded action and every incident closed only as quiet_24h, so they only cost messages.
 # The check behind each one still runs and keeps its own log line / state; only the alarm is gone. Rule -> why. An alarm names its action and owner (FLOW.md).
 REMOVED_RULES = {
-    "REVIEW-GAP": "the watchdog already starts the cloud review itself; the alarm only repeated that",
+    "REVIEW-GAP": "the watchdog already starts the cloud review itself; the alarm only repeated that (#3513: a failed start keeps one journal event, review_start_failed)",
     "startup-over-cap": "a file over its cap is trimmed by the next worker that edits it; no one acted on the alarm",
     "CONTEXT-OVER": "the handoff / restart (#1087, #3350) acts on its own; the line goes to the handoff log",
     "lane-cap-old": "the lane cap is read in the panel and the lane-count line; no one acted on the alarm",
     "PANEL-VIEW-OLD": "the watchdog copies a changed panel view into the mod folder itself and logs one line (#3398)",
     "MERGE-ACTIONS": "merge-in-Actions problems show in the merge checks; the alarm had no owner step",
-    "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step",
+    "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step (#3513: a mismatch keeps one journal event, live_build_mismatch)",
     "REPORT-UNREAD": "the report is on the reports page; an unread mark is not an incident",
     "REPORT-MISSING": "a missing report is caught by the next scheduled run; the alarm had no owner step",
     "graphql-calls": "the GitHub budget governor (ghcache) already limits the calls; the alarm had no owner step",
@@ -148,33 +148,68 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "BLOCKED-SHARE", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+
+def _queue(st, key, text, count, since, now):
+    """#5232: one held alarm in the digest queue, with its key and time, so the send can merge repeats and age them."""
+    dg = st.setdefault("digest", {}); dg.setdefault("first", now)
+    dg.setdefault("items", []).append({"k": key, "t": now, "s": text, "n": count, "since": since})
+
+LOOP_RULE = "loop-slow"      # #5232: the loop-time alarm (watchdog.loop_alarm): old ones say nothing about now
+LEGACY_LOOP_RE = re.compile(r"WATCHDOG \(#2803\): one loop took")
+LEGACY_REPEAT_RE = re.compile(r" x(\d+) since (\d\d:\d\d)$")
+
+def _entry(it):
+    """A queued item -> {key, kind, s, n, since, t}. A plain string is an item queued before #5232: no time (t None)."""
+    if isinstance(it, dict):
+        return {"key": it["k"], "kind": it["k"].split("|")[0], "s": it["s"], "n": it.get("n", 1), "since": hm(it.get("since", it["t"])), "t": it["t"]}
+    m = LEGACY_REPEAT_RE.search(it)
+    s = it[:m.start()] if m else it
+    kind = LOOP_RULE if LEGACY_LOOP_RE.match(s) else s.split(":")[0][:40]
+    return {"key": fingerprint(s), "kind": kind, "s": s, "n": int(m[1]) if m else 1, "since": m[2] if m else "", "t": None}
+
+def merge_queue(items, now, hours):
+    """#5232 pure: -> (entries, stale): repeats of one alarm are one entry (the latest text, the summed count), in order of their latest raise;
+    a loop-time alarm older than one digest period (`hours`; also one with no time) is only counted."""
+    out, stale = {}, 0
+    for e in map(_entry, items):
+        if hours > 0 and e["kind"] == LOOP_RULE and (e["t"] is None or now - e["t"] > hours * 3600): stale += e["n"]; continue
+        old = out.pop(e["key"], None)
+        if old: e["n"] += old["n"]; e["since"] = old["since"] or e["since"]
+        out[e["key"]] = e
+    return list(out.values()), stale
 
 def flush_digest(tell, now=None, path=None, digest_h=None):
-    """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
+    """-> number of queued items consumed. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
     h = digest_hours() if digest_h is None else digest_h
     st = load(path); d = st.get("digest") or {}; items = d.get("items") or []
     now = time.time() if now is None else now
     if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
     un = st.get("unchanged") or {}
     extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
-    text, k = digest_text(items, extra)
-    if tell(text) not in (0, None): return 0
-    st["digest"] = {"first": now, "items": items[k:]} if k < len(items) else {}; st["unchanged"] = {}; _save(st, path)   # #4794: the rest waits for the next digest
-    return k
+    entries, stale = merge_queue(items, now, h)
+    if stale: extra = f"\n- {stale} stale loop-time alarm(s) dropped, older than {h:g} h (#5232)" + extra
+    if tell(digest_text(entries, extra)) not in (0, None): return 0
+    st["digest"] = {}; st["unchanged"] = {}; _save(st, path)   # #5232: nothing waits for a later digest
+    return len(items)
 
 DIGEST_MAX_CHARS = 6000      # #4794: one digest message stays far below the Windows command line limit (WinError 206, 32767 with hc's path and the handoff marker)
 
-def digest_text(items, extra=""):
-    """#4794: -> (text, k): the digest of the first k items that fit in DIGEST_MAX_CHARS, a "+N more" line for the rest; one huge alarm is cut."""
-    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: head line + the "+N more" line
-    body, k = [], 0
-    for it in items:
-        it = it if len(it) <= room else it[:room - 20] + " ... (cut, #4794)"
-        if body and sum(len(b) + 3 for b in body) + len(it) + 3 > room: break
-        body.append(it); k += 1
-    more = f"\n- +{len(items) - k} more in the next digest (#4794)" if k < len(items) else ""
-    return f"ALARM DIGEST ({k}, #1334):\n- " + "\n- ".join(body) + extra[:1000] + more, k
+def digest_text(entries, extra=""):
+    """#4794/#5232: -> the digest message of merged entries, at most DIGEST_MAX_CHARS: the newest in full, the rest counted by kind; one huge alarm is cut."""
+    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: the head line
+    lines = [e["s"] + (f" x{e['n']}" + (f" since {e['since']}" if e["since"] else "") if e["n"] > 1 else "") for e in entries]
+    lines = [l if len(l) <= room - 1200 else l[:room - 1220] + " ... (cut, #4794)" for l in lines]
+    if sum(len(l) + 3 for l in lines) > room: room -= 1200     # keep space for the by-kind summary
+    shown = len(lines)
+    while shown and room >= len(lines[shown - 1]) + 3: shown -= 1; room -= len(lines[shown]) + 3
+    body = lines[shown:]
+    if shown:
+        kinds = {}
+        for e in entries[:shown]: kinds[e["kind"]] = kinds.get(e["kind"], 0) + e["n"]
+        by = ", ".join(f"{k} x{n}" for k, n in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0])))
+        body.append(f"+{sum(kinds.values())} more, by kind: {by}"[:1100])
+    return "\n- ".join([f"ALARM DIGEST ({sum(e['n'] for e in entries)}, #1334):"] + body) + extra[:1000]
 
 # ---------- #3255: an unchanged alarm that was already answered gives no new turn ----------
 OWNER_WAIT_RE = re.compile(r"owner scripts? pending|owner worker #\d+.*stale|OWNER ORDER #?\d+.*open|no owner merge-OK|waits? (?:for|on) the owner|owner card", re.I)
@@ -253,7 +288,7 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_ru
 ACTED = ("told", "fallback", "inspector", "notice")      # #3374: outcomes that really reached someone (a held repeat and the digest copy are not "acted on")
 
 def _count_acted(rule, path=None):
-    """#3374: per rule, how many raises were really sent; the nightly line prints opened/acted on. Never raises."""
+    """#3374: per rule, how many raises were really sent; the nightly line prints opened/sent. Never raises."""
     try: st = load(path); a = st.setdefault("acted", {}); a[rule] = a.get(rule, 0) + 1; _save(st, path)
     except Exception: pass
 
@@ -319,13 +354,13 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
         if orch_reachable(orch_state, health):
             usage_first_today(rule, st, now)       # #2885: the console/phone notice IS the first usage alarm of the day: mark the day
             if dh > 0 and not instant(rule, text):     # #1334: the orchestrator copy waits for the digest too (the console/phone notice stays at once)
-                dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+                _queue(st, key, text, count, since, now)
             else: tell(text + suffix)
         _save(st, path); return out
     out = "told"
     dh = digest_hours() if digest_h is None else digest_h
     if held(rule, text, st, now, dh) and orch_reachable(orch_state, health):     # #1334; #2885: held for the digest; an unreachable orchestrator keeps the fallback route
-        dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+        _queue(st, key, text, count, since, now)
         _save(st, path); return "digested"
     if orch_reachable(orch_state, health):
         if tell(text + suffix) not in (0, None): out = "fallback"          # hc send failed: not reachable after all
@@ -405,11 +440,11 @@ def sent_resolved_line(hours=24, now=None, runs=None):
     return " · ".join(f"{r} {s}/{x}" for r, (s, x) in sorted(c.items()))
 
 def night_line(path=None, reset=True, now=None, runs=None, hours=24):
-    """#3374: one line for the night report: per rule `opened/acted on` since the last report (opened = raised, acted on = really sent to someone).
+    """#3374: one line for the night report: per rule `opened/sent` since the last report (opened = raised, sent = really reached someone; #3513: a send is not 'handled').
     #3584: then, from the journal incidents of the last 24 h, per rule `sent/resolved`, separately (a rule with sends and no close shows resolved 0)."""
     st = load(path); c = st.get("counts") or {}; a = st.get("acted") or {}
     if reset and c: st["counts"] = {}; st["acted"] = {}; _save(st, path)
-    line = "ALARMS (since last report, opened/acted on): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
+    line = "ALARMS (since last report, opened/sent): " + (" · ".join(f"{r} {n}/{a.get(r, 0)}" for r, n in sorted(c.items())) if c else "none")
     sr = sent_resolved_line(hours, now, runs)
     return line + (f" | last {hours} h sent/resolved: " + sr if sr else "")
 
