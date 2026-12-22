@@ -78,7 +78,7 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
 `tools/runner/desks.py` (called by the watchdog every minute, in a thread; test `test_desks.py`). Two long-lived cloud sessions:
 `Game inbox (cloud)` (creates issues from the owner's Hebrew/English messages, one backlog, no duplicates) and
 `Game ask (cloud)` (read-only status answers in Hebrew). Their prompts are `desks.prompt()`.
-- ONE pinned issue `Cloud desks: phone links` (label `manual`, found by its marker `<!-- desks #306 -->`, not by title): ONLY the two session links + an 'updated' line (#785: no status text, no titles),
+- ONE pinned issue `Cloud desks: phone links` (label `standing`, found by its marker `<!-- desks #306 -->`, not by title): ONLY the two session links + an 'updated' line (#785: no status text, no titles),
   body edited in place every `status_minutes` (10; 0 = off). Nothing is committed. The ask session answers from the issue/PR lists; the live panel is on the PC.
 - Keep-alive: a desk without a session is started (`remote.start(..., name="desk-<role>")`, window `desk-<role>`, label `role=desk`);
   every `desk_probe_hours` (12) a short `PING` goes to it (`remote.send`); no `ok` from the send = ended -> a new session, links updated.

@@ -619,7 +619,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-21T16:15:00Z",
-   "note": "DO NOT RUN until the PR for 5098 is merged (Codex could replace a Claude lane). #5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
+   "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   }
  ]
 }
