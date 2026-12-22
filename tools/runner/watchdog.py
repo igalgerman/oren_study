@@ -202,6 +202,14 @@ def _alarm_send(rule, subject, text, info, every):
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
+def retain_event(event, key, detail=None):
+    """#3513: ONE neutral factory journal event per failure of a removed alarm that keeps its history (REVIEW-GAP -> review_start_failed, LIVE-BUILD ->
+    live_build_mismatch); the same key on later loops adds nothing (journal_events.note_once). Sends nothing, no alarm state. Never raises."""
+    try:
+        import journal_events as E
+        return E.note_once(R.RUNS, "watchdog", event, key, detail)
+    except Exception: return None
+
 def _gh_quiet(): return float(R.CFG.get("gh_cache_alert_minutes", 10))
 
 def gh_alert(text):
@@ -381,7 +389,7 @@ def note_all_refused(issues, now=None):
         if R.FileLock("pass").held_by_other(): return
         gv = _gov_file()
         held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
-        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else R.refused_all(), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
     except Exception as e: log(f"all-refused note failed: {e!r}")
 
 def check_lanes(ts):
@@ -491,8 +499,9 @@ def check_intake(ts):
               f"then close #{n} with links to the new tickets. Every ticket gets an '## Acceptance' section before ready-for-agent: 3-7 checkable points "
               f"+ the tests that prove them, and 'Out of scope' (#186). If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: write that section into #{n}'s body. " + recover.TRIAGE_STEPS)
+    model, effort = recover.inbox_pick(R)      # #5108
     cmd = [R.HC, "run", "--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", R.argv_prompt(name, prompt)]
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
     rc, out = R.run(cmd, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -689,9 +698,13 @@ def orphan_tick(rts):
     seen = read_state(f)
     import lanes
     comments = {i["number"]: i.get("comments") for i in issues}
+    unreadable = False
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
-        pj = _snap_pr(n, comments.get(n))
-        if pj is _SNAP_UNKNOWN: return R.resume_lookup(n)
+        nonlocal unreadable
+        pj = _SNAP_UNKNOWN if unreadable else _snap_pr(n, comments.get(n))
+        if pj is _SNAP_UNKNOWN:
+            unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
+            return R.resume_lookup(n)
         return R.resume_info(n, pj) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -974,20 +987,33 @@ def privacy_tick(now=None, cache=None, gh=None):
     if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
 
-def due_tick():
-    """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
-    import due
-    due.tick(tell=tell, log=log)
-    import task_trigger, time as _t
-    if _t.time() - _task_trigger_at[0] >= task_trigger.EVERY_S:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
-        _task_trigger_at[0] = _t.time()
-        try: task_trigger.tick()
+DUE_SLOW_S = 5     # #4971: a part of due_tick slower than this is named in the log (the step budget is 20 s)
+
+def due_tick(gh=None, now=None):
+    """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup).
+    #4971: ONE GitHub read per pass (open issues with comments, due.read_open), shared by due.tick and task_trigger.tick (it used to list
+    every issue, open and closed, again); each part's time is logged when slow, so a slow call is named."""
+    import due, task_trigger, p0_watch, time as _t
+    now = now or _t.time()
+    if gh is None: gh = R.gh
+    times = {}
+    def part(name, fn):
+        t0 = _t.monotonic()
+        try: return fn()
+        finally: times[name] = _t.monotonic() - t0
+    tt_due = now - _task_trigger_at[0] >= task_trigger.EVERY_S
+    issues = part("read", lambda: due.read_open(gh)) if (due.due_now(now) or tt_due) else False
+    part("due", lambda: due.tick(gh=gh, tell=tell, log=log, now=now, issues=issues))
+    if tt_due:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
+        _task_trigger_at[0] = now
+        try: part("task_trigger", lambda: task_trigger.tick(gh=gh, now=now, issues=issues))
         except Exception as e: log(f"task_trigger: {e!r}")
-    import p0_watch
-    if _t.time() - _p0_watch_at[0] >= p0_watch.EVERY_S:      # #4371: an open P0 with no worker for 2 h -> one alarm with the reason
-        _p0_watch_at[0] = _t.time()
-        try: p0_watch.tick()
+    if now - _p0_watch_at[0] >= p0_watch.EVERY_S:      # #4371: an open P0 with no worker for 2 h -> one alarm with the reason
+        _p0_watch_at[0] = now
+        try: part("p0_watch", p0_watch.tick)
         except Exception as e: log(f"p0_watch: {e!r}")
+    slow = {k: v for k, v in times.items() if v > DUE_SLOW_S}
+    if slow: log("due_tick slow parts: " + ", ".join(f"{k} {v:.1f} s" for k, v in sorted(slow.items(), key=lambda kv: -kv[1])))
 
 _task_trigger_at = [0]
 _p0_watch_at = [0]
@@ -1474,7 +1500,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
 STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
-SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick")   # #3632: the ticks that went over budget reading GitHub live
+SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
 _abandon_n = {}
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
@@ -1740,8 +1766,9 @@ def resolve_start(a, launch=None):
     if err:
         a["why"] = err
         return False
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
-    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
+    model, effort = R.resolver_pick(a["round"])      # #5108
+    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
+    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote", model=model, effort=effort)
     else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
 
@@ -1764,7 +1791,8 @@ def name_redo_tick():
     """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
     import name_redo, remote
     def start(p, br, prompt):
-        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}")
+        model, effort = R.floors("redo", "sonnet")      # #5108: the same diff replayed: Sonnet medium
+        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}", model=model, effort=effort)
         return bool(s.get("ok"))
     name_redo.tick(R.gh, start, R.RUNS / "name_redo.json", log=log)
 
@@ -1823,8 +1851,8 @@ def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None
     find_pr = find_pr or R.find_pr
     comments = {}
     if snap:
-        try: comments = {i["number"]: i.get("comments") for i in (ghcache_load() or {}).get("open") or []}
-        except Exception: comments = {}
+        try: comments = {i["number"]: i.get("comments") for i in (ghcache_load() or {}).get("open") or []}      # ghcache.load never raises; only a bad row shape can
+        except (KeyError, TypeError, AttributeError): comments = {}
     done = []
     for t in ts:
         m = re.match(r"^run-(\d+)$", t.get("name") or "")
@@ -2302,11 +2330,14 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", **plan)
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"])
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
-        else: res = "no issue number for the PR"
+            if not s.get("ok"): retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "start_failed"})   # #3513
+        else:
+            res = "no issue number for the PR"
+            retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
     seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
@@ -2485,6 +2516,17 @@ def pace_tick():
     pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
+def orphan_alarm(ws, terms, runs, alarm_fn):
+    """#4031: alarm each finished owner-task tab outside the registry ONCE (owner_task.orphan_tabs); the names already said live in runs/owner_task_orphans.json.
+    Test: test_4870_round3_watch.py (#4870)."""
+    import owner_task as OT
+    of = Path(runs) / "owner_task_orphans.json"
+    try: seen = json.loads(of.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = []
+    texts, seen2 = OT.orphan_tabs(ws, terms, seen if isinstance(seen, list) else [])
+    for t in texts: alarm_fn("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
+    if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
+
 _otask = {"last": 0.0, "idle": {}}
 def owner_task_tick():
     """#2654 every minute: owner workers (#2649): state line / panel rows / alarms (parked, stale, idle) into .runs/owner_task.json, the tracker's real tokens + week % into
@@ -2515,13 +2557,7 @@ def owner_task_tick():
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")
-        try:      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
-            of = R.RUNS / "owner_task_orphans.json"
-            try: seen = json.loads(of.read_text(encoding="utf-8"))
-            except (OSError, ValueError): seen = []
-            texts, seen2 = OT.orphan_tabs(ws, terms, seen if isinstance(seen, list) else [])
-            for t in texts: alarm("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
-            if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
+        try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
     # #5068 f: an idle worker with open items is told to go on, then restarted from its progress file, then ONE alarm: stuck_ladder_tick owns it (one actor)
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
@@ -2570,7 +2606,7 @@ def live_idle_full():
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
         import lane_count; busy = len(lane_count.counted(issues, R.RUNS, time.time(), c.get("prs")))      # #3422: the one count (same as the lane line, startup state and the start gate)
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
-        sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
+        sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(c))      # the live core limit (#903), not the slot ceiling MAX_CORE
         import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
         return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "factory": len(sp.get("factory", [])), "owner_prs": owp}
     except Exception as e:
@@ -2619,7 +2655,7 @@ def lane_count_tick():
     _hand_sweep(lane_count); _fix_lock_sweep(lane_count)
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
-                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), fast_limit=int(R.FAST_LANES), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
+                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), fast_limit=int(R.FAST_LANES), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs'), 'game': (c or {}).get('game')}, R),
                     paused=lambda: R.pause_why(R.refusal_state(), time.time()),
                     open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
@@ -2800,11 +2836,25 @@ def blockers_tick():
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     def write(n, body):
-        f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-        return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
+        with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
+            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+            return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
-    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
-            alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+                alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    if r is not None: tree_pass(c, log)
+    if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
+        import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+
+def tree_pass(c, log):
+    """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
+    board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
+    import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
+    def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
+        return TC.read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
+    now = time.time()
+    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
+    except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
@@ -2929,12 +2979,18 @@ def stall_alarm_tick():
     if not c: return
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
     except Exception: cards = []
-    held = []                                  # #3991: the owner answered 'no' / 'not now' for this head (local record, no gh call): nothing to unblock
-    for p in c.get("prs") or []:
+    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=owner_held(c.get("prs")))
+
+def owner_held(prs):
+    """#3991: the open PRs whose head the owner answered 'no' / 'not now' (merge_ok.noted, a local record, no gh call): nothing to unblock. One bad PR is skipped.
+    Test: test_4870_round3_watch.py (#4870)."""
+    import merge_ok, owner_q
+    held = []
+    for p in prs or []:
         try:
             if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.append(p["number"])
         except Exception: pass
-    SA.tick(time.time(), c, _progress_send, log, owner_prs=[m[0] for m in cards if m], frozen=freeze.is_frozen(R.RUNS), held_prs=held)
+    return held
 
 _wfill = {"last": 0.0}
 def week_fill_tick():
@@ -3166,7 +3222,7 @@ def pool_wait_tick():
 def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
-    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log)
+    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
@@ -3361,10 +3417,16 @@ def _windows_or_none():
     except Exception: return None   # #1802: no herdr window list = the board counts locks and lanes.json only
 
 _bd = {"last": 0.0}
+def nocard_send(text):
+    """#5056: the missing owner cards are made first, then the alarm says what was done per issue."""
+    import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text))
+
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
     if text.startswith("WAITS-NO-CARD"):      # #3727: for the orchestrator only (no Slack/Dot copy); #5056: the cards are made first, the alarm says what was done per issue
-        import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text)); return
+        import alerts
+        if alerts.due("WAITS-NO-CARD", "board"): fast_bg("nocard_fix", lambda: nocard_send(text))      # it reads GitHub: at most once per 15 min (the alarm's own clock), never in the fast thread
+        return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:

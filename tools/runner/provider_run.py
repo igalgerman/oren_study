@@ -122,17 +122,24 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     by = {i["number"]: i for i in issues}
     return next((by[i["number"]] for i, _ in choose_one(rest, free) if i["number"] not in mine), None), pairs
 
-def pass_pick(issues, pairs, gv, paused, c, choose_one, runs=None, now=None, usage=None, fits=None):
+def unpicked(runs, picked, chosen):
+    """#5113: a pick run_pass drops never starts: its extra mark goes at once, with no skip (nothing was tried)."""
+    for n in set(picked) - {i["number"] for i in chosen}: end_extra(n, runs)
+
+def pass_pick(issues, pairs, gv, paused, c, choose_one, runs=None, now=None, usage=None, fits=None, again=None):
     """After a pass picked for Claude: keeps Claude's block in step with the governor and adds at most ONE task for another provider (#5098).
-    choose_one(issues, gv) = the pass choice -> pairs. -> the pairs to start."""
+    choose_one(issues, gv) = the pass choice -> pairs; again(issues, gv) = Claude's own pick, run once more when a task moved off it (#5113). -> the pairs to start."""
     if not P.routed(c, "worker"): return pairs
     now = time.time() if now is None else now
     why, mine = claude_stop(gv, paused), (P.state(runs).get("blocks") or {}).get("claude/online") or {}
     if why: P.note_block("claude", "online", "governor", why, runs, now, until=now + 2 * 3600)      # taken off below by the first pass that may start Claude again
     elif mine.get("kind") == "governor": P.clear_block("claude", "online", runs)
     for k, _ in pairs: end_extra(k["number"], runs)      # a normal pick is Claude's
+    had = len(pairs)
     i, pairs = extra_pick(issues, pairs, gv, bool(why), c, choose_one, runs, now, usage or P.usage_now(runs, now), fits)
     if not i: return pairs
+    if len(pairs) < had:      # #5113: the task moved to the extra slot: its Claude lane takes the next ready one (the moved task stays open, so it still blocks)
+        pairs = (again or choose_one)([{**t, "labels": [l for l in t["labels"] if l != "ready-for-agent"]} if t["number"] == i["number"] else t for t in issues], gv)
     begin_extra(i["number"], runs)
     return [*pairs, (i, "remote")]
 
@@ -201,7 +208,7 @@ def sweep(R, now=None):
     for n in old:
         if n in alive or R.FileLock(f"issue-{n}").held_by_other(): continue
         pr = R.find_pr(n)
-        if pr: end_extra(n, R.RUNS)
+        if pr: P.note_record(n, "worker", {"provider": "codex"}, R.RUNS, now); end_extra(n, R.RUNS)      # #5113: the record keeps `hand` from the executor (has_it)
         else: give_back(R, n, now + SKIP_S)
         R.log_line(f"{R.now()} #{n}: its extra run (another provider) is gone; " + (f"its PR {pr} goes on" if pr else "the task is free again") + " (#5098)")
 
@@ -222,7 +229,7 @@ def after_pass(R, issues, pairs, gv, paused, refuse):
     try:
         if (R.CFG.get("providers") or {}).get("codex", {}).get("enabled") and not __import__("os").environ.get("OREN_TEST"): P.usage_now(R.RUNS)      # the panel's Codex row, also with the router off
         sweep(R)
-        return pass_pick(issues, pairs, gv, paused, R.CFG, _choose(R, refuse), R.RUNS, fits=lambda i: suits(R, i["labels"]))
+        return pass_pick(issues, pairs, gv, paused, R.CFG, _choose(R, refuse), R.RUNS, fits=lambda i: suits(R, i["labels"]), again=lambda i, g: R.pass_now(i, g, refuse))
     except Exception as e: _err(R, 0, "pass pick", e); return pairs
 
 def extra_ready(R, issues, refuse):

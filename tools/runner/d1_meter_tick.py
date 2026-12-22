@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; at 50 / 75 / 90 percent of the
+"""#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
 5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (Slack + Dot), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
 Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
 import json, sys, time
@@ -33,7 +33,8 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
         first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
         if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1 rows_read meter unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
         return {"ok": False, "skipped": "no token"}
-    r = read() if read else M.read_meter(token_home)
+    since = max(int(now) % 86400, 1)      # #5258: the daily limit resets at 00:00 UTC; at the reset itself the window is 1 s, never zero
+    r = read() if read else M.read_meter(token_home, now=int(now) - int(now) % 86400 + since, window=since)
     if r is None:      # #2664: the meter is unreadable (today always): the owner must see the alarm is blind, ONE named line a day
         first = st.get("unreadable_day") != day; st["unreadable_day"] = day; save()
         if first and alarm: alarm("D1-METER-UNKNOWN", "d1-unreadable", "D1 rows_read meter unreadable: the daily D1 alarm is blind until the meter reader works (#2664). The provider mail is the only warning until then.", info=True)
@@ -41,7 +42,7 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
     n = int(r[0]); lv = level(n); sent = st.get("sent", {}) if st.get("sent_day") == day else {}
     st["sent_day"] = day; alarmed = None
     if lv and str(lv) not in sent and alarm:
-        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read of the last 24 h is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
+        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
         sent[str(lv)] = now; alarmed = lv
     st["sent"] = sent; save()
     return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed}

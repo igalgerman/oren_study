@@ -5,6 +5,14 @@ import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o
 
 LOG = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "stats.jsonl"   # #229
 
+def mark_reopen(n, runs=None):
+    """#4213: a tool reopened issue n on purpose; health Q5 leaves it out. Never raises."""
+    try:
+        path = Path(runs) / LOG.name if runs else LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "issue": int(n), "lane": "", "event": "reopen"}) + chr(10))
+    except Exception: pass
+
 def read_events(path=LOG):
     out = []
     try:
@@ -62,8 +70,8 @@ def owner_wait_prs(prs, state):
     return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("owner") and state[str(p["number"])]["owner"] == p.get("headRefOid")}
 
 def declined_prs(prs, state):
-    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined'): held by his answer, not waiting for it."""
-    return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("declined") and state[str(p["number"])]["declined"] == p.get("headRefOid")}
+    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined', or 'notnow' = carried over merges of main, #3952): held by his answer, not waiting for it."""
+    return {p["number"] for p in prs if p.get("headRefOid") and p["headRefOid"] in ((state.get(str(p["number"])) or {}).get("declined"), (state.get(str(p["number"])) or {}).get("notnow"))}
 
 def mergegap_state():
     try: return json.loads((LOG.parent / "mergegap.json").read_text(encoding="utf-8"))
@@ -268,6 +276,15 @@ def merged_by(events, now=None, hours=24):
     c = {}
     for b in seen.values(): c[b] = c.get(b, 0) + 1
     return c
+
+def merged_count(events, lo, hi):
+    """Pure (#3557): merged PRs with lo < ts <= hi. An event with a `pr` counts once per PR, so an issue with many PRs counts them all. An event without a PR
+    number (an old runner line) counts once per issue, and not at all next to a numbered event of its issue within RUNNER_SLACK (the same merge, recorded twice)."""
+    near = [e for e in events if e.get("event") == "merged" and lo - RUNNER_SLACK < e.get("ts", 0) <= hi + RUNNER_SLACK]
+    numbered = [e for e in near if e.get("pr")]
+    twin = lambda e: any(x.get("issue") == e.get("issue") and abs(x["ts"] - e["ts"]) <= RUNNER_SLACK for x in numbered)
+    mine = [e for e in near if lo < e["ts"] <= hi]
+    return len({e["pr"] for e in mine if e.get("pr")}) + len({e.get("issue") for e in mine if not e.get("pr") and not twin(e)})
 
 def backfill(days=7, apply=False, run=None):
     """One time: `python3 stats.py --backfill [--apply]`. Without --apply it only prints how many events it would write (dry run)."""

@@ -154,6 +154,23 @@ def note(runs, source, event, severity="info", task=None, worker=None, detail=No
                      ts=time.time() if ts is None else ts)
     except Exception: return None
 
+ONCE_KEEP_S = 7 * 86400      # #3513: how long a note_once key is remembered (a failure still there a week later is written again)
+
+def note_once(runs, source, event, key, detail=None, severity="info", ts=None):
+    """#3513: ONE neutral event per `key` (a failure seen again on later loops adds nothing; state `once` in journal_state.json, kept ONCE_KEEP_S).
+    For the removed alarms whose history is kept (REVIEW-GAP, LIVE-BUILD): nothing is sent, only this record. -> the event, or None (a repeat, or an error; never raises)."""
+    try:
+        now = time.time() if ts is None else ts
+        def fn(st):
+            once = {k: t for k, t in (st.get("once") or {}).items() if now - (_num(t) or 0) < ONCE_KEEP_S}
+            new = str(key) not in once
+            if new: once[str(key)] = now
+            st["once"] = once
+            return new
+        if not _update(runs, fn): return None
+        return note(runs, source, event, severity, detail=detail, ts=now)
+    except Exception: return None
+
 def on_review(runs, pr, head, model, effort, kind, verdict, now=None, task=None):
     """review_log.record -> a review (or re-review, or approver run) finished. verdict pass|notes|purple|fix|approve|reject|''."""
     sev = "warn" if verdict in ("fix", "reject") else "info"
@@ -433,7 +450,7 @@ def why_kind(why):
     return "unknown"
 
 PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
-            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
+            "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
 
 def why_of_pass(kind, runs, now):
     """#5061 a missing-worker sample whose lane factor names no cause ('governor', 'unknown') takes the reason the last runner pass saved (.runs/pass.json, reason.saved);

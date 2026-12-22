@@ -63,5 +63,12 @@ if ok is not True or acts != [("gh", "issue", "edit", "5068", "--remove-label", 
 ok, line, acts = do("line")
 if acts != [("msg", "orchestrator")]: BAD.append(f"line: {acts}")
 
+# 4. review of 5089: the REAL tree repair (fake gh). An issue with no state gets `needs-triage` and one comment that says why; at most 5 edits per try; a fault with no safe edit edits nothing
+ok, line, acts = do("tree_fix", fault="no-state", fix=[{"n": 5100 + k} for k in range(7)])
+edits = [a for a in acts if a[:3] == ("gh", "issue", "edit")]
+if ok is not True or [a[3] for a in edits] != [str(5100 + k) for k in range(5)] or any(a[-2:] != ("--add-label", "needs-triage") for a in edits): BAD.append(f"tree_fix no-state: {ok, line, edits}")
+if len([a for a in acts if a[:3] == ("gh", "issue", "comment")]) != 5: BAD.append(f"tree_fix: one comment per edited issue: {acts}")
+ok, line, acts = do("tree_fix", fault="cycle", fix=[{"n": 5200}])
+if ok is not None or [a for a in acts if a[:3] == ("gh", "issue", "edit")]: BAD.append(f"tree_fix on a fault with no safe edit: {ok, line, acts}")
 if BAD: print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)
 print("ok: test_stuck_wire")

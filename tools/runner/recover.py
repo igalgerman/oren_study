@@ -76,6 +76,10 @@ def role_model(role, models=None):
     m = (models or {}).get(role) or {}
     return m.get("model") or "sonnet", m.get("effort") or ""
 
+def inbox_pick(R):
+    """#5108: (model, effort) of a session that does the inbox's work outside its window (intake window, cloud desks): [control_models] inbox, through the floors."""
+    return R.floors("inbox", *role_model("inbox", control_models(R)))
+
 def control_models(R):
     """#1128: [control_models] as config.toml says NOW (a long-running watchdog loaded R.CFG at its start); unreadable -> R.CFG."""
     try: return localcfg.load(R.HERE)["control_models"]

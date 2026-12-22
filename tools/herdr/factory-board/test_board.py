@@ -335,7 +335,7 @@ class T(unittest.TestCase):
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
         b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7, 8]}}), NOW)
         self.assertEqual([r["since"] for r in b["running"]], [None, None, None])   # #3404: a cloud lane has no lock: no start time, said as unknown
-        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]   # the project field has its own test
+        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since", "waits")} for r in b["running"]]   # the project and waits fields have their own tests
         self.assertEqual(b["running"], [
             {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None, "lane": "pack"},   # #3445 the lane label
             {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}, "lane": None},
@@ -353,7 +353,7 @@ class T(unittest.TestCase):
         self.assertEqual(b["lanes"], {"issues": [8]})
         self.assertEqual(b["running"][0]["since"], 1.0)   # #3404: the lock's start time: the panel row says how long it has run
         b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]
-        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None, "lane": None}])
+        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None, "lane": None, "waits": False}])
         (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
         self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
         self.assertEqual(B.build(d, NOW)["lanes"], {"issues": [3, 8]})        # no liveness check given: locks are not counted (nothing guessed)
@@ -537,6 +537,11 @@ class Install(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertEqual(b["running"][0]["state"], "ci")
+    def test_5219_a_pr_on_a_suffixed_lane_branch_belongs_to_its_issue(self):
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}],
+              "prs": [{"number": 50, "state": "OPEN", "url": U + "/pull/50", "headRefName": "lane/5-part", "body": "Part of #5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
+        row = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [5]}}), NOW)["running"][0]
+        self.assertEqual((row["state"], row["pr"]), ("ci", {"n": 50, "url": U + "/pull/50"}))
     def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
         import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
@@ -997,6 +1002,30 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
         self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
 
+    def own_listed(self, state, windows=None, branch=None, lane=False):
+        """#5090: an owner task (#5) whose first PR merged: the numbers of the running rows, and the done list."""
+        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own"}
+        gh = {"ts": NOW - 10, "open": [{"number": 5, "title": "own", "labels": [{"name": "in-progress"}] if lane else []}], "closed": [],
+              "prs": [{"number": 906, "state": "OPEN", "headRefName": branch, "labels": []}] if branch else []}
+        d = mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row]}})
+        (d / "stats.jsonl").write_text(self.ev("merged", 5, 600), encoding="utf-8")
+        b = B.build(d, NOW, windows=windows)
+        return [r["n"] for r in b["running"]], b["done"]
+
+    def test_live_owner_task_terminal_is_not_finished(self):
+        live = [{"name": "owner-task-5", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", live, lane=lane), ([5], []), lane)
+
+    def test_open_pr_on_a_suffixed_lane_branch_is_not_finished(self):
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", branch="lane/5-board", lane=lane), ([5], []), lane)
+
+    def test_finished_owner_task_still_leaves(self):
+        gone = [{"name": "owner-task-5", "state": "gone"}, {"name": "owner-task-55", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", gone, "lane/55-board", lane=lane), ([], [5]), lane)
+
     def test_counts_follow_github_for_the_israel_day_and_carry_their_age(self):
         day = B._midnight(NOW)
         self.assertEqual(B._il().fmt(day)[11:], "00:00")
@@ -1042,6 +1071,16 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(B.view_sync(runs, home), [])
         _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
         self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
+
+    def test_written_board_has_the_lane_numbers(self):   # #5100: fresh sources -> running and allowed are numbers in the file the panel reads
+        runs = mk({"governor.json": {"at": NOW, "lanes": 3, "stop": False, "line": "rule: pace"},
+                   "working.json": {"at": NOW, "labels": [11, 12], "ready_nums": [13]}})
+        B.write(runs, runs / "board.json", NOW)
+        b = json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8"))
+        self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 3))
+        if "redesign" in b:   # the redesigned panel (PR 3984) reads its own copy of the two numbers
+            w = (b["redesign"] or {}).get("workers") or {}
+            self.assertEqual((w.get("running"), w.get("allowed")), (2, 3))
 
     def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
@@ -1216,6 +1255,8 @@ class Snapshot3397(unittest.TestCase):
         for k, x in p.items():
             self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
         self.assertEqual(p["blocked"]["items"][0]["n"], 7)
+        import blocker_hygiene as BH      # #5068: the tile's blocked and free counts are the alarm's own source (BH.review), not a second count
+        rv = BH.review([i for i in json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))["open"]]); self.assertEqual((w["blocked"], w["free"]), (len(rv["blocked"]), rv["free"])); self.assertEqual((w["blocked"], w["free"]), (1, 8))
         self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
@@ -1272,6 +1313,15 @@ class Snapshot3397(unittest.TestCase):
         m["todos"] = [{"title": "צעד", "issue": 5, "at": NOW - 60}]; f.write_text(json.dumps(m), encoding="utf-8")
         self.assertIn(6, B.build(d, NOW)["work"]["no_card"])      # a step of another issue is no card of #6
 
+    def test_5191_a_task_stacked_on_a_carded_task_is_covered_by_that_card(self):
+        d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג", "en": "", "window": "#6", "url": "", "at": iso(60)[:19] + "Z"}])
+        (d / "3").mkdir(exist_ok=True); (d / "3" / "stacked_on").write_text(json.dumps({"5": {"pr": 8, "sha": "abc"}}), encoding="utf-8")
+        self.assertIn(3, B.build(d, NOW)["work"]["no_card"])      # #5 has no record and no card yet
+        (d / "5").mkdir(exist_ok=True); (d / "5" / "stacked_on").write_text(json.dumps({"6": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        w = B.build(d, NOW)["work"]                                # two steps: #3 -> #5 -> #6 (has the card)
+        self.assertNotIn(3, w["no_card"])
+        self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["parked"]["items"]}[3])
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
@@ -1318,7 +1368,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(len(got), 1); self.assertIn("WAITS-NO-CARD", got[0])
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
-        self.assertIn('alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text)); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
+        self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
@@ -1331,6 +1381,24 @@ class Snapshot3397(unittest.TestCase):
         self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
         self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
         self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
+
+    def test_5272_the_counter_is_the_rows_that_use_a_worker(self):
+        """#5272: 0 of 4 above three rows. A building cloud worker counts (also before the lane line lists it); a PR that only waits for checks uses no worker."""
+        d = self.fixture(extra=[self.issue(n, ["in-progress"]) for n in (20, 21, 22)])
+        c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        c["prs"] = list(c.get("prs") or []) + [{"number": 90 + n, "state": "OPEN", "body": f"Fixes #{n}", "statusCheckRollup": [{"state": "PENDING"}]} for n in (20, 21)]
+        (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [20, 21], "ready": 0, "ready_nums": [], "held": {"owner": [], "core": []}}), encoding="utf-8")
+        for n in (20, 21, 22): (d / f"issue-{n}.lock").write_text("111\n", encoding="utf-8")
+        (d / "22").mkdir(); (d / "22" / "where").write_text("remote", encoding="utf-8")
+        alive = lambda pid: int(pid) == 111
+        b = B.build(d, NOW, alive)
+        self.assertEqual({r["n"]: r["waits"] for r in b["running"]}, {20: True, 21: True, 22: False})
+        self.assertEqual((b["counts"]["working"], b["counts"]["extra"]), (1, 0))
+        self.assertEqual(b["counts"]["working"] + b["counts"]["extra"], sum(not r["waits"] for r in b["running"]), "the counter and the running list disagree")
+        (d / "stage-20").write_text("fix", encoding="utf-8")   # a fix round on a PR with pending checks: a worker again
+        b = B.build(d, NOW, alive)
+        self.assertEqual((b["counts"]["working"], {r["n"]: r["waits"] for r in b["running"]}[20]), (2, False))
 
     def test_3546_express_worker_with_a_live_lock_shows_as_running(self):
         """#3546: an express / hand-started worker (labels manual + in-progress) holds a lock but the lane line does not count it: the board still shows it running within the minute."""

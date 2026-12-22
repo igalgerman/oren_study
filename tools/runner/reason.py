@@ -21,7 +21,7 @@ def lane_busy(busy, off=None):
     return [n for n in busy or [] if not (off and off(n))]
 
 def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None):
-    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
+    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
@@ -42,6 +42,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if kinds == {"start-gate"}: return out("START-GATE", "the start gate holds ready issues (clock hold or script close, #4344): " + " ".join(f"#{n}" for n in iss))
     if "start-guard" in kinds: return out("START-GUARD", "the start guard refused: " + " ".join(f"#{n}" for n in iss))
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
+    if "same-file" in kinds: return out("SAME-FILE", "ready issues name the same file as an issue in progress: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
     free = busy is not None and isinstance(lanes, int) and lanes > busy
@@ -103,6 +104,14 @@ def alarm_why(runs, fallback="", now=None, pass_expected=True):
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
 
 REFUSED_ALARM_S = 30 * 60      # #5056: every pick refused this long -> ALL-PICKS-REFUSED
+
+def refused_all(why, refused):
+    """#5056: {issue: rule} when the last pass_choice refused every pick (start checks or run cap; runner.PICK_WHY / PICK_REFUSED), else {}. A copy: the next pass_choice clears the original."""
+    return dict(refused) if why and why[0].startswith(("start checks: all", "run cap:")) else {}
+
+def cap_refused(issues, capped, free):
+    """#5056: {issue: rule} of the tasks the run cap left out before the picks; {} with no free lane (then the lanes, not the cap, hold them)."""
+    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])}
 
 def refused_alarm(runs, now=None):
     """#5056: the alarm text when every pick of the runner passes has been refused for over 30 min (pass.json refused_since), naming the rule per pick; else ''."""

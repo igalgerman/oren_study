@@ -165,12 +165,15 @@ class RoyProtocol:
 
     # ---- nudge ----
     def nudge(self, ev):
-        """A thread post by Roy's id in a known request's thread with nudge words -> reopen it, True (handled). Anyone else, any other text: False."""
+        """A thread post by Roy's id in a known request's thread with nudge words -> reopen it, True (handled). Anyone else, any other text: False.
+        #5244: a `ROY ACK|NACK <id>` line for another id is that request's ack, whatever its reason says: False (the factory or the DotLink handles it)."""
         br = self.br
         if not (isinstance(ev, dict) and ev.get("type") == "message" and br.roy_id and ev.get("user") == br.roy_id and ev.get("thread_ts") and ev.get("thread_ts") != ev.get("ts")): return False
         if ev.get("edited") or br._effective_subtype(ev) or not isinstance(ev.get("text"), str) or not NUDGE_RE.search(ev["text"]): return False
+        import dot_factory; ack = dot_factory.ACK_RE.fullmatch(ev["text"].strip())
         for rid, r in br.roy.items():
             if r["channel"] == ev.get("channel") and r["ts"] == ev["thread_ts"] and r.get("state"):
+                if ack and ack.group(2) != rid: return False
                 if r.get("nudge_ts") == ev.get("ts"): return True      # a redelivered event
                 r["nudge_ts"], r["nudged"], r["state"], r["state_at"] = ev.get("ts"), True, "received", self.now()
                 if not is_status(r.get("body")) and not r.get("detail"):

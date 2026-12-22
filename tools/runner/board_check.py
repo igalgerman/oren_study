@@ -33,7 +33,8 @@ def workers(b, src):
     v = tile(b, "workers")
     if rows is not None and cn.get("working") is not None:
         n = cn["working"] + (cn.get("extra") or 0)
-        if n != len(rows): out.append(f"workers: the tile counts {n}, the work screen lists {len(rows)} rows")
+        busy = sum(not r.get("waits") for r in rows)      # #5272: a row that only waits uses no worker
+        if n != busy: out.append(f"workers: the tile counts {n}, the work screen lists {busy} working rows")
         if v is not None and not str(v).lstrip("≈").startswith(f"{cn['working']} "): out.append(f"workers: the tile says {v!r}, the count is {cn['working']}")
     own = {w.get("issue"): w for w in src["owner"].get("workers") or []}
     gone = {a.get("issue") for a in src["owner"].get("alarms") or [] if a.get("kind") == "stale"}
@@ -41,7 +42,8 @@ def workers(b, src):
     closed = {i.get("number") for i in gh.get("closed") or []} - open_n
     for r in rows or []:
         n = r.get("n"); w = own.get(n) or {}
-        why = "its issue is closed" if n in closed else "its worker tab is gone" if n in gone else f"its worker is {w['state']}" if w.get("state") and w["state"] not in OT.WORKING and r.get("own") else ""
+        kept = r.get("still_on")      # #5204: the board keeps it though an earlier merge or the closed issue says otherwise (#5090)
+        why = "its issue is closed" if n in closed and not kept else "its worker tab is gone" if n in gone else f"its worker is {w['state']}" if w.get("state") and w["state"] not in OT.WORKING and r.get("own") and not (kept and w["state"] in B.OVER_STATES) else ""
         if why: out.append(f"workers: #{n} is shown as working, but {why}")
     shown = {r.get("n") for r in rows or []}
     if rows is not None:
@@ -63,6 +65,9 @@ def work(b, src):
     for k, x in p.items():
         bp = x.get("by_project") or {}
         if bp and sum(bp.values()) != x["n"]: out.append(f"work: {k} is {x['n']}, its projects add up to {sum(bp.values())}")
+    if src.get("same_tree") and src.get("runs"):      # #5068 h: the tree line of the work screen is the state file's own numbers (compared only while the file is the version the board was built from)
+        tr, st = W.get("tree"), B._tree(src["runs"], b.get("at") or src["now"])
+        if tr != st: out.append(f"work: the task tree line says {tr}, tree_state.json says {st}")
     if tile(b, "can_start") is not None and cn.get("can_start") != tile(b, "can_start"): out.append(f"work: the can-start tile says {tile(b, 'can_start')}, the count is {cn.get('can_start')}")
     return out
 
@@ -162,7 +167,7 @@ def sources(runs, b, now):
         import factory_journal as J
         samples = J.read(since=now - JOURNAL_S, runs=runs, event="sample")
     except Exception as e: samples, samples_error = [], f"{type(e).__name__}: {e}"
-    return {"now": now, "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
+    return {"now": now, "runs": runs, "same_tree": old("tree_state.json"), "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
             "insp": _json(runs / "inspector_mod.json"), "same_insp": old("inspector_mod.json"), "journal": _json(runs / "journal_state.json"), "same_journal": old("journal_state.json"),
             "usage": _json(runs / "usage.json"), "same_usage": old("usage.json"), "samples": samples, "samples_error": samples_error, "preview": _json(runs.joinpath(*PREVIEW))}
 
