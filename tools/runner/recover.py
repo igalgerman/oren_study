@@ -722,6 +722,9 @@ def refresh(role, d):
     fresh = skip or (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
     saved_before = pend["saved_before"] if pend else saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
+    import inspector_queue as _IQ      # #5286: an inspector that does not read its queue never sees HANDOFF NOW (nor the owner-wrote one): restart from the last saved handoff
+    deaf = role == "inspector" and before is not None and _IQ.stale(d.get("runs"), d["now"]())
+    if deaf: fresh, ot, ol = True, None, None
     if fresh: sent_at = None
     elif pend: pass      # #4204: asked by the first call: no second HANDOFF NOW
     elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
@@ -780,7 +783,8 @@ def refresh(role, d):
     rc = d["start"](role)
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
-    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip else "")
+    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip and not deaf else "")
+    if deaf: line += f"; its queue was unread, no save turn (#5286, handoff saved {int((d['now']() - before) / 60)} min before)"
     d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
@@ -807,7 +811,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)) * max(1, wait_scale),      # #3350: a retry after a failed (rc 124) refresh waits longer
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force, runs=R.RUNS,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
         skip_save=bool(skip_save) and role in handoff.skip_save_roles(R.CFG), skip_save_min=handoff.skip_save_min(R.CFG),      # #4810
         subagent=_role_subagent(R, role),      # #3999: a manual refresh sees the transcript signal too

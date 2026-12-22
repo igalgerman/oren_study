@@ -53,6 +53,13 @@ def wait(runs=None, timeout_s=WAIT_S, sleep=time.sleep, clock=time.time):
         if got or clock() >= end: return got
         sleep(POLL_S)
 
+def stale(runs=None, now=None):
+    """True: a reader exists and the oldest queued line is unread for STALE_S, so nothing sent to the inspector reaches it. Never raises."""
+    try:
+        r = _runs(runs); recs, _ = _unread(r); now = time.time() if now is None else now
+        return bool(recs) and (r / READER).exists() and now - recs[0].get("ts", now) >= STALE_S
+    except Exception: return False
+
 def tick(runs, alarm, now=None):
     """The watchdog's safety net: queued lines unread for STALE_S -> ONE alarm for the batch (again only after the queue was read). Never raises."""
     try:

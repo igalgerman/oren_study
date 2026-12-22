@@ -55,4 +55,25 @@ alarms = []
 later = __import__("time").time() + Q.STALE_S + 1
 for _ in range(3): Q.tick(runs, lambda text: alarms.append(text) or True, now=later)
 assert len(alarms) == 1 and "2 " in alarms[0], alarms
+
+# a deaf inspector (read once, no wait running, queue stale): HANDOFF NOW would only be queued, so refresh restarts it from the last saved handoff
+import recover as RC
+live = runs / "inspector.md"; live.write_text("handoff", encoding="utf-8")
+log = []; state = {"addr": "t:1"}
+def hc(*a):
+    log.append(a)
+    if a[0] == "send": return TA.gated(a, lambda *x, **k: TA.raw(x, w, runs, **k), runs)
+    return 0, ""
+def start(role): state["addr"] = "t:2"; return 0
+def refresh(now):
+    clk = [now]
+    return RC.refresh("inspector", dict(hc=hc, find=lambda r: {"address": state["addr"], "status": "idle"}, start=start, live_file=live, queue="",
+        patterns=RC.DEFAULT_BUSY_PATTERNS, wait_min=10, now=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), tell=lambda *a: None,
+        log=lambda m: None, state_file=runs / "handoff.json", runs=runs, owner_last=lambda: live.stat().st_mtime + 1))
+rc, line = refresh(later)
+assert rc == 0 and ("kill", "t:1") in log and not [a for a in log if a[0] == "send"], (rc, line, log)
+assert len(Q.read(runs)) == 2, "the queued lines stay for the new session"
+# a queue that is read: the usual hand-over (HANDOFF NOW asked), nothing killed without an answer
+log.clear(); rc, line = refresh(later)
+assert rc != 0 and not [a for a in log if a[0] == "kill"] and [a for a in log if a[0] == "send"], (rc, line, log)
 print("ok")
