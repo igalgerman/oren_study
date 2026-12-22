@@ -77,7 +77,7 @@ def analyze(issues, events, now):
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
-        if missing and "followup" not in L and not ((NL.system_item(L) or "later" in L) and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
+        if missing and "followup" not in L and not NL.system_item(L) and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #5162: a system item is never flagged; #3649: nor a collecting polish list
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
