@@ -171,7 +171,7 @@ check("a set the repair does not change: its ladder, then ONE alarm", len([e for
 moving = lambda t: facts({"no-state": [ent(830)] + [ent(840 + (t - T0) // 1200)]})      # one stuck issue, and another one that changes every 20 min
 calls, ev, st = runs(moving, T0 + 6 * lim, acts={"tree_fix": lambda f: (None, "nothing left to try"), "line": lambda f: (True, "line")})
 al = [e for e in ev if e[1] == "alarm"]
-check("a class whose issues come and go keeps ONE item: one alarm, never a second", len(al) == 1 and al[0][2] == "tree:no-state" and [c[1] for c in calls] == ["tree_fix", "line"], (calls, al))
+check("a class whose issues come and go keeps ONE item: one alarm, never a second; one line; each joining issue still gets its repair (review of 5332)", len(al) == 1 and al[0][2] == "tree:no-state" and [c[1] for c in calls].count("line") == 1 and calls[0][1] == "tree_fix" and [c[1] for c in calls].count("tree_fix") > 2, (calls, al))
 f = S.build_facts({"gh": {"open": []}, "terms": [], "working": None, "tree": {"faults": {"cycle": [ent(70)]}}}, NOW)
 check("build_facts carries the tree state and its readability", f["tree"] == {"faults": {"cycle": [ent(70)]}} and f["ok"]["tree"] is True and S.build_facts({"gh": None}, NOW)["ok"]["tree"] is False)
 

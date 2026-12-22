@@ -84,7 +84,7 @@ def _body_text(i):
     keep, level, pts = [], 0, False
     for l in CH.strip_guess(i.get("body")).split("\n"):
         head, st = l.lstrip(" \t-*>"), l.lstrip()
-        if st.startswith("#"):
+        if re.match(r"#+\s", st):      # a heading needs a space after its # signs ("#5068 owns it" is text)
             lv = len(st) - len(st.lstrip("#")); pts = False
             if level and lv > level: continue                  # a sub-heading inside the Out of scope section
             level = lv if OUT_OF_SCOPE.match(st.lstrip("# \t")) else 0
@@ -92,7 +92,7 @@ def _body_text(i):
             continue
         if level: continue
         if OUT_OF_SCOPE.match(head): pts = True; continue      # the points right under an "Out of scope:" line belong to it
-        if pts and (re.match(r"\s*(?:[-*]|\d+[.)])\s", l) or (l[:1] in " \t" and st)): continue
+        if pts and (not st or re.match(r"\s*(?:[-*]|\d+[.)])\s", l) or l[:1] in " \t"): continue      # a blank line inside it does not end it
         pts = False
         if head.lower().startswith("blocked by"): continue
         keep.append(l)

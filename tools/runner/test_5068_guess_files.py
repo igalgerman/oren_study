@@ -215,6 +215,8 @@ txt = GF._body_text(oos)
 oos2 = {"number": 98, "title": "t", "body": "Out of scope:\n- watchdog.py\n- tools/a.py\nThen fix board.py\n## Out of scope\n### Later\n- runner.py\n## Plan\n- groom.py"}
 txt2 = GF._body_text(oos2)
 check("finder (review of 5332): points under an 'Out of scope:' line and a sub-heading inside the section are skipped too", not any(x in txt2 for x in ("watchdog.py", "tools/a.py", "runner.py")) and "board.py" in txt2 and "groom.py" in txt2 and "## Plan" in txt2, txt2)
+txt3 = GF._body_text({"number": 97, "title": "t", "body": "Out of scope:\n\n- watchdog.py\nfix board.py\n## Out of scope\n#5068 owns it\n- runner.py\n## Plan\n- groom.py"})
+check("finder (review of 5332, round 2): a blank line inside the Out of scope points and a '#5068' line inside the section do not end the skip", not any(x in txt3 for x in ("watchdog.py", "runner.py")) and "board.py" in txt3 and "groom.py" in txt3, txt3)
 check("finder: Out of scope line and section are skipped, the other text is kept", "watchdog.py" not in txt and "tools/a.py" not in txt and "render_board" in txt and "## Acceptance" in txt and "board.py works" in txt, txt)
 
 # review of 5093: an undone guess does not come back on the same facts, and the owner's keep holds it, like any other rewrite; new facts free it

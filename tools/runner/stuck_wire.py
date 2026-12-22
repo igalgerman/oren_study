@@ -245,6 +245,7 @@ def acts(W, now):
         import blocker_hygiene as BH, tree_check as TC
         fault = f.get("fault")
         tried = (getattr(W, "mem", None) if isinstance(getattr(W, "mem", None), dict) else _TRIED).setdefault("tree_tried", {})      # review of 5089: {"fault:n": [tries, last]}: at most 2 per issue, 1 h apart
+        for k in [k for k, t in tried.items() if now - (t[1] if isinstance(t, list) and len(t) > 1 else 0) > 86400]: tried.pop(k)      # review of 5332: a fault back after a day gets its repairs again
         def may(e):
             t = tried.get(f"{fault}:{e['n']}") or [0, 0]
             return t[0] < 2 and (not t[0] or now - t[1] >= TREE_RETRY_S)

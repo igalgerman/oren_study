@@ -78,6 +78,8 @@ if ok is not None or acts: BAD.append(f"tree_fix: each issue tried once, the sec
 if A["tree_fix"]({**f, "fault": "no-state", "fix": [{"n": 5100 + k} for k in range(7)]})[2:] != ("wait",): BAD.append("tree_fix (review of 5332): every issue just tried = wait, no try of the item")
 if A["tree_fix"]({**f, "fault": "no-state", "fix": [{"n": 5101}]})[2:] != ("wait",) or W.acts(types.SimpleNamespace(R=R, log=lambda t: None, tell=lambda *a: None), 1000 + W.TREE_RETRY_S)["tree_fix"]({**f, "fault": "no-state", "fix": [{"n": 5101}]})[2:] != ("progress",):
     BAD.append("tree_fix: an edit that changed something says progress; the second try comes after an hour")
+_late = W.acts(types.SimpleNamespace(R=R, log=lambda t: None, tell=lambda *a: None), 1000 + 2 * 86400)["tree_fix"]({**f, "fault": "no-state", "fix": [{"n": 5100}, {"n": 5101}]})
+if _late[0] is not True or _late[2:] != ("progress",): BAD.append(f"tree_fix (review of 5332): tries older than a day are dropped, so a fault back later is repaired again: {_late}")
 ok, line, acts = do("tree_fix", fault="ready-unpickable", fix=[{"n": 5400, "need": ["lane", "model"]}])      # the lane / model repair: the filing rule's defaults
 lab = [a[-1] for a in acts if a[:3] == ("gh", "issue", "edit")]
 if ok is not True or len(lab) != 1 or not any(x.startswith("model:") for x in lab[0].split(",")) or not set(lab[0].split(",")) & {"core", "pack", "review"}: BAD.append(f"tree_fix ready-unpickable: a lane and a model label: {ok, line, acts}")
