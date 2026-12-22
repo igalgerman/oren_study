@@ -142,7 +142,7 @@ def duplicates(repo, title, run=None, items=None):
 
 def open_issues(repo, run=None, items=None):
     """Open issues (number, title, body) of `repo`, for the intake overlap check (#2052). Unreadable -> []."""
-    if items is not None: return [i for i in items if i["state"] != "CLOSED"]
+    if items is not None: return [i for i in items if i["state"] != "CLOSED" and isinstance(i["number"], int)]      # a queued issue has no number yet
     r = (run or gh)(["api", f"repos/{repo}/issues?state=open&per_page=100"], capture_output=True, text=True)
     try: got = json.loads(r.stdout or "") if not r.returncode else []
     except (ValueError, TypeError): return []
@@ -279,7 +279,7 @@ def main(argv=None):
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
-        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, **({"pr": True, "labels": pl["labels"]} if o.kind == "pr" else {})}, o.wait): return 0
+        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")

@@ -90,7 +90,12 @@ def post(job, runs=None):
         return bool(E.note(_root(runs), p["source"], "note", detail={"note": p["text"]}, ts=job["at"])), "journal refused it"
     import file as F
     if job["fails"] and _posted_already(job, F): return True, "already posted"
-    r = F.gh(p["args"], capture_output=True, text=True)
+    args, body = p["args"], p.get("body")
+    if body is not None:      # an issue filed just before this one had no number when this one was checked: the overlap rule (#2052) again, on those only, no read
+        filed = [i for i in known_issues(p["repo"], job["at"] - FILED_S, runs=runs) if isinstance(i["number"], int)]
+        body = F.add_blocked_by(p["repo"], p["title"], body, labels=p.get("labels", ()), items=filed)[0]
+        args = [f"body={body}" if str(a).startswith("body=") else a for a in args]
+    r = F.gh(args, capture_output=True, text=True)
     if r.returncode: return False, f"gh exit {r.returncode}"
     try: got = json.loads(r.stdout)
     except (ValueError, TypeError): got = {}
@@ -98,7 +103,7 @@ def post(job, runs=None):
     if p.get("pr") and p.get("labels"):
         if n is None: raise Unknown("the PR was created but its number is unreadable: labels not added")
         enqueue("gh", {"args": F.label_args(p["repo"], n, p["labels"]), "repo": p["repo"]}, runs=runs)
-    elif p.get("title") and n is not None: record_filed(p["repo"], n, p["title"], runs=runs)
+    elif not p.get("pr") and p.get("title") and n is not None: record_filed(p["repo"], n, p["title"], body or "", runs=runs)
     return True, (got.get("html_url") if isinstance(got, dict) else "") or ""
 
 def drain(run_job, alarm, runs=None, now=None):
