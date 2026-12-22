@@ -210,7 +210,7 @@ function planSec(box,sec){const d=planView();if(!d)return;const left=d.t.map((id
   /* #648 one button: a new path for him now (missions he did not do today); while it is on its way the plan waits for it */
   const nd=h('div','btnrow');const nb=h('button','bigbtn plain sm','<span>🌅 יום חדש</span>');nb.onclick=()=>{rowOpen=null;P.send('new');P.refresh();};nd.appendChild(nb);
   if(cmds().some(c=>c.k==='new'&&waiting(c))){s.appendChild(h('div','pnote','מסלול חדש בדרך {{KID_NAME|ל}}'));return;}
-  if(!left.length)s.appendChild(h('div','pnote','כל המשימות של היום בוצעו'));
+  if(d.t.length&&!left.length)s.appendChild(h('div','pnote','כל המשימות של היום בוצעו'));   /* #5119 an empty path (none chosen yet) is not a finished one */
   left.forEach((x,k)=>{const tp=stepTop(x.id),lv=stepLv(x.id);
     const r=h('div','prow tdrow pdplan'+(rowOpen===x.id?' open':''),`<span class="pn">${k+1}. ${T.stepName(x.id)}${lv?` <small>${lv}</small>`:''}</span>`);
     const ch=(l,f,el,cls)=>{const b=h('button','pchip'+(cls?' '+cls:''),l);b.onclick=e=>{e.stopPropagation();f();P.refresh();};el.appendChild(b);return b;};
