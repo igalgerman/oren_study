@@ -33,7 +33,8 @@ def workers(b, src):
     v = tile(b, "workers")
     if rows is not None and cn.get("working") is not None:
         n = cn["working"] + (cn.get("extra") or 0)
-        if n != len(rows): out.append(f"workers: the tile counts {n}, the work screen lists {len(rows)} rows")
+        busy = sum(not r.get("waits") for r in rows)      # #5272: a row that only waits uses no worker
+        if n != busy: out.append(f"workers: the tile counts {n}, the work screen lists {busy} working rows")
         if v is not None and not str(v).lstrip("≈").startswith(f"{cn['working']} "): out.append(f"workers: the tile says {v!r}, the count is {cn['working']}")
     own = {w.get("issue"): w for w in src["owner"].get("workers") or []}
     gone = {a.get("issue") for a in src["owner"].get("alarms") or [] if a.get("kind") == "stale"}
