@@ -433,7 +433,7 @@ owner = "orchestrator"
 [mission.topics.dot-slack]
 area = "dot"
 name = "Dot and Slack"
-issues = [1963, 1982, 2008, 2010, 2013, 2014]
+issues = [1982, 2008, 2010, 2013, 2014]
 owner = "orchestrator"
 
 

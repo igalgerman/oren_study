@@ -47,6 +47,7 @@ assert M.decide_stall(NOW, {**old, "done": 4}, {}) == "no", "a finished topic ne
 assert M.topics({}) is M.TOPICS and M.topics({"mission": {"topics": {"x": {"name": "X", "issues": [5]}}}}) == {"x": {"name": "X", "issues": [5], "owner": "orchestrator"}}
 import tomllib; _cfg = tomllib.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.toml"), "rb"))
 assert list(M.topics(_cfg)) == ["credit", "repos", "dot-slack"] and M.topics(_cfg)["credit"]["issues"] == [1988, 2005, 2006], "the topic table is in config.toml"
+for _t in (M.TOPICS, M.topics(_cfg)): assert _t["dot-slack"]["issues"] == [1982, 2008, 2010, 2013, 2014], "#5129 the dropped test 1963 is not a mission step"
 
 # tick: a stale step starts exactly one issue (express) + one inspector line; running lane / recent merge: none; a second tick: no repeat
 insp, owner, todos, started = [], [], [], []

@@ -19,7 +19,7 @@ TOLERANCE, TARGET_DAYS = 0.15, 3
 TOPICS = {
     "credit": {"name": "Credit lane", "issues": [1988, 2005, 2006], "owner": "orchestrator"},
     "repos": {"name": "3 repos", "issues": [796, 797, 1636, 1637, 2011, 2012], "owner": "orchestrator"},
-    "dot-slack": {"name": "Dot and Slack", "issues": [1963, 1982, 2008, 2010, 2013, 2014], "owner": "orchestrator"},
+    "dot-slack": {"name": "Dot and Slack", "issues": [1982, 2008, 2010, 2013, 2014], "owner": "orchestrator"},
 }
 def topics(cfg=None):
     """#2021: the topic table is a config value: `[mission.topics.<key>]` name / issues / owner in config.toml; none there -> TOPICS above."""
