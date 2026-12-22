@@ -21,7 +21,7 @@ State per request (kept in the bridge state): `received` -> `answered` | `eta-gi
 | request arrives | posts `FACTORY ACK <id>`, state `received` |
 | status-type request: the WHOLE request is `status`, `what is running`, `how is it going` (also with please); a request that only mentions status, like `change the status of issue 5`, goes to the inspector | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
 | 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and writes ONE board count line per hour (open requests, no inspector wake, no model run, #4788) |
-| Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told |
+| Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told. A `ROY ACK\|NACK <other id>` line is that request's ack, never a nudge (#5244) |
 | inspector answers | `python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector` (also `no --reason`, `eta --reason`, `blocked --reason`) |
 
 Examples of 4 Dec evening:

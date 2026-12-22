@@ -499,12 +499,13 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     """#2655 The end of an owner worker run; `result` is the string the runner got (DONE ... / BLOCKED ... / STUCK ... / PARKED ...).
     DONE (the PR merged) -> outcome 'merged'; BLOCKED/STUCK (review or CI failed) -> fast_path.finish reverts the live local commits -> 'reverted'
     (or 'revert-failed', said loudly). Either way the tab is closed (cloud has none) and ONE end log line (outcome, PR) is written.
-    Anything else (PARKED, ...) is still waiting: nothing closed, nothing logged. close(cmd)->rc and finish(n, result, labels, checkout) are injected."""
+    Anything else (PARKED, ...) is still waiting: nothing closed, nothing logged. close(cmd)->rc and finish(n, result, labels, checkout) are injected.
+    #4870: a worker the owner marked keep-open keeps its tab (close_finished closes it once he unmarks it)."""
     import fast_path as F
     out = (finish or F.finish)(issue, result, labels, checkout)
     if out in (None, "waiting"): return "waiting"
     now = now or time.strftime("%Y-%m-%d %H:%M")
-    if where == "local":
+    if where == "local" and KEEP_LABEL not in (labels or []):
         import runner as R
         for c in close_cmds(hc or os.environ.get("HC", "hc"), issue): (close or (lambda c: R.run(c, timeout=30)[0]))(c)
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)

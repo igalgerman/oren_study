@@ -77,6 +77,14 @@ br.handle(thread("just a thanks", "3.1", "3.3")); assert br.roy["rq-3"]["state"]
 clk[0] += 1; br.handle(req("rq-4", "unrelated question", "4.1")); br.handle(thread("follow-up please", "4.1", "4.2")); br.flush()
 assert any(t.startswith("FACTORY ETA rq-4") for t in lines(slack, "4.1")), "a nudge on an unanswered request is answered with an ETA at once"
 assert any(r == "inspector" and "nudge" in t.lower() and "rq-4" in t for r, t in hc), "the inspector is told about the nudge"
+# #5244: a thread ROY NACK/ACK for ANOTHER id is that request's ack, not a nudge of the thread's request, whatever its reason says
+br.handle(req("rq-5", "please check the plan", "4.5")); answer(br, "rq-5", detail="plan checked: fine")
+for i, (verb, why) in enumerate((("NACK", "cannot find the page"), ("NACK", "no answer from the owner"), ("ACK", "still waiting"))):
+    pid = f"oq-abc12{i}"; br.factory.watch(f"FACTORY CONFIRM {pid} owner question, please review")
+    br.handle(thread(f"ROY {verb} {pid} {why}", "4.5", f"4.6{i}"))
+    assert br.factory.acks[pid]["state"] == verb.lower() + "ed", f"ROY {verb} {why!r}: the ack closes ({br.factory.acks[pid]})"
+    assert br.roy["rq-5"]["state"] == "answered", f"ROY {verb} {why!r} does not reopen the thread's request"
+br.handle(thread("ROY NACK rq-5 cannot find it", "4.5", "4.7")); assert br.roy["rq-5"]["state"] == "received", "a NACK of the thread's own request is still a nudge"
 # only Roy's id can nudge
 br.handle(E.EV("U0STRANGER", "nudge", channel=FROM, ts="4.3", thread_ts="4.1")); assert br.roy["rq-4"]["state"] == "eta-given"
 

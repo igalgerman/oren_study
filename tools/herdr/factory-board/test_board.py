@@ -335,7 +335,7 @@ class T(unittest.TestCase):
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
         b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7, 8]}}), NOW)
         self.assertEqual([r["since"] for r in b["running"]], [None, None, None])   # #3404: a cloud lane has no lock: no start time, said as unknown
-        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]   # the project field has its own test
+        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since", "waits")} for r in b["running"]]   # the project and waits fields have their own tests
         self.assertEqual(b["running"], [
             {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None, "lane": "pack"},   # #3445 the lane label
             {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}, "lane": None},
@@ -353,7 +353,7 @@ class T(unittest.TestCase):
         self.assertEqual(b["lanes"], {"issues": [8]})
         self.assertEqual(b["running"][0]["since"], 1.0)   # #3404: the lock's start time: the panel row says how long it has run
         b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]
-        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None, "lane": None}])
+        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None, "lane": None, "waits": False}])
         (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
         self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
         self.assertEqual(B.build(d, NOW)["lanes"], {"issues": [3, 8]})        # no liveness check given: locks are not counted (nothing guessed)
@@ -1371,6 +1371,8 @@ class Snapshot3397(unittest.TestCase):
         for k, x in p.items():
             self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
         self.assertEqual(p["blocked"]["items"][0]["n"], 7)
+        import blocker_hygiene as BH      # #5068: the tile's blocked and free counts are the alarm's own source (BH.review), not a second count
+        rv = BH.review([i for i in json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))["open"]]); self.assertEqual((w["blocked"], w["free"]), (len(rv["blocked"]), rv["free"])); self.assertEqual((w["blocked"], w["free"]), (1, 8))
         self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
         self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
@@ -1500,6 +1502,24 @@ class Snapshot3397(unittest.TestCase):
         self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
         self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
         self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
+
+    def test_5272_the_counter_is_the_rows_that_use_a_worker(self):
+        """#5272: 0 of 4 above three rows. A building cloud worker counts (also before the lane line lists it); a PR that only waits for checks uses no worker."""
+        d = self.fixture(extra=[self.issue(n, ["in-progress"]) for n in (20, 21, 22)])
+        c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        c["prs"] = list(c.get("prs") or []) + [{"number": 90 + n, "state": "OPEN", "body": f"Fixes #{n}", "statusCheckRollup": [{"state": "PENDING"}]} for n in (20, 21)]
+        (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
+        (d / "working.json").write_text(json.dumps({"at": NOW, "labels": [20, 21], "ready": 0, "ready_nums": [], "held": {"owner": [], "core": []}}), encoding="utf-8")
+        for n in (20, 21, 22): (d / f"issue-{n}.lock").write_text("111\n", encoding="utf-8")
+        (d / "22").mkdir(); (d / "22" / "where").write_text("remote", encoding="utf-8")
+        alive = lambda pid: int(pid) == 111
+        b = B.build(d, NOW, alive)
+        self.assertEqual({r["n"]: r["waits"] for r in b["running"]}, {20: True, 21: True, 22: False})
+        self.assertEqual((b["counts"]["working"], b["counts"]["extra"]), (1, 0))
+        self.assertEqual(b["counts"]["working"] + b["counts"]["extra"], sum(not r["waits"] for r in b["running"]), "the counter and the running list disagree")
+        (d / "stage-20").write_text("fix", encoding="utf-8")   # a fix round on a PR with pending checks: a worker again
+        b = B.build(d, NOW, alive)
+        self.assertEqual((b["counts"]["working"], {r["n"]: r["waits"] for r in b["running"]}[20]), (2, False))
 
     def test_3546_express_worker_with_a_live_lock_shows_as_running(self):
         """#3546: an express / hand-started worker (labels manual + in-progress) holds a lock but the lane line does not count it: the board still shows it running within the minute."""

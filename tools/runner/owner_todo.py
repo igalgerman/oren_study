@@ -49,6 +49,8 @@ KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix")   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
@@ -288,6 +290,7 @@ def run_check(check, repo, ctx):
     return "unknown"
 
 def run_item(it, ctx):
+    if retired(it): return True
     if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
@@ -522,7 +525,7 @@ def queue_notice(project, issue, text, today):
     NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
 
 def post_notice_seed(c, st, now, cfg=None):
-    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only. -> True when one failed."""
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only (an older one is logged once). -> True when one failed."""
     try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
@@ -530,7 +533,8 @@ def post_notice_seed(c, st, now, cfg=None):
         k = _notice_key(e)
         if k in sent: continue
         try:
-            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS: continue
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS:     # #4870: said once (kept in notice_sent), never posted
+                log(f"notice seed entry #{e['issue']} of {e['date']} skipped: older than {NOTICE_SEED_DAYS} days, not posted"); sent.add(k); continue
             p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
         except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
         if post_notice(c, p): sent.add(k)
@@ -562,7 +566,33 @@ def open_snapshot(now):
 def drop_open(key):
     """#5060: a to-do closed right now (owner_run after ALL PASSED, the CLI close / done) leaves the saved needs-you list at once: the board's next fast pass does not show it until the next tick."""
     st = _st()
-    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]; _save(st)
+    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]
+    st["dropped"] = sorted({*st.get("dropped", []), key})      # a tick that is running now read it as open: its end leaves it out too
+    if isinstance(st.get("merge_steps"), list): st["merge_steps"] = [i for i in st["merge_steps"] if i.get("key") != key]
+    _save(st)
+
+MERGE_EVERY_S = 60
+def merge_pass(now=None, c=None, ctx=None, send=None):
+    """#5060: a merged PR closes its merge-click step (check `main-has:`) within 2 minutes, not at the next slow tick. The watchdog's fast pass starts it in the background; it reads at most once
+    a minute, only the steps the last tick saved. -> number closed."""
+    now = time.time() if now is None else now
+    st = _st()
+    steps = st.get("merge_steps")
+    if not steps or 0 <= now - st.get("merge_at", 0) < MERGE_EVERY_S: return 0
+    c = c or CM.conf()
+    if not c: return 0
+    st["merge_at"] = now; _save(st)
+    ctx, n = ctx or Ctx(now=now), 0
+    for it in steps:
+        try:
+            if run_item(it, ctx) is not True or not close(c, it, "retired" if retired(it) else "check"): continue
+            drop_open(it["key"]); n += 1
+            if retired(it): continue                   # #5255: a removed seed entry closes with no '✓' notice, as in tick
+            if send is None:
+                import owner_push; send = owner_push.send
+            send("✓ " + it["title_he"])
+        except Exception as e: log(f"merge step failed: {type(e).__name__}: {e}")
+    return n
 
 def _later_of(items, waits, now):
     """#3954: the items that wait (not counted in Needs you), each with its title, what it waits for and when: [{key, title, on, when}], oldest first. A card has no title here: what it waits for stands in."""
@@ -759,7 +789,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
-        st0["poll_at"] = now; _save(st0)
+        st0["poll_at"] = now; st0.pop("dropped", None); _save(st0)
         seed_failed = False
         if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
             st0["seed_at"], st0["seed_failed"] = now, True; _save(st0)      # #4724: 'tried now' BEFORE the seed: a seed the watchdog abandons waits SEED_RETRY_S, never restarts on the next pass
@@ -799,8 +829,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
-                if close(c, it, "retired" if it.get("check") in RETIRED else "owner" if no_check(it.get("check")) else "check"):
-                    if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
+                if close(c, it, "retired" if retired(it) else "owner" if no_check(it.get("check")) else "check"):
+                    if not retired(it) and it["key"] not in _st().get("dropped", []): send("✓ " + it["title_he"])      # #5060: merge_pass told it already
                     it["status"] = "done"
                 else: failed = True
             elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
@@ -816,12 +846,15 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             else: failed = True
         items = [i for i in items if i.get("status") == "open"]
         waits = waits_pass(c, items, now, st, ctx)
+        st["dropped"] = _st().get("dropped", [])                       # #5060: closed while this tick ran (owner_run, the CLI, merge_pass): never put back
+        items = [i for i in items if i["key"] not in st["dropped"]]
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
+        st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
         st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
         if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
@@ -842,6 +875,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             t = weekly_text(act, notices, unseen)
             if t: send(t)
             st["weekly"] = week
+        gone = set(_st().get("dropped", []))
+        st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)
         return failed
     except Exception as e:

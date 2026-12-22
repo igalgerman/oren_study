@@ -13,13 +13,14 @@ STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits th
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
 def pr_heads(prs):
-    """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named by Fixes/Closes in the body), one helper for startup and watchdog."""
-    import re
+    """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named in the body by the runner's one rule, runner.pr_issues, #5244), one helper for startup and watchdog."""
     if prs is None: return None          # #2977: the PR list was not read = unknown (fix_rounds then keeps counting by lock age)
+    try: from runner import pr_issues
+    except Exception: return None        # no runner module = unknown too (counted never raises)
     h = {}
     for p in prs:
         if p.get("state") == "OPEN" and p.get("headRefOid"):
-            for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
+            for n in pr_issues(p.get("body")): h[n] = p["headRefOid"]
     return h
 
 HAND_SEND_S = 7200                # #4124: a cloud session that got a message by hand counts as working at most this long (no RESULT ever = a dead session)
@@ -446,6 +447,7 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
+    # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)
     gv = gv or {}; m = allowed_of(gv)
     if held == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
         if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 goes at once)"
@@ -464,7 +466,7 @@ def claim(runs, n, now):
     if not r or n in r.get("labels", []): return
     write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1)
 
-FIX_WAIT_S = 7200 + 600           # #4694: a fix-wait marker older than the longest wait (max_wait_s) plus a margin is a dead waiter
+FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
 def mark_fix_wait(runs, n, labels, now):
     """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises."""

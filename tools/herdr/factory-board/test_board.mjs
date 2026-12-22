@@ -990,4 +990,15 @@ t('5061: the health block says whom a problem is for (the owner, or the agents)'
   const m = fold(L({ ...full, health: withRow('this_pc', 'failing', 'בשבילך: אין דופק') }), 'health'); assert.ok(m.who.t.startsWith('בשבילך: ') && m.who.t.includes('המחשב הזה') && m.who.tone === 'need', m.who.t)
   assert.equal(fold(L({ ...full, health: HEALTH_OK }), 'health').who, null); assert.equal(fold(L({ ...full, health: null }), 'health').who, null)
 })
+t('5272 + review of 3984: rows that only wait sit apart from the workers; the tile says "yours" only for the owner\'s own rows', () => {
+  const row = (n, state, waits, own) => ({ n, title: 'T' + n, url: '', state, pr: null, since: null, waits, own })
+  const b = { ...full, counts: { working: 1, allowed: 4, can_start: 1, extra: 1 }, running: [row(1, 'ci', true), row(2, 'ci', true), row(3, 'running', false), row(4, 'running', false)] }
+  const w = L(b).panel.workers
+  assert.deepEqual(w.rows.map(r => r.ref), ['(#3)', '(#4)']); assert.equal(w.waiting.title, 'ממתינות, בלי עובד (2)'); assert.deepEqual(w.waiting.rows.map(r => r.ref), ['(#1)', '(#2)'])
+  assert.equal(tile(L(b), 'workers').sub, '+1 מחוץ למכסה', 'a held run outside the lanes is not the owner\'s')
+  assert.equal(tile(L({ ...b, running: [...b.running.slice(0, 3), row(4, 'running', false, true)] }), 'workers').sub, '+1 שלך, מחוץ למכסה')
+  assert.equal(tile(L({ ...b, counts: { ...b.counts, extra: 2 }, running: [...b.running, row(5, 'running', false, true)] }), 'workers').sub, '+2 מחוץ למכסה, 1 מהן שלך')
+  assert.equal(tile(L({ ...b, running: [...b.running, row(6, 'ci', true, true)] }), 'workers').sub, '+1 מחוץ למכסה', 'an own row that only waits is not counted')
+  assert.equal(L().panel.workers.waiting, null, 'no empty heading')
+})
 console.log(`${n} board tests passed`)

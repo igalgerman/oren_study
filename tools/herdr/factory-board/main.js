@@ -330,7 +330,7 @@ export default class FactoryBoard extends View {
         col_([["w_full"], ["gap", 2]], row_([["w_full"], ["gap", 2], ["items_center"]], ...K.strip.map(column)),
           row_([["w_full"]], ...K.ticks.map((x) => S(div(), ["flex_grow", x.span], ["flex_basis", 0], ["min_w", 0], ["child", T(x.t, { s: 11, c: x.now ? C.text : C.dim, bold: !!x.now, left: !!x.now })])))),
         legend(K.legend, K.note));
-      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, alarm, why, over, today));
+      return done(section([], h2(K.title), hero, K.rows.length ? col_([["w_full"], ["gap", 6]], ...K.rows.map(worker)) : null, K.waiting ? col_([["w_full"], ["gap", 6]], T(K.waiting.title, { s: 13, c: C.mute, bold: true }), ...K.waiting.rows.map((r, i) => worker(r, 100 + i))) : null, missing ? S(div(), ["mt", -6], ["w_full"], ["child", missing]) : null, alarm, why, over, today));
     }
 
     // ---- needs you (+ its to-do steps, a few per view)
