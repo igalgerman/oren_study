@@ -607,6 +607,19 @@ with tempfile.TemporaryDirectory() as t:
     e = talk(3, state="blocked"); e.run(NOW); assert not e.sent and not e.refreshed, "#5063: no text into an open dialog"
     e = talk(3); d = e.d(NOW); d["pending"] = lambda: {"inspector"}; H.tick(d)
     assert not e.refreshed, "#5063: a restart already waiting for its handoff is held too when the owner writes"
+    e = talk(3); tp = H.transcript_path(root, cwd["inspector"], "s-inspector")      # much tool output after his message: still held
+    big = json.dumps({"type": "user", "timestamp": iso(NOW - 120), "message": {"content": [{"type": "tool_result", "content": "x" * 50_000}]}})
+    write(tp, [user("can you check this?", NOW - 180)] + [big] * 30 + [asst(171_000, t=NOW - 60)])
+    for i in range(3): e.run(NOW + i * 60)
+    assert tp.stat().st_size > 4 * H.TAIL_BYTES and not e.refreshed and len(e.sent) == 1, ("#5063: owner line before the last 256 KB still holds", e.refreshed, e.sent)
+    assert H.owner_last(tp, NOW - 600) == NOW - 180 and H.owner_last(tp) is None
+    e = talk(3, state="working"); e.roles = ("orchestrator", "inspector"); e.rc = 5      # another role waits for its handoff (rc 5)
+    write(H.transcript_path(root, cwd["orchestrator"], "s-orchestrator"), [asst(171_000)])
+    e.sess["orchestrator"] = {"session": "s-orchestrator", "cwd": cwd["orchestrator"], "started": 1}
+    d_ = e.d(NOW); d_["pending"] = lambda: {"orchestrator"}
+    for i in range(4): H.tick({**d_, "now": NOW + i * 60})
+    held = [x for x in e.sent if x[0] == "addr-inspector"]
+    assert e.refreshed == ["orchestrator"] * 4 and len(held) == 1, ("#5063: rc 5 of another role keeps the hold episode: ONE HANDOFF NOW", e.refreshed, held)
     print("ok #5063 owner hold")
 
 print("test_handoff_auto: ok")
