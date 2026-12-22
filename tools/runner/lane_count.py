@@ -88,12 +88,13 @@ def sweep_fix_locks(runs, now, comments_of):
     except Exception: pass
     return sorted(gone)
 
-def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
+def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, issues=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
     (a `nohead` lock never counts as moved).
     #2977: with `heads` known (a dict, not None) an issue with NO open PR in it has a merged / closed PR: its round is over too (a leftover lock is no lane);
-    heads None = the PR list was not read = unknown = the lock age alone decides."""
+    heads None = the PR list was not read = unknown = the lock age alone decides.
+    #5145: `issues` (open issues, label names) given: a hand-send mark of a parked task (`blocked`) is ignored (kept on disk: unparked, it counts again)."""
     out = set()
     try:
         for f in (Path(runs) / "fixlock").glob("*.json"):
@@ -108,7 +109,8 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
-    return out | set(hand_sends(runs, now))             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
+    parked = {i["number"] for i in issues or () if "blocked" in i["labels"]}      # #5145: a parked task runs nothing
+    return out | (set(hand_sends(runs, now)) - parked)             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
 def _nt(): return os.name == "nt"
 
@@ -172,7 +174,7 @@ def hand_text(nums):
 
 def busy_kinds(nums, issues, runs, now, heads=None):
     """#3643, pure: [(issue, kind)] of the busy lanes `nums`: 'fix round' (live cloud fix round), 'owner worker' (manual + in-progress), else 'lane'."""
-    fx = set(fix_rounds(runs, now, heads=heads)); hand = set(hand_started(issues, stale_owner(runs, now)))
+    fx = set(fix_rounds(runs, now, heads=heads, issues=issues)); hand = set(hand_started(issues, stale_owner(runs, now)))
     return [(n, "fix round" if n in fx else "owner worker" if n in hand else "lane") for n in sorted(nums)]
 
 def cloud_nums(runs, nums, fix=()):
@@ -375,7 +377,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
 
 def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
     """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
-    return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
+    return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads, issues=issues), lambda n: finished(runs, n))
 
 def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
     """#3422: THE one working count for every caller (runner start gate, startup.py state, watchdog alarms, lane line): running() with the runner's own lane rule
@@ -401,7 +403,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
         _sample(runs, now, S, gv, None, None, None, None, "poller down", None)
     else:
-        fx = fix_rounds(runs, now, heads=heads)
+        fx = fix_rounds(runs, now, heads=heads, issues=issues)
         nums, rd = running(issues, runs, now, off_lane, canary_slot, heads), None
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None

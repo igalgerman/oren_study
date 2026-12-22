@@ -2155,18 +2155,18 @@ def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
-    fx, fin = lane_fix_state()
+    fx, fin = lane_fix_state(issues)
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), gv["lanes"] if gv.get("provider") else lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
-def lane_fix_state():
+def lane_fix_state(issues=None):
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
     start gate and the over-cap alarm count the same lanes. A read that fails = nothing extra (the gate stays as it was)."""
     try:
         import lane_count, ghcache
         c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         heads = lane_count.pr_heads((c or {}).get("prs")) if c else None
-        return lane_count.fix_rounds(RUNS, time.time(), heads=heads), (lambda n: lane_count.finished(RUNS, n))
+        return lane_count.fix_rounds(RUNS, time.time(), heads=heads, issues=issues), (lambda n: lane_count.finished(RUNS, n))
     except Exception: return (), None
 
 def wait_fix_lane(n, labels, log=None, ended=None):
@@ -7496,7 +7496,7 @@ def run_pass():
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
     import reason, ready_hold
-    _fx, _fin = lane_fix_state()                             # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
+    _fx, _fin = lane_fix_state(issues)                           # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
     lbusy = reason.lane_busy(sorted(set(busy) | set(_fx)), lambda n: (off_lane(n) or bool(_fin and _fin(n))) and n not in _fx)
     if not started:                                          # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it
         import reason
