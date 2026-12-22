@@ -42,10 +42,11 @@ def _send(to, text):
 def _alarm(rule, subject, text):
     import watchdog; watchdog.alarm(rule, subject, text)
 
-def _events(issues, cfg, now):
-    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not)."""
+def _events(issues, cfg, now, open_only=False):
+    """-> [(key, ready_epoch, text)] for every event that has happened (sent or not).
+    open_only (#4971): `issues` are the open ones only (the watchdog's shared read): a group number not among them is closed."""
     state = {i["number"]: i.get("state", "OPEN") for i in issues}
-    closed = lambda n: state.get(n) == "CLOSED"
+    closed = (lambda n: n not in state) if open_only else (lambda n: state.get(n) == "CLOSED")
     ev, all_done = [], bool(cfg.get("groups"))
     for name, nums in cfg.get("groups", {}).items():
         if nums and all(closed(n) for n in nums):
@@ -105,14 +106,15 @@ def _pass_failed(st, alarm, now, reason):
         alarm("TASK-TRIGGER-PASS-FAILED", "pass", f"The task-trigger pass could not run for over 2 h: {str(reason)[:200]}. Due or finished tasks are not being sent; check gh and the watchdog.")
         st["fail_alarmed"] = True
 
-def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
-    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests)."""
+def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None, issues=False):
+    """One pass -> [event keys sent now]; None when the pass failed. st=None: state on disk (the watchdog); a dict is used as is (tests).
+    issues (#4971): the open issues the watchdog already read this pass (due.read_open; None = unreadable); left out -> one list of all issues."""
     send, alarm, now = send or _send, alarm or _alarm, now or time.time()
     disk = st is None; st = _load_state() if disk else st
     try:
         if gh is None: import runner as R; gh = R.gh
         cfg = cfg or load_cfg()
-        res = _pass(gh, send, alarm, now, cfg, st)
+        res = _pass(gh, send, alarm, now, cfg, st, issues)
         if res is not None: st.pop("fail_since", None); st.pop("fail_alarmed", None)      # a good pass clears the failure state
         else: _pass_failed(st, alarm, now, st.pop("_why", "issue list unreadable"))
     except Exception as e:
@@ -120,12 +122,15 @@ def tick(gh=None, send=None, alarm=None, now=None, cfg=None, st=None):
     if disk: _save_state(st)
     return res
 
-def _pass(gh, send, alarm, now, cfg, st):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
-    if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+def _pass(gh, send, alarm, now, cfg, st, issues=False):
+    if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
+    shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
+    if not shared:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
+        if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
+        issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
-    issues = json.loads(out or "[]")
-    for key, ready, text in _events(issues, cfg, now):
+    for key, ready, text in _events(issues, cfg, now, open_only=shared):
         if key in done: continue
         if key not in seen: seen[key] = ready if ready is not None else now; ch = True
         if send("executor", text) == 0: done[key] = now; sent.append(key); ch = True; continue

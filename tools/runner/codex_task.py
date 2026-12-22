@@ -31,9 +31,21 @@ Refused = L.Refused
 # #5061 the unattended permission setup of a local Codex run. `never` = no approval question: a refused command goes back to the model as an error (with the
 # default, on-request, codex exec rejects every request and the command is lost: seen 18 Dec). The sandbox stays on; the hard stops are denied by a rules file.
 APPROVAL, SANDBOX_MODE = "never", "workspace-write"
-HARD_STOPS = (('["rm", ["-rf", "-fr", "-r", "-R", "-Rf"]]', "no recursive force delete"), ('["git", "push"]', "the factory pushes, never by force"),
-              ('[["gh", "curl", "wget", "ssh", "scp"]]', "no GitHub, no network, no paid API"), ('[["cmdkey", "vaultcmd", "bw"]]', "no secrets"))
-RULES = "".join(f'prefix_rule(pattern={p}, decision="forbidden", justification="hard stop: {why}")\n' for p, why in HARD_STOPS)
+# #5087 a rule matches only the FIRST words, letter for letter: a flag after the name cannot be listed (so a delete or web command is denied whole), and each name
+# stands as documented, in small and in capital letters, a program also with `.exe`. What the rules cannot see: docs/agents/codex.md.
+def _names(*names, exe=False):
+    return sorted({v for n in names for w in ((n, n + ".exe") if exe else (n,)) for v in (w, w.lower(), w.upper())})
+_GIT = _names("git", exe=True)
+_GIT_FLAGS = ["-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks", "--no-advice",
+              "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs"]                       # stand alone: denied only before `push`
+_GIT_VALUES = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"]      # the next word is free text, so what follows it cannot be listed
+_NO_PUSH, _GIT_FIRST = "the factory pushes, never by force", "put the subcommand right after git, no option with a value before it; the factory pushes"
+HARD_STOPS = (([_names("rm", "rmdir", exe=True) + _names("rd", "del", "erase", "ri", "Remove-Item")],
+               "no delete command, with or without flags (a rule sees only the first words); a patch deletes a file"),
+              *(([_GIT, *[_GIT_FLAGS] * n, "push"], _NO_PUSH) for n in range(3)), *(([_GIT, *[_GIT_FLAGS] * n, _GIT_VALUES], _GIT_FIRST) for n in range(3)),
+              ([_names("gh", "curl", "wget", "ssh", "scp", exe=True) + _names("Invoke-WebRequest", "iwr", "Invoke-RestMethod", "irm")], "no GitHub, no network, no paid API"),
+              ([_names("cmdkey", "VaultCmd", "bw", exe=True)], "no secrets"))
+RULES = "".join(f'prefix_rule(pattern={json.dumps(p)}, decision="forbidden", justification="hard stop: {why}")\n' for p, why in HARD_STOPS)
 
 # ---------------------------------------------------------------- the hand-off
 def generated(src, files):

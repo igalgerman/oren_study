@@ -3,6 +3,7 @@ read(gh, fields) asks for the full list first; a refusal is retried ONCE on the 
 for the heavy ones, which go over REST, #2274). Still failing = None (unreadable), NEVER [] (no PRs). After a refusal the small form is used
 directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, automerge_check, conflicts, name_redo, watchdog (red_stale)."""
 import collections, contextlib, json, re, threading, time
+from concurrent.futures import ThreadPoolExecutor
 
 HEAVY = ("comments", "commits", "files", "statusCheckRollup")      # connections that carry author / check nodes
 SMALL_FOR_S = 1800
@@ -26,6 +27,16 @@ _flights = collections.defaultdict(threading.Lock)   # #5068: repo -> one heavy 
 FLIGHT_WAIT_S = 60
 WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
 _heavy = {}    # #3949: (repo, number) -> Entry
+WORKERS = 4    # #4587: the per-PR reads of one refill that are open at once (few: GitHub limits many calls at the same moment)
+
+def _context():
+    """#4587: -> install(): gives a worker thread the calling thread's GitHub context: the tick bounds (time cap, deadline, no-wait, cancel flag, call counters),
+    the merge-path mark and the PR repo. Without it a worker would sit out a rate limit and read the default repo."""
+    import ghcache, repos
+    tick, merge, repo = dict(ghcache._TICK.__dict__), getattr(ghcache._MERGE, "n", 0), getattr(repos._T, "repo", None)
+    def install():
+        ghcache._TICK.__dict__.update(tick); ghcache._MERGE.n = merge; repos._T.repo = repo
+    return install
 
 _ctx = threading.local()   # #5068: .s = the reuse_s a read of THIS thread takes when it passes none
 
@@ -70,7 +81,9 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
 
 def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
     """The per-PR heavy reads of read() (see there); -> prs, or None when one PR cannot be read.
-    #5068: an entry is stamped with the time its OWN read ended (own clock), not the start of the whole refill: a refill of 22 PRs takes ~100 s, so the first PRs' entries were already older than reuse_s (90 s) when it ended."""
+    #5068: an entry is stamped with the time its OWN read ended (own clock), not the start of the whole refill: a refill of 22 PRs takes ~100 s, so the first PRs' entries were already older than reuse_s (90 s) when it ended.
+    #4587: the reads run WORKERS at a time (they were one after another: ~25 PRs = over 100 s of one watchdog step); after the first unreadable PR no new read starts."""
+    todo = []
     for p in prs:
         if own_clock: now = time.time()
         k = (repo, p["number"]); sig = tuple(p.get(f) for f in SIGN)   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
@@ -78,11 +91,20 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
         same = old and all(a == b for f, a, b in zip(SIGN, old, sig) if f != "mergeStateStatus" or b is not None)      # a list read without the merge state (REST) compares the other two
         if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < reuse_s and all(f in old.data for f in heavy):
             p.update({f: old.data[f] for f in heavy}); continue
+        todo.append((p, k, sig))
+    failed = threading.Event()
+    def fill(item):
+        if failed.is_set(): return
+        p, k, sig = item
         rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(HEAVY if reuse_s > 0 else heavy))      # #5068: with the reuse ALL heavy fields are read once, so the next reader finds the ones it needs
         try: more = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): more = None
-        if not isinstance(more, dict): return None                   # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
+        if not isinstance(more, dict): failed.set(); return          # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
         p.update({f: v for f, v in more.items() if f in heavy})
         if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = Entry(*sig, time.time() if own_clock else now, {f: more[f] for f in HEAVY if f in more})
+    if len(todo) > 1:
+        with ThreadPoolExecutor(min(WORKERS, len(todo)), thread_name_prefix="pr-read", initializer=_context()) as pool: list(pool.map(fill, todo))
+    elif todo: fill(todo[0])
+    if failed.is_set(): return None
     if len(_heavy) > 300: _heavy.clear()
     return prs

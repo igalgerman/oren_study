@@ -2,7 +2,7 @@
 A fake backlog holds ONE stuck item per rule. For each rule: before its limit nothing happens; at the limit action 1; only after the gap (min(limit, retry_min)) action 2; then exactly ONE
 alarm (the card reminder never alarms); a resolved item is cleared (its alarm too) and can start again. Every SAFETY case gives no action, an unreadable source gives no claim.
 The test FAILS WITH THE LIST of rules / cases that break.  Run: python3 tools/runner/test_stuck_ladder.py"""
-import os, sys, tempfile, tomllib
+import os, sys, tempfile, time, tomllib
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")      # before any runner module could be imported
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -293,6 +293,16 @@ import stuck_wire as SW
 why = {"pr-7": {"text": "the owner gate is CLOSED", "at": 1000.0}, "pr-8": "old plain text"}
 check("gate text written after the head: shown", SW.gate_text(why, 7, 900) == "the owner gate is CLOSED")
 check("gate text of an older head: not shown", SW.gate_text(why, 7, 1100) == "" and SW.gate_text(why, 8, 0) == "" and SW.gate_text({}, 9, 0) == "")
+
+# 12. #5195: a manual task held on purpose (a future Due line, or an open Blocked by line) is not stuck; without a hold, or with a past Due, it is
+import label_rules as LR
+held = [iss(5201, ["manual"], "Due: 2026-12-26 10:00"), iss(5202, ["manual"], "Split from #1. Blocked by: #5210\nBlocked by: #5210"), iss(5203, ["manual"]),
+        iss(5204, ["manual"], "Due: 2026-12-19 12:00"), iss(5205, ["manual"], "Blocked by: #3915"), iss(5206, ["manual"], "Due: 2026-12-19 12:00\nBlocked by: #5210"), iss(5210, ["ready-for-agent"])]
+NOW22 = time.mktime(time.strptime("2026-12-22 08:40", "%Y-%m-%d %H:%M"))
+man = [{"n": f["n"], "since": None, "labels": ["manual"]} for f in LR.findings(held, set(), NOW22) if f["rule"] == LR.RULE_MANUAL]
+flagged = sorted(n for c in S.candidates(base(labels={"manual_no_card": man, "later_old": []}), RULES, NOW22) if c["rule"] == "labels" for n in (c.get("issues") or [c.get("issue")]))      # review of 5082: the unguarded ones are ONE item listing them
+check("#5195: a future Due or an open Blocked by is not flagged", not {5201, 5202, 5206} & set(flagged), flagged)
+check("#5195: no hold, a past Due, or a closed blocker is still flagged", {5203, 5204, 5205} <= set(flagged), flagged)
 
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)

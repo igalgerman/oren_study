@@ -13,7 +13,8 @@ out its cooldown. The ONE free first action left is the creator pause (stop the 
 | cap                         | machine-made issues reach 30 in 24 h, or all new pass 130            | once per 24 h; scope = the top 3 creators' issues |
 One switch for all of them: the `groom` flag (off = no trigger fires). Ignored on purpose: a timer repeat with no change of state, anything inside its cooldown, usage and pace alarms, a first red main, a failed deploy, top priority filings,
 "PR is idle" alarms, alarms about the groomer itself, a task at the run cap. At 80 percent of the daily token ceiling only the stuck (blocked, fix2) and spam triggers queue.
-A queued task not judged within 26 h raises ONE alarm. State `.runs/groom_events.json`."""
+Each tick drops queued numbers that are not open issues (#5228).
+An open task queued over 26 h, and not deferred by the blocked-chain rule, raises ONE alarm. State `.runs/groom_events.json`."""
 import difflib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -152,7 +153,7 @@ def signals(now, runs, cache, st):
     return sig
 
 def tick(now, runs, cache=None, alarm=None):
-    """Queues the fired triggers' tasks into the groomer's night queue; raises ONE alarm for a queued task not judged within 26 h. Never raises."""
+    """Queues the fired triggers' tasks into the groomer's night queue; raises ONE alarm for an open, judgeable task not judged within 26 h. Never raises."""
     try:
         runs = Path(runs); st = load(runs)
         c = cache if cache is not None else (G._io("cache") or (lambda: __import__("ghcache").load() or {}))() or {}
@@ -163,7 +164,13 @@ def tick(now, runs, cache=None, alarm=None):
             if k in st: st2[k] = st[k]
         gst = G._read(runs / G.STATE, {}); q = gst.setdefault("queue", {})
         for n, why in queued.items(): q.setdefault(str(n), {"ts": now, "why": why})
-        old = [k for k, v in q.items() if now - v.get("ts", now) > QUEUE_ALARM_S]
+        live = {str(i["number"]) for i in c.get("open") or [] if isinstance(i, dict)}
+        if live and c.get("open_complete", True):                       # #5228: closed tasks and PR numbers leave the queue; an empty, unreadable or partial list removes nothing
+            for k in [k for k in q if k not in live]: del q[k]
+        old = [k for k, v in q.items() if k in live and now - v.get("ts", now) > QUEUE_ALARM_S]
+        if old:                                                         # only what tonight's run would judge: not the ones the blocked-chain rule defers (rule 36)
+            ctx = G.world(now, c); ctx["fp_of"] = lambda n: ""
+            judgeable = set(G.scope_for("nightly", ctx, gst)); old = [k for k in old if int(k) in judgeable]
         if old and st2.get("queue_alarm_day") != G.day(now):
             st2["queue_alarm_day"] = G.day(now)
             (alarm or G._io("alarm") or (lambda s, x: None))("groom-queue", f"HYGIENE: {len(old)} task(s) queued by an event trigger were not judged within 26 h (e.g. #{old[0]}). Owner: orchestrator. Action: read .runs/groom_runs.jsonl; is the nightly run skipped?")

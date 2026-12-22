@@ -23,6 +23,8 @@ for i in (1, 2, 3):
     g("checkout", "-q", "main"); w("other.txt", f"{i}\n"); c(f"main moves {i}")
     g("checkout", "-q", "lane"); g("merge", "-q", "--no-edit", "main"); heads.append(g("rev-parse", "HEAD"))
 H2, H3, H4 = heads
+g("checkout", "-q", "-b", "rebased", "main"); w("pr.txt", "one\nPR-LINE\n"); H6 = c("pr change, rebased")      # #4870: same PR files and content as H4, not built on it
+g("checkout", "-q", "lane")
 w("pr.txt", "one\nPR-LINE\nMORE\n"); H5 = c("own change")
 
 asked = []
@@ -49,6 +51,12 @@ assert not R._resume_file(N, "resume").exists(), "no resume step stored: no run"
 
 # 2. a head with a change of its own: released (the review / merge step must look at it)
 assert R.held_merge_ok(N, info(H5)) is False and not R._resume_file(N, "merge_ok_hold").exists()
+
+# 2b. #4870 (fp 49e50c45/468e5521/e1abf640): a head with the SAME files and content but a changed history (a rebase, not a merge of main):
+# the old files-OR-diff test kept the hold; the hold now follows only on pr_diff_unchanged, the test the owner-yes carry uses -> released
+assert mechsync.pr_files_unchanged(git, H4, H6, "main") and not mechsync.pr_diff_unchanged(git, H4, H6, "main"), "the files-same, diff-changed case"
+E.sha = H4; R.merge_ok_hold(N, E)
+assert R.held_merge_ok(N, info(H6)) is False and not R._resume_file(N, "merge_ok_hold").exists(), "no carried owner yes for H6: the hold must not follow"
 
 # 3. a dirty (CONFLICTING) PR: released, the resolver has real work
 E.sha = H1; R.merge_ok_hold(N, E); n0 = len(asked)

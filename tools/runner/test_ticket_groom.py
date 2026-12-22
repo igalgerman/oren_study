@@ -161,6 +161,12 @@ assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 # --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
 res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
 assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #5162: a system item (standing / rolling-list, no_lane.system_item) is never flagged incomplete, whatever its title; an ordinary issue still is
+for _mark in ("standing", "rolling-list"):
+    res = G.analyze([issue(10, "Owner question channel", labels=(_mark, "P2"), body="x")], [], NOW)
+    assert res["fixes"] == [] and res["left"] == [], (_mark, res)
+res = G.analyze([issue(11, labels=("P2",), body="x")], [], NOW)
+assert [f["add"] for f in res["fixes"] if f["kind"] == "incomplete"] == [["needs-triage"]], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
@@ -220,3 +226,13 @@ out, gh, filed = tick4897([issue(5001 + 1200, state="CLOSED")] + newer, [{"ts": 
 assert not [c for c in gh.calls if c[:2] == ("issue", "view")], "a failed issue already in the lists: no lookup"
 assert G.analyze([{"number": 7, "state": "OPEN", "title": "", "body": "", "labels": [], "lookup": True}], [{"ts": NOW - 60, "issue": 7, "event": "blocked"}], NOW) == {"fixes": [], "left": [], "file": []}, "a lookup row only gives the state"
 print("ok: #4897 old open issues checked, unknown state never filed")
+# #4870: an open list that comes back exactly OPEN_LIMIT rows long may be cut off: one log line says so (never silent)
+_lim = G.OPEN_LIMIT; G.OPEN_LIMIT = 3; said = []
+try:
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 5)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert any("OPEN_LIMIT" in l and "3" in l for l in said), said
+    said.clear()
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 3)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert not any("OPEN_LIMIT" in l for l in said), said
+finally: G.OPEN_LIMIT = _lim
+print("ok: #4870 a full open list is logged")

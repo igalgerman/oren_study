@@ -76,7 +76,7 @@ def analyze(issues, events, now):
         if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
         # #3845: no model / effort check: the runner defaults both (model:sonnet, effort:medium)
         if "ready-for-agent" in L and ACCEPT_RE.search(body): missing = []   # #1474: already ready with its Acceptance: lane / model / effort are the runner's to fill, never needs-triage
-        if missing and "followup" not in L and not ((NL.system_item(L) or "later" in L) and (i.get("title") or "").startswith("Polish backlog (")):   # #3649: a collecting polish list is not incomplete
+        if missing and "followup" not in L and not NL.system_item(L) and not ("later" in L and (i.get("title") or "").startswith("Polish backlog (")):   # #5162: a system item is never flagged; #3649: nor a collecting polish list
             if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
             else:
                 drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
@@ -171,7 +171,9 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print, for
         for st_, lim in (("open", OPEN_LIMIT), ("closed", CLOSED_LIMIT)):
             rc, out = gh("issue", "list", "--state", st_, "--limit", str(lim), "--json", FIELDS)
             if rc: _fail(runs, st, now, f"GitHub unreadable (rc {rc})", log); return None
-            for i in json.loads(out or "[]"): rows.setdefault(i["number"], i)
+            got = json.loads(out or "[]")
+            if st_ == "open" and len(got) >= OPEN_LIMIT: log(f"ticket_groom: the open list hit OPEN_LIMIT ({OPEN_LIMIT} rows): older open issues may be left out (#4870)")
+            for i in got: rows.setdefault(i["number"], i)
         if events is None:
             import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
         # a failed issue in neither list: look it up (state + closedAt); unreadable = left unknown, never filed

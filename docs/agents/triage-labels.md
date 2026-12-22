@@ -64,7 +64,7 @@ The inbox adds the label `owner-reported` to a bug the owner reported himself. I
 
 ## Labels that keep a lane away (#5068, owner 21 Dec 2026)
 One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and an issue with it looked handled while nobody owned it.
-- `manual` = ONLY a step only the owner can do. It MUST have an open owner card (owner to-do item) or owner question at once; no card = it is not manual. `label_rules.findings` lists every `manual` issue with no open card.
+- `manual` = ONLY a step only the owner can do. It MUST have an open owner card (owner to-do item) or owner question at once; no card = it is not manual. `label_rules.findings` lists every `manual` issue with no open card, except one held on purpose (#5195): a `Due:` line still in the future, or a `Blocked by:` line naming an open issue.
 - `hand` = an agent outside the lanes works on it: an owner worker tab, the executor, codex, the orchestrator's parked run. Never the owner. A ready `hand` issue that nobody has goes to the executor by the existing task route (`task_trigger.py`: one TASK at a time; with a `Due:` line it waits and goes at the Due time, the same message as `Due-task: executor`).
 - A lane never takes either: `no_lane.no_lane(labels)`. Everything else is a regular ready task (`ready-for-agent` + lane label).
 - `rolling-list` = a rolling list that collects notes (polish backlog, follow-ups, health readings, intake lists); `standing` = a pinned system mailbox (owner questions, desk links, observer feed). Both are outside every task count, never startable, never a blocker, never a finding.
