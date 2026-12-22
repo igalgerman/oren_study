@@ -382,7 +382,7 @@ print("ok 4964")
 # #5069: the keep-going rule: in the start prompt, in a follow-up, and re-sent ONCE to an idle running worker whose progress file still lists open items
 RULE = "Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate"
 assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
-assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
+assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING and "fresh restart at a context notice" in O.KEEP_GOING, O.KEEP_GOING      # review of 5116: the restart needs the turn to end
 assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
 # the one idle nudge is now the stuck ladder's (#5068 area f: stuck_wire sends OT.CONTINUE through follow_up_cmd after 10 idle minutes with open items), so it carries the rule, once
 _nc = O.follow_up_cmd("hc", 9301, O.CONTINUE); assert _nc[:3] == ["hc", "send", "owner-task-9301"] and O.CONTINUE in _nc[3] and _nc[3].count(RULE) == 1, _nc

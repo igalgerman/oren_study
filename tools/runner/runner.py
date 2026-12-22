@@ -2077,14 +2077,14 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     k = max(0, slots - len(hand))
     going = files_going(issues)      # #5268
-    capped, full = cap_skip(issues), issues   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
+    capped, full = cap_skip(issues), issues; pick_order = order_key(full)   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
     issues = [i for i in issues if i["number"] not in capped]
     def rounds(skip):
         nonlocal dropped
         for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
             pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                           open_nums=pending_nums(full), due=due, order=order_key(full))   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+                           open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
             clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)))      # #5268: two picks of ONE pass never name the same file either
             if not bad and not clash: return picks
@@ -4057,7 +4057,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
                 with ghcache.waiting(f"{Path(str(argv[0])).stem} {' '.join(map(str, argv[1:3]))}"[:80]):      # #5068: the step's log line names its slowest call
-                    p = (__import__("gh_http").get(argv, env_, to) if is_gh and input is None else None) or subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
+                    p = __import__("gh_http").first(argv, env_, to, is_gh and input is None, lambda left_: subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=left_, creationflags=no_window()))
             except subprocess.TimeoutExpired:
                 if getattr(ghcache._TICK, "soft", False) and left is not None and (not timeout or left < timeout):   # #3632 (only steps with a soft budget): cut by the quick()/step budget, not by GitHub: a quiet skip, no gh_down, no OUTAGE
                     return 124, "skipped: quick budget spent"
