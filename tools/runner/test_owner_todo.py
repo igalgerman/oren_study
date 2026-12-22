@@ -259,7 +259,7 @@ T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ �
 # #3726: the tick saves the open list (key, kind, title, when it was made) for the needs-you tile; an old or missing list is None = unknown, never []
 snap = T.open_snapshot(NOW + 180)
 assert snap is not None and sorted(x["title"] for x in snap) == sorted(r["title_he"] for r in fk.rows.values() if r["status"] == "open"), snap
-assert all(set(x) == {"key", "kind", "title", "issue", "at"} and x["kind"] == "step" for x in snap), snap
+assert all(set(x) - {"issue", "repo", "steps"} == {"key", "kind", "title", "at", "auto"} and x["kind"] == "step" for x in snap), snap   # #3954: issue, repo, steps for the panel's "do now" card
 assert T.open_snapshot(NOW + 180 + 1201) is None, "a list older than 20 min is unknown"
 _st0 = T._st(); T._save({}); assert T.open_snapshot(NOW + 180) is None, "no list saved = unknown"; T._save(_st0)
 # #4992: a step that waits on other work (#3954 waits_pass) is not in the needs-you list: the tile, the console count and the chat card count what the board counts (9, not 12)
@@ -414,6 +414,7 @@ import io, contextlib, credit_review as CR
 fk.rows.clear(); it = _B("infra", "o/i", 3447, "סבב הקרדיט נעצר", "x", "", "step", "credit-stop-credit"); T.push(C, it)
 assert T.close(C, it, "credit_review") and fk.rows[it["key"]]["status"] == "done", "the credit card closes when the round runs again"
 T.push(C, _B("infra", "o/i", 1, "להדביק", "x", "", "step", "paste-it")); k = T.make_key("infra", "o/i", "paste-it")
+assert T._open_of([fk.rows[k]], NOW)[0]["auto"] is False
 _conf = CM.conf; CM.conf = lambda: C
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     assert T.main(["done", "no-such"]) == 1 and T.main(["done", "paste-it"]) == 0
