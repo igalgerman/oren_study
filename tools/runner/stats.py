@@ -5,6 +5,14 @@ import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o
 
 LOG = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "stats.jsonl"   # #229
 
+def mark_reopen(n, runs=None):
+    """#4213: a tool reopened issue n on purpose; health Q5 leaves it out. Never raises."""
+    try:
+        path = Path(runs) / LOG.name if runs else LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "issue": int(n), "lane": "", "event": "reopen"}) + chr(10))
+    except Exception: pass
+
 def read_events(path=LOG):
     out = []
     try:
