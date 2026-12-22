@@ -997,6 +997,30 @@ class Panel2786(unittest.TestCase):
         self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
         self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
 
+    def own_listed(self, state, windows=None, branch=None, lane=False):
+        """#5090: an owner task (#5) whose first PR merged: the numbers of the running rows, and the done list."""
+        row = {"kind": "owner-worker", "name": "owner-task-5", "issue": 5, "where": "local", "pr": "#905", "state": state, "title": "own"}
+        gh = {"ts": NOW - 10, "open": [{"number": 5, "title": "own", "labels": [{"name": "in-progress"}] if lane else []}], "closed": [],
+              "prs": [{"number": 906, "state": "OPEN", "headRefName": branch, "labels": []}] if branch else []}
+        d = mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row]}})
+        (d / "stats.jsonl").write_text(self.ev("merged", 5, 600), encoding="utf-8")
+        b = B.build(d, NOW, windows=windows)
+        return [r["n"] for r in b["running"]], b["done"]
+
+    def test_live_owner_task_terminal_is_not_finished(self):
+        live = [{"name": "owner-task-5", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", live, lane=lane), ([5], []), lane)
+
+    def test_open_pr_on_a_suffixed_lane_branch_is_not_finished(self):
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", branch="lane/5-board", lane=lane), ([5], []), lane)
+
+    def test_finished_owner_task_still_leaves(self):
+        gone = [{"name": "owner-task-5", "state": "gone"}, {"name": "owner-task-55", "state": "live"}]
+        for lane in (False, True):
+            self.assertEqual(self.own_listed("finished", gone, "lane/55-board", lane=lane), ([], [5]), lane)
+
     def test_counts_follow_github_for_the_israel_day_and_carry_their_age(self):
         day = B._midnight(NOW)
         self.assertEqual(B._il().fmt(day)[11:], "00:00")

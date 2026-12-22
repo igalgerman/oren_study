@@ -312,10 +312,16 @@ def _lock_since(runs, n):
     try: return float((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[2])
     except (OSError, ValueError, IndexError): return None
 
-def _finished(runs, now):
+def _still_on(gh, windows):
+    """#5090: issue numbers that are not finished, whatever merged before: a live owner-task-<n> terminal, or an open PR on a lane/<n>-<something> branch."""
+    on = [re.fullmatch(r"owner-task-(\d+)", str(w.get("name", ""))) for w in windows or [] if isinstance(w, dict) and w.get("state") == "live"]
+    on += [re.match(r"lane/(\d+)-", str(p.get("headRefName") or "")) for p in (gh or {}).get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"]
+    return {int(m[1]) for m in on if m}
+
+def _finished(runs, now, windows=None):
     """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
     (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
-    GitHub read made AFTER it still shows an open PR for the issue."""
+    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR)."""
     raw = _raw(runs, "gh_cache.json") or {}
     ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
     by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
@@ -332,7 +338,7 @@ def _finished(runs, now):
         if since is not None and since > at: continue
         if n in open_pr and ts > at + 60: continue
         out.add(n)
-    return {n for n in out if isinstance(n, int) and n > 0}
+    return {n for n in out if isinstance(n, int) and n > 0} - _still_on(raw, windows)
 
 def _five_h_note(runs, u, now):
     """#2786: why the usage reading is missing, in words; None when there is a reading. #3547: a reading with no 5-hour figure is normal (the plan has no 5-hour limit): no note."""
@@ -588,15 +594,19 @@ def _running(lanes, gh, base, prs_raw, proj=None):
     return out
 
 OWN_STATES = ("running", "waiting")      # owner_task.WORKING (a test keeps them equal): a gone, resumed, finished or parked worker is no work going on
+OVER_STATES = ("finished", "merged", "closed", "reported")      # #5090: owner_task states read from a merged PR / report; wrong while the worker is still on
 
-def _own_rows(ow, seen, gh, base, proj=None):
-    """#5068, #4105: the owner's own workers that really run (owner_task.json panel_rows) as rows of Working now, marked `own`; one already listed as a lane, or finished, is no second row."""
+def _own_rows(ow, seen, gh, base, proj=None, still_on=()):
+    """#5068, #4105: the owner's own workers that really run (owner_task.json panel_rows) as rows of Working now, marked `own`; one already listed as a lane, or finished, is no second row.
+    #5090: a worker of `still_on` that owner_task.py calls finished after an earlier merge is still running."""
     by, out = _by_number(gh), []
     for r in (ow or {}).get("panel_rows") or []:
         n = r.get("issue") if isinstance(r, dict) else None
-        if not isinstance(n, int) or r.get("state") not in OWN_STATES or n in seen: continue
+        if not isinstance(n, int) or n in seen: continue
+        state = "running" if n in still_on and r.get("state") in OVER_STATES else r.get("state")
+        if state not in OWN_STATES: continue
         i = by.get(n) or {}; pr = re.fullmatch(r"#(\d+)", str(r.get("pr") or ""))
-        out.append({"n": n, "project": _side(proj, _names(i)), "title": str(r.get("title") or i.get("title") or ""), "url": _url(i, base, "issues", n), "state": r["state"],
+        out.append({"n": n, "project": _side(proj, _names(i)), "title": str(r.get("title") or i.get("title") or ""), "url": _url(i, base, "issues", n), "state": state,
                     "pr": {"n": int(pr[1]), "url": _url(None, base, "pull", int(pr[1]))} if pr else None, "lane": None, "own": True})
     return out
 
@@ -1275,7 +1285,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
-    done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
+    done = _finished(runs, now, windows)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
     counted = set()
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
@@ -1288,7 +1298,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
-    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg)    # #5068: the owner's workers are rows of the ONE working list
+    own = _own_rows(ow, {r["n"] for r in running or []} | done, gh, base, reg, _still_on(gh, windows))    # #5068: the owner's workers are rows of the ONE working list
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     agent_alarms = _agent_alarms(runs, now)    # #3401: the journal's open alarm incidents, one folded line; never in the health number
