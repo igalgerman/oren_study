@@ -454,6 +454,12 @@ assert val("S2", {**base, "cache": two}) == (0.0, "g"), "#5191: stack chain of t
 assert val("S2", {**base, "cache": {**two, "open": two["open"][:2]}})[1] == "r", "#5191: chain end closed: counted again"
 done = {"number": 8, "state": "MERGED", "mergedAt": iso(T0 - 5 * M), "headRefName": "lane/30"}
 assert val("S2", {**base, "cache": {**two, "prs": [top, done]}})[1] == "r", "#5191: the bottom PR merged (its issue stays open, a rolling list): nothing is held any more"
+# #5191: three steps. PR of 34 names 33, whose PR names 32, which is stacked on 30: followed through the open PRs
+third = {**top, 'number': 11, 'headRefName': 'lane/34', 'body': 'Refs o/r#33\n\nFixes o/r#34'}
+three = {'open': [{'number': 34, 'labels': lab('in-progress'), 'createdAt': iso(T0 - 900 * M)}, {'number': 33, 'labels': lab('blocked')}, *two['open'][1:]], 'prs': [third, top]}
+assert val('S2', {**base, 'cache': three}) == (0.0, 'g'), '#5191: stack chain of three steps ends at an owner-held PR'
+assert val('S1', {**base, 'cache': three}) == (0.0, 'g'), '#5191: only waiting on a chain of three steps'
+assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CLOSED'}]}})[1] == 'r', '#5191: the middle PR is closed: the chain is broken, counted again'
 # #5191: S1 skips a task that only waits on such a chain; one that still has work (draft, conflict, red check) or no chain is counted
 assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
 for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):

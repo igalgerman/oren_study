@@ -26,12 +26,16 @@ PR_NAMES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|par
 
 def stack_holders(n, prs, open_, runs):
     """#5191, pure (health, board): the open issues (`open_`) that hold issue n's PR as a stack: the stacked_on records of n AND of every issue its open PR in `prs`
-    names (runner.pr_issues: the merge guard asks stack_refusal about exactly those, so a PR two steps up has no record of its own). A record whose PR `prs` shows
-    merged holds nothing (#5066: a rolling list's issue stays open)."""
+    names, followed through those issues' open PRs to any depth (a PR two or three steps up has no record of its own). A record whose PR `prs` shows merged holds
+    nothing (#5066: a rolling list's issue stays open)."""
     import conflicts
-    names, merged = {n}, {p.get("number") for p in prs or [] if p.get("mergedAt") or p.get("state") == "MERGED"}
-    for p in prs or []:
-        if p.get("state") in (None, "OPEN") and conflicts.issue_of(p) == n: names |= {int(x) for x in PR_NAMES.findall(p.get("body") or "")}
+    names, todo, merged = {n}, [n], {p.get("number") for p in prs or [] if p.get("mergedAt") or p.get("state") == "MERGED"}
+    while todo:
+        at = todo.pop()
+        for p in prs or []:
+            if p.get("state") in (None, "OPEN") and conflicts.issue_of(p) == at:
+                new = {int(x) for x in PR_NAMES.findall(p.get("body") or "")} - names
+                names |= new; todo += new
     out = set()
     for i in names:
         try: d = json.loads((runs / str(i) / "stacked_on").read_text(encoding="utf-8"))
