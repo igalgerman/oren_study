@@ -44,6 +44,7 @@ def commands(path):
 def decide(ev, remote):
     """-> the block dict, or None to let the reply end."""
     if remote != "true" or ev.get("stop_hook_active"): return None
+    if not os.path.isfile(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "runner", "run_tokens.py")): return None   # no runner (game tree): fail open
     cmds = list(commands(ev["transcript_path"]))
     if not any(POSTED.search(c) and RESULT.search(c) for c in cmds): return None
     if any("run_tokens.py" in c or "TOKENS:" in c for c in cmds): return None
