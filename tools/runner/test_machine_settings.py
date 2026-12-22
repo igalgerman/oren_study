@@ -3,6 +3,7 @@ owner cards), no local file gives the values of the owner's PC as before. Each c
 Run: python3 tools/runner/test_machine_settings.py"""
 import json, os, re, subprocess, sys, tempfile
 from pathlib import Path
+from unittest import mock
 os.environ["RUNNER_RUNS"] = os.environ.get("RUNNER_RUNS") or tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +34,8 @@ def probe(folder):
     import codex_launch, ghauth, handoff, owner_task, owner_todo, remote, runner as R
     child_path = R.run([sys.executable, "-c", "import os; print(os.environ['PATH'])"])[1].strip().removesuffix(os.environ["PATH"]).rstrip(os.pathsep)
     os.environ.pop("SystemRoot", None)
-    openssl = []; ghauth.shutil.which = lambda *_: None; ghauth.os.path.exists = lambda p: openssl.append(str(p)) or False; ghauth._openssl()
+    openssl = []      # patched for this one call only: without the `cryptography` package (CI) the prompts below sign with openssl too
+    with mock.patch("shutil.which", lambda *_: None), mock.patch("os.path.exists", lambda p: openssl.append(str(p)) or False): ghauth._openssl()
     return dict(cfg=json.dumps(R.CFG, ensure_ascii=False), child_path=child_path, bash=[R.BASH, remote.BASH], hc=[R.HC, remote.HC], herdr_app=R.HERDR_APP,
         integ=R.INTEG.as_posix(), main=R.MAIN_CHECKOUT.as_posix(), worker=R.worker_prompt(7, "pack"), review=R.review_prompt(7, 8),
         tab=owner_task.spawn_cmd(R.HC, 7, "t", "local", R.MAIN_CHECKOUT.as_posix()), progress=handoff.owner_task_progress(7), openssl=openssl,
