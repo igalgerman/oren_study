@@ -70,7 +70,7 @@ def blockers(body):
     out = []
     for line in (body or "").splitlines():
         if line.lstrip(" 	-*>").lower().startswith("blocked by"):
-            out += [int(x) for x in re.findall(r"#(\d+)", line)]
+            out += BH.refs(line)      # #5068: owner/repo#12 is another repo's issue, never a local blocker
     return out
 
 ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
@@ -3780,7 +3780,7 @@ def _pass_now_cached(issues, refuse):
 _OPEN_LIST = threading.local()      # #4638: .v = {open, not 'later' issue numbers} while stall_counts runs in this thread (blocker_open reads it; other threads still ask GitHub)
 
 def stall_counts(issues, refuse=None):
-    _OPEN_LIST.v = {i["number"] for i in issues if "later" not in [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]}
+    _OPEN_LIST.v = {i["number"] for i in issues if not BH.never_blocks(i)}      # #5068: the same rule as blocker_open and pending_nums (a rolling list never blocks)
     try: return _stall_counts(issues, refuse)
     finally: _OPEN_LIST.v = None
 

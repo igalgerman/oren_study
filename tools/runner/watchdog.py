@@ -2807,13 +2807,25 @@ def blockers_tick():
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     def write(n, body):
-        f = Path(tempfile.mkdtemp(prefix="blockers-")) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-        return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
+        with tempfile.TemporaryDirectory(prefix="blockers-") as d:      # #5068: the folder goes with the edit
+            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+            return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
-    BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
-            alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
+                alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    if r is not None: tree_pass(c, log)
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
         import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log)
+
+def tree_pass(c, log):
+    """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
+    board and the stuck ladder (rule `tree`, the self-heal and the ONE alarm per fault class) read. No step of its own, no new GitHub read except a live look at a blocker number the cache cannot place (5 per pass)."""
+    import tree_check as TC, stuck_wire as SW; importlib.reload(TC)
+    def state_of(n):      # the REST issues API answers for a PR number too; a failed read concludes nothing
+        return TC.read_state(*R.gh("api", f"repos/{R.REPO}/issues/{n}", "--jq", ".state"))
+    now = time.time()
+    try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
+    except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():

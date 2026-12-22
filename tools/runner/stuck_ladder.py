@@ -14,31 +14,35 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   card      1440   owner card unanswered                                     remind (the existing reminder path, only when none was sent); never an alarm, never a block
   (the groomer: groom_health.py re-runs it once and raises GROOM-FAILED; not this table)
   labels      60   `manual` with no owner card, `later` over 7 days (area c)  line (one line to the orchestrator) -> alarm
+  tree        30   an issue left OUT of the task tree (tree_check.py): no state, closed or missing blocker, ready but unpickable, batch orphan or duplicate, Blocked-by cycle. ONE item per fault class (tree:<fault>), its issues listed:
+                   tree_fix (closed / missing number off its line: blocker_hygiene.clean; a missing lane or model label: the filing rule's defaults; no state: needs-triage) -> ONE line to the orchestrator; a cycle and a batch fault
+                   get only the line (which edge or member is wrong is a judgement). dead-root, manual-no-card and later-old are only COUNTED by the tree: `held`, `chain` and `labels` alarm them. Never an issue guarded here, running or an owner order.
   question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: 'decide by the written rules or ask the role that decides'; it NEVER approves an action) -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
 owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
-import json, re, time
+import hashlib, json, re, time
 from pathlib import Path
+import tree_check as TC
 
 STATE = "stuck_ladder.json"
 REFUSED_KEEP_S = 21600      # a refused review start: the action clears the mark that shows it, so the item is gone until the next refusal; its tries are kept 6 h per PR head (two tries, then the ONE alarm)
 IDLE_KEEP_S = 7200      # a worker that went on after an action and stops again within this time keeps its tries (no endless nudging: restart, then the ONE alarm)
 DEFAULTS = {"idle_min": 10, "stalled_min": 45, "pr_green_min": 120, "pr_red_min": 60, "ready_free_min": 15, "held_min": 1440, "chain_min": 60, "card_min": 1440, "labels_min": 60,
-            "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
+            "tree_min": 30, "question_min": 10, "tries": 2, "retry_min": 60, "max_actions": 2, "act": True}
 LIMIT = {"idle": "idle_min", "stalled": "stalled_min", "pr_green": "pr_green_min", "pr_red": "pr_red_min", "ready_free": "ready_free_min", "held": "held_min", "chain": "chain_min",
-         "card": "card_min", "labels": "labels_min", "question": "question_min"}
+         "card": "card_min", "labels": "labels_min", "tree": "tree_min", "question": "question_min"}
 SOURCES = {"idle": ("terms", "gh", "asked"), "stalled": ("terms", "gh", "asked"), "pr_green": ("gh",), "pr_red": ("gh",), "ready_free": ("gh", "working"), "held": ("gh", "working"), "chain": ("gh", "working"),
-           "card": ("cards",), "labels": ("labels",), "question": ("roles",)}
+           "card": ("cards",), "labels": ("labels",), "tree": ("tree",), "question": ("roles",)}
 LADDER = {"idle": ("continue", "restart"), "stalled": ("status", "restart"), "pr_green": ("merge_gate", "merge_gate"), "pr_red": ("fix_round", "fix_round"), "ready_free": ("pass", "pass"),
-          "held": ("unpark", "line"), "chain": ("line",), "card": ("remind",), "labels": ("line",), "question": ("reply",)}
+          "held": ("unpark", "line"), "chain": ("line",), "card": ("remind",), "labels": ("line",), "tree": ("tree_fix", "line"), "question": ("reply",)}      # tree: LADDER is the default; each fault names its own (tree_check.LADDER)
 NEXT = {"idle": "restart the tab from its progress file, or read the tab (hc read) and say what blocks it", "stalled": "read the tab and its progress file; restart it from the file or replace the worker",
         "pr_green": "run python3 tools/runner/card_now.py <pr>, then see why the merge gate does not close it (card, approver, conflict, behind main)", "pr_red": "start the fix round for the red review, or review it on another provider",
         "ready_free": "read .runs/working.json (what the picker holds and why) and runner.log; start a pass by hand only if it is allowed", "held": "start it, unhold it, close it with evidence, or make ONE owner card",
         "chain": "start the deepest root of the chain or unhold it", "card": "reminder only: the owner answers when he can",
-        "labels": "convert the issue to a regular task, or post its owner card", "question": "answer the role through msg.py by the written rules, or route it to the inspector"}
+        "labels": "convert the issue to a regular task, or post its owner card", "tree": "see the fault's own next step", "question": "answer the role through msg.py by the written rules, or route it to the inspector"}
 NO_ALARM = ("card", "ready_free")      # card: a reminder, never a block; ready_free: its alarm is the ONE idle alarm of idle_kind.check (STARVE / LANES IDLE, area e): no second alarm for one fault
 NEVER_LABELS = {"no-automerge", "owner-merge", "keep-owner", "hold-owner-design"}      # an issue / PR with one of these only ever gets a line
 NEVER_NUMBERS = {797, 1035, 1332, 796}                  # future plans (797 after cutover, 1035 JARVES move, 1332 epic) and the cutover itself
@@ -82,6 +86,11 @@ def ask_of(tail):
     for l in reversed(body[-3:]):
         if ASKING.search(l): return "question", "\n".join(body[-4:])
     return "", ""
+
+TREE_SKIP = {"in-progress", "owner-worker", "owner-order", "owner-now"}
+def tree_skip(e):
+    """A tree entry the ladder never touches: a guarded issue (NEVER_LABELS, NEVER_NUMBERS), a running one or an owner order."""
+    return bool(guard_of(e.get("labels"), e.get("n")) or TREE_SKIP & set(e.get("labels") or ()))
 
 def _item(rule, item, why, since, labels=(), n=None, **kw):
     return {"key": f"{rule}:{item}", "rule": rule, "item": item, "why": why, "since": since, "next": NEXT[rule], "guard": guard_of(labels, n), **kw}
@@ -136,6 +145,15 @@ def candidates(facts, rules, now):
             for x in lab.get(k) or []:
                 n, since = (x.get("n"), x.get("since")) if isinstance(x, dict) else (x, None)
                 out.append(_item("labels", f"#{n}", why, since, x.get("labels") if isinstance(x, dict) else (), n, issue=n))
+    if "tree" in ok:
+        for fault, ents in ((f.get("tree") or {}).get("faults") or {}).items():
+            if fault in TC.COUNT_ONLY or fault not in TC.LADDER: continue
+            ents = [e for e in ents if not tree_skip(e)]      # guarded, running or owner-order issues are only counted by the tree: never an action, never in the alarm
+            if not ents: continue
+            nums = [e["n"] for e in ents]
+            key = f"tree:{fault}:" + hashlib.sha1(",".join(map(str, sorted(nums))).encode()).hexdigest()[:8]      # review of 5089: tries go with the issues; after a repair the rest is a new item with its own tries, a set nothing changes ends in ONE alarm
+            out.append(_item("tree", fault, f"{len(ents)} open issue(s) where the tree says: {TC.TEXT[fault]}: " + ", ".join(f"#{n}" for n in nums[:8]) + (f" (+{len(nums) - 8} more)" if len(nums) > 8 else ""), None, (), None,
+                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault], key=key))
     if "question" in ok:
         for r in f.get("roles") or []:
             kind, text = ask_of(r.get("tail"))
@@ -231,7 +249,7 @@ def _iso(s):
 def _chains(by, ready_nums):
     """Blocked-by chains from the open issues: [{root, members, startable, labels}] (the DEEPEST leaf of each chain: the one that frees the most steps; the lowest number when two are as deep). A chain = a blocker that is itself blocked."""
     import blocker_hygiene as BH
-    live = {n: [b for b in dict.fromkeys(BH.in_line(i.get("body"))) if b in by and b != n and not BH.never_blocks(by[b])] for n, i in by.items()}
+    live = BH.live_edges(by)
     def leaves(n, seen=()):      # {leaf: its depth below n}
         if n in seen: return {}
         bs, out = live.get(n) or [], {}
@@ -256,9 +274,9 @@ def build_facts(src, now):
     w = w if isinstance(w, dict) and not w.get("unknown") and now - float(w.get("at") or 0) <= 300 else None
     terms = {t.get("name"): t for t in src["terms"] if t.get("state") == "live"} if src.get("terms") is not None else None
     ok = {"gh": gh is not None, "working": w is not None and gh is not None, "terms": terms is not None, "cards": src.get("cards") is not None, "roles": src.get("roles") is not None,
-          "labels": src.get("labels") is not None, "asked": src.get("asked") is not None}
+          "labels": src.get("labels") is not None, "tree": src.get("tree") is not None, "asked": src.get("asked") is not None}
     f = {"ok": ok, "frozen": bool(src.get("frozen")), "workers": [], "prs": list(src.get("prs_green") or []) + list(src.get("prs_red") or []), "lanes": {}, "roots": [], "chains": [],
-         "cards": src.get("cards") or [], "labels": src.get("labels") or {}, "roles": src.get("roles") or []}
+         "cards": src.get("cards") or [], "labels": src.get("labels") or {}, "roles": src.get("roles") or [], "tree": src.get("tree") or {}}
     from owner_task import open_items
     own = {i["number"]: i for i in (gh or {}).get("open") or []}
     for wk in (src.get("workers") or []) if terms is not None and gh is not None else []:
