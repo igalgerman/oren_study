@@ -8,11 +8,10 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py dot --text X --as inspector              (a request for the dot in factory-to-dot: queued, posted top-level, rate limited; #1857)
         python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
-        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-to-dot; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import atomic_io as AW
-import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, re, base64, hashlib, itertools, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -213,11 +212,13 @@ def _outbox():
         except OSError: pass
     return items
 
+_SEQ = itertools.count()      # #5203 two items queued in one millisecond must not share a file name
+
 def queue_as(item, role):
     """THE posting entry (only the inspector calls it): a call without the inspector's marker is refused; the item carries the marker."""
     if role != "inspector": raise PermissionError("only the inspector posts to Slack")
     OUTBOX.mkdir(parents=True, exist_ok=True)
-    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
+    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}-{next(_SEQ):06d}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
 
 def _load_state():
     try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -248,7 +249,7 @@ def _old_prefix(conf, chans=None):
     except Exception: return ""
 
 def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time, auth=None):
-    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-to-dot task threads, Roy's requests are answered in their thread.
+    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks reads replies on old task threads, Roy's requests are answered in their thread.
     The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
     names = _names() if names is None else names
     st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf, lambda: SlackTopicsApi(conf.bot).list()))      # #1900 ids first
@@ -268,7 +269,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if names and conf.dot_id and bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
-        br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines); br.dot.alarm_dot = lambda m: msgs.post(conf.dot_channel, m)      # #2626 read back; the alarm is posted INTO the dot channel (br.send serves only the inspector pane)
+        br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines)      # #2626 read back
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
     if names and conf.dot_channel and not conf.dot_from_channel: _flag("dot:from-channel-missing")      # #2010 the dot would have nowhere to ask or report
@@ -279,10 +280,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: import dot_exec, dot_answerer; br.dot_run = dot_exec.execute; br.answerer = dot_answerer.start      # #2034; #3354
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
-    def task_post(ch, text):      # #2010 a for-dot task is a thread in factory-to-dot (its id from the private folder); nothing else is a dot task channel
-        if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
-        return msgs.post(conf.dot_channel, text)
-    if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
+    if names: br.tasks = TI.DotTasks(br.tiers, br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel or tasks)
         return set(br._dot_channels())
@@ -358,11 +356,6 @@ def read_beat():
     try: return json.loads(BEAT.read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
 
-def valid_task_number(v):
-    """#1909 a dot task is a GitHub issue: only an issue number. -> (True, int) or (False, message). Free ids like w-1 are refused."""
-    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}", v.strip()): return True, int(v)
-    return False, f"a dot task needs an issue number (digits only, got {str(v)[:20]!r}); free ids like w-1 are not accepted"
-
 def dot_public(check, conf=None, call=None):
     """#2035 run directly (not through the outbox): needs the tokens and writes the id files; the inspector runs it once after merge."""
     import slack_dotpublic as DP
@@ -379,14 +372,11 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
-    rp = sub.add_parser("report"); rp.add_argument("--id", required=True); rp.add_argument("--text", required=True); rp.add_argument("--as", dest="role", default="")      # #2440 a finished report to the private dot channel (numbered parts, receipt when read back)
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     co = sub.add_parser("correct"); co.add_argument("id"); co.add_argument("--text", required=True); co.add_argument("--as", dest="role", default="")      # #2775 a visible note after an automatic refusal
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
-    tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     fc = sub.add_parser("factory-close"); fc.add_argument("id"); fc.add_argument("--as", dest="role", default="")      # #4221 close a stuck dot task record (nothing is sent to the dot)
-    ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
     t2 = sub.add_parser("t2"); t2.add_argument("action"); t2.add_argument("--as", dest="role", default="")
@@ -414,22 +404,16 @@ def main(argv):
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
-    if a.cmd == "report": return queue_wait({"op": "report", "id": a.id, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
     if a.cmd == "correct": return queue_wait({"op": "correct", "id": a.id, "text": a.text}, a.role)      # #2775
     if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
-    if a.cmd == "task":
-        ok, v = valid_task_number(a.number)
-        if not ok: print("refused: " + v); return 2
-        queue_as({"op": "dot_task", "number": v, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
     if a.cmd == "factory-close": queue_as({"op": "factory_close", "id": a.id}, a.role); print("queued (the task record and its ack are closed; nothing is sent to the dot)"); return 0
-    if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot":
         return queue_wait({"op": "dot", "text": a.text}, a.role, fail="FAILED")      # #2626 posted now, read back: FOUND or FAILED, never only queued (#2439 the bridge registers the ask under its dq- id)
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
-    if a.topic not in B.ALLOWED_TOPICS and not (a.cmd == "post" and a.topic == "news"): print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
+    if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)
     queue_as({"op": a.op, "topic": a.topic}, a.role)
     print("queued"); return 0

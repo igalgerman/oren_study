@@ -26,7 +26,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
-  5h. #3121 week_fill.py, every 5 min: week forecast under target and startable work < allowed lanes for 30 min -> ONE request to the orchestrator to create startable work; forecast under target 2 checks in a row -> ONE alarm with the reason (orchestrator + Slack/Dot)
+  5h. #3121 week_fill.py, every 5 min: week forecast under target and startable work < allowed lanes for 30 min -> ONE request to the orchestrator to create startable work; forecast under target 2 checks in a row -> ONE alarm with the reason (orchestrator)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
@@ -389,6 +389,7 @@ def check_lanes(ts):
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
@@ -773,18 +774,12 @@ def wakeup_tick(ts):
     n = wakeups.tick(tp, (stt.get("state") or "") in ("done", "idle"), now, R.RUNS)
     if n: log(f"wake-ups: {n} empty orchestrator wake-up(s) counted")
 
-def answer_alarm(rule, subject, text, raise_alarm=None, post=None):
-    """#3205: alerts.raise_alarm with the silent role treated as unreachable (owner push + the inspector, never only a note to the silent role itself),
-    plus Slack + Dot through the existing path (dot_digest.slack_post = slack_io.py post --topic dot, as the idle alarm #2329). -> (alarm route, slack sent)."""
+def answer_alarm(rule, subject, text, raise_alarm=None):
+    """#3205: alerts.raise_alarm with the silent role treated as unreachable (owner push + the inspector, never only a note to the silent role itself). Never to Slack (#5270). -> the alarm route."""
     import alerts
     with _alarm_lock: out = (raise_alarm or alerts.raise_alarm)(rule, subject, text, tell=_send_orch, orch_state="silent")
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
-    try:
-        import dot_digest
-        ok = bool((post or (lambda t: dot_digest.slack_post(R.run, t)))(text))
-    except Exception as e: ok = False; log(f"{rule} to Slack/Dot failed: {e!r}")
-    log(f"{rule} alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
-    return out, ok
+    return out
 
 def msg_tick(ts=None, send=None, now=None):
     """#3344: an ASK/TASK sent with msg.py that has no ANSWER/RESULT with its id after 30 min -> ONE alarm line to its sender (msg.tick). Replaces answer_tick (#3205)."""
@@ -1232,12 +1227,12 @@ def gh_stale_tick(now=None):
         c = ghcache.load()
         if not c: return False      # no cache file at all: nothing to be stale (fresh install / tests)
         msg = ghcache.stale_alarm(_ghstale, c.get("ts", 0), now, ghcache.last_error())
-        if msg: alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)"); push_idle_slack([msg])
+        if msg: alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)")
         return bool(_ghstale)
     except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
 
 def idle_tick(now=None):
-    """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator) with the reason. Never raises."""
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
@@ -1250,21 +1245,19 @@ def idle_tick(now=None):
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
         msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
         if msg:
-            alarm("STARVE", "lanes", msg); push_idle_slack([msg])
+            alarm("STARVE", "lanes", msg)
     except Exception as e: log(f"idle tick failed: {e!r}")
 
 _nightly = {}
 def nightly_ci_tick(now=None):
-    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator and Slack + Dot. Never raises."""
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises."""
     try:
         import nightly_ci_watch
         def get(path):
             rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
             try: return json.loads(out) if rc == 0 else None
             except ValueError: return None
-        def say(t):
-            alarm("NIGHTLY-CI", "tests-nightly", t)
-            import dot_digest; dot_digest.slack_post(R.run, t)      # the same Slack + Dot path as the idle alarm
+        def say(t): alarm("NIGHTLY-CI", "tests-nightly", t)
         nightly_ci_watch.tick(_nightly, get, say, now)
     except Exception as e: log(f"nightly ci tick failed: {e!r}")
 
@@ -1332,18 +1325,6 @@ def alarm_tick():
         for t in new:       # #2748: one alarm per kind (its own key), so an earlier stuck-PR alarm never hides a free-lanes alarm
             k = kinds.get(t, "lanes")
             alarm("IDLE-FREE" if k == "free" else "IDLE", k, "IDLE ALARM (watchdog): " + t)
-        push_idle_slack(new)
-
-def push_idle_slack(new, post=None):
-    """#2329: the idle-lane alarm also goes to Slack + Dot, through the existing path (dot_digest.slack_post = slack_io.py post --topic dot). Never raises; -> True when sent."""
-    try:
-        import dot_digest
-        post = post or (lambda t: dot_digest.slack_post(R.run, t))
-        ok = bool(post("IDLE ALARM (watchdog): " + " · ".join(new)))
-        log("idle alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
-        return ok
-    except Exception as e:
-        log(f"idle alarm to Slack/Dot failed: {e!r}"); return False
 
 KEEP = ()   # #345: empty; the never-two guards (observer/ai_observer/nightly `_running`, desks `_busy`) survive a reload
 
@@ -2689,7 +2670,7 @@ def usage_alarm_tick():
 
 _orun = {"last": 0.0}
 def owner_run_tick():
-    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry.json -> ONE alarm (alerts.py: orchestrator live, else Slack/Dot + inspector)."""
+    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry.json -> ONE alarm (alerts.py: orchestrator live, else the inspector)."""
     if time.time() - _orun["last"] < 600: return
     _orun["last"] = time.time()
     # #3259: tools/ is only ever ADDED to sys.path, never taken away: the tail steps run in 4 threads and Python walks the live list while
@@ -3002,7 +2983,7 @@ def owner_held(prs):
 _wfill = {"last": 0.0}
 def week_fill_tick():
     """#3121: every 5 min: the week forecast ends under its target and fewer issues can start than lanes are allowed for 30 min -> ONE request to the orchestrator to create startable
-    work (week_fill.py); the forecast under target 2 checks in a row -> ONE alarm naming the reason to the orchestrator + Slack/Dot. The startable count is the no-progress alarm's (#3044/#3118). Own step (#445)."""
+    work (week_fill.py); the forecast under target 2 checks in a row -> ONE alarm naming the reason to the orchestrator. The startable count is the no-progress alarm's (#3044/#3118). Own step (#445)."""
     if time.time() - _wfill["last"] < 300: return
     _wfill["last"] = time.time()
     import ghcache, forecast, gov_rules, progress_alarm as PA, week_fill as WF; importlib.reload(WF)
@@ -3019,9 +3000,7 @@ def week_fill_tick():
     try: hold = R.gov_hold(gv, now)
     except Exception: hold = None
     why = f"the governor holds 0 lanes on purpose (rule {hold.get('rule') or 'governor'}), resume {hold.get('resume') or 'when the budget allows'}" if hold else ""
-    def alarm_out(t):
-        alarm("WEEK-FILL", "forecast", t)
-        import dot_digest; dot_digest.slack_post(R.run, t)      # Slack + Dot, the same path as the idle alarm
+    def alarm_out(t): alarm("WEEK-FILL", "forecast", t)
     st = WF.load(R.RUNS)
     WF.tick(now, fc, startable, allowed, st, lambda t: _send_to("orchestrator", t), alarm_out, why=why, log=log, held=R.budget_zero.held(gv, now))      # #3501: quiet while the week budget holds the workers
     WF.save(st, R.RUNS)
@@ -3386,11 +3365,6 @@ def _console_listed():
         return console_mirror.listed_snapshot(time.time())
     except Exception: return None
 
-def owner_auto_digest_tick():
-    """#4594: the ONE daily owner digest (what was decided by the written rule, why, undo, questions asked today); only while the owner approved the class list."""
-    import owner_auto, dot_digest
-    owner_auto.digest_tick(lambda t: bool(dot_digest.slack_post(R.run, t)))
-
 _imod_lock = globals().get("_imod_lock") or threading.Lock()   # #4980: the slow write and the fast needs-you refresh never overwrite each other's fields
 
 def fresh_card_tick():
@@ -3430,14 +3404,10 @@ def _windows_or_none():
 
 _bd = {"last": 0.0}
 def names_alarm_send(text):
-    """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only (no Slack/Dot copy)
+    """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
+    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
-    if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
-        try:
-            import dot_digest
-            dot_digest.slack_post(R.run, text)
-        except Exception as e: log(f"names alarm to Slack/Dot failed: {e!r}")
+    alarm(rule, "board", text)      # repeats follow the alert_repeat_minutes dedupe
 def board_tick():
     """#1119: every minute (from the fast thread, #3747: the only writer; no longer between the other steps, #2786) write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
@@ -3467,14 +3437,13 @@ def interaction_limit_tick():
 
 _xcap = {"last": 0.0}
 def express_cap_tick():
-    """#2475: every 10 min, over-cap express runs go back to normal (comment, no owner question); share over 30% for 2 h -> alarm to Slack + Dot; one daily line."""
+    """#2475: every 10 min, over-cap express runs go back to normal (comment, no owner question); share over 30% for 2 h -> alarm; one daily line in the log."""
     if time.time() - _xcap["last"] < 600: return
     _xcap["last"] = time.time()
-    import express_cap as X, dot_digest; importlib.reload(X)
+    import express_cap as X; importlib.reload(X)
     def down(n, c):
         R.gh("issue", "edit", str(n), "--remove-label", X.EXPRESS); R.gh("issue", "comment", str(n), "--body", c)
-    post = lambda t: dot_digest.slack_post(R.run, t)
-    X.tick(X._running(), downgrade=down, show_alarm=lambda t: (alarm("SHOWSTOPPER", t[:40], t), post(t)), alarm=lambda t: (alarm("EXPRESS", "share", t), post(t)), daily=lambda l: (log("express daily: " + l), post("Express daily: " + l)))
+    X.tick(X._running(), downgrade=down, show_alarm=lambda t: alarm("SHOWSTOPPER", t[:40], t), alarm=lambda t: alarm("EXPRESS", "share", t), daily=lambda l: log("express daily: " + l))
 
 _racc = {"last": 0.0}
 def repo_access_tick():
@@ -3526,12 +3495,6 @@ def credit_watch_tick():
     credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log, behind=behind, phone=owner_push.phone_push)
     credit_watch.snapshot_tick(time.time(), owner_push.send, runs=R.RUNS, log=log)      # #1951: stale hand snapshot of the balance
 
-def digest_tick():
-    """#2191: the dot's morning digest, counts only, once a day outside quiet hours; posted through the bridge outbox (dot_digest.slack_post). A failed or refused day is logged."""
-    import dot_digest; importlib.reload(dot_digest)
-    r = dot_digest.tick(post=lambda t: dot_digest.slack_post(R.run, t))
-    if r in ("failed", "refused"): log(f"digest: {r}")
-
 def roy_push_tick():
     """#2281: every new open owner question is pushed to Roy as one FACTORY CONFIRM with a decision brief (roy_push.py); an unpushed card over 10 min raises one alarm."""
     import roy_push; importlib.reload(roy_push)
@@ -3550,7 +3513,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("owner_auto_digest_tick", owner_auto_digest_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

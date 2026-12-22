@@ -358,11 +358,10 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-# #3370 news is the owner channel only: with it, a post with his mention; without it, refused (no factory-news fallback)
-b, out, clk = mki(); b.owner_channel = "COWN"
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("COWN", f"<@{OWNER}> noise")], out.posted
-b, out, clk = mki(); b.owner_channel = ""
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-channel-missing" in out.flags, "no owner channel: not posted anywhere else"
+# #5270 no news to Slack, with or without the owner channel
+for chan in ("COWN", ""):
+    b, out, clk = mki(); b.owner_channel = chan
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [], out.posted
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
@@ -620,12 +619,6 @@ assert IO.main(["dm", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glo
 assert IO.main(["dm", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: another role is refused"
 assert IO.main(["dm", "--text", "hi owner", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "dm" and q[0]["text"] == "hi owner" and q[0]["by"] == "inspector"
-for f in OB.glob("*.json"): f.unlink()
-# #5244 the `task` command: one block (number check, then one queued dot_task)
-assert IO.main(["task", "--number", "1909", "--title", "t"]) == 2 and not list(OB.glob("*.json")), "task: no inspector marker, refused"
-assert IO.main(["task", "--number", "w-1", "--title", "t", "--as", "inspector"]) == 2 and not list(OB.glob("*.json")), "task: a free id is refused, nothing queued"
-assert IO.main(["task", "--number", "1909", "--title", "look at it", "--labels", "core,,P2", "--as", "inspector"]) == 0
-q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert len(q) == 1 and {k: q[0].get(k) for k in ("op", "number", "title", "labels", "by")} == {"op": "dot_task", "number": 1909, "title": "look at it", "labels": ["core", "P2"], "by": "inspector"}, q
 for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
 except PermissionError: pass
