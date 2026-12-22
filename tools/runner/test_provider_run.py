@@ -97,7 +97,7 @@ check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the ex
 # the hooks, on a fake runner
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
-                              lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None,
+                              lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
                               set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n))
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
