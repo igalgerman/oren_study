@@ -679,6 +679,11 @@ await (async () => {
     for (const c of ['#ecc36b', '#86b3ee', '#93cf8a', '#f28b8f']) assert.ok(colours.includes(c), c)
     assert.ok(bgs.includes('#86b3ee') && bgs.includes('#f28b8f') && bgs.includes('#6f7684'), 'strip: ran blue, missing red, not measured grey')
   })
+  await run('4457 main.js: the legend under the strip says in plain words what black means, next to a black box, and names the other colours of the drawing', async () => {
+    const { v } = await mount(); const s = shown(v)
+    for (const w of ['שחור: לא רץ ולא חסר', 'רצו', 'מעל המומלץ', 'חסרו מהמומלץ', 'לא נמדד', 'אין עבודה מוכנה', 'המומלץ אפס', 'עוד לא הגיעו']) assert.ok(s.includes(w), w)
+    assert.deepEqual(L().panel.workers.legend.map(x => x.sq), ['empty', 'run', 'need', 'badfill', 'gap'])
+  })
   await run('main.js: a fold opens and closes, the state is saved with setShared; the menu lists the two hide switches and they work', async () => {
     const { v, cx } = await mount({ board: JSON.stringify({ ...viewBoard(), credit: CREDIT, topics }) }); const n0 = cx.n
     tap(v, 'fold-budget'); assert.ok(cx.n > n0); assert.ok(shown(v).includes('הבדיקות בתשלום'))
