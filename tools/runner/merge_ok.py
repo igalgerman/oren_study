@@ -481,6 +481,24 @@ def declined(pr, head, issues, read=None):
         return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
     except Exception: return None
 
+def declined_card(ref, read=None):
+    """#5406: the merge card the owner answered 'no' / 'not now', for a LATER yes of his in the chat (qwin._record): `ref` = its key, or the PR number / url (the PR's newest card).
+    -> the card as an open-list entry {key, gates, text, window}; None when there is no such card, the head is no longer declined, or it cannot be read. It posts nothing."""
+    try:
+        import owner_q as OQ
+        ref = (ref or "").strip().lstrip("#")
+        if m := PR_URL_RE.search(ref): ref = m[2]
+        for c in reversed(sorted(trust.only(OQ.question_comments() or []), key=lambda c: c.get("createdAt") or "")):      # newest first (archive issues come after the pinned one)
+            body = c.get("body") or ""
+            mk, k = mark_of(body), OQ.KEY_RE.search(body)
+            if not (mk and k) or ref not in (k[1], str(mk[0])): continue
+            gates = OQ.gates_of(body)
+            if not gates or declined(mk[0], mk[1], gates, read) is not True: return None
+            text = (OQ._state().get("texts", {}).get(k[1]) or {}).get("text") or f"{PREFIX}: PR #{mk[0]}\nmerge-ok PR #{mk[0]} head {mk[1]}"
+            return {"key": k[1], "gates": gates, "text": text, "window": f"#{gates[0]}"}
+    except Exception: pass
+    return None
+
 def refused_card_head(pr, head, issues, read=None):
     """#3952: for a 'not now' with no local record: the older head of the newest ANSWERED merge card of PR `pr` when that answer is a 'no' / 'not now'; "" when it is not
     (or no older card is answered); None when unreadable (ask again later). The caller still proves that the head moved only by merges of main (mergegap.carry_not_now)."""

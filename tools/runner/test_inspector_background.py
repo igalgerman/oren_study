@@ -62,5 +62,30 @@ check(r.get("decision") == "block" and "make sure nothing is forgotten" in why a
 L.answer(ids[1], "done", home=H)
 check(ask_gate.decide({}, role="inspector", home=H) is None, "all closed -> the reply ends")
 
+# 6. #5398 a chain of short look-ups: after LOOKUPS of gh / owner_q.py since the last message, the next one is held until a new message arrives
+os.environ["LANE_A_MARKS"] = tempfile.mkdtemp(prefix="bg-marks-")          # the count lives next to the guard's other marks
+def look(cmd, sid="s-turn", tp=INSP, **extra): return guard("Bash", bash(cmd, timeout=10000), tp=tp, session_id=sid, **extra)
+def message(sid="s-turn", tp=INSP): return guard("", {}, tp=tp, session_id=sid, hook_event_name="UserPromptSubmit", prompt="[watchdog>inspector TASK m1] x")
+message()
+for cmd in ("gh issue view 1", "python3 tools/runner/owner_q.py open"):
+    check(look(cmd)[0] == 0, f"the first look-ups of a turn pass: {cmd}")
+for cmd in ("gh issue list", "cd /r && python tools/runner/owner_q.py gate '#5'", "git log -1; gh pr view 2", "GH_PAGER= gh api repos/o/r/issues", "x=$(gh issue view 3)"):
+    rc, err = look(cmd)
+    check(rc == 2 and "sub-agent" in err and "run_in_background" in err, f"past the limit a look-up is held: {cmd} {rc} {err}")
+# replies, owner questions, the own queue and unrelated short commands are never held
+for cmd in ('python3 tools/runner/msg.py send orchestrator ANSWER "see gh issue view 1; owner_q.py open"', "python3 tools/runner/slack_io.py reply --channel C --thread 1 --text 'gh ok'",
+            "gh issue comment 1 --body hi", "gh pr comment 2 --body hi", "python3 tools/runner/owner_q.py ask '#5' 'q'", "python3 tools/runner/owner_q.py answered K yes",
+            "python3 tools/runner/inspector_queue.py read", "git log --oneline -3", "grep -n owner_q.py FLOW.md"):
+    check(look(cmd)[0] == 0, f"never held: {cmd}")
+check(guard("Bash", bash("gh issue view 9", run_in_background=True), session_id="s-turn")[0] == 0, "a background look-up passes")
+# other roles and sub-agents are not counted or held
+check(look("gh issue view 1", agent_id="agent-1")[0] == 0, "inside a sub-agent nothing is held")
+for _ in range(5): check(look("gh issue view 1", sid="s-other", tp=OTHER)[0] == 0, "other roles are not touched")
+# a new message starts a new turn
+message()
+check(look("gh issue view 1")[0] == 0 and look("gh issue view 2")[0] == 0 and look("gh issue view 3")[0] == 2, "the count starts again at each message")
+message()
+check(look("gh issue view 1 && gh issue view 2 && gh issue view 3")[0] == 0 and look("gh issue view 4")[0] == 2, "each look-up of a chain counts")
+
 print("OK" if not fails else f"{len(fails)} failed")
 sys.exit(1 if fails else 0)
