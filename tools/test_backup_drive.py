@@ -1,0 +1,177 @@
+"""#5321 tools/backup/drive.py on a fake Google (sign-in + Drive) and made-up folders only; no network, no real private folder.
+Run: python3 tools/test_backup_drive.py"""
+import contextlib, io, json, os, sys, tempfile, urllib.parse
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp(prefix="backup-drive-test-"))
+os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(TMP / "runs-guard"), OREN_HOME=str(TMP / "pc/private"))
+for k in [k for k in os.environ if k.startswith("PRIVATE_")]: del os.environ[k]
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "backup"))
+import drive, backup, scrub
+
+H = 3600
+NOW = 1_800_000_000
+
+
+class Fake:
+    """Google sign-in and Drive v3, as far as drive.py uses them. `fail` = which calls go wrong."""
+    def __init__(self): self.files, self.n, self.log, self.fail, self.pending = {}, 0, [], set(), {}
+    def __call__(self, method, url, headers=None, data=None):
+        u = urllib.parse.urlsplit(url); q = dict(urllib.parse.parse_qsl(u.query)); path = u.path
+        self.log.append((method, path))
+        def j(code, d, h=None): return code, h or {}, json.dumps(d).encode()
+        if "network" in self.fail: raise backup.Refused("no network")
+        if path == "/device/code": return j(200, {"device_code": "dc", "user_code": "ABCD-EFGH", "verification_url": "https://example.test/device", "interval": 0, "expires_in": 60})
+        if path == "/token":
+            form = dict(urllib.parse.parse_qsl(data.decode()))
+            assert form["client_id"] == "cid" and form["client_secret"] == "csecret", form
+            if form["grant_type"] == "refresh_token":
+                return j(400, {"error": "invalid_grant"}) if "revoked" in self.fail else j(200, {"access_token": "at"})
+            if "slow" not in self.pending: self.pending["slow"] = 1; return j(428, {"error": "authorization_pending"})
+            return j(200, {"access_token": "at", "refresh_token": "rt-secret"})
+        assert headers["Authorization"] == "Bearer at", (method, url)
+        if path == "/upload/drive/v3/files" and method == "POST":
+            if "upload" in self.fail: return j(500, {})
+            self.n += 1; self.pending[f"s{self.n}"] = json.loads(data); return j(200, {}, {"location": f"https://www.googleapis.com/session/s{self.n}"})
+        if path.startswith("/session/"):
+            if "put" in self.fail: return j(503, {})
+            fid = f"f{self.n}"; meta = self.pending[path.rsplit("/", 1)[1]]
+            self.files[fid] = {"name": meta["name"], "appProperties": {}, "data": data[:-1] if "corrupt" in self.fail else data, "createdTime": f"{self.n:06d}"}
+            return j(200, {"id": fid})
+        if path == "/drive/v3/files":
+            assert "trashed" in q["q"]
+            rows = [{"id": i, **{k: v for k, v in f.items() if k != "data"}} for i, f in self.files.items()]
+            return j(200, {"files": sorted(rows, key=lambda r: r["createdTime"], reverse=True)})
+        fid = path.rsplit("/", 1)[1]
+        if method == "GET": return (500, {}, b"") if "read" in self.fail else (200, {}, self.files[fid]["data"])
+        if method == "PATCH":
+            if "mark" in self.fail: return j(500, {})
+            self.files[fid]["appProperties"].update(json.loads(data)["appProperties"]); return j(200, {})
+        if method == "DELETE":
+            if "delete" in self.fail: return j(500, {})
+            del self.files[fid]; return 204, {}, b""
+        raise AssertionError((method, url))
+
+
+def put(p, text):
+    p = Path(p); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
+
+def machine(name):
+    """One made-up PC; OREN_HOME and the tool point at it. -> {entry: path}."""
+    d = TMP / name; home = d / "private"; home.mkdir(parents=True, exist_ok=True)
+    scrub.HOME = home; os.environ["OREN_HOME"] = str(home)
+    return {"runs": d / "checkout/.runs", "private": home}
+
+def fill(places):
+    put(places["private"] / "private_names.txt", "Dummykid\n")
+    put(places["private"] / "backup.toml", "[pack]\n" + "\n".join(f"{k} = {json.dumps(v.as_posix())}" for k, v in places.items()))
+    put(places["runs"] / "owner_q.json", '{"open": 2}'); put(places["private"] / "notes.md", "check the lanes\n")
+
+def cli(*args, answers=()):
+    """-> (rc, stdout, stderr). `answers` = what is typed, in order."""
+    typed = iter(answers); drive.ask = drive.ask_secret = lambda prompt: (print(prompt, end=""), next(typed))[1]
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try: rc = drive.main(list(map(str, args)))
+        except SystemExit as e: rc = e.code
+    return rc, out.getvalue(), err.getvalue()
+
+
+g = Fake(); real_http = drive.http; drive.http = g; drive.sleep = lambda s: None
+# no network in tests, whatever the folders hold
+try: real_http("GET", "https://www.googleapis.com/drive/v3/files"); raise SystemExit("real network in a test")
+except backup.Refused: pass
+
+pc = machine("pc"); fill(pc); key = TMP / "usb/pc.pem"
+STATE = TMP / "state.json"
+alarms, cards = [], []
+def tick(now, card_ok=True):
+    drive.tick(state=STATE, now=now, alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+# 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
+tick(NOW, card_ok=False); tick(NOW + 300); tick(NOW + H + 1); tick(NOW + 100 * H)
+assert g.log == [] and alarms == [] and len(cards) == 2 and cards[0] > 0, (g.log, alarms, cards)
+item = drive.card_item(12.34, repo="o/a")
+assert len(item["steps_he"]) == 3 and all(len(s) <= 200 for s in item["steps_he"]) and "12.3" in item["title_he"] and item["check"] == "drive-connected", item
+rc, out, err = cli("upload"); assert rc == 1 and "connect" in err and g.log == [], (rc, out, err)
+
+# 2. connect: needs the key pair first, shows the size before it asks; "no" sends nothing
+rc, out, err = cli("connect", answers=["y"]); assert rc == 1 and "new-key" in err and g.log == [], (out, err)
+assert backup.main(["new-key", str(key)]) == 0
+rc, out, err = cli("connect", answers=["n"]); assert rc == 1 and "MB" in out and g.log == [] and not drive.token_file().exists(), (out, err)
+import owner_todo as OT
+ctx = OT.Ctx(now=NOW, cfg={})
+assert OT.run_check("drive-connected", "o/a", ctx) is False
+rc, out, err = cli("connect", answers=["y", "cid", "csecret"])
+assert rc == 0 and out.index("MB") < out.index("ABCD-EFGH") and "csecret" not in out + err and "rt-secret" not in out + err, (rc, out, err)
+assert json.loads(drive.token_file().read_text())["refresh_token"] == "rt-secret" and OT.run_check("drive-connected", "o/a", ctx) is True
+if os.name != "nt": assert drive.token_file().stat().st_mode & 0o077 == 0
+
+# 3. upload: encrypted, read back, marked; only then the previous one goes
+g.log.clear(); st = tick(NOW)
+assert st["checked_at"] == NOW and len(g.files) == 1 and alarms == [], (st, g.files, alarms)
+(first,) = g.files; f = g.files[first]
+assert f["appProperties"] == {"checked": "1"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+n = len(g.log); tick(NOW + 23 * H); assert len(g.log) == n, "once a day"
+g.log.clear(); tick(NOW + 24 * H)
+assert len(g.files) == 1 and first not in g.files
+order = [m for m, p in g.log if (m, p) != ("POST", "/token")]
+assert order.index("PATCH") < order.index("DELETE") and order.index("GET") < order.index("PATCH"), g.log
+
+# 4. any failure keeps the previous one; ONE alarm with a named action after 26 h; success ends it
+(good,) = g.files; base = NOW + 24 * H
+for i, why in enumerate(("network", "revoked", "upload", "put", "corrupt", "read", "mark")):
+    g.fail = {why}; st = tick(base + 24 * H + i * 600)
+    assert st["checked_at"] == base and good in g.files and g.files[good]["appProperties"] == {"checked": "1"}, (why, g.files)
+    st["tried_at"] = 0; STATE.write_text(json.dumps(st))
+    assert [k for k, v in g.files.items() if v["appProperties"].get("checked")] == [good], why
+g.fail = {"upload"}; alarms.clear()
+tick(base + 26 * H - 60); assert alarms == [], "26 h is still fine"
+tick(base + 26 * H + 60); tick(base + 27 * H); tick(base + 40 * H)
+assert len(alarms) == 1 and alarms[0][0] == "BACKUP" and "drive.py upload" in alarms[0][2] and "Who must act" in alarms[0][2], alarms
+g.fail = {"delete"}; st = tick(base + 41 * H)
+assert st["checked_at"] == base + 41 * H and len(g.files) == 2 and not st.get("alarmed"), "a checked copy counts even when the old one could not be removed"
+g.fail = set(); tick(base + 66 * H); assert len(g.files) == 1, "left-overs go with the next good one"
+g.fail = {"upload"}; alarms.clear(); tick(base + 93 * H); assert len(alarms) == 1, "a new outage alarms again"
+g.fail = set()
+
+# 4b. connected, never one good copy: the alarm comes 26 h after the connect was first seen
+STATE.unlink(); alarms.clear(); g.fail = {"upload"}; tick(NOW); tick(NOW + 25 * H); assert alarms == []
+tick(NOW + 27 * H); assert len(alarms) == 1 and "never" in alarms[0][2], alarms
+g.fail = set()
+# 4c. the login file is gone after a good backup: still alarmed, nothing sent
+tick(NOW + 30 * H); token = drive.token_file().read_text(); drive.token_file().unlink(); alarms.clear(); g.log.clear()
+tick(NOW + 60 * H); assert len(alarms) == 1 and g.log == [], (alarms, g.log)
+put(drive.token_file(), token)
+
+# 5. test restore: one line, the temp folder is gone, a broken archive fails
+rc, out, err = cli("upload"); assert rc == 0, (out, err)
+put(pc["runs"] / "new.json", "x"); put(pc["private"] / "notes.md", "changed later\n"); os.utime(pc["private"] / "notes.md", (NOW, NOW))
+before = sorted(Path(tempfile.gettempdir()).glob("test-restore-*"))
+rc, out, err = cli("test-restore", "--key", key)
+assert rc == 0 and len(out.strip().splitlines()) == 1 and "test restore ok" in out and "1 changed since" in out, (rc, out, err)
+assert sorted(Path(tempfile.gettempdir()).glob("test-restore-*")) == before
+# same time, other bytes = not what was packed
+st0 = (pc["runs"] / "owner_q.json").stat(); put(pc["runs"] / "owner_q.json", '{"open": 3}'); os.utime(pc["runs"] / "owner_q.json", (st0.st_atime, st0.st_mtime))
+rc, out, err = cli("test-restore", "--key", key); assert rc == 1 and "FAILED" in out and len(out.strip().splitlines()) == 1, (rc, out, err)
+put(pc["runs"] / "owner_q.json", '{"open": 2}')
+
+# 6. a fresh machine: one command signs in, fetches the newest checked backup and restores it
+g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": "999999"}
+g.pending.pop("slow", None); srv = machine("srv"); there = TMP / "there"
+rc, out, err = cli("restore", "--key", key, "--to", there, answers=["cid", "csecret"])
+assert rc == 0 and (there / "runs/owner_q.json").read_text() == '{"open": 2}' and (there / "private/notes.md").read_text() == "check the lanes\n", (rc, out, err)
+g.files.clear(); rc, out, err = cli("restore", "--key", key, "--to", TMP / "none"); assert rc == 1 and "no checked backup" in err and not (TMP / "none").exists(), (out, err)
+
+# 7. a machine with no settings file: one alarm that names the step, no card, nothing sent
+bare = machine("bare"); STATE.unlink(); alarms.clear(); cards.clear(); g.log.clear()
+tick(NOW); tick(NOW + 30 * H)
+assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [] and g.log == [], (alarms, cards)
+
+# 8. the watchdog runs the step in its own thread
+src = (ROOT / "tools/runner/watchdog.py").read_text(encoding="utf-8")
+assert 'bg_run("backup_tick", backup_tick)' in src and "def backup_tick" in src and "drive.tick(" in src
+
+print("test_backup_drive: ok")

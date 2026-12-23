@@ -925,6 +925,14 @@ def alive_tick():
     import alive; importlib.reload(alive)
     alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
 
+def backup_tick():
+    """#5321: the daily encrypted backup to Google Drive, its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
+    try:
+        import drive; importlib.reload(drive)
+        drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
+    except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -1767,6 +1775,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
+        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
