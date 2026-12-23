@@ -221,9 +221,10 @@ def _choose(R, refuse):
         fx = set(R.lane_fix_state(issues)[0]) - {i["number"] for i in issues if "in-progress" in i["labels"]}      # #5346: pass_choice counts a live Claude fix round as a busy lane
         gv = {**gv, "lanes": gv["lanes"] + len(fx) + len(lane_count.fix_waiters(R.RUNS, time.time()))}      # a Claude fix round (running or waiting for a lane) takes nothing from this one
         why, held, quiet = R.PICK_WHY[:], R.FACTORY_HELD[:], R.count_only()
+        ref = getattr(R, "PICK_REFUSED", {}); ref0 = dict(ref)      # #5056: the refusals too: pass.json is written after this
         R._COUNT_ONLY.v = True
         try: return R.pass_now(issues, gv, lambda n: bool(refuse and refuse(n)) or stays(R, n, by.get(n, [])))
-        finally: R._COUNT_ONLY.v, R.PICK_WHY[:], R.FACTORY_HELD[:] = quiet, why, held
+        finally: R._COUNT_ONLY.v, R.PICK_WHY[:], R.FACTORY_HELD[:] = quiet, why, held; ref.clear(); ref.update(ref0)
     return go
 
 def after_pass(R, issues, pairs, gv, paused, refuse):

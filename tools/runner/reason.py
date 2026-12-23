@@ -103,6 +103,27 @@ def alarm_why(runs, fallback="", now=None, pass_expected=True):
     st = saved_step(runs, now)
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
 
+REFUSED_ALARM_S = 30 * 60      # #5056: every pick refused this long -> ALL-PICKS-REFUSED
+
+def refused_all(why, refused):
+    """#5056: {issue: rule} when the last pass_choice refused every pick (start checks or run cap; runner.PICK_WHY / PICK_REFUSED), else {}. A copy: the next pass_choice clears the original."""
+    return dict(refused) if why and why[0].startswith(("start checks: all", "run cap:")) else {}
+
+def cap_refused(issues, capped, free):
+    """#5056: {issue: rule} of the tasks the run cap left out before the picks; {} with no free lane (then the lanes, not the cap, hold them)."""
+    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])}
+
+def refused_alarm(runs, now=None):
+    """#5056: the alarm text when every pick of the runner passes has been refused for over 30 min (pass.json refused_since), naming the rule per pick; else ''."""
+    try:
+        d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
+        now = time.time() if now is None else now
+        since, ref = d.get("refused_since"), d.get("refused") or {}
+        if not isinstance(since, (int, float)) or not ref or now - since < REFUSED_ALARM_S or now - (d.get("refused_at") or d.get("at", 0)) > MAX_AGE_S: return ""
+        return (f"ALL-PICKS-REFUSED (runner): every pick refused for {int((now - since) // 60)} min: " + "; ".join(f"#{n}: {w}" for n, w in sorted(ref.items(), key=lambda x: int(x[0])))
+                + ". Action: clear the rule that holds each pick (lock, PR wait, run cap, follow-up rule).")
+    except (OSError, ValueError, TypeError, AttributeError): return ""
+
 def refine(runs, refusal, now=None):
     """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""
     return alarm_why(runs, refusal, now, pass_expected=False) if refusal == "other" else refusal
