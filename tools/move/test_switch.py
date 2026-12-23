@@ -42,6 +42,7 @@ class Fake:
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
     def missing(self): return list(self.bad)
+    def mirror(self): self.mirrored = True
 
 class World:
     n = 0
