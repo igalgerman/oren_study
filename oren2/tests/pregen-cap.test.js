@@ -10,7 +10,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
 (async () => {
   let mode = 'ok', n = 0;
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
-    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
+    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
   const run = (home, m, state, key) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
@@ -55,11 +55,28 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   // 9. #5350 the early end: nothing missing (same build, all done) or the cap reached today -> no collect, no calls
   { const P = require(PRE), now = new Date(month + '-15T12:00:00Z'), d15 = month + '-15';
     ok(P.earlyEnd({ complete: 'k1' }, 'k1', now) && !P.earlyEnd({ complete: 'k1' }, 'k2', now) && !P.earlyEnd({}, 'k1', now), '#5350 ends early only when this build was completed');
-    ok(P.earlyEnd({ capMonth: month, capDay: d15 }, 'k1', now), '#5350 ends early on the day the cap stopped it');
+    ok(P.earlyEnd({ capMonth: month, capDay: d15, capKey: 'k1' }, 'k1', now), '#5350 ends early on the day the cap stopped it');
+    ok(!P.earlyEnd({ capMonth: month, capDay: d15, capKey: 'k1' }, 'k2', now), '#5307 a new build on a cap day is collected (said.json and the download list follow it)');
     ok(!P.earlyEnd({ capMonth: month, capDay: month + '-14' }, 'k1', now) && !P.earlyEnd({ capMonth: '2020-01', capDay: d15 }, 'k1', now), '#5350 the next day it asks the site again (the cap may be raised)');
     const h4 = tmp(); const r = await run(h4, 'ok', null, 'k9');
     ok(r.state.complete === 'k9', '#5350 a run with every sentence done remembers its build', JSON.stringify(r.state));
     const r2 = await run(tmp(), 'partial', null, 'k9'); ok(!r2.state.complete, '#5350 a missing sentence: not complete', JSON.stringify(r2.state));
-    const r3 = await run(tmp(), 'cap', null, 'k9'); ok(!r3.state.complete && r3.state.capDay === day, '#5350 a cap stop remembers the day', JSON.stringify(r3.state)); }
+    const r3 = await run(tmp(), 'cap', null, 'k9'); ok(!r3.state.complete && r3.state.capDay === day && r3.state.capKey === 'k9', '#5350 a cap stop remembers the day and the build', JSON.stringify(r3.state));
+    const r4 = await run(tmp(), 'counter', null, 'k9'); ok(!r4.state.capDay && /stopping/.test(r4.log), '#5307 a failed character-counter read stops the run but does not end the rest of the day', JSON.stringify(r4.state)); }
+  // 10. #5307 the main run: a finished build really stops before collect(); any other build collects
+  { const main = (h, done) => { const dir = path.join(h, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true }); mode = 'ok';
+      return new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});require('fs').writeFileSync(P.STATE,JSON.stringify(${done}?{complete:P.buildKey()}:{complete:'old'}));P.main(async()=>{console.log('COLLECTED');return [];})`],
+        { env: { ...process.env, HOME: h, SITE: site, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } }, (e, so, se) => res(so + se))); };
+    n = 0; const x = await main(tmp(), true); ok(/nothing to do/.test(x) && !/COLLECTED/.test(x) && n === 0, '#5350 a finished build: the main run stops before collect(), no site calls', x + ' calls ' + n);
+    const y = await main(tmp(), false); ok(/COLLECTED/.test(y), '#5307 an unfinished build: the main run collects', y); }
+  // 11. #5307 the collect is saved per part: a cancelled run keeps the parts it finished; the same build does not redo them
+  { const h5 = tmp(); const part = (key, cancel) => new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});require('fs').mkdirSync(require('path').dirname(P.STATE),{recursive:true});
+        P.collectParts(${JSON.stringify(key)},['desktop','phone'],async n=>{if(n==='phone'&&${!!cancel})process.exit(7);console.log('RAN '+n);return {name:n};}).then(r=>console.log('PARTS '+r.map(x=>x.name)))`],
+      { env: { ...process.env, HOME: h5 } }, (e, so) => res(so)));
+    const a1 = await part('b1', true), a2 = await part('b1'), a3 = await part('b1'), a4 = await part('b2');
+    ok(/RAN desktop/.test(a1) && !/PARTS/.test(a1), '#5307 the cancelled run had finished the first part', a1);
+    ok(!/RAN desktop/.test(a2) && /RAN phone/.test(a2) && /PARTS desktop,phone/.test(a2), '#5307 the next run of the same build collects only the missing part', a2);
+    ok(!/RAN/.test(a3) && /PARTS desktop,phone/.test(a3), '#5307 a finished collect of the same build is not redone', a3);
+    ok(/RAN desktop/.test(a4) && /RAN phone/.test(a4), '#5307 a changed build is collected anew', a4); }
   srv.close(); L.finish('pregen-cap', out);
 })().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });
