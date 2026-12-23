@@ -137,6 +137,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:
+        starts.unstep(n, take_as or name)                        # #5279: nothing ran: the step's brake is not used up
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
@@ -190,6 +191,8 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
+    if not res["ok"]:
+        starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)

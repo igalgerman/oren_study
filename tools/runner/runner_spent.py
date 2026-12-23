@@ -1,11 +1,32 @@
-"""Start checks of a spent GitHub read budget (#4707, #5047), split from runner.py (#4912): spent_fresh, local_refuse, live_elsewhere, cache_fresh.
+"""Start checks of a spent GitHub read budget (#4707, #5047), split from runner.py (#4912): spent_fresh, local_refuse, live_elsewhere, cache_fresh;
+and their time limit in one runner pass (#2294): time_limit, timed_lookup.
 runner.py re-exports every name here (`from runner_spent import *`). Runner's names are read through _R() at call time, so a fake set on runner
 reaches this code (test_runner_split.py checks it)."""
 import sys
+from time import monotonic as _clock      # tests swap in a fake clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['spent_fresh', 'local_refuse', 'live_elsewhere', 'cache_fresh']
+__all__ = ['spent_fresh', 'local_refuse', 'live_elsewhere', 'cache_fresh', 'time_limit', 'timed_lookup']
+
+START_CHECK_S = 150        # #2294: per step (start checks, resume look-ups) of one pass; both together stay well under pass_lock_max_min (10 min), where the watchdog ends the pass with nothing started
+
+def time_limit(step, seconds=None):
+    """#2294: -> up() for one step of one pass: True when `seconds` have gone since its first call. The checks ran one after another with no limit and the picks start only after
+    all of them, so a slow GitHub left the lanes empty for many minutes. Asked BEFORE a check, never inside one (a cut read could look like 'free'). One log line."""
+    s, t0 = START_CHECK_S if seconds is None else seconds, []
+    def up():
+        if not t0: t0.append(_clock())
+        if _clock() - t0[0] < s: return False
+        if step not in _R().SKIPPED:
+            _R().SKIPPED.append(step); _R().log_line(f"{_R().now()} pass step {step}: time limit ({s} s) reached, the rest is not read this pass (#2294)")
+        return True
+    return up
+
+def timed_lookup(step, look):
+    """#2294: a look-up that answers None (unknown: the issue stays as it is, as for a refused read) once the step's time limit is reached."""
+    up = time_limit(step)
+    return lambda n: None if up() else look(n)
 
 def spent_fresh(n, fresh=None, local=None):
     """#4707: the one rule for a start check whose GitHub read was refused (spent budget), at all three call sites (start-checks, open-pr, fresh-work):
