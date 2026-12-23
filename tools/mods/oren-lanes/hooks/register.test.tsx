@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   finishedRuns, parseBlockers, parseWindows, usageJson, rereadAskedMs, refreshAction, withTimeout, STUCK_REFRESH_MS, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
 } from './lanes'
-import { machineOf, watchdogArgv, workFolder } from './lanes'
+import { awayOf, machineOf, watchdogArgv, watchdogMissing, workFolder } from './lanes'
 import type { PanelIn, Pr } from './lanes'
 
 const L = (...n: string[]) => n.map(name => ({ name }))
@@ -235,6 +235,28 @@ test('#5315 a missing watchdog is started with the paths of the settings', () =>
   const argv = watchdogArgv(machineOf(PC, LINUX, '/x/a/tools/mods/oren-lanes'))
   expect(argv.slice(0, 2)).toEqual(['/usr/local/bin/hc', 'run'])
   expect(argv.slice(argv.indexOf('--name'))).toEqual(['--name', 'watchdog', '--cwd', '/srv/factory/a', '/usr/bin/python3', 'tools/runner/watchdog.py'])
+})
+
+test('#5326 the panel starts no watchdog while the factory is on another machine', () => {
+  const none = '{"terminals":[{"name":"inbox"}]}', live = '{"terminals":[{"name": "watchdog"}]}'
+  expect(watchdogMissing(none, '')).toBe(true)
+  expect(watchdogMissing(live, '')).toBe(false)
+  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}')).toBe(false)
+  expect(watchdogMissing(none, '{torn')).toBe(false)
+})
+
+test('#5327 while the factory is away the pane shows the other machine, and with the link down only the time of its last data', () => {
+  const mark = '{"to": "server", "phase": "away"}', at = NOW / 1000 - 60
+  const meta = (over: object) => JSON.stringify({ to: 'server', ok: true, at, ...over })
+  expect(awayOf('', meta({}), NOW)).toBe(null)
+  expect(awayOf(mark, meta({}), NOW)).toEqual({ to: 'server', down: '', at: at * 1000 })
+  expect(awayOf(mark, meta({ ok: false }), NOW)!.down).toBe('No link to server. Last data: 14:59')
+  expect(awayOf(mark, meta({ at: NOW / 1000 - 3600 }), NOW)!.down).toBe('server has no new data. Last data: 14:00')
+  for (const none of ['', '{torn', meta({ to: 'laptop' }), meta({ at: 0 })]) expect(awayOf(mark, none, NOW)!.down).toBe('No data from server yet.')
+  expect(awayOf('{torn', '', NOW)!.to).toBe('another machine')
+  const src = readFileSync(new URL('./register.tsx', import.meta.url), 'utf8')   // and every number of the pane is read from the fetched folder while away
+  for (const f of ['gh_cache', 'stats', 'governor', 'owner_q', 'pc', 'desks', 'progress_alarm', 'canary', 'control_health', 'remote_refused']) expect(src).not.toMatch('${RUNS}/' + f + '.json')
+  expect(src).toMatch('const DIR = away ? `${RUNS}/away_view` : RUNS')
 })
 
 test('#305 every process call goes through pythonw + quiet.py', () => {

@@ -38,6 +38,7 @@ REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
 import term_adapter                                  # #4647: the terminal seam (8 verbs, herdr the only backend)
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
+from runner_due import *     # #5455: a merged task waits for its `Due:` time
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
@@ -2069,18 +2070,15 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     out, dropped = [], set()
     hold = None
     PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear()    # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
-    if refuse:                                # #3739: every issue is checked at most once per pass (the checks read GitHub; a pick that stays in the next round was asked again before)
-        refuse0, asked = refuse, {}
-        def refuse(n):
-            if n not in asked: asked[n] = refuse0(n)
-            return asked[n]
+    if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full))})      # #3739: at most once per pass; #2294: last pass's unread picks first
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     k = max(0, slots - len(hand))
     going = files_going(issues)      # #5268
+    waits_due = due_skip(issues)      # #5455
     capped, full = cap_skip(issues), issues; pick_order = order_key(full)   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
-    issues = [i for i in issues if i["number"] not in capped]
+    issues = [i for i in issues if i["number"] not in capped and i["number"] not in waits_due]
     def rounds(skip):
         nonlocal dropped
         for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
@@ -3559,10 +3557,6 @@ def gate_backoff_wait(n, lookup=None):
     if not gate_backoff.any_waiting(RUNS): return False
     info = (lookup or resume_lookup)(n)
     return bool(info and info.get("pr") and gate_backoff.backing_off(info["pr"], RUNS))
-
-def held_refuse(gate=None, lookup=None):
-    """#1355: pass_choice refusal for an issue whose head is held for the owner's merge-OK: it takes no lane slot (the next ready issue starts)."""
-    return lambda n: bool(_resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, (lookup or resume_lookup)(n), gate))
 
 def pr_waits(n, lookup=None, gate=None):
     """#2001: True when a pass can start nothing for issue n because its PR waits: the head is held for the owner's merge-OK, or an open PR has no step to
@@ -5775,6 +5769,7 @@ def refuse_safe(step, refuse, fresh=None, local=None):
     unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule, claude branch, cached live session) refuses it; one rule: spent_fresh. #2294: the same once the step's time limit is up."""
     up = time_limit(step)
     def f(n):
+        f.ran = True      # #2294: save_unread: a pass that checked nothing keeps the list
         late = False
         try:
             late = up()
@@ -6376,6 +6371,7 @@ def start_waits(issue):
         except (Exception, SystemExit): body = None
     bl = open_uncovered_blockers(n, body)
     why = "" if bl else same_file_wait(n, body)      # #5268
+    if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
@@ -7048,7 +7044,7 @@ def do_freeze():
     """#139: `--freeze` stops new work and parks running issues at a safe point; `--unfreeze` lets work start again."""
     import freeze
     if "--unfreeze" in sys.argv:
-        freeze.unfreeze(RUNS); print("unfrozen: runner and watchdog start work again"); return 0
+        freeze.unfreeze(RUNS); print(freeze.why_off(RUNS) or "unfrozen: runner and watchdog start work again"); return 0
     def windows():
         rc, out = hc("ls", "--json", timeout=30)
         try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
@@ -7081,8 +7077,7 @@ def main():
     if "--lanes-mode" in sys.argv: return do_override()
     if "--freeze" in sys.argv or "--unfreeze" in sys.argv: return do_freeze()
     import freeze
-    if freeze.is_frozen(RUNS) and not DRY:
-        print("frozen: nothing new starts (tools/runner/runner.py --unfreeze to continue)"); return 0
+    if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
@@ -7353,7 +7348,9 @@ def run_pass():
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
     early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
-    pairs = pass_now(issues, gv, _rf := once(held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)))   # #5402: once; #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137, #293, #269)
+    _in = held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)      # #4707: a spent budget does not refuse a cache-fresh issue
+    if not DRY: _in.first = load_unread()      # #2294
+    pairs = pass_now(issues, gv, _rf := once(_in))   # #5402: once; #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137, #293, #269)
     pick_drops = {**PICK_REFUSED, **PICK_DROPPED}      # #5293: read now: a second pass_choice (other provider) clears both
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
@@ -7368,6 +7365,7 @@ def run_pass():
                 st = note_stack(c)
                 if st: log_line(f"{now()} #{c['number']}: started stacked on " + ", ".join(f"#{b} (PR {v['pr']})" for b, v in sorted(st.items())) + " (waits for the owner, #3047)")
             except Exception as e: log_line(f"{now()} #{c['number']}: stack note failed: {e!r}")
+        save_unread(_in, REFUSED)      # #2294: after the refills, so their unread picks are kept too
         dedupe_open_prs(); __import__("provider_run").unpicked(RUNS, picked, chosen)      # #843: two PRs for one issue: keep one, draft the other; #5113: a dropped pick frees the extra slot
     cutoff = CFG["stuck_hours"] * 3600
     import lanes

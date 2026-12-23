@@ -11,7 +11,7 @@ substitution or subshell, an inline script (python -c, node -e, a heredoc), a `g
 marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
-#5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most."""
+#5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
 import json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -259,20 +259,57 @@ def lane_a(d):
 QUICK_MS = 15000          # the longest a foreground command of the inspector may wait
 FILING = re.compile(r"\bfile\.py['\"]?\s+(?:issue|pr|question)\b|\bgh\s+(?:issue|pr)\s+create\b")
 
+LOOKUPS = 2               # #5398: gh / owner_q.py look-ups the inspector's main session makes itself per message to it (docs/agents/free-to-talk.md)
+TELLS = ("ask", "replace", "answered")          # owner_q.py: asking the owner and recording his answer are never held
+
+def _lookups(cmd):
+    """How many gh / owner_q.py look-ups this command makes. A reply (`gh issue|pr comment`) and asking the owner are not look-ups; words inside quotes are not commands."""
+    try:
+        lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True
+        parts = [[]]
+        for t in lex:
+            if t and all(c in "();<>|&" for c in t): parts.append([])
+            else: parts[-1].append(t)
+    except ValueError: parts = list(segments(cmd))
+    n = 0
+    for tok in parts:
+        for i, t in enumerate(tok):
+            b, rest = base(t), tok[i + 1:]
+            if b == "gh": n += not (rest[:1] in (["issue"], ["pr"]) and rest[1:2] == ["comment"])
+            elif b == "owner_q.py": n += (rest[2:] if rest[:1] == ["--repo"] else rest)[:1] not in [[v] for v in TELLS]
+            elif ASSIGN.fullmatch(t) or b in WRAPPERS or INTERP.fullmatch(b) or re.fullmatch(r"-.*|\d+[smh]?|\$|then|do|if|!", t): continue
+            break
+    return n
+
+def _turn(session):
+    return MARKS / (_mark(session).name + ".lookups")
+
 def inspector_slow(d):
     """The reason to send this inspector call to the background ('' = let it run). Not a final refusal. Inside a sub-agent (agent_id) and for every other role nothing is held; errors fail open."""
+    if d.get("hook_event_name") == "UserPromptSubmit":          # #5398: a message to the session starts its count again
+        try: _turn(d.get("session_id")).unlink()
+        except OSError: pass
+        return ""
     if d.get("hook_event_name") != "PreToolUse" or d.get("agent_id"): return ""
     tool, inp = d.get("tool_name") or "", d.get("tool_input") or {}
+    n = 0
     if inp.get("run_in_background") is True: return ""
     if tool in ("Agent", "Task"): why = "a sub-agent in the foreground holds the chat"
     elif tool not in ("Bash", "PowerShell"): return ""
     elif FILING.search(inp.get("command") or ""): why = "filing is slow (a timeout would leave it half done)"
     elif not isinstance(inp.get("timeout"), (int, float)) or inp["timeout"] > QUICK_MS:
         why = f"a foreground command may wait {QUICK_MS // 1000} s at most (a short look-up: add timeout={QUICK_MS})"
-    else: return ""
+    else:
+        why, n = "", _lookups(inp.get("command") or "")
+        if not n: return ""
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent)); import ask_gate
         if ask_gate.role_of(d) != "inspector": return ""
+        if n:
+            f = _turn(d.get("session_id"))
+            done = int(f.read_text(encoding="utf-8")) if f.exists() else 0
+            if done >= LOOKUPS: return f"{done} gh / owner_q.py look-ups since the last message to you ({LOOKUPS} at most); a chain of short ones keeps the chat busy too"
+            MARKS.mkdir(parents=True, exist_ok=True); f.write_text(str(done + n), encoding="utf-8")
     except Exception: return ""
     return why
 

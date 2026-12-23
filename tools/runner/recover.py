@@ -504,6 +504,8 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
 
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
+    import freeze
+    if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
@@ -903,10 +905,11 @@ def refresh_cmd(role):
     print(("REFRESH OK: " if rc == 0 else f"REFRESH FAILED (rc {rc}): ") + line, flush=True); return rc
 
 def main():
-    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     R = _R()
     if "--install" in sys.argv or "--remove" in sys.argv: return install(R, **LU.flags(sys.argv))
     import freeze, subprocess, sounds
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: also at the start of the machine
+    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)

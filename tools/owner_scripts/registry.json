@@ -321,11 +321,11 @@
   {
    "id": "2885",
    "file": "2885_wake_rule_text.py",
-   "status": "blocked",
+   "status": "pending",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-07T23:05:00Z",
-   "note": "until #3538 closes the to-do cards by itself, and #3691 makes its text fit the FLOW.md size cap"
+   "note": "ready: #3538 is closed and #3691 made its text fit the FLOW.md size cap"
   },
   {
    "id": "2886",
@@ -350,7 +350,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-09T22:30:00Z",
-   "note": "it would push a rules file over its size cap (#3690); held with 3290, 3205 and 2885 until #3538"
+   "note": "it would push a rules file over its size cap (#3690); held with 3290 and 3205 until #3538"
   },
   {
    "id": "3295",
