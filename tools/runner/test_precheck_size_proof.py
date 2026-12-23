@@ -1,0 +1,66 @@
+"""#5282: the pre-check names a PR with over 10 code files and no `Cannot split:` line, and an Acceptance point with no proof line in the PR body.
+Log mode (default) only records; on refuses; off does nothing. Run: python3 tools/runner/test_precheck_size_proof.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import sys
+sys.argv.append("--dry-run")
+import precheck as P, runner as R, prfake
+
+def f(path): return {"path": path, "additions": 1, "deletions": 0}
+ISSUE = {"labels": [], "body": "Intro\n\n## Acceptance\n- [ ] The box is red.\n- [ ] The box is round.\n  with a second line\n- [ ] LIVE: 7 days later, posted here.\n\n## Out of scope\n- not this\n"}
+BODY = "Fixes o/r#7\n\nAcceptance:\n1. red: `tools/runner/test_box.py`\n2. round: `tools/runner/box.py`\n"
+CODE = [f(f"tools/runner/m{i}.py") for i in range(11)]
+NOISE = [f("tools/runner/test_m.py"), f("docs/a.md"), f("README.md"), f("oren2/index.html"), f("oren2/cf/public/index.html"), f("oren2/tests/x.test.js")]
+PR = {"body": BODY, "files": CODE[:10] + NOISE, "labels": [], "statusCheckRollup": [], "isDraft": False}
+
+# size: tests, docs and built files are not counted
+assert P.new_fails(PR, ISSUE) == [], P.new_fails(PR, ISSUE)
+big = {**PR, "files": CODE}
+got = P.new_fails(big, ISSUE)
+assert len(got) == 1 and "11 files" in got[0] and "Cannot split:" in got[0], got
+assert P.new_fails({**big, "body": BODY + "\nCannot split: one mechanical rename\n"}, ISSUE) == []
+assert P.new_fails({**big, "body": BODY + "\nCannot split:\n"}, ISSUE), "an empty reason is no reason"
+
+# proof: every point needs a numbered line with a test or a file; LIVE points are proven after the merge
+got = P.new_fails({**PR, "body": "Fixes o/r#7\n\n## Acceptance\n1. red: `test_box.py`\n2. round, trust me\n\n## Merge\n2. `x.py`\n"}, ISSUE)
+assert len(got) == 1 and "2 (The box is round." in got[0] and "1 (" not in got[0] and "LIVE" not in got[0], got
+got = P.new_fails({**PR, "body": "Fixes o/r#7"}, ISSUE)
+assert "1 (The box is red." in got[0] and "2 (The box is round." in got[0], got
+for body in ("Acceptance 1: test_box\nAcceptance 2: tools/x.py", "**Acceptance**\n\n| # | proof |\n|---|---|\n| 1 | `a.test.js` |\n| 2 | `b.mjs` |",
+             "Acceptance:\n- 1) red\n      `tools/a.py`\n- 2) round: LIVE-PROOF: seen on the phone"):
+    assert P.new_fails({**PR, "body": body}, ISSUE) == [], (body, P.new_fails({**PR, "body": body}, ISSUE))
+assert P.new_fails({**PR, "body": ""}, None) == [] and P.new_fails({**PR, "body": ""}, {"body": "no section"}) == [], "unknown issue = no proof rule"
+
+# modes: log (default) passes, on refuses, off is silent
+bad = {**big, "body": "Refs o/r#7", "files": CODE + NOISE[:1]}
+assert P.check(bad, 7, info=ISSUE) == [] and P.run(bad, 7, info=ISSUE) is None
+assert len(P.check(bad, 7, info=ISSUE, new="on")) == 2
+assert P.run(bad, 7, {"precheck_new": "on"}, ISSUE).startswith("VERDICT: FIX")
+assert P.run(bad, 7, {"precheck_new": "off"}, ISSUE) is None
+
+# the runner records a would-be refusal in log mode, and nothing in off mode
+seen, orig = [], (R.gh, R.stat, P.issue_info, dict(R.CFG))
+try:
+    R.gh = prfake.gh(bad); P.issue_info = lambda n, gh=None: ISSUE
+    R.stat = lambda n, lane, event, **k: seen.append((n, event, k))
+    assert R.precheck_text(7, 5) is None
+    assert seen == [(7, "precheck_would", {"pr": 5, "rules": ["files", "proof"]})], seen
+    seen.clear(); R.CFG["precheck_new"] = "off"; assert R.precheck_text(7, 5) is None and seen == []
+    R.CFG["precheck_new"] = "on"; assert R.precheck_text(7, 5).startswith("VERDICT: FIX") and seen == []
+finally:
+    R.gh, R.stat, P.issue_info = orig[:3]; R.CFG.clear(); R.CFG.update(orig[3])
+
+# the 3-day log report: posted once, counting each PR once per rule
+import nightly as N
+ev = [{"event": "precheck_would", "ts": t, "pr": p, "rules": r} for t, p, r in ((10, 1, ["files"]), (20, 1, ["files", "proof"]), (30, 2, ["proof"]))]
+posts, st = [], {}
+day = 86400
+N.precheck_log_report(st, ev, 0, "log", posts.append)
+assert st["precheck_log_since"] == 0 and posts == []
+N.precheck_log_report(st, ev, 2 * day, "log", posts.append); assert posts == []
+N.precheck_log_report(st, ev, 3 * day, "log", posts.append)
+assert len(posts) == 1 and "2 PRs" in posts[0] and "files: 1" in posts[0] and "proof line: 2" in posts[0] and 'precheck_new = "on"' in posts[0], posts
+N.precheck_log_report(st, ev, 4 * day, "log", posts.append); assert len(posts) == 1, "once"
+st2 = {}; N.precheck_log_report(st2, ev, 0, "on", posts.append); assert st2 == {} and len(posts) == 1
+def boom(text): raise RuntimeError("gh down")
+st3 = {"precheck_log_since": 0}; N.precheck_log_report(st3, ev, 3 * day, "log", boom); assert not st3.get("precheck_log_posted"), "a failed post is tried again"
+print("ok #5282")
