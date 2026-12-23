@@ -9,7 +9,9 @@ Settings (config.local.toml): the machines as in tools/runner/link.py, on both m
       switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]
 The rule: one side is started only after the other one said that it is stopped. `back` is the same move the other way round. The mark .runs/moved_away.json
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
-it stopped, nothing is started here. Copied: ALLOW only, and of that nothing with play data, a secret or a session transcript.
+it stopped, nothing is started here. Copied: ALLOW, and the private places of Side._private (#5489: private notes, Claude memory, work-folder notes and
+reports), and of all that nothing with play data, a secret or a session transcript; keys and logins are never copied. The private places are only added to: a newer file
+replaces an older one, nothing is deleted there.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
 import argparse, base64, fnmatch, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -46,13 +48,18 @@ owner_apply/approved.json owner_apply/changed.json
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
 [0-9]*/wait_checkpoint.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
+# #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
+PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
+                "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "projects.local.toml", "private_projects.txt",
+                "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
+NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there",
          "freeze {src}: no new work starts, and wait for the running work to end",
          "the roles on {src} write their handoffs",
          "mark {src} as moved away, stop its role sessions and watchdog, and look that they are gone",
-         "copy state and role handoffs to {dst} (allow list only)",
+         "copy state, role handoffs and private notes to {dst} (allow list only)",
          "start the factory on {dst} and look that it is up; {src} stays off until `back`")
 
 class Failed(Exception):
@@ -70,6 +77,9 @@ class Machine:
         self.R, self.runs = R, R.RUNS
         self.files = {k: Path(R.CFG[k]) for k in FILES if R.CFG.get(k)}
         self.conf_dir = R.HERE
+        self.home, self.claude = scrub.HOME, Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        self.work = Path(R.CFG["main_checkout"]).parent if R.CFG.get("main_checkout") else None
+        self.reports = Path(R.CFG["reports_dir"]) if R.CFG.get("reports_dir") else None
 
     def terminals(self):
         rc, out = self.R.hc("ls", "--all", "--json", timeout=60)
@@ -125,7 +135,18 @@ class Machine:
 WORK = re.compile(r"(run|resolve|issue|review|test|intake|owner-task)(-|$)")
 STOP_NAMES, STOP_LOCKS = ("watchdog", "lanes", "governor"), ("watchdog", "slack_bridge", "recover")
 
-def allowed(key): return key in FILES or (".." not in key.split("/") and any(fnmatch.fnmatchcase(key, p) and key.count("/") == p.count("/") for p in ALLOW))
+def _matches(key, patterns): return any(fnmatch.fnmatchcase(key, p) and key.count("/") == p.count("/") for p in patterns)
+def allowed(key): return key in FILES or (".." not in key.split("/") and _matches(key, ALLOW))
+
+def private_allowed(key):
+    """Pure: the key names a file of a private place (#5489): home/, reports/, work/ (notes at its top), memory/@<folder suffix>/."""
+    area, *rel = key.split("/")
+    if not rel or any(x in ("", ".", "..") or "\\" in x or ":" in x for x in rel): return False
+    note = rel[-1].lower().endswith(NOTES)
+    if area == "home": return _matches("/".join(rel), PRIVATE_HOME) or (rel[0] == "reports" and len(rel) > 1 and note)
+    if area == "reports": return note
+    if area == "work": return len(rel) == 1 and rel[0].lower().endswith(".md")
+    return area == "memory" and len(rel) > 1 and re.fullmatch(r"@(-[A-Za-z0-9-]+)?", rel[0]) is not None and rel[-1].endswith(".md")
 
 class Side:
     """What one machine does for a move, one short call each. The other machine's Side is reached through Remote."""
@@ -198,12 +219,50 @@ class Side:
         found = {f"runs/{p.relative_to(self.runs).as_posix()}": p for a in ALLOW for p in self.runs.glob(a.removeprefix("runs/")) if p.is_file()}
         return {**found, **{k: p for k, p in self.io.files.items() if p.is_file()}}
 
+    def _slug(self):
+        """The start of the name of Claude's memory folders for the checkouts in the work folder: the path with - for every other sign."""
+        work = getattr(self.io, "work", None)
+        return re.sub(r"[^A-Za-z0-9]", "-", str(work)) if work else ""
+
+    def _private_path(self, key):
+        """-> (the place's top folder, the file) on this machine, or None: not a private file, or this machine has no such place."""
+        if not private_allowed(key): return None
+        area, rel = key.split("/", 1)
+        if area != "memory":
+            top = getattr(self.io, area, None)
+            return (Path(top), Path(top) / rel) if top else None
+        claude, slug = getattr(self.io, "claude", None), self._slug()
+        if not claude or not slug: return None
+        suffix, rel = rel.split("/", 1); top = Path(claude) / "projects" / (slug + suffix[1:]) / "memory"
+        return top, top / rel
+
+    def _private(self):
+        """{key: (top, path)} of every private file here."""
+        found = []
+        home, reports, work = (getattr(self.io, a, None) for a in ("home", "reports", "work"))
+        if home: found += [f"home/{p.relative_to(home).as_posix()}" for pat in (*PRIVATE_HOME, "reports/**/*") for p in Path(home).glob(pat)]
+        if reports: found += [f"reports/{p.relative_to(reports).as_posix()}" for p in Path(reports).rglob("*")]
+        if work: found += [f"work/{p.name}" for p in Path(work).glob("*.md")]
+        claude, slug = getattr(self.io, "claude", None), self._slug()
+        if claude and slug:
+            for d in (Path(claude) / "projects").glob("*"):
+                suffix = d.name[len(slug):] if d.name.startswith(slug) else None
+                if suffix is None or (suffix and not suffix.startswith("-")): continue
+                found += [f"memory/@{suffix}/{p.relative_to(d / 'memory').as_posix()}" for p in (d / "memory").rglob("*.md")]
+        own = {p.resolve() for p in self.io.files.values()}      # the handoff and the executor queue go by their settings key
+        out = {}
+        for key in found:
+            at = self._private_path(key)
+            if at and at[1].is_file() and at[1].resolve() not in own and at[1].resolve().is_relative_to(at[0].resolve()): out[key] = at      # no link that leads out
+        return out
+
     def op_read(self):
         """-> {files: {key: [text in base64, time]}, left: {key: why}}. The backup's rules (tools/backup) judge path and content of every file."""
         names, files, left = scrub.names(), {}, {}
         if not names: raise Failed(f"{self.name}: the private names list is empty, so nothing is copied")
-        for key, p in self._tracked().items():
-            data, top = p.read_bytes(), self.runs if key.startswith("runs/") else p
+        tracked = {k: (self.runs if k.startswith("runs/") else p, p) for k, p in self._tracked().items()}
+        for key, (top, p) in {**tracked, **self._private()}.items():
+            data = p.read_bytes()
             why = backup.by_path(p.resolve(), top.resolve()) or backup.by_content(data, b"", names)
             if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
@@ -212,9 +271,14 @@ class Side:
 
     def op_write(self, files, frm):
         """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
-        a copy stays: the other side never had it, so its absence there says nothing. What was here is kept once, in .runs/before_move."""
-        bad = [k for k in files if not allowed(k) or (k in FILES and k not in self.io.files)]
+        a copy stays: the other side never had it, so its absence there says nothing. What was here is kept once, in .runs/before_move.
+        A private file (#5489) is never deleted, and replaces only an older one."""
+        private = {k: self._private_path(k) for k in files if k.split("/")[0] in ("home", "reports", "work", "memory")}
+        bad = [k for k in files if not (private[k] if k in private else allowed(k)) or (k in FILES and k not in self.io.files)]
         if bad or not files: raise Failed(f"{self.name}: refused the copy: " + (f"not on the allow list: {bad[0]}" if bad else "it is empty"))
+        for key, (top, p) in private.items():      # those two places come from the settings: a wrong one must not fill a checkout
+            if key.split("/")[0] in ("reports", "work") and any((d / ".git").exists() for d in p.parents if d == top or top in d.parents):
+                raise Failed(f"{self.name}: refused the copy: {top} is a git checkout")
         stay = self.op_read()["left"]
         F.set_moved(self.runs, frm)
         keep = self.runs / "before_move"; shutil.rmtree(keep, ignore_errors=True)
@@ -222,7 +286,12 @@ class Side:
             (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
             if key not in files and key not in stay: p.unlink()
         for key, (text, at) in files.items():
-            p = self.io.files[key] if key in FILES else self.runs / key.removeprefix("runs/")
+            if key in private:
+                p = private[key][1]
+                if p.is_file():
+                    if p.stat().st_mtime >= at: continue
+                    (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
+            else: p = self.io.files[key] if key in FILES else self.runs / key.removeprefix("runs/")
             tmp = backup.atomic_io.tmp_name(p); p.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_bytes(base64.b64decode(text)); os.utime(tmp, (at, at)); backup.atomic_io.replace(tmp, p)
         return len(files)
@@ -318,7 +387,7 @@ def move(src, dst, say, clock, sleep, wait_s, stopped=False):
             for r in late: say(f"   {r} wrote no new handoff: its last one goes along")
             step(4); stopped = True; src.do("stop", to=dst.name, phase="leaving")
         step(5); got = src.do("read")
-        for k, why in got["left"].items(): say(f"   left out, {why}: {k}")
+        for k, why in got["left"].items(): say(f"   left out, {why}: {backup.shown(k, scrub.names())}")
         say(f"   {dst.do('write', files=got['files'], frm=src.name)} files copied")
         step(6); src.do("leave"); asked = True; note = dst.do("start")
         if note: say(f"   {dst.name}: {note}")
@@ -371,7 +440,7 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
         try:
             say("running here now: " + (", ".join(here.do("running")) or "nothing")); got = here.do("read")
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
-            for k, why in got["left"].items(): say(f"left out, {why}: {k}")
+            for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
         except Failed as e: say(str(e))
     for b in bad: say(f"MISSING: {b}")
     if bad: say("not ready; nothing was changed"); return 1

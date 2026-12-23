@@ -1515,7 +1515,7 @@ def gov_hold(gv, now, g=None):
     except Exception: return None
 
 def GOV_FIX_FLOOR():
-    """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
+    """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's remote_lanes."""
     return int(CFG.get("governor_floor", 1))
 
 # #239 usage governor; #705: lanes follow the remaining WEEK budget evenly (re-planned every pass); the 5h window is only a cap
@@ -2087,7 +2087,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                            open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)))      # #5268: two picks of ONE pass never name the same file either
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due)      # #5268: two picks of ONE pass never name the same file either
             if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
                 if c["number"] in bad | set(clash) and c["number"] not in dropped: PICK_REFUSED[c["number"]] = w = clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv); count_only() or log_line(f"{now()} pick #{c['number']} refused: " + w)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)
@@ -5774,7 +5774,8 @@ def refuse_safe(step, refuse, fresh=None, local=None):
         late = False
         try:
             late = up()
-            if not late: return refuse(n)
+            if not late:
+                with up.spending(): return refuse(n)
             raise remote.ReadRefused("start-check time limit")
         except remote.ReadRefused as e:
             skip_step(step, e)

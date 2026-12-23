@@ -7,20 +7,29 @@ def _R(): return sys.modules["runner"]
 __all__ = ['overlap_probe', 'files_going', 'file_clash', 'pick_clashes', 'same_file_wait']
 
 def overlap_probe(n):
-    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
+    """#2881: another running issue (in-progress, or #5343 an extra-provider run: `hand`) names the same file as n -> why text, else ''. gh unreadable -> ''."""
     try:
         rc, out = _R().gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
         rc2, mine = _R().gh("issue", "view", str(n), "--json", "body")
         if rc or rc2: return ""
-        return _R().doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
+        running = json.loads(out)
+        if _extras():      # read the `hand` list only when an extra run exists
+            rc3, hand = _R().gh("issue", "list", "--state", "open", "--label", "hand", "--limit", "50", "--json", "number,body")
+            if not rc3: running += [i for i in json.loads(hand) if i["number"] in _extras()]
+        return _R().doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in running])
     except (OSError, ValueError, KeyError): return ""
+
+def _extras():
+    """#5343: the issues running on an extra provider (label `hand`, no `in-progress`); the label alone also marks work nobody runs."""
+    import provider_run
+    return set(provider_run.extras(_R().RUNS))
 
 def _resumes(n): return bool(_R()._resume_file(n, "resume").exists() or _R().pending_answer(n))
 
 def files_going(issues):
-    """#5268: [(n, body)] of the issues whose files are taken: in-progress, or handed to the cloud poller and not labelled yet. A label test, not a lane count."""
+    """#5268: [(n, body)] of the issues whose files are taken: in-progress, on an extra provider (#5343), or handed to the cloud poller and not labelled yet. Not a lane count."""
     import lanes
-    queued = {q.get("number") for q in lanes.queued(_R().RUNS)}
+    queued = {q.get("number") for q in lanes.queued(_R().RUNS)} | _extras()
     return [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"] or i["number"] in queued]
 
 def file_clash(issue, running):
@@ -28,14 +37,15 @@ def file_clash(issue, running):
     why = _R().doublework.overlap_why(issue["number"], issue.get("body") or "", running)
     return "" if not why or _resumes(issue["number"]) else why
 
-def pick_clashes(picks, going, skip):
+def pick_clashes(picks, going, skip, due=None):
     """#5268: -> {n: why} of the picks of ONE pass that name a file of a running issue or of an earlier pick (no pick has the in-progress label yet).
-    skip(n) = a pick that is not started as work (already refused, or a tester wait): it neither waits nor takes its files."""
+    skip(n) = a pick that is not started as work (already refused, or a tester wait): it neither waits nor takes its files.
+    #5343: due(n) True (its open PR is red or conflicting) = the fix run is not held; it takes its files."""
     out, taken = {}, list(going)
     for c in picks:
         if skip(c["number"]): continue
         why = file_clash(c, taken)
-        if why: out[c["number"]] = why
+        if why and not (due and due(c["number"])): out[c["number"]] = why
         else: taken.append((c["number"], c.get("body") or ""))
     return out
 
