@@ -127,7 +127,7 @@ for n in (797, 1035, 1332, 796):
     calls, ev, told = hit(lambda now, n=n: base(roots=[{"n": n, "blocks": [1], "why": "later", "labels": []}]))
     check(f"safety #{n} (future plan / cutover): no action, no alarm, one line", not calls and not ev and len(told) == 1, (calls, ev, told))
 calls, ev, told = hit(lambda now: base(prs=[{"n": 5073, "kind": "green", "reason": "other", "since": T0, "labels": [], "owner_no": True, "head": "c"}]))
-check("safety: owner said 'not now' -> no action", not calls and not ev and len(told) == 1, (calls, ev, told))
+check("safety: owner said 'not now' -> nothing: no action, no alarm, no pr_green line (#3952)", not calls and not ev and not told, (calls, ev, told))
 calls, ev, told = hit(lambda now: base(lanes={"allowed": 1, "working": 0, "ready": 2, "waiting": "budget zero"}))
 check("waiting (budget zero / week used up / token ceiling) is not stuck", not calls and not ev and not told, (calls, ev, told))
 calls, ev, told = hit(lambda now: {**FAKE["idle"](now), "frozen": True})
@@ -146,7 +146,7 @@ calls, ev, told = hit(own()); check("the cards could not be read: no claim", not
 calls, ev, told = hit(own(card=False)); check("only the owner may merge it and NO card is open (never asked, or his yes was refused): no action, ONE alarm", not calls and len(ev) == 1 and not told, (calls, ev, told))
 calls, ev, told = hit(own(card=False), until=T0 + 7000); check("the same, before 2 h: nothing", not calls and not ev and not told, (calls, ev, told))
 calls, ev, told = hit(own(card=False, approved=True)); check("no card, but the merge approver approved this head: the merge gate is tried, then ONE alarm", len(calls) == 2 and len(ev) == 1, (calls, ev, told))
-calls, ev, told = hit(own(card=False, owner_no=True)); check("the owner said 'not now' for this head: one line, no alarm", not calls and not ev and len(told) == 1, (calls, ev, told))
+calls, ev, told = hit(own(card=False, owner_no=True)); check("the owner said 'not now' for this head: no line, no alarm (#3952)", not calls and not ev and not told, (calls, ev, told))
 calls, ev, told = hit(own(card=False, labels=["owner-merge", "keep-owner"])); check("keep-owner still guards it", not calls and not ev and len(told) == 1, (calls, ev, told))
 calls, ev, told = hit(lambda now: base(prs=[{"n": 5072, "kind": "red", "since": T0, "labels": [], "fix_busy": True, "head": "b"}]))
 check("a red PR with a fix run going is not stuck", not calls and not ev, (calls, ev))
@@ -172,6 +172,47 @@ r = S.tick(T0 + 4000, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f[
 check("at most max_actions (2) actions per pass", len(n) == 2 and len(r["actions"]) == 2, n)
 S.tick(T0 + 4060, runs, many(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
 check("the rest follows on the next pass, nobody twice", len(n) == 4 and len(set(n)) == 4, n)
+runs = {}; n = []; many9 = lambda now: base(prs=[{"n": 6100 + i, "kind": "red", "since": T0, "labels": [], "head": str(i)} for i in range(9)])
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+S.tick(T0 + 4000 + 3 * 60, runs, many9(0), RULES, {"fix_round": lambda f: (n.append(f["key"]) or (True, "x"))}, lambda k, x: None)
+check("a pass 3 min after the last may do 3 x max_actions (a slow PC does not starve the newest item)", len(n) == 2 + 6 and len(set(n)) == 8, n)
+check("the cap grows with the gap, at most 15 minutes' worth", S.pass_cap(RULES, 10000, 10000 - 3600) == 15 * RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, None) == RULES.get("max_actions", 2) and S.pass_cap(RULES, 100, 90) == RULES.get("max_actions", 2), None)
+# review of 5351: a pass stops at the step time limit (no try for the rest), saves after every action, and a frozen pass sets `at`
+runs = {}; n = []; cut = {"on": False}
+def act_cut(f):
+    n.append(f["key"]); cut["on"] = len(n) >= 3; return (True, "x")
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None)
+S.tick(T0 + 4000 + 10 * 60, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None, stop=lambda: cut["on"])
+untouched = [k for k, v in S._load(runs)["items"].items() if not v["tries"]]
+check("5351: the pass ends when the step is abandoned; the rest has no try spent", len(n) == 3 and len(untouched) == 6, (n, untouched))
+S.tick(T0 + 4000 + 11 * 60, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None, budget_s=-1)
+check("5351: past budget_s nothing more starts", len(n) == 3, n)
+runs = {}; n = []; cut2 = {"on": False}
+def act_skip(f):
+    n.append(f["key"]); cut2["on"] = True; return (False, "skipped: this watchdog step was abandoned (#3669)")
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": act_skip}, lambda k, x: None, stop=lambda: cut2["on"])
+check("5351 round 2: the action running when the step was cut is no try (its commands were skipped)", len(n) == 1 and not any(v["tries"] for v in S._load(runs)["items"].values()), (n, S._load(runs)))
+# review of 5351 round 3: an action cut on every pass: the other items go first, and from the second cut in a row it counts as a try, so it still ends in the ONE alarm
+runs = {}; seen3, al3, flag3 = [], [], {"on": False}
+two = lambda now: base(prs=[{"n": 6200, "kind": "red", "since": T0, "labels": [], "head": "a"}, {"n": 6201, "kind": "red", "since": T0 + 1, "labels": [], "head": "b"}])
+def act3(f):
+    seen3.append(f["key"])
+    if f["key"].endswith("6200"): flag3["on"] = True; return (False, "skipped")
+    return (True, "x")
+for k3 in range(12):
+    flag3["on"] = False; S.tick(T0 + 4000 + k3 * 3600, runs, two(0), RULES, {"fix_round": act3}, lambda k, x: al3.append(k), stop=lambda: flag3["on"])
+check("5351 round 3: after a cut the other item goes first", seen3[:2] == ["pr_red:PR 6200", "pr_red:PR 6201"], seen3[:4])
+check("5351 round 3: an action cut on every pass still ends in ONE alarm", al3.count("pr_red:PR 6200") == 1, (al3, S._load(runs)["items"].get("pr_red:PR 6200")))
+runs = {}; n = []
+def act_die(f):
+    n.append(f["key"])
+    if len(n) == 3: raise SystemExit("loop restarted")
+    return (True, "x")
+try: S.tick(T0 + 4000, runs, many9(0), {**RULES, "max_actions": 9}, {"fix_round": act_die}, lambda k, x: None)
+except SystemExit: pass
+check("5351: the state is saved after each action (a pass cut at action 3 keeps the first 2)", sum(1 for v in S._load(runs)["items"].values() if v["tries"]) == 2, S._load(runs))
+runs = {"at": T0 - 3600, "items": {}}; S.tick(T0, runs, {"frozen": True}, RULES, {}, lambda k, x: None)
+check("5351: a frozen pass sets at", S._load(runs).get("at") == T0, runs)
 ev = []; runs = {}
 for t in range(T0, T0 + 4 * 3600, 60): S.tick(t, runs, FAKE["pr_red"](t), RULES, {"fix_round": lambda f: (_ for _ in ()).throw(OSError("gh down"))}, lambda k, x: ev.append(x))
 check("a raising action is a failed try and ends in ONE alarm", len(ev) == 1 and "failed" in ev[0] and "gh down" in ev[0], ev)
