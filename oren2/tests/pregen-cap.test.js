@@ -13,10 +13,10 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
-  const run = (home, m, state) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
+  const run = (home, m, state, key) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
     if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
     const sum = path.join(home, 'sum.md'); fs.writeFileSync(sum, '');
-    return new Promise(res => cp.execFile(process.execPath, ['-e', `require(${JSON.stringify(PRE)}).upload(${JSON.stringify(LIST)}).then(()=>{})`],
+    return new Promise(res => cp.execFile(process.execPath, ['-e', `require(${JSON.stringify(PRE)}).upload(${JSON.stringify(LIST)}, ${JSON.stringify(key || '')}).then(()=>{})`],
       { env: { ...process.env, HOME: home, SITE: site, GITHUB_STEP_SUMMARY: sum, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } },
       (e, so, se) => res({ code: e ? e.code : 0, log: so + se, sum: fs.readFileSync(sum, 'utf8'), state: JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')), dir }))); };
   const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pcap-'));
@@ -52,5 +52,14 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): the unanswered texts are not marked done, so a later run tries them again
   { const h3 = tmp(); const r = await run(h3, 'partial'); const ids = Object.keys(r.state.done || {});
     ok(ids.length === 1 && ids[0].includes(LIST[0]), '#4077 only the answered text is done; the unanswered ones stay for the next run', JSON.stringify(r.state.done)); }
+  // 9. #5350 the early end: nothing missing (same build, all done) or the cap reached today -> no collect, no calls
+  { const P = require(PRE), now = new Date(month + '-15T12:00:00Z'), d15 = month + '-15';
+    ok(P.earlyEnd({ complete: 'k1' }, 'k1', now) && !P.earlyEnd({ complete: 'k1' }, 'k2', now) && !P.earlyEnd({}, 'k1', now), '#5350 ends early only when this build was completed');
+    ok(P.earlyEnd({ capMonth: month, capDay: d15 }, 'k1', now), '#5350 ends early on the day the cap stopped it');
+    ok(!P.earlyEnd({ capMonth: month, capDay: month + '-14' }, 'k1', now) && !P.earlyEnd({ capMonth: '2020-01', capDay: d15 }, 'k1', now), '#5350 the next day it asks the site again (the cap may be raised)');
+    const h4 = tmp(); const r = await run(h4, 'ok', null, 'k9');
+    ok(r.state.complete === 'k9', '#5350 a run with every sentence done remembers its build', JSON.stringify(r.state));
+    const r2 = await run(tmp(), 'partial', null, 'k9'); ok(!r2.state.complete, '#5350 a missing sentence: not complete', JSON.stringify(r2.state));
+    const r3 = await run(tmp(), 'cap', null, 'k9'); ok(!r3.state.complete && r3.state.capDay === day, '#5350 a cap stop remembers the day', JSON.stringify(r3.state)); }
   srv.close(); L.finish('pregen-cap', out);
 })().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });

@@ -274,7 +274,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": _polish_at(st, disk)}))   # #4343 row 11: the per-lane promotion times live in the same file; #4495: read them first, a restart must not erase them
     except OSError: pass
 
 def _id(out, pat):
