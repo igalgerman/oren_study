@@ -1,6 +1,6 @@
 """#5320: tools/setup/setup.sh (a new Linux factory machine) run in a temp folder with fake commands. Linux only.
 Run: python3 tools/test_setup_linux.py"""
-import os, re, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 if not sys.platform.startswith("linux"):
@@ -22,10 +22,11 @@ FAKE_GIT = r'''
 dir=.; if [ "$1" = -C ]; then dir=$2; shift 2; fi
 case "$1 $2" in
   "clone "*) [ -e "$FAKE/clone-fails" ] && exit 128
-     mkdir -p "$3/.git" "$3/tools/runner"; cp "$FAKE/config.toml" "$3/tools/runner/"; echo "$2" > "$3/.git/url" ;;
+     mkdir -p "$3/.git" "$3/tools/runner"; : > "$3/tools/runner/recover.py"; : > "$3/tools/runner/beatcheck.py"; cp "$FAKE/config.toml" "$3/tools/runner/"; echo "$2" > "$3/.git/url" ;;
   "remote get-url") cat "$dir/.git/url" 2>/dev/null ;;
   "remote set-url"|"remote add") echo "$4" > "$dir/.git/url" ;;
-  "config --local") if [ $# -ge 4 ]; then echo "$4" > "$dir/.git/email"; else cat "$dir/.git/email" 2>/dev/null; fi ;;
+  "config --local") if [ $# -ge 4 ]; then echo "$4" > "$dir/.git/${3#user.}"; else cat "$dir/.git/${3#user.}" 2>/dev/null; fi ;;
+  "config user.name") cat "$dir/.git/name" 2>/dev/null ;;
   *) exit 1 ;;
 esac
 '''
@@ -33,7 +34,8 @@ FAKES = {
     "git": FAKE_GIT,
     "gh": "exit 0", "claude": "exit 0",
     "node": 'cat "$FAKE/node-version" 2>/dev/null || echo v22.3.0',
-    "python3": 'case "$1" in --version) echo "Python 3.12.4" ;; -B) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac',
+    "python3": r'''case "$1" in --version) echo "Python 3.12.4" ;; -B) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;;
+      */recover.py|*/beatcheck.py) u="$HOME/.config/systemd/user"; mkdir -p "$u"; n=${1##*/}; : > "$u/factory-${n%.py}.timer" ;; esac''',
     "openssl": "exit 0", "hc": "exit 0",
 }
 
@@ -133,7 +135,7 @@ assert "gh auth login" in own and "claude" in own, own
 assert not [c for c in m.calls() if c.startswith(("gh ", "claude "))], m.calls()      # run, they write into the home folder
 
 # no factory process, no service
-assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c)], m.calls()
+assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c and not c.endswith("--install --write-only"))], m.calls()
 assert not [c for c in m.calls() if c.startswith("hc ")], m.calls()
 
 # a failed clone: MISSING, and no settings file in an empty folder
@@ -157,4 +159,46 @@ assert not [c for c in m.calls() if c.startswith(("apt-get", "npm", "sudo"))], m
 out = m.run("--install", code=1)
 for name in ("gh", "openssl", "claude", "psutil"): assert re.search(rf"FIXED .*{name}", out), (name, out)
 assert re.search(r"MISSING .*node", out), out      # the distribution's node is too old: not installed by apt
+
+# #5489: what else lived only on the PC
+m = Machine(); before = m.snapshot()
+out = m.run("--check", code=1)
+assert m.snapshot() == before
+out = m.run(code=1)
+cfg = localcfg.load_file(CONFIG)
+for key in ("game_repo", "data_repo"):      # the other checkouts, each with the git identity
+    d = m.root / cfg[key].split("/")[-1]
+    assert (d / ".git" / "url").read_text().strip() == f"https://github.com/{cfg[key]}.git", key
+    assert (d / ".git" / "email").read_text().strip() == cfg["git_email"], key
+assert (m.root / "a" / ".git" / "name").read_text().strip() == REPO.split("/")[0]
+# the owner override keys: listed, and none of them set
+local = m.local.read_text(encoding="utf-8")
+for key in ("governor_week_stop", "max_core", "auto_week_reserve", "fast_local", "this_machine", "[machines.server]", "[slack.channels]"):
+    assert re.search(rf"(?m)^# {re.escape(key)}", local), key
+    assert not re.search(rf"(?m)^{re.escape(key)}", local), key
+# the Claude settings template: the repo's plugins and nothing else; the owner's own file is never touched
+settings = m.home / ".claude" / "settings.json"
+assert json.loads(settings.read_text()) == {"enabledPlugins": json.loads((TOOLS.parent / ".claude" / "settings.json").read_text(encoding="utf-8"))["enabledPlugins"]}
+settings.write_text("{}"); m.run(code=1); assert settings.read_text() == "{}"
+# autostart: both unit files, written only
+units = m.home / ".config" / "systemd" / "user"
+assert (units / "factory-recover.timer").exists() and (units / "factory-beatcheck.timer").exists()
+assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c)
+
+# every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
+NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
+         "slack/dot_from_channel", "slack/owner_channel", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
+         "vapid_backup.json", "projects.local.toml", "private_projects.txt")
+out = m.run(code=1)
+for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name in out, name
+assert "diag.key" not in out and "playlog" not in out
+for f in ("app.pem", "private_names.txt", *NEEDS):
+    p = m.home / PRIVATE / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(SECRET, encoding="utf-8")
+(m.root / "a" / ".env").write_text(f"CLOUDFLARE_API_TOKEN={SECRET}\n", encoding="utf-8")
+out = m.run()
+for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name not in out, name
+assert "nothing to do" in out, out
+(m.home / PRIVATE / "console.json").write_text(""); (m.root / "a" / ".env").write_text("CLOUDFLARE_API_TOKEN=\n")
+out = m.run()      # an empty file or value counts as missing, and is not a reason to fail
+assert "console.json" in out and "CLOUDFLARE_API_TOKEN" in out, out
 print("setup.sh OK")
