@@ -1,7 +1,8 @@
 """#878 stale `wt-*` folders: folders next to the lane worktrees that git no longer knows (not in `git worktree list`).
   python3 tools/wt_clean.py [--root DIR] [--checkout DIR]            list them, each CLEAN or KEPT (why); changes nothing
   python3 tools/wt_clean.py --apply                                  delete ONLY the clean ones, then `git worktree prune`
-CLEAN = no `.git`, or a `.git` with no uncommitted and no unpushed changes (git must be able to say so), and nothing modified in the last 24 h.
+CLEAN = no `.git`, or a `.git` with no uncommitted changes and nothing from HEAD or a local ref (branch, tag, stash) missing on the remotes
+(git must be able to say so), and nothing modified in the last 24 h.
 Registered worktrees are never touched. A `node_modules` junction / symlink is taken off alone, never followed (the real modules stay).
 Default --root = the folder of config.toml `worktree_prefix`; --checkout = this checkout (where `git worktree list` runs)."""
 import argparse, os, shutil, subprocess, sys, time
@@ -46,7 +47,7 @@ def verdict(d, now, run=git):
             rc, st = run(d, "status", "--porcelain")
             if rc: return False, "git cannot read it: " + st.strip()[:80]
             if st.strip(): return False, "uncommitted changes"
-            rc, un = run(d, "log", "--branches", "--not", "--remotes", "--oneline", "-1")
+            rc, un = run(d, "log", "--all", "--not", "--remotes", "--oneline", "-1")   # #5483: --all = HEAD (also detached), branches, tags, stash
             if rc: return False, "git cannot read it: " + un.strip()[:80]
             if un.strip(): return False, "unpushed commits"
         return True, "clean"

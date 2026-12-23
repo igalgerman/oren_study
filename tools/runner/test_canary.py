@@ -361,6 +361,14 @@ C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambd
 assert st["side"] == ["cloud desks: inbox ok · ask down"] and len(said) == 2, (st, said)
 assert C.line(st) == "NEEDS-ATTENTION: cloud desks: inbox ok · ask down · flow ok 14:00"
 
+# #5507: a reused canary issue carries no resume files of the run before: it starts at the first step, never at merge
+gh, st, said[:] = GH(), {}, []
+gh.issue = {"number": 401, "state": "CLOSED", "labels": []}
+C.R.set_resume(401, "merge", "VERDICT: PASS", "abc1234")
+tick(gh, st, T0)
+assert st["run"]["n"] == 401, st
+assert (C.R.take_resume(401), C.R.take_resume_sha(401), C.R.take_resume_verdict(401)) == ("", "", ""), "the new run starts from the start"
+
 # #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
 import remote as _R
 def _old_run(cmd):

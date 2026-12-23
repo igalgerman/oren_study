@@ -9,7 +9,8 @@
       stops after 400 new sentences a day (Cloudflare KV free tier: 1000 writes/day, shared with family saves and the
       site's own queue of up to 300 a day) and hands the rest to the site's queue (/api/tts/queue).
       Resumable: state in ~/.cache/oren-pregen/ (done texts + today's count). Run it again tomorrow to continue.
-   #5350 ends at once (no collect, no calls) when this build's sentences are all done, or the voice cap stopped a run today.
+   #5350 ends at once (no collect, no calls) when this build's sentences are all done, or the voice cap stopped a run of this build today.
+   #5307 the collect is saved per screen size (collect.json): a cancelled or repeated run of the same build does not redo a finished part.
    Usage:  node oren2/cf/tools/pregen.js              collect + upload to https://oren-game.pages.dev
            node oren2/cf/tools/pregen.js --collect    collect only (prints count)      --upload  upload last list only
            SITE=https://... node oren2/cf/tools/pregen.js                                                           */
@@ -94,13 +95,26 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
   return out; };
 
-async function collect() {
+/* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
+async function collectParts(key, names, run) {
+  const file = path.join(DIR, 'collect.json'); let saved = {};
+  if (key) try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
+  if (saved.key !== key || !saved.parts) saved = { key, parts: {} };
+  for (const n of names) {
+    if (saved.parts[n]) { console.log('collect part', n, ': saved by an earlier run of this build'); continue; }
+    saved.parts[n] = await run(n); if (key) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); } }
+  return names.map(n => saved.parts[n]);
+}
+
+const VIEWS = { desktop: { viewport: { width: 1366, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
+async function collect(key) {
   const { chromium } = require('playwright');
   const page = path.join(os.tmpdir(), 'oren-pregen-page.html');
   fs.writeFileSync(page, '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>' + fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8') + '</body></html>');
   const DATA = data();
-  const SAID = new Map(), MATHS = new Map(), TIER = [[], [], [], []]; const b = await chromium.launch();
-  for (const vp of [{ viewport: { width: 1366, height: 768 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
+  const SAID = new Map(), MATHS = new Map(), TIER = [[], [], [], []]; let b;
+  const parts = await collectParts(key, Object.keys(VIEWS), async name => {
+    b = b || await chromium.launch(); const vp = VIEWS[name], tier = [[], [], [], []];
     const ctx = await b.newContext(vp);
     await ctx.addInitScript(() => { window.__noFamily = true; try { localStorage.clear(); } catch (e) {} window.__said = [];
       window.Audio = function (u) { if (u && u.startsWith('/api/tts?')) { const q = new URLSearchParams(u.split('?')[1]); window.__said.push({ t: q.get('t'), v: q.get('v'), r: +q.get('r') }); }
@@ -126,12 +140,12 @@ async function collect() {
       await ev(`document.querySelector('#sHome .bigbtn.huge')&&document.querySelector('#sHome .bigbtn.huge').click()`, 300);
       await ev(`(()=>{const b=document.querySelector('#ov .bigbtn');b&&b.click();})()`, 300);
       await ev(`(()=>{document.querySelector('#ov').hidden=true;window.TAL.S().daily.claimed=1;window.OREN.showMap();})()`, 300); }
-    TIER[0].push(...await p.evaluate(() => window.__said.slice())); log('home done');
+    tier[0].push(...await p.evaluate(() => window.__said.slice())); log('home done');
     // journey: worlds and every level start
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
     await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 25000);
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
-    TIER[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
+    tier[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
     await ev(`window.TAL.openHub()`, 1500); for (let g = 0; g < 4; g++) await ev(`window.TAL.openGroup(window.TAL.GROUPS[${g}])`);
     const acts = await p.evaluate(() => window.TAL.BUILD.flatMap(b => [['B', b.id], ...b.acts.map(a => ['A', a.id])]));
@@ -149,12 +163,15 @@ async function collect() {
     for (const g of ['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog']) { await ev(`(()=>{window.TAL_arcade(()=>{});window.__arc.start('${g}');})()`, 1200); await ev(`window.__arc.finish(9)`, 300); }
     await ev(`window.TAL.callParents('כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.')`); await ev(`window.TAL.breakTime&&window.TAL.breakTime()`);
     await ev(`(()=>{window.TAL.parentPanel('voice');const b=[...document.querySelectorAll('#sPar button')].find(x=>/השמיעו|דוגמה/.test(x.textContent));b&&b.click();})()`, 300);
-    const stat = await p.evaluate(STATIC, DATA); const allSaid = await p.evaluate(() => window.__said); TIER[2].push(...allSaid); TIER[3].push(...stat);
-    allSaid.concat(stat).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
+    const stat = await p.evaluate(STATIC, DATA); tier[2] = await p.evaluate(() => window.__said); tier[3] = stat;
     /* #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter) */
-    (await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))))).forEach(x => { const c = norm(x); if (c) MATHS.set(idOf(c), c); });
-    console.log('collected', SAID.size, 'so far (' + (vp.isMobile ? 'phone' : 'desktop') + ')'); await ctx.close(); }
-  await b.close(); const MATH = [...MATHS.values()].filter(x => !SAID.has(idOf(x)) || RANDOM.test(txt(x)));
+    const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))));
+    await ctx.close(); return { tier, maths }; });
+  for (const { tier, maths } of parts) { tier.forEach((t, i) => TIER[i].push(...t));
+    tier[2].concat(tier[3]).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
+    maths.forEach(x => { const c = norm(x); if (c) MATHS.set(idOf(c), c); });
+    console.log('collected', SAID.size, 'so far'); }
+  if (b) await b.close(); const MATH = [...MATHS.values()].filter(x => !SAID.has(idOf(x)) || RANDOM.test(txt(x)));
   const keep = new Set([...SAID.keys(), ...MATH.map(idOf)]);
   const L = prioritise([...TIER, [...SAID.values()], MATH]).filter(x => keep.has(idOf(x)) && (!RANDOM.test(txt(x)) || MATHS.has(idOf(x)))); fs.writeFileSync(LIST, JSON.stringify(L));
   fs.writeFileSync(KIND, realOk() ? 'real' : 'dummy');
@@ -165,8 +182,10 @@ async function collect() {
    green on purpose: a red pregen check on main would make main_red.py file a P0 and start a worker for an owner-only cap), and remembers the month in state.json (saved on every run, restored by the workflow's cache);
    later runs the same month print no annotation (one alarm per month). The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
    'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
-const capAlarm = (st, save, used, cap, why = 'cap') => {
-  st.capDay = new Date().toISOString().slice(0, 10); const month = st.capDay.slice(0, 7); if (st.capMonth === month) { save(); return; }
+const capAlarm = (st, save, used, cap, why = 'cap', key = '') => {
+  const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
+  if (why !== 'counter') { st.capDay = day; st.capKey = key; }   // #5307 a failed counter read is no cap: the next run asks again
+  if (st.capMonth === month) { save(); return; }
   st.capMonth = month; save();
   const msg = why === '403' ? 'Google text-to-speech answered 403 (the API is switched off, e.g. by the 1 USD budget block, #3990): new sentences have NO sound until it is switched on again'
     : `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
@@ -176,11 +195,11 @@ const capAlarm = (st, save, used, cap, why = 'cap') => {
 
 /* #815 an empty cache (the first run in a new repo: Actions caches do not move between repos) checks every sentence with the
    site; a sentence already stored there answers 'hit' = done, no recording, no daily count, no wait */
-/* #5350 the early end. key = the built page + this script: the same key = the same sentence list, so a run that finished it has nothing missing.
-   A cap stop ends the runs of the same day only: the next day asks the site again (the cap may be raised, the API switched on). */
+/* #5350 the early end. key = the built page + this script: the same key = the same page; only random extras can differ, so a run that finished it is enough.
+   A cap stop ends the same day's runs of the same build only (#5307: a new build is still collected, so its lists are fresh): the next day asks the site again (the cap may be raised, the API switched on). */
 const buildKey = () => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'index.html'))).update(fs.readFileSync(__filename)).digest('hex');
 const earlyEnd = (st, key, now = new Date()) => { const day = now.toISOString().slice(0, 10);
-  if (st.capMonth === day.slice(0, 7) && st.capDay === day) return 'the voice cap stopped a run today';
+  if (st.capMonth === day.slice(0, 7) && st.capDay === day && st.capKey === key) return 'the voice cap stopped a run today';
   return key && st.complete === key ? 'no sentence is missing (same build as the last complete run)' : ''; };
 const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) { return {}; } };
 
@@ -204,21 +223,26 @@ async function upload(L, key) {
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
-    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403'); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
+    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
-      capAlarm(st, save, used, j.cap); return; }
+      capAlarm(st, save, used, j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
   if (key && L.every(x => st.done[idOf(x)])) { st.complete = key; save(); }
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
-module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+/* #5307 the whole run (the early end, collect, upload); collectFn is replaced by tests */
+async function main(collectFn = collect) {
+  const key = arg('--collect') || arg('--upload') ? '' : buildKey();   // a stale or unsent list never marks a build complete
+  const end = key && earlyEnd(readState(), key); if (end) { console.log('pregen: nothing to do: ' + end); return; }
+  const L = arg('--upload') ? JSON.parse(fs.readFileSync(LIST, 'utf8')) : await collectFn(key);
+  if (!arg('--collect')) await upload(L, key);
+}
+
+module.exports = { main, buildKey, collectParts, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
-  const key = arg('--collect') || arg('--upload') ? '' : buildKey();   // a stale or unsent list never marks a build complete
-  const end = key && earlyEnd(readState(), key); if (end) { console.log('pregen: nothing to do: ' + end); return; }
-  const L = arg('--upload') ? JSON.parse(fs.readFileSync(LIST, 'utf8')) : await collect();
-  if (!arg('--collect')) await upload(L, key);
+  await main();
 })().catch(e => { console.error(e); process.exit(1); });
