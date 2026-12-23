@@ -1534,3 +1534,83 @@ try:
     OQ.gate_read(5, backoff=(1,), sleep=slept4745.append); assert slept4745, "outside a tick it still waits (#908, #911)"
 finally: ghcache.reset_wait, OQ._gate_read = _rw4745, _gr4745
 print("ok owner_q #4745 gate_read does not sleep inside a watchdog tick")
+
+# ---------- #5312: a gate read asks GitHub only for what changed (last page + the cards it needs), not all 1500+ comments ----------
+class Big(FakeGH):
+    """GraphQL pages of 100 with node ids, totalCount and nodes(ids:[...]); `slow` = seconds each call takes on the fake clock (a call past the quick() budget fails)."""
+    def __init__(self, n_comments):
+        super().__init__(); self.calls, self.slow, self.seq = [], 0, 0
+        self.issues[205] = {"title": OQ.TITLE, "comments": []}
+        for i in range(n_comments): self.add(f"noise {i}")
+        self.issues[677] = self.issues[90] = {"title": "x", "comments": []}
+    def add(self, body):
+        self.seq += 1
+        c = {"id": f"IC_{self.seq}", "url": f"u/{self.seq}", "body": body, "author": {"login": "oren-study-bot"}, "createdAt": "2026-12-01T00:00:00Z", "reactionGroups": []}
+        self.issues[205]["comments"].append(c); return c
+    def __call__(self, *a, **kw):
+        if a[:2] != ("api", "graphql"): return super().__call__(*a, **kw)
+        q = next(x for x in a if x.startswith("query="))
+        n = int(next(x for x in a if x.startswith("n=")).split("=")[1]); cur = next((x[2:] for x in a if x.startswith("c=")), "")
+        self.calls.append(n)
+        if self.slow:
+            left = ghcache.quick_left(); CLOCK[0] += self.slow
+            if left is not None and left < self.slow: return 1, "timeout"
+        cs = self.issues[n]["comments"]; i = int(cur or 0); j = i + 100
+        data = {"repository": {"issue": {"comments": {"totalCount": len(cs), "pageInfo": {"hasNextPage": j < len(cs), "endCursor": str(min(j, len(cs)))}, "nodes": [dict(c) for c in cs[i:j]]}}}}
+        if "nodes(ids:" in q:
+            ids = json.loads(q.split("nodes(ids:")[1].split(")")[0]); assert len(ids) <= 100
+            by = {c.get("id"): c for c in self.issues[205]["comments"]}
+            data["cards"] = [dict(by[x]) if x in by else None for x in ids]
+        return 0, json.dumps({"data": data})
+
+def _react(c, content):
+    c["reactionGroups"] = [{"content": content, "users": {"totalCount": 1, "nodes": [{"login": "igalgerman"}]}}] if content else []
+
+K5, K6 = "5a" * 6, "6b" * 6
+_t, _clk, _rs = time.time, ghcache._clock, OQ.READ_SLEEP
+T = [_t() + 5000.0]; CLOCK = [100.0]
+time.time = lambda: T[0]; OQ.READ_SLEEP = lambda s: None
+try:
+    OQ.CACHE_TTL = 60; OQ.CACHE = tmp / "oq5312.json"; OQ.STATE = tmp / "owner_q5312.json"; OQ._save({"issue": 205, "posted": []})
+    g = Big(10); card = g.add(OQ.body(K5, "#677", "QUESTION: gate?", gates=[677])); other = g.add(OQ.body(K6, "#90", "QUESTION: other?", gates=[90]))
+    for i in range(1525): g.add(f"later {i}")
+    OQ.GH = g
+    def gate_state(): return OQ.merge_gate(677, sleep=lambda s: None)
+    assert gate_state() == "closed" and g.calls.count(205) == 16, g.calls
+    g.calls.clear(); T[0] += 120
+    assert gate_state() == "closed" and len(g.calls) <= 2, ("#5312: nothing new costs at most 2 pages", g.calls)
+    # a new owner reaction on an old open question is seen by the next gate read; taking it back or turning it into a no closes the gate again
+    for content, want in (("THUMBS_UP", "open"), ("THUMBS_DOWN", "closed"), ("THUMBS_UP", "open"), ("", "closed")):
+        _react(card, content); g.calls.clear(); T[0] += 120
+        assert gate_state() == want and len(g.calls) <= 2, (content, want, g.calls)
+    # a card already answered (ANSWERED line) is still refreshed for its own issue's gate
+    _react(card, "THUMBS_UP"); g.add(f"ANSWERED owner-q:{K5} yes\n{OQ.MARK}"); g.calls.clear(); T[0] += 120
+    assert gate_state() == "open" and len(g.calls) <= 2, g.calls
+    _react(card, "THUMBS_DOWN"); T[0] += 120
+    assert gate_state() == "closed"
+    # inside the 60 s cache, another issue's gate read refreshed only its own cards: this issue's answered card is read again, never served old
+    assert OQ.merge_gate(90, sleep=lambda s: None) == "closed"
+    _react(card, "THUMBS_UP"); T[0] += 120; OQ.merge_gate(90, sleep=lambda s: None); _react(card, "THUMBS_DOWN")
+    assert gate_state() == "closed", "the gate never opens from a cached card another read did not refresh"
+    # a new comment is seen
+    g.add("new one"); T[0] += 120; g.calls.clear()
+    assert OQ.question_comments(g)[-1]["body"] == "new one" and len(g.calls) == 1, g.calls
+    # our own write keeps the cached list as the base: still no full re-read
+    OQ.touch(205); g.calls.clear()
+    assert gate_state() == "closed" and len(g.calls) <= 2, g.calls
+    # a deleted comment (moves the pages) -> one full re-read, the list is exact
+    del g.issues[205]["comments"][3]; T[0] += 120; g.calls.clear()
+    assert len(OQ.question_comments(g)) == len(g.issues[205]["comments"]) and g.calls.count(205) <= 17, g.calls
+    g.issues[205]["comments"].remove(card); T[0] += 120
+    assert gate_state() == "none", "a deleted card is gone from the gate"
+    print("ok owner_q #5312 second gate read costs 2 pages, new comments and reactions seen")
+    # merge.py's gate read with slow pages: each page 8 s, one try has 60 s
+    OQ.CACHE = tmp / "oq5312slow.json"; ghcache._clock = lambda: CLOCK[0]
+    g = Big(10); card = g.add(OQ.body(K5, "#677", "QUESTION: gate?", gates=[677]))
+    for i in range(1525): g.add(f"later {i}")
+    _react(card, "THUMBS_UP"); g.slow = 8; OQ.GH = g
+    assert gate_state() == "open", ("#5312: a cold read goes on where the last try stopped", g.calls)
+    g.calls.clear(); T[0] += 120; start = CLOCK[0]
+    assert gate_state() == "open" and CLOCK[0] - start < OQ.LONG_S and len(g.calls) <= 2, (CLOCK[0] - start, g.calls)
+    print("ok owner_q #5312 merge gate read inside its budget with slow pages")
+finally: time.time, ghcache._clock, OQ.READ_SLEEP, OQ.GH = _t, _clk, _rs, R.gh

@@ -601,7 +601,8 @@ def _later_of(items, waits, now):
 
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
-    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "issue": i.get("issue"), "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
 def daily_text(items, now):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
@@ -676,7 +677,7 @@ def merge_ok_cards_now():
     try:
         import owner_q as OQ
         skip = waiting_now()
-        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now
+        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now; #4083: nor a declined head
     except Exception: return []
 
 def merge_ok_batch(now, send, st):
@@ -687,39 +688,6 @@ def merge_ok_batch(now, send, st):
     st["merge_ok_slot"] = sid
     if t: send(t)
     return bool(t)
-
-# ---------- #2968: every new item also reaches the dot ----------
-PATH_RE = re.compile(r"\b[A-Za-z]:[/\x5c]\S*|(?<![\w.:/])~?/[\w.-]+/\S*")      # \x5c = a backslash
-
-def our_projects():
-    """The project names whose item titles may be posted: this factory's registry + the console project. Another project's title never goes to Slack."""
-    try:
-        import projects as P
-        return (set(P.load().get("project", {})) | {CM.R.CFG.get("console_project")}) - {None}
-    except Exception: return set()
-
-def dot_text(it, ours, names=()):
-    """Pure: ONE line for a new item: its title without links, paths or amounts; the title is withheld for another project or when the Slack scan would drop it."""
-    import roy_push, slack_bridge as B
-    head = "FACTORY INFO new item waits for the owner (not an approval, steps are in the to-do list)"
-    title = roy_push._safe(PATH_RE.sub("", it.get("title_he") or ""), 300) if it.get("project") in ours else ""
-    return f"{head}: {title}" if title and not B.scan(title, names) else head + "."
-
-def dot_post(it):
-    """The real post, through the bridge outbox (the same path as the owner-card push). -> True when posted."""
-    import dot_digest, dot_request
-    return dot_digest.slack_post(CM.R.run, dot_text(it, our_projects(), dot_request._names()))
-
-DOT_PER_TICK = 3      # each post waits for its read-back: a long list goes out over several ticks
-
-def push_dot(items, st, post):
-    """Each new open item goes to the dot once. The first pass is the baseline (nothing is sent); a failed post is tried again on the next tick."""
-    done = st.get("dot_sent")
-    if done is None: st["dot_sent"] = sorted(i["key"] for i in items); return
-    for it in [i for i in items if i["key"] not in done][:DOT_PER_TICK]:
-        try:
-            if post(it): done.append(it["key"])
-        except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
 OLD_NO_CHECK = NONE
 
@@ -784,7 +752,6 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     try:
         if send is None:
             import owner_push; send = owner_push.send
-            dot = dot or dot_post
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
@@ -855,7 +822,6 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
         st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
-        if dot: push_dot(act, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now

@@ -1041,8 +1041,8 @@ function fakeD1() {
     { const { execFileSync } = require('child_process');
       const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'panel'], { encoding: 'utf8' }));
       const hist = FX._panel_history; delete FX._panel_history;
-      const { layout } = await import(require('url').pathToFileURL(path.join(__dirname, '..', '..', 'herdr', 'factory-board', 'board.js')).href);
-      const hover = layout({ at: nowS, history: hist }, nowS).strip.hover, m = /עובדים ב-(\d+) מתוך (\d+)/.exec(JSON.stringify(hover)) || [];      // the panel's own strip text: "workers in N of M quarter hours"
+      // #3954: the panel's strip is now 24 hour boxes; the sameness is checked on the shared samples themselves (quarter hours with a worker of 96)
+      const m = ['', String(hist.filter(p => p.running > 0).length), String(hist.length)];
       await jput(FX);
       await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
       await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
@@ -1253,7 +1253,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     await step('s2', { steps_he: ['להריץ: python3 tools/owner_run.py --cmd abc'] });
     for (const k of ['l1', 'l2', 'l3', 'l4']) await step(k);
     await say('waits', { waits: [{ repo: 'test-owner/test-repo', key: 'l1', on: 'המיזוג של משימה אחרת', when: 'עד מחר' }, { repo: 'test-owner/test-repo', key: 'l2', on: 'בניית גרסה', when: 'לא ידוע מתי: אין מי שמטפל' }] });
-    D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l3', 8.64e15); D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l4', Date.now() + 5 * H);
+    D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l3', 8.64e15); D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l4', Date.now() - skew + 5 * H);
     for (const k of ['d1', 'd2', 'd3']) set(k, 6e4); D1.db.prepare('UPDATE todos SET created_at=?').run(Date.now() - skew - 6e4);      // the page's clock
     const nowS = Math.floor((Date.now() - skew) / 1000), tl = (key, value, why) => ({ key, value, why, unknown: false, at: nowS - 10 });
     const NOW = { lanes: 'x', governor: 'x', mode: 'x', frozen: false, counts: {}, tiles: [tl('needs_you', 5, '5 פתוחים; הוותיק מחכה שעה'), tl('workers', '2 מתוך 3', '2 עובדים, 3 מותרים (קצב). יש מקום.'), tl('can_start', 7, '7 מוכנות; 5 חסומות'), tl('done_today', 9, 'אתמול 11; ב-14:02'), tl('health', 'תקין', 'הכול עובר'), tl('week', 62, 'בקצב (צפי 80% באיפוס)')] };

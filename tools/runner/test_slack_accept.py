@@ -65,7 +65,6 @@ class Bridge:
             rid = f"dq-{s.n:06x}"; s.st["dot_pending"][rid] = {"ts": f"{s.n}.5", "at": s.n}; s.log.append(f"2 out dot posted ts={s.n}.5 id={rid}")
             if s.dot: s.todo.append((rid, item["text"]))
         elif op == "answer": s.st["roy_req"][item["id"]]["answered"] = True
-        elif op == "factory_task": s.st["factory"][f"dt-{s.n}"] = {"requester": item["requester"], "state": "open"}; s.todo.append(("task", f"dt-{s.n}"))
         s.write()
     def tick(s, _secs=2):
         if s.delay > 0: s.delay -= 1; return      # #2046 the dot wakes late: it does its part only after `delay` ticks
@@ -73,7 +72,6 @@ class Bridge:
         if s.todo: s.lag_left = s.lag
         todo, s.todo = s.todo, []
         for rid, text in todo:
-            if rid == "task": s.st["factory"][text]["state"] = "done"; continue
             for r in re.findall(r"ROY REQUEST (\S+)", text):
                 if r.endswith("-4") and not s.owner: continue
                 if r.endswith("-5t") and not s.told: continue
@@ -107,8 +105,8 @@ rows = run_live(Bridge(R(), delay=8), wait_s=7, owner_wait_s=7)
 assert rows[1][2] == A.BAD and "shorter than the minimum" in rows[1][5] and "not proof" in rows[1][5], rows[1]
 rows = run_live(Bridge(R(), delay=8), wait_s=A.MIN_WINDOW_S, owner_wait_s=A.MIN_WINDOW_S)
 assert [r[2] for r in rows] == [A.OK] * 8, rows      # the same late dot passes with the documented window
-# #2046 review: ONE deadline per row (not one per wait inside it): a dot that takes 6 s per step never stretches a 10 s row
-rows = run_live(Bridge(R(), lag=3))
+# #2046 review: ONE deadline per row (not one per wait inside it): a dot that takes 12 s per step never stretches a 10 s row
+rows = run_live(Bridge(R(), lag=5))
 assert rows[0][2] == A.BAD and rows[0][3] <= 12 and rows[2][3] <= 12, [(r[0], r[2], r[3]) for r in rows]
 assert all(r[3] <= 12 for r in rows[:5]), "a slow dot costs at most one window per row"
 # a dead bridge (nothing in the log) is reported within minutes even with an hours-long window: the 'posted' line has its own short wait
