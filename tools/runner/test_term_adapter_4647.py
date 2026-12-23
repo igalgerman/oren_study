@@ -159,7 +159,7 @@ finally:
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
-    "tools/runner/runner.py": 7,          # (e) HERDR_APP default path, space ls, 4 hc run cmds; tab.settle UI mod
+    "tools/runner/runner.py": 6,          # (e) space ls, 4 hc run cmds; tab.settle UI mod
     "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
     "tools/runner/watchdog.py": 2,        # (d) done (#4998); terminal.pin UI mods stay herdr-only
 }

@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import scrub
+import localcfg, scrub
 
 SETTINGS, LOCK, CHECK_LOG = "codex.json", "codex.lock", "codex_check.log"
 NEED = ("user", "credential", "codex", "work", "sandbox", "deny")
@@ -75,7 +75,7 @@ def off_features(cfg):
     return list(OFF) + [x for x in cfg.get("disable") or [] if x not in OFF]
 
 def system32(name):
-    return str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / name)
+    return str(Path(os.environ.get("SystemRoot") or localcfg.load()["system_root"]) / "System32" / name)
 
 def inside(path, root):
     p, r = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))

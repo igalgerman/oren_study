@@ -42,7 +42,7 @@ def workers(b, src):
     closed = {i.get("number") for i in gh.get("closed") or []} - open_n
     for r in rows or []:
         n = r.get("n"); w = own.get(n) or {}
-        kept = r.get("still_on")      # #5204: the board keeps it though an earlier merge or the closed issue says otherwise (#5090)
+        kept = r.get("still_on") and not w.get("reported_done")      # #5204: the board keeps it though an earlier merge or the closed issue says otherwise (#5090), never after RESULT: DONE
         why = "its issue is closed" if n in closed and not kept else "its worker tab is gone" if n in gone else f"its worker is {w['state']}" if w.get("state") and w["state"] not in OT.WORKING and r.get("own") and not (kept and w["state"] in B.OVER_STATES) else ""
         if why: out.append(f"workers: #{n} is shown as working, but {why}")
     shown = {r.get("n") for r in rows or []}
@@ -139,7 +139,7 @@ def console(b, src):
     rows = b.get("running") or []
     if len(s["running"]) != min(len(rows), CN.MAX_RUNNING): out.append(f"console: {len(s['running'])} working rows, the board lists {len(rows)}")
     bp = s.get("by_project")
-    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != len(rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {len(rows)}")
+    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != sum(not r.get("waits") for r in rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {sum(not r.get('waits') for r in rows)} working rows")
     return out
 
 def installed(b, src):

@@ -370,7 +370,8 @@ function workersSec(b, now) {
     alarm: PV.alarm, missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },
     strip: s.bars, ticks: s.ticks,
-    legend: [{ sq: 'run', t: 'רצו' }, { sq: 'need', t: 'מעל המומלץ' }, { sq: 'badfill', t: 'חסרו מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }], note: '24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה',
+    legend: [{ sq: 'empty', t: 'שחור: לא רץ ולא חסר' }, { sq: 'run', t: 'רצו' }, { sq: 'need', t: 'מעל המומלץ' }, { sq: 'badfill', t: 'חסרו מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }],   // #4457: black = the empty part of a box
+    note: 'שחור זה בדרך כלל כשאין עבודה מוכנה, לפעמים כשהמומלץ אפס, וגם דקות שעוד לא הגיעו. 24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה',
   }
 }
 
@@ -454,7 +455,8 @@ function tasksFold(b) {
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
   const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
-  return { summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }],
+  const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
+  return { held, summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],
     bar: Object.keys(BAR_TONE).map(k => ({ n: P[k].n, tone: BAR_TONE[k] })).filter(x => x.n > 0), legend: Object.keys(BAR_TONE).map(k => ({ sq: BAR_TONE[k], t: `${BAR_LABEL[k]} ${P[k].n}` })),
     next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
     reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} מחכות למשימה אחרת` : `למה ${P[k].n} אחר כך`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
@@ -636,7 +638,11 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const sections = SWITCHES.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))   // the menu
   const base = { header: { title: 'המפעל' }, sections, headline: null, footer: null, dialog: null, panel: null }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
-  if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים' + previewHint(ui), tone: 'mute' } }
+  if (b && b.link_down) {   // #5327: the factory is on another machine that does not answer: its last data is never shown as current
+    return { ...base, view: 'stale', headline: { text: 'אין קשר למחשב שאליו עבר המפעל', tone: 'unknown' },
+      footer: { text: b.at ? `נתונים אחרונים${typeof b.at_local === 'string' ? ` מ-${b.at_local}` : ''}, בני ${ageMin(now, b.at)} דקות` : 'עדיין לא התקבלו נתונים ממנו', tone: 'need' } }
+  }
+  if (!b || !b.at) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים' + previewHint(ui), tone: 'mute' } }
   if (now - b.at > STALE_S) {
     return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות${previewHint(ui)}`, tone: 'need' } }

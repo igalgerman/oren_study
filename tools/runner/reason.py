@@ -15,20 +15,35 @@ def start_path(picked, dropped, results, step=""):
     if picked is not None and not picked: return step or "pass_now picked nothing"      # #4098: step = the stage of pass_choice that emptied the picks
     return ""
 
+def step(dropped, first, before, after, name, why):
+    """#5293: one filter step of pass_choice: each pick in `before` that is not in `after` gets 'name: why' in `dropped` {issue: why} (the first reason stays).
+    #4098: a step that leaves none is named in `first` (runner.PICK_WHY) when no earlier one was."""
+    kept = {c["number"] for c in after}
+    for c in before:
+        if c["number"] not in kept: dropped.setdefault(c["number"], f"{name}: {why}")
+    if before and not after and not first: first.append(f"{name}: {why}")
+
+def log_drops(dropped, log):
+    """#5293: a pass that starts nothing: one log line naming every dropped pick and why. -> dropped (saved in pass.json)."""
+    if dropped: log("pass dropped picks: " + "; ".join(f"#{n} {w}" for n, w in sorted(dropped.items())))
+    return dropped
+
 def lane_busy(busy, off=None):
     """#4098: the busy lanes by the lane state's rule: a run off lane (waits for a core slot, sits past review PASS) holds none. The pass counted them,
     so it said 'no free lane' while the lane state showed 0 working."""
     return [n for n in busy or [] if not (off and off(n))]
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None, timed=()):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
+    #5417: timed = the skipped steps that hit their time limit (only those: code TIME-LIMIT, never 'read refused').
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
     sp = start_path(picked, dropped, results, step)
     if disk: return out("DISK", disk)
-    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
+    if skipped: return out("TIME-LIMIT" if set(skipped) <= set(timed) else "GH-REFUSED",
+                           "; ".join(f"step {s} skipped ({'time limit' if s in timed else 'GitHub read refused'})" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")

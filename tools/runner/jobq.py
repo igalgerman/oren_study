@@ -82,11 +82,11 @@ def _posted_already(job, F):
     want = F.scrub.scrub_all(p["title"]).strip()
     return any(i.get("title", "").strip() == want and calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) >= since for i in got if "pull_request" not in i)
 
-def post(job, runs=None):
+def post(job, runs=None, hc=None):
     """Post one job -> (ok, short reason). Raises Unknown when it may have been posted."""
     p = job["payload"]
     if job["kind"] == "msg":
-        r = M.send(p["from"], p["to"], p["kind"], p["text"], re=p.get("re"), runs=runs, mid=job["id"], now=job["at"])
+        r = M.send(p["from"], p["to"], p["kind"], p["text"], re=p.get("re"), runs=runs, hc=hc, mid=job["id"], now=job["at"], origin=p.get("origin"))
         if r.get("not_sent"): raise Later()
         if r["rc"] == 124: raise Unknown("the send timed out: it may have arrived")
         return r["rc"] == 0, f"hc rc {r['rc']}"
@@ -162,6 +162,8 @@ def drop(jid, runs=None):
 def main(argv):
     if argv == ["list"]:
         for _, j in jobs(): print(f"{j['id']} {j['kind']} {j['state']} fails={j['fails']} {j.get('why', '')}")
+        import link
+        for l in link.lines(): print(l)      # #5322: stored for another machine
         return 0
     if len(argv) == 2 and argv[0] in ("retry", "drop"):
         ok = (retry if argv[0] == "retry" else drop)(argv[1])

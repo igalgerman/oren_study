@@ -137,6 +137,15 @@ def _alive():
            alarm=lambda rule, *a: sent.append(rule) or "told", state=RUNS / "alive.json")
     assert sent == ["SERVER-UP"], sent
 
+def _harden():
+    """#5335: the login watch's state (where it read to, the logins told) keeps a told stranger quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); H = m("harden"); sent = []
+    (RUNS / "expected_logins").write_text("factory SHA256:ok\n", encoding="utf-8")
+    line = f"{NOW:.6f} box sshd[1]: Accepted password for root from 203.0.113.9 port 1 ssh2\n"
+    assert H.watch(run=lambda a: (0, line), send=lambda t: sent.append(t) or True, expected=RUNS / "expected_logins",
+                   state=RUNS / "harden_watch.json", now=NOW) == 0
+    assert sent == [], sent
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
@@ -260,6 +269,7 @@ STATE_FILES = {
     "ci_gate.json": _read_json("ci_gate.json"),
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
+    "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
@@ -273,6 +283,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
     "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
+    "harden_watch.json": _harden,                                             # #5335 (written by tools/move/harden.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
@@ -329,6 +340,9 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
+OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
+OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock and at worst one repeated alarm"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
 OTHER["jobq.beat"] = "#5283: one epoch in plain text; a missing or bad file means writes are posted by the caller, as before"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}, cards: [numbers]} rewritten on a change; read by runner_rungs.order_key via cards_seen; a missing or bad file means at worst one repeated log line and no card skip in the pick order"
@@ -413,6 +427,7 @@ OTHER["spam_seen.json"] = "#4162: {hash of agent+text: epoch it was last sent}, 
 OTHER["spam_dropped.jsonl"] = "#4162: append-only log of dropped messages; readers skip a bad line; a missing file means nothing was dropped"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
+OTHER["cloud.json"] = OTHER["questions.json"] = OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "

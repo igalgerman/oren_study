@@ -379,6 +379,15 @@ t('3404 / 3474: trailing punctuation after a number or Latin word in a Hebrew li
 })
 
 // ---- the question card (#3409)
+t('5327: with the link to the other machine down, the board shows the time of the last data and no numbers, however young they are', () => {
+  const s = L({ ...full, at: now - 90, at_local: '14:03', from_machine: 'server', link_down: 'server' })
+  assert.equal(s.view, 'stale'); assert.equal(s.panel, null); assert.equal(s.dialog, null)
+  assert.equal(s.headline.text, 'אין קשר למחשב שאליו עבר המפעל')
+  assert.ok(s.footer.text.includes('נתונים אחרונים מ-14:03') && s.footer.text.includes('2 דקות'), s.footer.text)
+  assert.equal(L({ at: 0, from_machine: 'server', link_down: 'server' }).footer.text, 'עדיין לא התקבלו נתונים ממנו')
+  assert.equal(L({ at: 0, from_machine: 'server' }).view, 'missing', 'the link is up, the other machine has no board yet')
+  assert.equal(L({ ...full, from_machine: 'server' }).view, 'fresh', 'its data shows as any board does')
+})
 t('3409: no dialog unless one is asked for; a bad index, a stale board or no question gives none', () => {
   assert.equal(L(DB).dialog, null); assert.equal(L(DB, {}).dialog, null)
   for (const d of [-1, 3, 1.5, '0', 'gone', null, NaN]) assert.equal(L(DB, { dialog: d }).dialog, null, String(d))
@@ -678,6 +687,11 @@ await (async () => {
     const { v } = await mount(); const colours = calls(v.render(), 'text_color').map(c => c[1]), bgs = calls(v.render(), 'bg').map(c => c[1])
     for (const c of ['#ecc36b', '#86b3ee', '#93cf8a', '#f28b8f']) assert.ok(colours.includes(c), c)
     assert.ok(bgs.includes('#86b3ee') && bgs.includes('#f28b8f') && bgs.includes('#6f7684'), 'strip: ran blue, missing red, not measured grey')
+  })
+  await run('4457 main.js: the legend under the strip says in plain words what black means, next to a black box, and names the other colours of the drawing', async () => {
+    const { v } = await mount(); const s = shown(v)
+    for (const w of ['שחור: לא רץ ולא חסר', 'רצו', 'מעל המומלץ', 'חסרו מהמומלץ', 'לא נמדד', 'אין עבודה מוכנה', 'המומלץ אפס', 'עוד לא הגיעו']) assert.ok(s.includes(w), w)
+    assert.deepEqual(L().panel.workers.legend.map(x => x.sq), ['empty', 'run', 'need', 'badfill', 'gap'])
   })
   await run('main.js: a fold opens and closes, the state is saved with setShared; the menu lists the two hide switches and they work', async () => {
     const { v, cx } = await mount({ board: JSON.stringify({ ...viewBoard(), credit: CREDIT, topics }) }); const n0 = cx.n

@@ -54,7 +54,7 @@ def holder(runs, alive=None, lock=LOCK):
     try: pid = int(parts[0].strip())
     except (ValueError, IndexError): return None
     if alive is None:
-        from credit_jobs import pid_alive as alive                        # #2006: Windows-safe (SystemError, tasklist)
+        from credit_jobs import pid_alive as alive                        # #2006, #5318: procs.py
     if not alive(pid): return None
     m = re.search(r"#(\d+)", parts[1] if len(parts) > 1 else "")
     return int(m.group(1)) if m else None
