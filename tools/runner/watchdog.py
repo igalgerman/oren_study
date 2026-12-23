@@ -2237,6 +2237,34 @@ def held_prs(prs, parked, passed):
         if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
     return out
 
+def blocked_prs(prs, parked):
+    """Pure (#5216): -> {PR numbers} whose issue or the PR itself is labelled blocked: it waits for something no review gives, with or without a PASS."""
+    return {p["number"] for p in prs if "blocked" in _labels(p) or _gap_issue(p) in parked}
+
+def owner_rejected_prs(prs, nums):
+    """#5216: -> {PR numbers} among `nums` whose current head has an approver OWNER-ONLY REJECT: its own, or an older head's with only main merged since (#4962).
+    Only the owner can move it: no review does. The comments come from the list snapshot when it holds them all. Any doubt = not held."""
+    import approver, severity
+    by = {p["number"]: p for p in prs}
+    out = set()
+    for n in nums:
+        p = by.get(n) or {}
+        sha, i = p.get("headRefOid") or "", _gap_issue(p) if p else None
+        issues = [i] if i is not None else []
+        try:
+            if not sha: continue
+            cs = p.get("comments")
+            cs = cs if isinstance(cs, list) and len(cs) < COMMENTS_PAGE else None
+            code = R._approver_code(n, sha, issues)
+            if not code:
+                if R._approver_reject_carried(n, sha, issues, cs=cs): out.add(n)
+                continue
+            if cs is None: cs = R._pr_comments(n)
+            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
+                out.add(n)
+        except Exception as e: log(f"owner reject read of PR #{n}: {e!r}")
+    return out
+
 def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     """Pure (#471): -> {PR numbers} whose issue has a LIVE run-<n> window that is not parked (issue labelled blocked).
     Such a PR is the runner's (it reviews and merges it): the #225 nudge must not send the orchestrator to it (race #464/#245/#302).
@@ -2358,7 +2386,7 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: passed = None
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
-    if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
+    if locked or live_run or nums:       # #2633: skip the gh call only when nothing needs `parked` (run_owned, held_prs #1165, blocked_prs #5216)
         parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
@@ -2371,12 +2399,17 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     labels_of = _issue_labels_reader()                                                                                  # #5068: ONE reader for all PRs: the labels come from the one open-issue list, not an `issue view` per PR
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, labels_of)}   # #1708, #2002
-    waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
+    blocked = blocked_prs(prs, parked)
+    waiting = nudge_list(prs, now, tier_r, owned, held | blocked, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
     rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
     waiting = [n for n in waiting if n not in rej]
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
-    waiting += [n for n in fixing if n not in waiting]; waiting.sort()
+    waiting += [n for n in fixing if n not in waiting]
+    owner_no = owner_rejected_prs(prs, [p["number"] for p in prs if not p.get("isDraft")])      # #5216
+    waiting = sorted(n for n in waiting if n not in owner_no); fixing = [n for n in fixing if n not in owner_no]
+    try: (R.RUNS / "held_prs.json").write_text(json.dumps({"at": time.time(), "prs": {str(n): why for why, ns in (("task blocked", blocked), ("approver: owner only", owner_no)) for n in sorted(ns)}}), encoding="utf-8")
+    except OSError: pass
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
