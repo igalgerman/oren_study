@@ -83,7 +83,7 @@ FULL_SCAN_H = 24          # #4353: the delta read is the rule; one full scan of 
 def fact_key(text):
     """The fact of a note without its head, ids, clock times and numbers: the same fact from two senders gets the same key."""
     t = re.sub(r"^\s*\[[^\]]*\]\s*", "", text or "")
-    t = re.sub(r"\bm[0-9a-f]{6}\b|\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}", "", t.lower())
+    t = re.sub(r"\bm[0-9a-f]{6,12}\b|\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}", "", t.lower())
     t = re.sub(r"\(\s*\)|\bat\s*$", "", t)
     t = re.sub(r"^(?:watchdog|runner|slack(?: bridge)?|bridge)\s*[:(\-]+\s*", "", " ".join(t.split()))
     return " ".join(t.split())[:140]
