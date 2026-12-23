@@ -210,9 +210,10 @@ function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map
 const digestText=(top,days)=>'Where {{KID_NAME_EN}} got stuck most (last '+days+' days)\n'+(top.length?top.map((p,k)=>(k+1)+'. '+p.place+' - '+p.wrong+' wrong, '+p.silence+' silences (30 s), '+p.errors+' errors - '+(p.shot||'no screenshot')).join('\n'):'nothing yet')+'\n';
 async function evDigestReq(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const now=Date.now(),days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7)));
+ return evCached(env,u,now,async()=>{
  const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,si,ns FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
  const top=evDigest(rows,days,now,u.origin);
- if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
+ if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});});}
 /* #1069 G6 the weekly game-health page. PUT /api/log/health = the PC writes the page's json (parent key DIAG_KEY ONLY; the read token gets 403),
    meta row ghpage, or ghw:<YYYY-Www> with ?week= (the newest 12 weeks kept). GET = key or review cookie (read token allowed): ?fmt=json = the json
    (+stale:true after 48 h, worked out here so it works with the PC off), ?week= = that snapshot, else a Hebrew RTL page rendered here. No numbers from play. */
@@ -309,7 +310,7 @@ async function diag(req,env,u){
    LOG_READ_KEY (Pages secret, for the automated readers: tools/playlog.py, inbox, inspector, dashboard); no key = 401 and no data.
    GET /api/log/summary?days=7 = a daily summary (play minutes, missions with right/wrong, help, popups, errors, voice Google/browser share);
    &raw=N adds the newest N raw events; automated sessions (auto:1 on the session start, #1455) are left out unless &all=1. Raw batches older than 365 days are pruned
-   (#641; on a summary read, and on a batch at most once an hour).
+   (#641; on a summary read, and on a batch at most once an hour). #5379 summary and digest answers may be up to 5 minutes old (evCached).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
    With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page. */
 const EVMAX=400,EVKEEP=365;let evPruneAt=0;
@@ -318,7 +319,17 @@ function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='
   if(typeof v==='number'&&isFinite(v))o[k]=v;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string')o[k]=v.slice(0,160);else continue;n++;}return o;}
 let evCols=false;/* #462: screenshot columns sh, si, ns (added once per worker start to an older table) */
 async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
- if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}}
+ if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}
+  try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();}catch(e){}}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
+/* #5379 rows_read: summary and digest read several days of evlog on every call. Each answer is kept 5 minutes per query string (never ?key=) in D1 meta,
+   so every isolate sees it. Call it only after the auth check. Old rows go on the next miss. */
+const RC_TTL=3e5;
+async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.delete('key');const k='rc:'+u.origin+u.pathname+'?'+q;
+ try{const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(k).first(),c=r&&JSON.parse(r.v);if(c&&Math.abs(now-c.at)<RC_TTL)return new Response(c.body,{headers:c.h});}catch(e){}
+ const res=await make(),body=await res.text(),h=Object.fromEntries(res.headers);
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='rc:' AND k<'rc;' AND CAST(json_extract(v,'$.at') AS INTEGER)<=?").bind(now-RC_TTL).run();
+  await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,JSON.stringify({at:now,h,body})).run();}catch(e){}
+ return new Response(body,{headers:h});}
 /* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
@@ -390,11 +401,12 @@ async function evlog(req,env,u){const now=Date.now();
   return J({ok:true,n:ev.length,sh:sh.length});}
  if(u.pathname==='/api/log/summary'){if(req.method!=='GET')return J({error:'method'},405);
   const days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7))),raw=Math.max(0,Math.min(500,Math.round(+u.searchParams.get('raw')||0)));
-  if(!env.DB)return J({error:'no db'},503);await evInit(env);if(now-evPruneAt>36e5)await evPrune(env,now);/* #2623 throttled like the POST route */
+  if(!env.DB)return J({error:'no db'},503);await evInit(env);
+  return evCached(env,u,now,async()=>{if(now-evPruneAt>36e5)await evPrune(env,now);/* #2623 throttled like the POST route */
   const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
   const out={days:evSummary(rows,days,now,u.searchParams.get('all')==='1')};
   if(raw){const R=[];for(let i=rows.length-1;i>=0&&R.length<raw;i--){let L=[];try{L=JSON.parse(rows[i].ev)||[];}catch(e){}for(let j=L.length-1;j>=0&&R.length<raw;j--)R.push(Object.assign({sid:L[j].osid||rows[i].sid},L[j]));}out.raw=R;}
-  return J(out);}
+  return J(out);});}
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}
  if(u.pathname==='/api/log/review'){if(req.method!=='GET')return J({error:'method'},405);return evReview(req,env,u);}
  if(u.pathname==='/api/log/digest'){if(req.method!=='GET')return J({error:'method'},405);return evDigestReq(req,env,u);}
