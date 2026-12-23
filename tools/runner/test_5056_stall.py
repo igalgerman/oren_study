@@ -24,6 +24,29 @@ assert asked_pr == [4700, 4701, 4702] and [n for n, _ in asked_q] == [4726, 10],
 assert "merge-OK card asked" in out[3600] and "merge-OK card asked" in out[4666] and "question card asked" in out[4726] and "no open PR" in out[9], out
 assert "nothing to ask now" in out[10] and "question card asked" in out[10], "no merge card is due, but the issue waits: it still gets a card"
 assert "failed" in out[77] and "correct the label" not in out[77], "a failed read never says that the owner wait is wrong"
+# #5300: card_now could not read something: it says so (never "nothing to ask now"), and no generic question card is made
+import runner as RR, merge_ok as MO
+_gh, _sweep_labels, _ensure, _rec = RR.gh, RR.ISSUE_LABELS, MO.ensure_item, MO.recorded
+PR = {"number": 4702, "headRefOid": "abc1234def" + "0" * 30, "body": "Fixes #10", "labels": [{"name": "owner-merge"}], "isDraft": False, "mergeable": "MERGEABLE",
+      "title": "t", "statusCheckRollup": [{"name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}], "comments": [], "commits": [], "files": [], "baseRefName": "main"}
+RR.gh = lambda *a, **k: (0, json.dumps(PR)); RR.ISSUE_LABELS = lambda n: None      # the issue labels cannot be read
+line = card_now.ask(4702)[1]
+assert "could not be read" in line and NF.NOTHING not in line, line
+_info, _first = RR.pr_resume_info, RR.APPROVER_FIRST
+RR.ISSUE_LABELS = lambda n: []; RR.APPROVER_FIRST = lambda *a: False; MO.recorded = lambda *a, **k: False
+RR.pr_resume_info = lambda p: {"sha": p["headRefOid"], "verdict": "VERDICT: PASS", "review": "", "test": "TEST: PASS"}
+_resume_of = RR.resume_of; RR.resume_of = lambda info: ("merge", "")
+MO.ensure_item = lambda *a, **k: None      # ensure_item: None = something could not be read
+line2 = card_now.ask(4702)[1]
+assert "could not be read" in line2 and NF.NOTHING not in line2, line2
+MO.ensure_item = lambda *a, **k: ""
+assert NF.NOTHING in card_now.ask(4702)[1]
+generic = []
+got = NF.make_cards([10], read=read, find_pr=PRS.get, ask_pr=lambda pr: line, ask_q=lambda n, q: generic.append(n) or "url")
+assert generic == [] and "could not be read" in got[10], (generic, got)
+RR.gh, RR.ISSUE_LABELS, MO.ensure_item, MO.recorded = _gh, _sweep_labels, _ensure, _rec
+RR.pr_resume_info, RR.APPROVER_FIRST, RR.resume_of = _info, _first, _resume_of
+
 # the generic card: Hebrew, one recommendation, two choices that match its yes / no lines, and no approval
 q = asked_q[0][1]; c = NF.card(4726)
 assert q.startswith("QUESTION:") and "#4726" in q and "title 4726" in q and q.count("המלצה") == 1 and "לא מאשר" in q, q
@@ -85,10 +108,19 @@ A.due = lambda *a, **k: False; W.names_alarm_send(TEXT); W.join_bg(); assert not
 A.due = lambda *a, **k: True; W.names_alarm_send(TEXT); W.join_bg()
 assert len(steps) == 1 and "nocard_fix" in steps[0] and sent == [("WAITS-NO-CARD", TEXT + " Cards: x")], (steps, sent)
 NF.handle, W.alarm, A.due = NFh, Wa, Ad
+# #5300: the card step runs past its step limit: the alarm is still sent, from a step that may still send (a cancelled step refuses every command)
+import time as _time
+W.STEP_LIMITS["nocard_fix"] = 0.2; late = []
+NF.handle = lambda t: _time.sleep(0.6) or t + " Cards: late"; W.alarm = lambda r, s, t, *a, **k: late.append((r, W.R.step_cancelled())); A.due = lambda *a, **k: True
+W.names_alarm_send(TEXT); W.join_bg(); _time.sleep(0.8)
+assert late == [("WAITS-NO-CARD", False)], late
+W.STEP_LIMITS.pop("nocard_fix"); NF.handle, W.alarm, A.due = NFh, Wa, Ad
 
 # ---- 3. all picks refused for over 30 min: the alarm names the rule per pick
-import runner as R
+import runner as R, remote
 R.log_line = lambda *a: None
+LOOKUPS = []      # #5436: every real PR lookup is recorded and fails the test at the end (run_cap._has_pr swallows exceptions)
+remote.pr_where = lambda n, *a, **k: LOOKUPS.append(n) or (None, None, None)
 it = lambda n: {"number": n, "labels": ["ready-for-agent", "game", "pack", "P2"], "title": f"t{n}", "createdAt": f"2026-12-11T0{n}:00:00Z", "body": "## Acceptance\n- [ ] x\n"}
 R.REFUSED.clear(); R.REFUSED[7] = "pr-wait"
 R.pass_choice([it(6), it(7)], 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: n == 6, off=lambda n: False, refuse=lambda n: n == 7)
@@ -109,7 +141,8 @@ DS.write_pass(RUNS, 2, 0, "x", now=T0 + 33 * M, code="NO-START", refused={})    
 assert json.loads((Path(RUNS) / "pass.json").read_text()).get("refused_since") is None
 
 # ---- 4. the watchdog's own check refuses every pick: no pass starts, so check_lanes itself records the refusals and the alarm fires
-import starts, severity, provider_run
+import starts, severity, provider_run, run_cap
+run_cap.HAS_PR = lambda n: False      # #5436: no open PR for the "run cap" case (runner.py set the real GitHub lookup)
 WR = Path(tempfile.mkdtemp(prefix="runs-5056-")); R.RUNS = WR; PJ = WR / "pass.json"
 clock, spawned, alarms, pool, locks, waits = [T0], [], [], [], set(), set()
 class FakeTime:      # the watchdog's clock only
@@ -156,7 +189,17 @@ pool[:] = []; tick(T0 + 34 * M); assert data()["refused_since"] is None and data
 # a real pass goes on with the clock the watchdog's check started
 pool[:] = [it(6)]; tick(T0 + 40 * M); DS.write_pass(WR, 1, 0, "x", now=T0 + 71 * M, code="NO-START", refused={6: "lock"})
 assert data()["refused_since"] == T0 + 40 * M and len(rung(T0 + 71 * M)) == 1
+# #5300: another pass_now caller (the stall alarm, its own thread) clears the pick lists between the check and note_all_refused: the clock goes on
+pool[:] = [it(6)]; locks, waits = {6}, set(); tick(T0 + 80 * M); since = data()["refused_since"]; assert since, data()
+import threading as _th
+_gv = W._gov_file
+def other_pass():
+    t = _th.Thread(target=lambda: R.pass_now([])); t.start(); t.join()
+    return _gv()
+W._gov_file = other_pass; tick(T0 + 82 * M); W._gov_file = _gv
+assert data()["refused_since"] == since and data()["refused"], data()
 # it reaches the orchestrator at once, never only the 3 h digest
 f3 = Fake(); assert A.raise_alarm("ALL-PICKS-REFUSED", "runner", a, now=T0, path=Path(tempfile.mkdtemp()) / "alerts.json", orch_state="live", health={}, tell=f3.tell, inspector=f3.inspector, push=f3.push, inspector_state="live", digest_h=3) == "told" and f3.told
 import alarm_names; assert "ALL-PICKS-REFUSED" in alarm_names.RULE_HE
+assert LOOKUPS == [], f"a PR lookup reached remote.pr_where (real GitHub): {LOOKUPS}"
 print("ok #5056 owner-wait cards, WAITS-NO-CARD every 15 min, all-picks-refused alarm")

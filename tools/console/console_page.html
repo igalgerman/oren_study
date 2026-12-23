@@ -104,6 +104,11 @@ button.strip,button.daysum,button.golink{display:flex;flex-direction:column;gap:
 .row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}.row.t summary .sm{font-weight:400}.row.trow summary{flex-flow:column nowrap;align-items:stretch;justify-content:center;gap:1px}.row.mrow summary{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;align-items:start}.mrow .ico{color:var(--done)}.mrow summary .sm{grid-column:2}
 .bar5{display:flex;gap:2px;block-size:44px}.bar5 button{min-inline-size:44px;border:0;border-radius:6px;font-weight:700;color:var(--onbar);padding:0}.bar5 button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
 .k1{--k:var(--run)}.k2{--k:var(--done)}.k3{--k:var(--need)}.k4{--k:var(--bad)}.k5{--k:var(--mute)}.bar5 button{background:var(--k)}.legend [class^=k]:before{content:"";inline-size:11px;block-size:11px;border-radius:3px;background:var(--k)}
+.sp-head,.sp-row,.sp-total{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,34px) 2px repeat(2,34px);gap:2px;align-items:center;padding-block:8px;text-align:center}
+.sp-head{font-size:10px;line-height:1.2;color:var(--mute);align-items:end;border-block-end:1px solid var(--line)}.sp-head>span:first-child,.sp-row .nm,.sp-total>span:first-child{text-align:start}.sp-head .k{display:flex;flex-direction:column;align-items:center;gap:4px}.sp-head .sq{inline-size:9px;block-size:9px;border-radius:2px}.sp-head .grp2{color:var(--done)}
+.sp-row{border-block-end:1px solid var(--line)}.sp-row .nm{font-weight:600;font-size:13.5px;min-inline-size:0;overflow-wrap:anywhere}.sp-row .nm small{font-weight:400;color:var(--mute);font-size:11.5px}.sp-total{font-size:12.5px;color:var(--mute)}
+.sp-row .v{font-weight:600;font-size:13.5px}.sp-row .v.z,.sp-total .v.z{color:var(--mute);font-weight:400}.sp-row .v.work{color:var(--run)}.sp-row .v.blkd{color:var(--bad)}.sp-row .v.dn{color:var(--done)}.sp-row .v.you span{display:inline-block;min-inline-size:22px;border-radius:10px;background:var(--need);color:var(--onneed)}
+.sp-bar{grid-column:1 / -1;block-size:6px}.sp-bar>div{display:flex;gap:1px;block-size:100%}.sp-bar i{display:block;border-radius:2px}
 .pvr,.hr{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--line)}.pvr:first-child,.hr:first-child{border-block-start:0}.pvr .sp,.hr .sp{min-inline-size:0;overflow-wrap:anywhere}#checks{gap:0}#checks .hr{align-items:start}#checks .chips{margin-block-start:4px}.pv{display:inline-flex;align-items:center;gap:4px}
 .c-green{color:var(--done)}.c-red{color:var(--bad)}.c-grey{color:var(--mute)}
 .prog{block-size:10px;border-radius:5px;background:var(--raise);overflow:hidden}.prog i{display:block;block-size:100%;background:var(--done)}
@@ -930,6 +935,17 @@ const missN=n=>n===1?'חסר עובד אחד':'חסרים '+n+' עובדים';
 function missHtml(w){const f=w.sug-w.run;if(f<=0)return '';const at=cut(w.short,/:? מאז ((?:\d\d\.\d\d )?\d\d:\d\d)$/);      /* who handles a missing worker is not in the pushed data: said, not guessed */
  return '<div id="wmiss"><i class="sq miss"></i><div><b class="bad">'+missN(f)+'.</b> '+esc((at?w.short.replace(/:? מאז [\d.: ]+$/,''):w.short)||NOWHY)+'. '+chips(['מטפל: '+NOREC,at?'מאז '+at:'מאז: '+NOREC])+'</div></div>';}
 const runRow=(c,ic)=>x=>rowH(c,'<svg class="ico" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+pvWho(x.who)+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n));
+/* #5333 the mockup's status table per sub-project (the panel's rows and numbers). The whole factory only: with one project chosen it is not shown; no data = no table, never zeros */
+function areaHtml(){const a=!projFilter&&nowD.areas;if(!a||!a.rows.length)return '';
+ const K=['open','working','waits','blocked','done_24h','done_7d'],C=['','work','you','blkd','dn','dn'],max=Math.max(1,...a.rows.map(r=>r.open));
+ const cells=r=>K.map((k,i)=>(i===4?'<span></span>':'')+'<span class="v '+(r[k]?C[i]:'z')+'">'+(i===2&&r[k]?'<span>'+r[k]+'</span>':r[k])+'</span>').join('');
+ const seg=(n,c)=>n?'<i style="flex:'+n+';background:var('+c+')"></i>':'';
+ const row=r=>{const m=/^(.*?)\s*\((.+)\)$/.exec(r.name),rest=Math.max(0,r.open-r.working-r.waits-r.blocked);
+  return '<div class="sp-row"><span class="nm">'+esc(m?m[1]:r.name)+(m?' <small>'+esc(m[2])+'</small>':'')+'</span>'+cells(r)+'<div class="sp-bar" aria-hidden="true"><div style="inline-size:'+Math.round(r.open/max*100)+'%">'+seg(r.working,'--run')+seg(r.waits,'--need')+seg(r.blocked,'--bad')+seg(rest,'--dim')+'</div></div></div>';};
+ const total=Object.fromEntries(K.map(k=>[k,a.rows.reduce((t,r)=>t+r[k],0)]));
+ const th=(t,sq,cl)=>'<span class="k'+(cl?' '+cl:'')+'">'+(sq?'<i class="sq" style="background:var('+sq+')"></i>':cl?'<b>✓</b>':'')+t+'</span>';
+ return '<section class="row" id="areas"><b>מצב לפי תת-פרויקט</b><div><div class="sp-head"><span>תת-פרויקט</span><span>פתוחות</span>'+th('רצות','--run')+th('מחכות לך','--need')+th('מחכות למשימה','--bad')+'<span></span>'+th('היום','','grp2')+th('7 ימים','','grp2')+'</div>'+a.rows.map(row).join('')+'<div class="sp-total"><span>סך הכול</span>'+cells(total)+'</div></div>'
+  +'<p class="sm">אורך הפס: כמה משימות פתוחות. האפור: שאר הפתוחות.</p>'+(a.partial?'<p class="sm">ספירת 7 הימים חלקית</p>':'')+'</section>';}
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
@@ -945,6 +961,7 @@ function drawWork(app){
    +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><div id="wreason"><p><b>'+nm+' ('+cnt(P.n)+')</b></p> '+(rc.length?chips(rc):'<p class="sm">'+(P.n===0?'אין משימות כאן':NOWHY)+'</p>')+'</div><div id="wrows">'
    +shown.map((r,i)=>(r.idle&&!(i&&shown[i-1].idle)?idleHead(rs.filter(x=>x.idle).length):'')+rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
  }
+ h+=areaHtml();
  app.insertAdjacentHTML('beforeend',h);
  app.querySelectorAll('.bar5 button').forEach(b=>b.onclick=()=>{workK=b.dataset.k;workAll=false;draw();});
  const m=app.querySelector('#wmore');if(m)m.onclick=()=>{workAll=true;draw();};
