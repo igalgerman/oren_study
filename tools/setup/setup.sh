@@ -4,7 +4,8 @@
 #   --install  also installs the missing programs that apt / npm can give (root, or sudo without a password)
 #   --check    dry run: changes nothing
 # Each step prints OK / FIXED / MISSING <what to do>; exit 1 when something is MISSING, 2 on an unknown flag.
-# Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service.
+# Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
+# are written only; the first move here, or tools/recover.sh --install, switches them on).
 # Test: tools/test_setup_linux.py
 set -u
 
@@ -78,34 +79,46 @@ folder() {   # <path> [mode]
 for d in "$ROOT" "$ROOT/bin" "$ROOT/shots" "$ROOT/reports"; do folder "$d"; done
 folder "${PRIV%/}" 700
 
-# 3 checkout (the current origin URL is never printed: it may hold a token)
+# 3 checkouts: the factory's own, then the game and the data repo (config.toml). The current origin URL is never printed: it may hold a token
+checkout() {   # <repo> <folder> <word after "origin" / "git ..." in the output>
+  local repo=$1 dir=$2 tag=$3 url="https://github.com/$1.git" cur tail verb
+  if [ -d "$dir/.git" ]; then ok "clone $dir"
+  elif [ "$CHECK" = 1 ]; then would "clone $dir"
+  elif GIT_TERMINAL_PROMPT=0 git clone "$url" "$dir" >/dev/null 2>&1; then done_ "clone $dir"
+  else missing "clone $dir: git clone $url failed (gh auth login, then gh auth setup-git, then rerun)"
+  fi
+  [ -d "$dir/.git" ] || return
+  cur=$(git -C "$dir" remote get-url origin 2>/dev/null); tail=${cur%/}; tail=${tail%.git}
+  case "$tail" in
+    *github.com[:/]"$repo") ok "origin$tag" ;;
+    *) if [ "$CHECK" = 1 ]; then would "origin$tag"
+       else
+         verb=set-url; [ -n "$cur" ] || verb=add
+         if git -C "$dir" remote $verb origin "$url"; then done_ "origin$tag"; else missing "origin$tag: set it to $url"; fi
+       fi ;;
+  esac
+  if [ -n "$EMAIL" ]; then
+    if [ "$(git -C "$dir" config --local user.email)" = "$EMAIL" ]; then ok "git email$tag"
+    elif [ "$CHECK" = 1 ]; then would "git email$tag"
+    elif git -C "$dir" config --local user.email "$EMAIL"; then done_ "git email$tag"
+    else missing "git email$tag"
+    fi
+  fi
+  # a name the machine already has is kept; without one git refuses to commit: the GitHub account of the repo
+  if [ -n "$(git -C "$dir" config user.name)" ]; then ok "git user name$tag"
+  elif [ "$CHECK" = 1 ]; then would "git user name$tag"
+  elif git -C "$dir" config --local user.name "${repo%%/*}"; then done_ "git user name$tag"
+  else missing "git user name$tag"
+  fi
+}
 if [ -z "$REPO" ]; then missing "repo name: run this script from a checkout (no $CONF)"
 elif ! have git; then missing "clone $REPO: git is missing"
 else
-  url="https://github.com/$REPO.git"
-  if [ -d "$MAIN/.git" ]; then ok "clone $MAIN"
-  elif [ "$CHECK" = 1 ]; then would "clone $MAIN"
-  elif GIT_TERMINAL_PROMPT=0 git clone "$url" "$MAIN" >/dev/null 2>&1; then done_ "clone $MAIN"
-  else missing "clone $MAIN: git clone $url failed (gh auth login, then gh auth setup-git, then rerun)"
-  fi
-  if [ -d "$MAIN/.git" ]; then
-    cur=$(git -C "$MAIN" remote get-url origin 2>/dev/null); tail=${cur%/}; tail=${tail%.git}
-    case "$tail" in
-      *github.com[:/]"$REPO") ok "origin" ;;
-      *) if [ "$CHECK" = 1 ]; then would "origin"
-         else
-           verb=set-url; [ -n "$cur" ] || verb=add
-           if git -C "$MAIN" remote $verb origin "$url"; then done_ "origin"; else missing "origin: set it to $url"; fi
-         fi ;;
-    esac
-    if [ -n "$EMAIL" ]; then
-      if [ "$(git -C "$MAIN" config --local user.email)" = "$EMAIL" ]; then ok "git email"
-      elif [ "$CHECK" = 1 ]; then would "git email"
-      elif git -C "$MAIN" config --local user.email "$EMAIL"; then done_ "git email"
-      else missing "git email"
-      fi
-    fi
-  fi
+  checkout "$REPO" "$MAIN" ""
+  for key in game_repo data_repo; do
+    other=$(conf_value $key "$CONF")
+    [ -z "$other" ] || checkout "$other" "$ROOT/${other##*/}" " (${other##*/})"
+  done
 fi
 
 # 4 settings file of this machine: every key of config.toml that holds a path. An existing file is the owner's: never overwritten.
@@ -126,6 +139,17 @@ herdr_app = "/usr/local/bin/herdr-app"
 executor_queue = "$ROOT/executor_queue.md"
 inspector_handoff = "$ROOT/INSPECTOR_HANDOFF.md"
 github_app_key = "${PRIV}app.pem"
+
+# The owner's overrides: remove the # and set a value. While commented, config.toml's value holds. The old machine's values are not copied here: read them there.
+# governor_week_stop = 99
+# max_core = 8
+# auto_week_reserve = 0
+# fast_local = 1
+# this_machine = "server"                  # this machine's name in [machines] (needed by tools/move/switch.py, on both machines)
+# [machines.server]                        # see "#5322 the machines of the factory" in config.toml; tables go below the plain keys
+# sessions = []
+# [slack.channels]
+# <topic> = "<channel id>"
 EOF
 }
 if [ ! -d "$MAIN/.git" ]; then missing "settings file: there is no checkout yet"
@@ -142,7 +166,52 @@ elif mkdir -p "$(dirname "$LOCAL")" && template > "$LOCAL"; then done_ "settings
 else missing "settings file $LOCAL: cannot write it"
 fi
 
-# 5 what only the owner can do: is the file there, nothing is read. gh / claude are not run: they write into the home folder.
+# 5 Claude Code settings of this machine's user: the plugins the factory uses, no key, no permission. An existing file is the owner's: never touched
+SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+if [ -f "$SETTINGS" ]; then ok "Claude settings $SETTINGS"
+elif [ "$CHECK" = 1 ]; then would "Claude settings $SETTINGS"
+elif mkdir -p "$(dirname "$SETTINGS")" && printf '{\n  "enabledPlugins": {"mattpocock-skills@claude-plugins-official": true}\n}\n' > "$SETTINGS"; then done_ "Claude settings $SETTINGS"
+else missing "Claude settings $SETTINGS: cannot write it"
+fi
+
+# 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+for unit in recover beatcheck; do
+  timer="$UNITS/factory-$unit.timer"
+  if [ -f "$timer" ]; then ok "autostart factory-$unit"
+  elif [ "$CHECK" = 1 ]; then would "autostart factory-$unit"
+  elif [ -f "$MAIN/tools/runner/$unit.py" ] && python3 "$MAIN/tools/runner/$unit.py" --install --write-only >/dev/null 2>&1 && [ -f "$timer" ]; then
+    done_ "autostart factory-$unit (written, not switched on)"
+  else missing "autostart factory-$unit: run python3 $MAIN/tools/runner/$unit.py --install --write-only"
+  fi
+done
+
+# 7 the private files that a tool may need: named when missing or empty, never read out. Only the two in step 8 stop the setup.
+#   Not asked for: the play log and its read key stay on the PC (the kid's privacy).
+has() {   # <name under the private folder> [other places the tool accepts]
+  local f; for f in "$@"; do [ -s "${PRIV}$f" ] && return 0; done; return 1
+}
+OPTIONAL=()
+want() { local what=$1; shift; has "$@" || OPTIONAL+=("$1: $what"); }
+want "owner question cards on the console" console.json
+want "Slack bridge" slack/bot_token slack/bot_token.txt slack-poc/token.txt
+want "Slack bridge" slack/app_token slack/app_token.txt app-token.txt
+want "Slack bridge" slack/owner_id slack/owner_id.txt
+want "Slack bridge" slack/dot_id slack/dot_id.txt
+want "Slack bridge" slack/dot_channel slack/dot_channel.txt
+want "Slack bridge" slack/dot_from_channel slack/dot_from_channel.txt
+want "Slack bridge" slack/owner_channel slack/owner_channel.txt
+want "backup" backup.toml
+want "backup (made by backup.py new-key)" backup.pub
+want "daily backup upload (drive.py connect)" drive_token.json
+want "reviews on API credit" anthropic_key
+want "Cloudflare database meter" cf_read.token
+want "push key restore (vapid_secrets.py)" vapid_backup.json
+want "private projects, if any" projects.local.toml
+want "names of the private projects, if any" private_projects.txt
+grep -q '^[[:space:]]*\(export \)\{0,1\}CLOUDFLARE_API_TOKEN=["'"'"']\{0,1\}[^"'"'"' ]' "$MAIN/.env" 2>/dev/null || OPTIONAL+=("CLOUDFLARE_API_TOKEN in $MAIN/.env: deploy and Cloudflare owner scripts")
+
+# 8 what only the owner can do: is the file there, nothing is read. gh / claude are not run: they write into the home folder.
 [ -s "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] || OWNER+=("log in to GitHub: gh auth login, then gh auth setup-git")
 [ -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ] || OWNER+=("log in to Claude Code: claude /login")
 [ -s "${PRIV}app.pem" ] || OWNER+=("put the GitHub App key in ${PRIV}app.pem, then chmod 600 it")
@@ -151,6 +220,10 @@ fi
 echo
 if [ "$fixed" = 0 ] && [ "$missing" = 0 ] && [ ${#OWNER[@]} = 0 ]; then echo "nothing to do"
 else echo "summary: $fixed FIXED, $missing MISSING"
+fi
+if [ ${#OPTIONAL[@]} != 0 ]; then
+  echo "Private files not here (under $PRIV; each is needed only by the tool named, put by hand):"
+  printf '  optional %s\n' "${OPTIONAL[@]}"
 fi
 echo "Only the owner can do:"
 if [ ${#OWNER[@]} = 0 ]; then echo "  nothing"; else printf '  - %s\n' "${OWNER[@]}"; fi
