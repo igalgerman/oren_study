@@ -12,6 +12,8 @@ import idle_kind
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
+EXPRESS_LABELS = ("express", "P0", "fast-path")      # #4104: the work that runs above the lane cap (#5177: the panel reads this one copy)
+
 def pr_heads(prs):
     """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named in the body by the runner's one rule, runner.pr_issues, #5244), one helper for startup and watchdog."""
     if prs is None: return None          # #2977: the PR list was not read = unknown (fix_rounds then keeps counting by lock age)
@@ -371,7 +373,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         try: pb = len(JE.incidents_view(runs, now)["open"])
         except Exception: pb = None
         by_n = {i.get("number"): lab(i) for i in issues or []}
-        ex = sum(1 for n in nums or [] if by_n.get(n, set()) & {"express", "P0", "fast-path"}) if known else None       # #4104: how many of the counted workers are express
+        ex = sum(1 for n in nums or [] if by_n.get(n, set()) & set(EXPRESS_LABELS)) if known else None       # #4104: how many of the counted workers are express
         ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & ({"owner-worker", "owner-now"} | NL.NO_LANE) and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
         JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,

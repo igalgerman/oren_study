@@ -228,6 +228,11 @@ health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
 
+# #5336 the PC asks each factory server if it reports and its logins work (tools/move/alive.py). Machines: one line each under [alive.machines],
+# in the PC's config.local.toml (CHECKOUT = its folder there): server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]; none = off.
+[alive]
+quiet_min = 10
+
 # #4339 (owner order 15 Dec, factory 10x change 7): the ONE place of the review effort rule (review_effort.py). Reviews are Opus medium; Opus high only for
 # Tier R files (and the no-automerge / owner-merge labels) and these labels; never below medium. tiered = false = the previous rule (the issue's effort,
 # effort:high -> high). The quality guard (.runs/review_effort_guard.json) switches the previous rule back by itself when the fix-verdict rate falls by more
@@ -525,5 +530,5 @@ tree_min = 30              # an issue left OUT of the task tree (tree_check.py: 
 question_min = 10          # a control role tab idle with a question in its own tab: ONE msg.py message, then the alarm
 tries = 2                  # automatic actions per item before the alarm
 retry_min = 60             # the second try comes after min(the rule's limit, this) minutes
-max_actions = 2            # automatic actions in ONE watchdog pass, all rules together
+max_actions = 2            # automatic actions per minute since the last pass (at most 15 minutes' worth), all rules together
 act = true                 # false = only record what it would do
