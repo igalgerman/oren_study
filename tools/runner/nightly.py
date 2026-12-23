@@ -402,7 +402,7 @@ def open_retro_issue(props, date, log):
     return url
 
 def write_inspector_handoff(text, log):
-    p = Path(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"))
+    p = Path(R.CFG["inspector_handoff"])
     try:
         import recover; tpl = Path(R.CFG.get("main_checkout", str(R.ROOT))) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md"
         try:
