@@ -17,6 +17,7 @@ NOW = 1_800_000_000
 class Fake:
     """Google sign-in and Drive v3, as far as drive.py uses them. `fail` = which calls go wrong."""
     def __init__(self): self.files, self.n, self.log, self.fail, self.pending = {}, 0, [], set(), {}
+    before_list = None     # run once, before the next list: a second upload between the check and the clean-up
     def __call__(self, method, url, headers=None, data=None):
         u = urllib.parse.urlsplit(url); q = dict(urllib.parse.parse_qsl(u.query)); path = u.path
         self.log.append((method, path))
@@ -41,6 +42,7 @@ class Fake:
             return j(200, {"id": fid})
         if path == "/drive/v3/files":
             assert "trashed" in q["q"]
+            if self.before_list: hook, self.before_list = self.before_list, None; hook()
             rows = [{"id": i, **{k: v for k, v in f.items() if k != "data"}} for i, f in self.files.items()]
             return j(200, {"files": sorted(rows, key=lambda r: r["createdTime"], reverse=True)})
         fid = path.rsplit("/", 1)[1]
@@ -120,6 +122,11 @@ assert len(g.files) == 1 and first not in g.files
 order = [m for m, p in g.log if (m, p) != ("POST", "/token")]
 assert order.index("PATCH") < order.index("DELETE") and order.index("GET") < order.index("PATCH"), g.log
 
+# 3b. two uploads at once: the older one never removes the newer one's copy, one stays
+g.before_list = lambda: drive.upload(NOW + 24 * H)
+drive.upload(NOW + 24 * H)
+assert len(g.files) == 1 and next(iter(g.files.values()))["appProperties"] == {"checked": "1"}, g.files
+
 # 4. any failure keeps the previous one; ONE alarm with a named action after 26 h; success ends it
 (good,) = g.files; base = NOW + 24 * H
 for i, why in enumerate(("network", "revoked", "upload", "put", "corrupt", "read", "mark")):
@@ -146,6 +153,16 @@ tick(NOW + 30 * H); token = drive.token_file().read_text(); drive.token_file().u
 tick(NOW + 60 * H); assert len(alarms) == 1 and g.log == [], (alarms, g.log)
 put(drive.token_file(), token)
 
+# 4d. an alarm answered "deferred" was not sent: raised again on the next tick, for both alarms
+def deferred_once(first, second):
+    answers = iter(["deferred", "told", "told"]); got = []
+    for t in (first, second, second + H):
+        drive.tick(state=STATE, now=t, alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+    return got
+STATE.unlink(); g.fail = {"upload"}; tick(NOW)
+assert len(deferred_once(NOW + 27 * H, NOW + 28 * H)) == 2
+g.fail = set()
+
 # 5. test restore: one line, the temp folder is gone, a broken archive fails
 rc, out, err = cli("upload"); assert rc == 0, (out, err)
 put(pc["runs"] / "new.json", "x"); put(pc["private"] / "notes.md", "changed later\n"); os.utime(pc["private"] / "notes.md", (NOW, NOW))
@@ -157,16 +174,37 @@ assert sorted(Path(tempfile.gettempdir()).glob("test-restore-*")) == before
 st0 = (pc["runs"] / "owner_q.json").stat(); put(pc["runs"] / "owner_q.json", '{"open": 3}'); os.utime(pc["runs"] / "owner_q.json", (st0.st_atime, st0.st_mtime))
 rc, out, err = cli("test-restore", "--key", key); assert rc == 1 and "FAILED" in out and len(out.strip().splitlines()) == 1, (rc, out, err)
 put(pc["runs"] / "owner_q.json", '{"open": 2}')
+# written while it was being packed: the old bytes keep the old time, so it is "changed since", not a failure
+real_read = Path.read_bytes
+def read_then_write(p):
+    data = real_read(p)
+    if p.name == "new.json": p.write_text("y", encoding="utf-8"); os.utime(p, (NOW + 5, NOW + 5))
+    return data
+put(pc["private"] / "notes.md", "check the lanes\n"); os.utime(pc["runs"] / "new.json", (NOW, NOW)); Path.read_bytes = read_then_write
+try: rc, out, err = cli("upload")
+finally: Path.read_bytes = real_read
+assert rc == 0, (out, err)
+rc, out, err = cli("test-restore", "--key", key); assert rc == 0 and "test restore ok" in out, (rc, out, err)
 
 # 6. a fresh machine: one command signs in, fetches the newest checked backup and restores it
 g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": "999999"}
 g.pending.pop("slow", None); srv = machine("srv"); there = TMP / "there"
 rc, out, err = cli("restore", "--key", key, "--to", there, answers=["cid", "csecret"])
 assert rc == 0 and (there / "runs/owner_q.json").read_text() == '{"open": 2}' and (there / "private/notes.md").read_text() == "check the lanes\n", (rc, out, err)
+# the restore's login turns nothing on: the new machine is set up afterwards, ticks, nothing is uploaded or removed
+fill(srv); assert backup.main(["new-key", str(TMP / "usb/srv.pem")]) == 0
+assert drive.token_file().exists() and OT.run_check("drive-connected", "o/a", ctx) is False
+STATE.unlink(); g.log.clear(); left = set(g.files); tick(NOW); tick(NOW + 30 * H)
+assert g.log == [] and set(g.files) == left, (g.log, g.files)
+# test-restore with no saved login shows Google's address and code
+drive.token_file().unlink(); g.pending.pop("slow", None)
+rc, out, err = cli("test-restore", "--key", key, answers=["cid", "csecret"]); assert "ABCD-EFGH" in out, (rc, out, err)
 g.files.clear(); rc, out, err = cli("restore", "--key", key, "--to", TMP / "none"); assert rc == 1 and "no checked backup" in err and not (TMP / "none").exists(), (out, err)
 
 # 7. a machine with no settings file: one alarm that names the step, no card, nothing sent
-bare = machine("bare"); STATE.unlink(); alarms.clear(); cards.clear(); g.log.clear()
+bare = machine("bare"); STATE.unlink()
+assert len(deferred_once(NOW, NOW + 300)) == 2
+STATE.unlink(); alarms.clear(); cards.clear(); g.log.clear()
 tick(NOW); tick(NOW + 30 * H)
 assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [] and g.log == [], (alarms, cards)
 

@@ -22,6 +22,7 @@ API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable"
 EVERY_S, RETRY_S, LATE_S = 24 * 3600, 3600, 26 * 3600
 HTTP_S = 600
+NOT_SENT = (None, "deferred")     # alerts.raise_alarm: could not be sent / planned refresh, raise again
 ask, ask_secret, sleep = input, getpass.getpass, time.sleep      # replaced in tests
 
 
@@ -47,8 +48,13 @@ def _form(path, **fields):
 # ---------- sign in ----------
 def token_file(): return scrub.HOME / TOKEN
 
-def login():
-    """Device flow: the owner types a code on Google's page. Saves client id, secret and refresh token for this user only."""
+def connected():
+    """True once `connect` turned the daily upload on; the login a restore saved does not."""
+    return _load(token_file()).get("daily") is True
+
+def login(daily=False):
+    """Device flow: the owner types a code on Google's page. Saves client id, secret and refresh token for this user only.
+    daily: turns the daily upload on; only `connect` passes it (it showed the size and got a yes)."""
     print("The OAuth client of type 'TVs and Limited Input devices' (Google Cloud Console > Credentials):")
     cid, secret = ask("client id: ").strip(), ask_secret("client secret (not shown): ").strip()
     code, d = _form("/device/code", client_id=cid, scope=SCOPE)
@@ -64,7 +70,7 @@ def login():
     else: raise Refused("the code expired: run the command again")
     f = token_file(); f.parent.mkdir(parents=True, exist_ok=True)
     with open(os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
-        json.dump({"client_id": cid, "client_secret": secret, "refresh_token": t["refresh_token"]}, out)
+        json.dump({"client_id": cid, "client_secret": secret, "refresh_token": t["refresh_token"], "daily": daily}, out)
     print(f"connected; the login is in {f}")
 
 def access():
@@ -109,8 +115,10 @@ def upload(now):
         with contextlib.suppress(Refused): delete(auth, fid)
         raise
     with contextlib.suppress(Refused):          # the new one counts already; a left-over goes with the next good one
-        for f in backups(auth):
-            if f["id"] != fid: delete(auth, f["id"])
+        found = backups(auth)
+        mine = next((f.get("createdTime", "") for f in found if f["id"] == fid), "")
+        for f in found:     # only older ones: an upload that runs at the same time keeps its newer copy
+            if f.get("createdTime", "") < mine: delete(auth, f["id"])
     return len(blob)
 
 def restore(key, to=None, overwrite=False):
@@ -131,6 +139,7 @@ def test_restore(key):
     """-> (ok, the one line). A file with the packed time but other bytes is a mismatch; one written since the backup is not."""
     try: pack = backup.settings()[1]
     except Refused: pack = {}
+    if not token_file().exists(): login()       # before the output is hidden: the owner has to see Google's address and code
     with tempfile.TemporaryDirectory(prefix="test-restore-") as tmp:
         top = Path(tmp) / "r"
         with contextlib.redirect_stdout(io.StringIO()): name = restore(key, top)
@@ -179,11 +188,11 @@ def card(mb):
     return bool(c) and OT.add(c, card_item(mb), OT.Ctx()) in ("added", "exists", "done")
 
 def tick(alarm, state=None, now=None, card=card, log=print):
-    """The watchdog's step: the daily upload once Drive is connected, else the one to-do item; one alarm when no checked backup for over 26 h.
-    alarm(rule, subject, text) -> None when it could not be sent (tried again on the next tick)."""
+    """The watchdog's step: the daily upload once `connect` turned it on, else the one to-do item; one alarm when no checked backup for over 26 h.
+    alarm(rule, subject, text) -> None or "deferred" when it was not sent (tried again on the next tick)."""
     now, state = time.time() if now is None else now, state or state_file()
     st = _load(state)
-    if token_file().exists():
+    if connected():
         st.setdefault("connected_at", now)
         if now - st.get("checked_at", 0) >= EVERY_S and now - st.get("tried_at", 0) >= RETRY_S:
             st["tried_at"] = now; _save(state, st)
@@ -196,7 +205,7 @@ def tick(alarm, state=None, now=None, card=card, log=print):
         st["card_at"] = now
         try: st["carded"] = bool(card(size_mb()))
         except Refused as e:       # the settings or the names list are missing: an agent's step, not the owner's
-            if not st.get("setup_said") and alarm("BACKUP", "setup", f"BACKUP (#5321): the backup cannot be set up: {e}. Who must act: the orchestrator: copy tools/backup/backup.example.toml to the private folder and set this machine's paths.") is not None:
+            if not st.get("setup_said") and alarm("BACKUP", "setup", f"BACKUP (#5321): the backup cannot be set up: {e}. Who must act: the orchestrator: copy tools/backup/backup.example.toml to the private folder and set this machine's paths.") not in NOT_SENT:
                 st["setup_said"] = True
         except Exception as e: log(f"backup to-do item failed: {type(e).__name__}")
     since = st.get("checked_at") or st.get("connected_at")
@@ -204,7 +213,7 @@ def tick(alarm, state=None, now=None, card=card, log=print):
         last = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(st["checked_at"])) if st.get("checked_at") else "never"
         text = (f"BACKUP (#5321): no checked backup on Google Drive for over 26 h (last: {last}; last error: {st.get('error') or 'none'}). Who must act: the orchestrator: "
                 "run `python tools/backup/drive.py upload` to see the error; if Google refused the login, put `python tools/backup/drive.py connect` on the owner to-do list.")
-        if alarm("BACKUP", "drive", text) is not None: st["alarmed"] = True
+        if alarm("BACKUP", "drive", text) not in NOT_SENT: st["alarmed"] = True
     _save(state, st)
 
 
@@ -222,7 +231,7 @@ def main(argv):
             if not public.is_file(): raise Refused("no key yet: run `python3 tools/backup/backup.py new-key <new file off this machine>` first")
             print(f"the backup is up to {size_mb():.1f} MB (before packing); one copy is kept on your Drive")
             if ask("connect Google Drive and upload it daily? [y/N] ").strip().lower() != "y": raise Refused("not connected: nothing was sent")
-            login()
+            login(daily=True)
         elif a.cmd == "upload":
             now = time.time(); n = upload(now); checked(state_file(), now); print(f"on Drive and checked: {n / 1e6:.1f} MB")
         elif a.cmd == "restore": print(f"from {restore(a.key, a.to, a.overwrite)}")
