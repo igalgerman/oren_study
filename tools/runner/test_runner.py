@@ -3403,3 +3403,62 @@ try:
 finally:
     _rm4267.pr_where, r.log_line = _sv4267
 print("ok #4267 refused reads")
+
+# #5455: a task whose PR is merged and whose `Due:` time is still ahead only waits for a dated live check: no new worker on any start path
+import remote as _rm5455, ready_hold as _rh5455
+_sv5455 = (_rm5455.pr_for, r.gh, r.log_line, r.set_labels, r.process_one, r.note_guard_refusal, r.RUNS)
+_open5455, _merged5455, _events5455, _log5455, _lab5455, _ran5455, _ref5455 = {}, {}, {}, [], [], [], []
+def _pr_for5455(n, run=None, state="open", repo=None, merged_since=None):
+    if state == "open": return (_open5455[n], f"lane/{n}") if n in _open5455 else (None, None)
+    at = _merged5455.get(n)
+    return (900 + n, f"lane/{n}") if at and (not merged_since or at >= merged_since) else (None, None)
+def _gh5455(*a, **k):
+    m = re.search(r"/issues/(\d+)/timeline", " ".join(map(str, a)))
+    return (0, json.dumps(_events5455.get(int(m[1]), [])) if m else "[]")
+_rm5455.pr_for, r.gh, r.log_line = _pr_for5455, _gh5455, lambda t: _log5455.append(t)
+r.set_labels = lambda n, add=(), remove=(): _lab5455.append((n, list(add), list(remove)))
+r.process_one = lambda issue, where="local": _ran5455.append(issue["number"]) or "DONE"
+r.note_guard_refusal = lambda n, t: _ref5455.append(n)
+r.RUNS = __import__("pathlib").Path(tempfile.mkdtemp(prefix="runs-5455-"))
+FUT, PAST = "2099-12-30 10:00", "2020-01-02 10:00"
+def D(n, due=FUT, labels=(R, "pack")): return {"number": n, "labels": list(labels), "createdAt": f"2026-01-01T00:00:{n % 60:02d}Z", "body": f"Due: {due}\n\n## Acceptance\n- [ ] x"}
+holds5455 = r.DUE_HOLDS
+def _pick5455(issues):
+    holds5455.clear()
+    return nums(c for c, _ in r.pass_choice(issues, 0, 1, {"stop": False}, 0, lambda n: False, off=lambda n: False))
+try:
+    free = {"number": 56, "labels": [R, "pack"], "createdAt": "2026-02-01T00:00:00Z", "body": "## Acceptance\n- [ ] x"}
+    _merged5455[55] = "2026-12-20T10:00:00Z"
+    # 1+2: merged + future Due: not picked, the next ready task takes the one lane; no refused start; the log names the time
+    assert _pick5455([D(55), free]) == [56], _pick5455([D(55), free])
+    assert 55 not in r.PICK_REFUSED and 55 not in r.PICK_DROPPED, "not a refused start"
+    assert any("#55" in t and FUT in t for t in _log5455), _log5455
+    n = len(_log5455); _pick5455([D(55), free]); assert len(_log5455) == n, "said once per Due time, not on every pass"
+    # 1: every other start path goes through process() (lanes poller, watchdog orphan pickup, red_stale, hand start)
+    holds5455.clear(); res = r.process(D(55), "remote")
+    assert res.startswith("WAITING") and FUT in res and not _ran5455, res
+    assert (55, [], ["in-progress"]) in _lab5455 and not _ref5455, (_lab5455, _ref5455)
+    # the start counters and the alarms' split see the same hold
+    holds5455.clear(); sp5 = _rh5455.split([D(55), free], [], 5, runner=r)
+    assert sp5["startable"] == [56] and sp5["due"] == [55], sp5
+    assert "Due" in _rh5455.reasons([D(55)], [], 5, runner=r)[55]
+    # 3: the time has passed: it starts again
+    assert _pick5455([D(55, PAST)]) == [55]
+    # 4: reopened after the only merge: not held
+    _events5455[55] = [{"event": "closed", "created_at": "2026-12-20T10:00:05Z"}, {"event": "reopened", "created_at": "2026-12-21T09:00:00Z"}]
+    assert _pick5455([D(55)]) == [55]
+    # ... but the runner's own reopen after a merge close (no LIVE line yet) is the very case that waits
+    _events5455[55] = [{"event": "closed", "created_at": "2026-12-20T10:00:05Z", "commit_id": "abc"}, {"event": "reopened", "created_at": "2026-12-20T10:05:00Z"}]
+    assert _pick5455([D(55)]) == []
+    # 5: no merged PR (a plain reminder) or an open PR: as before
+    assert _pick5455([D(57)]) == [57]
+    _merged5455[58] = "2026-12-20T10:00:00Z"; _open5455[58] = 12
+    assert _pick5455([D(58)]) == [58]
+    holds5455.clear(); assert r.process(D(58), "remote") == "DONE" and _ran5455 == [58]
+    # a refused read is unknown: not started this pass
+    def _no5455(*a, **k): raise _rm5455.ReadRefused("x")
+    _rm5455.pr_for = _no5455
+    assert _pick5455([D(55), free]) == [56]
+finally:
+    _rm5455.pr_for, r.gh, r.log_line, r.set_labels, r.process_one, r.note_guard_refusal, r.RUNS = _sv5455
+print("ok #5455 merged task waits for its Due time")
