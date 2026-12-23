@@ -356,6 +356,15 @@ def lost_answered(R, pr, sha, issues, log=None):
     R.log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the start was reported as failed but the run has answered: no second run")
     return True
 
+def note_start(R, res, pr, sha, log=None):
+    """#5114 (R = the runner): did the approver run start? A slow start (no session and no error yet) is a live run, never a lost one.
+    A started run is logged with model + effort (#2644)."""
+    import review_log
+    started = bool(res.get("ok") or res.get("pending"))
+    if started: review_log.record(pr, sha, "opus", "medium", "approver", "", R.RUNS)
+    if res.get("pending"): R.log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the approver start is slow (no answer from the window yet): counted as started")
+    return started
+
 def approver_comment(code, comments, trusted=lambda c: True):
     """Pure: the FIRST comment that shows the one-time code (only the approver session knew it before), or None. Untrusted or edited -> None."""
     if not re.fullmatch(r"[0-9a-f]{16}", code or ""): return None

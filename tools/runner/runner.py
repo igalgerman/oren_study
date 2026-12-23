@@ -1098,9 +1098,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark.write_text(code, encoding="utf-8")
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
-        started = bool(res.get("ok") or res.get("pending"))      # #5114: a slow start (no session and no error yet) is a live run, never a lost one
-        import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if started else None      # #2644: the approver run logs model + effort
-        if res.get("pending"): log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the approver start is slow (no answer from the window yet): counted as started")
+        started = approver.note_start(sys.modules[__name__], res, pr, sha, log)      # #5114
         if not started:
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
             _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
