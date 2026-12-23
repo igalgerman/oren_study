@@ -91,9 +91,9 @@ print("ok auto_resume cap 2")
 def BL(n, by): return {**I(n, B), "body": f"## Acceptance\n- x\n\nBlocked by: #{by}"}
 rev_ = {"pr": 4627, "mergeable": "MERGEABLE", "verdict": "", "sha": "s1"}
 mrg_ = {**rev_, "verdict": "VERDICT: PASS"}
-_sv = r.blocker_open
+_sv = (r.blocker_open, r.stack_refusal)
 open_ = {4882}
-r.blocker_open = lambda m: m in open_
+r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
 try:
     for n, info in ((3913, rev_), (3914, mrg_)):
         for _ in range(3):                                       # more passes than AUTO_RESUMES: nothing is counted
@@ -125,7 +125,7 @@ try:
         assert r.auto_resume([BL(n, 4882)], **kw) == [(n, step)], (n, log)
         r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
     print("ok #5459 fix / resolve / red PR resume with an open blocker")
-finally: r.blocker_open = _sv
+finally: r.blocker_open, r.stack_refusal = _sv
 
 # lookup from gh JSON (pure part)
 pj = {"number": 251, "mergeable": "CONFLICTING", "headRefOid": "abc",
