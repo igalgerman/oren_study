@@ -242,6 +242,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             if g["fix"]:
                 try: res = acts["tree_fix"](g)
                 except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
+                if not res[0] and stop(): e["rejoin"] = rj; log(f"stuck: tree_fix for {f['key']} was cut with the step: no line, it runs again next pass"); break      # review of 5351 round 2
                 if not (len(res) > 2 and res[2] == "wait"):
                     spent += 1; line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder tree_fix {f['item']} (joined: {', '.join(f'#{n}' for n in rj)}): {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
                     e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], "tree_fix", line)); log(line)
@@ -263,6 +264,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
+            if not res[0] and stop(): log(f"stuck: {rung} for {f['key']} was cut with the step (its commands were skipped): no try, it runs again next pass"); break      # review of 5351 round 2 (live 23 Dec 02:09, 02:20)
             if len(res) > 2 and res[2] == "wait": e["last"] = now; continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again on a later pass
             spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
             if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item

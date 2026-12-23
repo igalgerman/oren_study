@@ -187,6 +187,11 @@ untouched = [k for k, v in S._load(runs)["items"].items() if not v["tries"]]
 check("5351: the pass ends when the step is abandoned; the rest has no try spent", len(n) == 3 and len(untouched) == 6, (n, untouched))
 S.tick(T0 + 4000 + 11 * 60, runs, many9(0), RULES, {"fix_round": act_cut}, lambda k, x: None, budget_s=-1)
 check("5351: past budget_s nothing more starts", len(n) == 3, n)
+runs = {}; n = []; cut2 = {"on": False}
+def act_skip(f):
+    n.append(f["key"]); cut2["on"] = True; return (False, "skipped: this watchdog step was abandoned (#3669)")
+S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": act_skip}, lambda k, x: None, stop=lambda: cut2["on"])
+check("5351 round 2: the action running when the step was cut is no try (its commands were skipped)", len(n) == 1 and not any(v["tries"] for v in S._load(runs)["items"].values()), (n, S._load(runs)))
 runs = {}; n = []
 def act_die(f):
     n.append(f["key"])
