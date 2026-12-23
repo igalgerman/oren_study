@@ -12,6 +12,14 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 - `-Check` (#867): lists every secret as present / missing / empty (key names only, never a value); the Hebrew checklist is `docs/setup-secrets.he.md`.
 - Backup of what GitHub does not hold (#5316): `python3 tools/backup/backup.py new-key PRIVATE_KEY | size | make FILE | restore FILE --key PRIVATE_KEY`, one encrypted file. The list (example: `tools/backup/backup.example.toml`) and the public key (`backup.pub`, it only locks) live in the private folder. The private key is the only thing that opens an archive: `new-key` writes it to a path off the machine (a USB stick), and it stays off. Read what `size` lists before the first backup; stop the runner and watchdog before a restore. Daily copy on the owner's Google Drive (#5321, `tools/backup/drive.py`): `connect` once (the owner to-do card says how), then the watchdog uploads a checked copy every day, keeps the newest one and alarms after 26 h without it. On a fresh machine `drive.py restore --key PRIVATE_KEY --to DIR` signs in, fetches and restores it (same OAuth client); `drive.py test-restore --key PRIVATE_KEY` proves it restores.
 
+## Linux (#5317)
+
+The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`; the scripts need `python3` 3.11 or newer.
+
+- Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
+- Add `--write-only` to write the files without switching them on; run `--install` again to switch on.
+- `--remove` (on both) switches the timer off and deletes the files; what is already running goes on. It leaves `loginctl enable-linger` on (it lets the timers run with nobody logged in).
+
 ## New Linux factory machine (#5320)
 
 From a checkout:
