@@ -170,13 +170,15 @@ START_POLL_S = 5
 
 def read_start(name, run=sh, sleep=None, wait_s=None):
     """#1237: read the start window until it shows the created session or a real error line. `hc wait` can return before the
-    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session)."""
+    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session). #5114: still
+    neither after the wait = ok False with pending True: the session may well be alive."""
     import time
     sleep = sleep or time.sleep
     waited = 0
     while True:
         res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
-        if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
+        if res["ok"] or re.search("rror|fail", res["error"]): return res
+        if waited >= (START_WAIT_S if wait_s is None else wait_s): return {**res, "pending": True}
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
 def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, take_as=None):

@@ -1083,6 +1083,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
         if _approver_carried(pr, sha, issues, log=log): return False     # #4806: only main moved since an approved head: its APPROVE carries, no new approver run
         if _approver_reject_carried(pr, sha, issues, log=log): return False     # #4962: only main moved since a head whose OWNER-ONLY REJECT stands: it carries, no new approver run
+        if _approver_lost_answered(pr, sha, issues, log): return False          # #5114: the run whose start "failed" was alive: no second run on this head
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
         if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
@@ -1097,8 +1098,10 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark.write_text(code, encoding="utf-8")
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
-        import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if res.get("ok") else None      # #2644: the approver run logs model + effort
-        if not res.get("ok"):
+        started = bool(res.get("ok") or res.get("pending"))      # #5114: a slow start (no session and no error yet) is a live run, never a lost one
+        import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if started else None      # #2644: the approver run logs model + effort
+        if res.get("pending"): log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the approver start is slow (no answer from the window yet): counted as started")
+        if not started:
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
             _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
             if not res.get("limit"):                            # #4391: the start may have run although it reported a failure: keep its code, say so with PR and head
@@ -1107,12 +1110,27 @@ def _approver_ask(pr, sha, issues, d, log=None):
                 log_to(log, f"[runner] #4391: PR #{pr} head {sha[:7]}: approver start reported a failure; its code stays on record, an approval of this head still counts")
             mark.unlink(missing_ok=True)                        # #4004: a start that never ran leaves no marker that counts as a working approver
             if res.get("limit"): refused.write_text(res.get("error", "")[:200], encoding="utf-8")   # the run cap refused it: the owner card below says so (a retry would be refused again)
-        if res.get("ok"): _approver_why_file(pr, sha, issues).unlink(missing_ok=True)
-        return bool(res.get("ok"))
+        if started: _approver_why_file(pr, sha, issues).unlink(missing_ok=True)
+        return started
     except Exception as e:
         log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}")
         _approver_note(pr, sha, issues, log, f"{type(e).__name__}: {e}"); return False
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
+
+def _approver_lost_answered(pr, sha, issues, log=None):
+    """#5114: True = do not start an approver for this head: the run whose start reported a failure (approver_lost_<sha12>, #4391) has posted its
+    verdict (its code becomes this head's marker, so it counts as the one run), or the comments cannot be read now (asked again next pass)."""
+    import approver, review_log
+    try: code = _approver_lost(pr, sha, issues).read_text(encoding="utf-8").strip()
+    except OSError: return False
+    cs = _pr_comments(pr, log) if code else []
+    if cs is None: return True
+    if not code or approver.approval_state(pr, sha, cs, code, _trusted) == "none": return False
+    mark = _approver_mark(pr, sha, issues)
+    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(code, encoding="utf-8")
+    review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS)
+    log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the approver run reported lost at start has answered: no second run")
+    return True
 
 def _approver_first_kind(pr, labels, log=None):
     """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
