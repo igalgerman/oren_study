@@ -44,7 +44,7 @@ def newer(latest, installed):
     return bool(a and b and a > b)
 
 def load_installs(path=None, os_name=None):
-    """The installs to keep up to date. #5318: Codex is off on Linux until #5324: not looked for there, so a missing one never alarms."""
+    """The installs to keep up to date. #5318: on Linux Codex is not updated by this job (the release it knows is the Windows one), so it is not looked for there and never alarms."""
     return [i for i in _installs(path) if (os_name or os.name) == "nt" or i["tool"] != "codex"]
 
 def _installs(path):
