@@ -6,7 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "herdr" / "factory-board")]
 os.environ["OREN_TEST"] = "1"
-os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp())
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: never the live .runs
 import no_lane as NL, board as B, tree_check as TC, dashboard as D, parked as PK
 
 FAILED = []
