@@ -130,6 +130,13 @@ def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
     O.governor_tick(NOW, {}, [], runs=RUNS, alarm=lambda *a, **k: None)          # the watchdog tick reads the old state, then rewrites it
 
+def _alive():
+    """#5336: the PC's server state (down mark, told logins) reads the old shape: a marked outage recovers once, a told login stays quiet."""
+    sys.path.insert(0, str(HERE.parent / "move")); A = m("alive"); sent = []
+    A.tick({"alive": {"machines": {"server": ["x"]}}}, NOW, probe=lambda a: {"beat_age": 1, "tools": {"Claude": "expired"}},
+           alarm=lambda rule, *a: sent.append(rule) or "told", state=RUNS / "alive.json")
+    assert sent == ["SERVER-UP"], sent
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
@@ -265,6 +272,7 @@ STATE_FILES = {
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
+    "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
@@ -437,7 +445,7 @@ NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked)
 def used_names():
     """Every file name the non-test sources of tools/ and tools/runner/ mention in quotes."""
     out = {}
-    for p in sorted(list((HERE).glob("*.py")) + list(HERE.parent.glob("*.py"))):
+    for p in sorted(list((HERE).glob("*.py")) + list(HERE.parent.glob("*.py")) + list((HERE.parent / "move").glob("*.py"))):
         if p.name.startswith("test_"): continue
         for n in NAME_RE.findall(p.read_text(encoding="utf-8", errors="replace")): out.setdefault(n, p.name)
     return out
