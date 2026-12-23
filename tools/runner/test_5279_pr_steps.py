@@ -106,6 +106,15 @@ res = [remote.start(402, "t", "/tmp", run=no_session, name="review-402", sleep=l
 check(all(not r["ok"] and not r.get("limit") for r in res), f"a start with no session is never refused by the brake, got {res}")
 check(not told and launch(402, "review-402")["ok"], f"a start with no session does not use up the brake, told {told}")
 
+# ---------- 2b. #5342: a limit refusal on a RETRY of the review start stops at once, as on the first try (no "start failed" block)
+answers = [{"ok": False, "error": "timeout"}, {"ok": False, "limit": True, "error": "LIMIT: #403"}, {"ok": False, "error": "asked again"}]
+asked = []
+try:
+    got = R.remote_review(403, 404, "", lambda *a: (asked.append(1), answers[len(asked) - 1])[1], lambda: {}, lambda s_: None, lambda: 0, task="t")
+    check(False, f"a limit refusal on a retry raises LimitHit, got {got}")
+except starts.LimitHit:
+    check(len(asked) == 2, f"no start after the limit refusal, got {len(asked)}")
+
 # ---------- 3. the token ceiling counts only worker and fix tokens
 stats(tok(500, 100), *[tok(500, 5000, r) for r in ("reviewer", "resolver", "tester", "approver")] * 5)
 check(run_cap.token_block(500, {}, RUNS) == "", "many reviews alone do not park a task")

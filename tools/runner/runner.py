@@ -5057,11 +5057,11 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     backoff (#289): the sleep for the start retries (default sleep; the poll sleep is aligned to the minute)."""
     task = task or remote_review_prompt(n, pr, round1)
     s = start(n, task, CFG.get("main_checkout", "."))
-    if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))      # #5279
     for wait in REVIEW_START_RETRY_S:              # #322: a transient start failure (timeout) is retried, never a local reviewer
-        if s.get("ok"): break
+        if s.get("ok") or s.get("limit"): break
         (backoff or sleep)(wait)
         s = start(n, task, CFG.get("main_checkout", "."))
+    if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))      # #5279 / #5342: a limit refusal (first try or a retry) is a park, never "no VERDICT"
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
