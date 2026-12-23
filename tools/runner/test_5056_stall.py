@@ -143,7 +143,7 @@ for with_pass in (False, True):      # no pass.json yet / an old one of the last
         for m in range(0, 30, 5): tick(T0 + m * M); assert rung(T0 + m * M) == [], (name, m)
         tick(T0 + 31 * M); got = rung(T0 + 31 * M)
         assert len(got) == 1 and want in got[0] and "31 min" in got[0], (name, got, data())
-        assert spawned == [], "no pass was started"
+        assert [c for c in spawned if c[:2] != ["gh", "api"]] == [], "no pass was started"      # #5279: the run cap check reads open PRs through R.run
         if with_pass: assert data()["at"] == T0 - 60 * M and data()["picked"] == [1], "the last real pass keeps its own time and picks"
         assert rung(T0 + 50 * M) == [], "a record nobody refreshes for 15 min is no alarm"
 GV.pop("budget_zero", None)
