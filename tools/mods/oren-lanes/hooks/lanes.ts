@@ -416,6 +416,9 @@ export function statusLine(pn: Panel): string {
 export const quietArgv = (m: Machine, argv: string[]): string[] =>
   [m.py.replace(/python\.exe$/i, 'pythonw.exe'), `${m.main}/tools/runner/quiet.py`, ...argv]
 
+/** Is the watchdog to be started: not in `hc ls`, and the factory is here. #5326: `mark` = the text of .runs/moved_away.json ('' = no file); while it exists the factory runs on another machine. */
+export const watchdogMissing = (ls: string, mark: string): boolean => !mark && !/"name":\s*"watchdog"/.test(ls)
+
 /** Starts the watchdog in the main checkout. */
 export const watchdogArgv = (m: Machine): string[] =>
   [m.hc, 'run', '--bg', '--no-parent', '--outlive-parent', '--name', 'watchdog', '--cwd', m.main, m.py, 'tools/runner/watchdog.py']

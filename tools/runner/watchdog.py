@@ -408,8 +408,9 @@ def check_lanes(ts):
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
-        w = R.pr_waits(n); R.REFUSED.pop(n, None)
-        if w: R.REFUSED[n] = "pr-wait"
+        guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
+        w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
+        if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
@@ -924,6 +925,14 @@ def alive_tick():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "move"))
     import alive; importlib.reload(alive)
     alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
+
+def backup_tick():
+    """#5321: the daily encrypted backup to Google Drive, its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
+    try:
+        import drive; importlib.reload(drive)
+        drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
+    except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
 
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
@@ -1489,6 +1498,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
         al = alarms_once()
         print("could not read GitHub" if al is None else "\n".join(t for _, t in al) or "nothing idle or stuck"); return
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return      # #5326
     try: lock = R.FileLock("watchdog", note="watchdog loop").__enter__()   # #229: one live loop only
     except R.Blocked:
         print(f"watchdog already running (pid {(R.FileLock('watchdog').info() or ('?',))[0]}); not starting a second loop", file=sys.stderr); sys.exit(1)
@@ -1503,6 +1513,7 @@ def loop(once):
     st, seen = stamps(), set()                # #345: the per-file stamps of the LAST clean reload
     if not once: start_fast()                 # #3747: lane count and board on their own thread, whatever a slow step does
     while True:
+        if freeze.moved(R.RUNS): log(freeze.why_off(R.RUNS)); return      # #5326
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
@@ -1536,7 +1547,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick", "check_lanes")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min; #5402: check_lanes reads up to 2 x LANE_READ_BUDGET_S and, cut off at 120 s, started no pass
 STEP_SLOW_S = 5
 SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
@@ -1716,8 +1727,8 @@ def slowest_elsewhere(n=3):
     return slowest(n, {k: v for k, v in _times.items() if k not in _main_times and time.time() - _times_at.get(k, 0) < 600})   # recent runs only
 
 def loop_alarm(seconds):
-    """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps."""
-    if seconds <= LOOP_LIMIT_S: return None
+    """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps. #4587: EVERY pass writes one 'loop took' line, so the share of passes under the limit can be read from watchdog.log."""
+    if seconds <= LOOP_LIMIT_S: return log(f"loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s)")
     top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
     ob = ", ".join(f"{n} {v:.0f} s (budget {budget_of(n)} s)" for n, v in over_budget()[:3])
     other = ", ".join(f"{n} {v:.0f} s" for n, v in slowest_elsewhere(3))   # #3949: tail / bg / fast steps, apart
@@ -1767,6 +1778,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
+        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
@@ -3151,7 +3163,18 @@ def main_idle_tick():
     if r == "alarmed": log("main_idle_tick: alarmed")
 
 _sos = {"last": 0}
-_sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+_sos_dates = globals().get("_sos_dates") or {}   # #4587: a commit date never changes: kept across reload_self (a reload used to read every head's date again)
+_sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+
+def _sos_read_dates(shas):
+    """#4587: the commit dates of `shas` into _sos_dates with ONE `git log` (commits not in the local repo are left out). -> the shas still unknown."""
+    want = sorted({s for s in shas if s not in _sos_dates})
+    if not want: return []
+    rc, out = R.remote.git_run(["log", "--no-walk", "--ignore-missing", "--format=%H%x09%cI", *want], timeout=20)
+    for line in out.splitlines() if rc == 0 else []:
+        sha, _, d = line.partition("\t")
+        if d.strip(): _sos_dates[sha] = d.strip()
+    return [s for s in want if s not in _sos_dates]
 def _snap_repo(rp):
     """#3153, #4587: the loop's ONE open-PR snapshot of repo rp (one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), then one plain gh call).
     The conflict check (conflicts_tick, main loop, GAME PRs) reads it first; the stall alarm (sos_tick, a tail thread after `_in_tick` is off) takes that one."""
@@ -3203,14 +3226,10 @@ def _bulk_refuse(issues):
         try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("", git=lambda a: R.remote.git_run(a, timeout=20))]
         except OSError: heads, ok = [], False
         mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
-        if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
+        if _sos_read_dates(mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
         if ok: _sos_git.update(at=now, heads=heads)
-    def date(sha):
-        if sha in _sos_dates: return _sos_dates[sha]      # #4172: a commit date never changes: kept across ticks
-        rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha], timeout=20)
-        if rc_ != 0: return ""
-        _sos_dates[sha] = d.strip(); return _sos_dates[sha]
-    return R.stall_refuse_bulk(issues, prs, heads, date)
+    _sos_read_dates(sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-")))      # #4587: one call for all heads (cached heads and a fetched one included)
+    return R.stall_refuse_bulk(issues, prs, heads, lambda sha: _sos_dates.get(sha, ""))
 
 def ghcache_load():
     import ghcache; return ghcache.load()
