@@ -43,6 +43,21 @@ assert one_pass(fresh={703}) == [701, 702, 704], "a pick with fresh work: the ne
 assert one_pass(closed={701, 704}, fresh={702}) == [703, 705], "a refused replacement is replaced too, until none is left"
 assert one_pass(closed={701, 702, 703, 704, 705}) == [], "all refused: nothing starts and the pass ends"
 
+# (a) issues auto-resumed AFTER the first picks sorts before them: the refill sees the kept picks as running, so it never starts more runs than lanes
+FIRST = list(TASKS)
+TASKS = [{**it(n), "labels": ["blocked", "pack", "P1"]} for n in (699, 700)] + FIRST
+R.resume_lookup = lambda n: {"pr": 1, "lane": n} if n in (699, 700) else None
+R.resume_of = lambda info: ("review", "")
+got = one_pass(closed={701})
+assert got == [699, 702, 703], f"3 lanes, two auto-resumed: {got}"
+R.resume_lookup = lambda n: None
+# (b) 702 waits behind 701 (same file), 703 shares another file with 702: with 701 closed, 702 must not start beside the kept 703
+def naming(n, *files): return {**it(n), "body": it(n)["body"] + "".join(f"Edit `{f}`.\n" for f in files)}
+TASKS = [naming(701, "tools/a.py"), naming(702, "tools/a.py", "tools/b.py"), naming(703, "tools/b.py"), it(704), it(705)]
+got = one_pass(closed={701})
+assert got == [703, 704, 705], f"two runs on one file: {got}"
+TASKS = FIRST
+
 # the watchdog's lane check (watchdog.check_lanes) has its own refusal reads of up to 2 x LANE_READ_BUDGET_S: it was abandoned at the 120 s default and started no pass
 import watchdog as W
 assert W.STEP_LIMITS.get("check_lanes", W.STEP_LIMIT_S) > 2 * W.LANE_READ_BUDGET_S, W.STEP_LIMITS.get("check_lanes")
