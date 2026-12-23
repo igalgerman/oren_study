@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""#5326: one command moves the whole factory to a named machine, one moves it back; the two are never on together. Three named machines, each a temp folder with a
+fake terminal tool; the link between them is a function that passes JSON (no server, no ssh). The start points' own checks: test_moved_mark.py.
+Run: python3 tools/move/test_switch.py"""
+import json, os, subprocess, sys, tempfile
+from pathlib import Path
+T = Path(tempfile.mkdtemp(prefix="switch-"))
+os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(T / "none"), OREN_HOME=str(T / "home"), PRIVATE_NAMES="Zorblat")
+os.environ.pop("OREN_ROLE", None)
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
+import freeze as F, recover, switch as S
+
+ROLES = ("orchestrator", "inbox", "inspector", "executor")
+KEY = "ghp_" + "a1B2" * 9
+
+class Fake:
+    """One machine: a run folder, the terminal tool's rows and the living process ids. Its recover.py obeys the mark, as the real one does (test_moved_mark.py)."""
+    def __init__(self, world, name):
+        self.world, self.name, self.runs = world, name, T / f"w{world.n}" / name / "runs"; self.runs.mkdir(parents=True)
+        self.files = {"inspector_handoff": self.runs.parent / f"handoff-{name}.md"}
+        self.terms, self.pids, self.bad, self.deaf, self.sick = [], set(), [], (), False
+    def put(self, **files):
+        for rel, text in files.items():
+            p = self.runs / rel.replace("__", "/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
+    def on(self): return bool(self.pids) or any(t["state"] == "live" for t in self.terms)
+    def boot(self):
+        self.terms = [{"name": r, "state": "live", "status": "idle", "address": f"{self.name}-{r}"} for r in ("watchdog", *ROLES)]
+        self.pids = {900001}; (self.runs / "watchdog.lock").write_text("900001\nloop\n1"); (self.runs / "watchdog.beat").write_text("1")
+    # what switch.Machine gives
+    def terminals(self):
+        if self.sick: raise S.Failed("the terminal tool does not answer (hc ls)")
+        return [dict(t) for t in self.terms]
+    def with_lanes(self, terms): return terms
+    def end(self, addr): self.terms = [t for t in self.terms if t["address"] != addr]
+    def ask(self, role, addr):
+        if role not in self.deaf: self.put(**{f"roles__{role}-state.md": f"{role} saved by {self.name}"}); os.utime(self.runs / f"roles/{role}-state.md", (self.world.now, self.world.now))
+    def alive(self, pid): return pid in self.pids
+    def stop_pid(self, pid): self.pids.discard(pid)
+    def sleep(self, s): self.world.now += s
+    def recover(self):
+        if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
+        return ""
+    def missing(self): return list(self.bad)
+
+class World:
+    n = 0
+    def __init__(self, names=("pc", "server", "laptop")):
+        World.n += 1; self.now, self.said, self.log, self.fail, self.cut, self.dead_on_start = 1_800_000_000.0, [], [], None, set(), ()
+        self.m = {n: Fake(self, n) for n in names}
+        self.cfgs = {n: {"this_machine": n, "machines": {k: {"switch": ["to", k]} for k in names}} for n in names}
+        self.m["pc"].boot()
+        self.m["pc"].put(**{"roles__inbox-state.md": "old", "governor.json": '{"lanes": 3}', "7__remote.json": '{"session": "s"}'})
+        self.m["pc"].files["inspector_handoff"].write_text("the handoff")
+    def side(self, name):
+        world = self
+        class Watched(S.Side):
+            def do(self, op, **args):
+                world.log.append((self.name, op)); hit = world.fail and world.fail[:2] == (self.name, op)
+                if hit and world.fail[2] == "before": world.fail = None; raise S.Failed(f"{op} broke")
+                try: out = super().do(op, **args)
+                finally: world.look(f"{self.name} {op}")
+                if hit: world.fail = None; raise S.Unreachable(f"the answer of {op} was lost")
+                return out
+        return Watched(name, self.m[name])
+    def look(self, at): assert sum(f.on() for f in self.m.values()) <= 1, f"two factories run at once ({at}): {self.log}"
+    def remote(self, me):
+        def call(argv, request):
+            if argv[1] in self.cut: return None
+            return json.loads(json.dumps(S.serve(json.loads(json.dumps(request)), self.cfgs[argv[1]], self.side)))
+        return lambda n: S.Remote(n, me, self.cfgs[me]["machines"][n]["switch"], call)
+    def sleep(self, s): self.now += s
+    def kw(self, me, k): return {**dict(say=self.said.append, clock=lambda: self.now, sleep=self.sleep), **k}
+    def to(self, name, me="pc", **k): self.said.clear(); return S.to(self.side(me), name, self.cfgs[me], self.remote(me), **self.kw(me, k))
+    def back(self, me="pc", **k): self.said.clear(); return S.back(self.side(me), self.cfgs[me], self.remote(me), **self.kw(me, k))
+    def on(self): return [n for n, f in self.m.items() if f.on()]
+    def text(self): return "\n".join(self.said)
+    def tree(self): return {str(p.relative_to(T)): (p.read_bytes(), p.stat().st_mtime) for f in self.m.values() for p in f.runs.parent.rglob("*") if p.is_file()}
+
+# ---- 1. there and back: state and handoffs go along both ways, work done over there comes home, what ended there does not come back to life
+w = World(); pc, srv = w.m["pc"], w.m["server"]
+assert w.to("server") == 0, w.text()
+assert w.on() == ["server"] and F.moved(pc.runs) == "server" and not F.moved(srv.runs) and not F.is_frozen(srv.runs)
+assert (srv.runs / "governor.json").read_text() == '{"lanes": 3}' and (srv.runs / "7/remote.json").exists()
+assert (srv.runs / "roles/inbox-state.md").read_text() == "inbox saved by pc", "a fresh handoff, not the old one"
+assert srv.files["inspector_handoff"].read_text() == "the handoff", "its own place on each machine"
+pc.recover(); assert w.on() == ["server"], "a restart of the PC starts nothing"
+assert w.to("laptop") == 1 and "on server" in w.text() and w.on() == ["server"]
+srv.put(**{"governor.json": '{"lanes": 5}', "8__where": "remote"}); (srv.runs / "7/remote.json").unlink()
+assert w.back() == 0, w.text()
+assert w.on() == ["pc"] and not F.moved(pc.runs) and not F.is_frozen(pc.runs) and F.moved(srv.runs) == "pc"
+assert (pc.runs / "governor.json").read_text() == '{"lanes": 5}' and (pc.runs / "8/where").exists() and not (pc.runs / "7/remote.json").exists()
+assert (pc.runs / "before_move/runs/7/remote.json").exists(), "what the copy replaced is kept once"
+srv.recover(); assert w.on() == ["pc"], "a restart of the server starts nothing"
+assert w.back() == 0 and "nothing to do" in w.text()
+
+# ---- 2. three machines: any of them can be the target; a wrong name lists the others; a move that went on is brought back one by one
+assert w.to("nowhere") == 1 and "server, laptop" in w.text()
+assert w.to("laptop") == 0 and w.on() == ["laptop"], w.text()
+assert w.back() == 0 and w.to("server") == 0 and w.to("laptop", me="server") == 0 and w.on() == ["laptop"], w.text()
+assert w.back() == 1 and "from server to laptop" in w.text() and w.on() == ["laptop"]
+assert w.back(target_is_off=True) == 1 and w.on() == ["laptop"], "the flag does not help against a machine that answers"
+assert w.back(me="server") == 0 and w.on() == ["server"] and w.back() == 0 and w.on() == ["pc"], w.text()
+
+# ---- 3. --check: every step and what is missing, nothing changes
+w = World(); w.m["server"].bad = ["Claude login: expired", "MISSING gh"]; was = w.tree()
+assert w.to("server", check=True) == 1
+assert [l[:2] for l in w.said if l[1:2] == "."] == ["1.", "2.", "3.", "4.", "5.", "6."] and "Claude login: expired" in w.text() and "MISSING gh" in w.text()
+w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.text()
+assert w.tree() == was and w.on() == ["pc"]
+assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
+w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
+
+# ---- 4. refused before anything is touched
+for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
+                    (lambda w: w.cfgs["pc"].update(this_machine="typo"), "this_machine"),
+                    (lambda w: w.cfgs["server"].update(this_machine="laptop"), "check this_machine")):
+    w = World(); spoil(w); was = w.tree(); assert w.to("server") == 1 and word in w.text(), (word, w.text())
+    assert w.tree() == was and w.on() == ["pc"]
+w = World(); w.look = lambda at: None; w.m["server"].boot(); assert w.to("server") == 1 and "runs there already" in w.text()
+
+# ---- 5. it waits for running work; idle windows and the watchdog's own locks are not work
+w = World(); pc = w.m["pc"]; pc.pids.add(77); (pc.runs / "issue-5.lock").write_text("77\n\n1")
+pc.terms += [{"name": "run-5", "state": "live", "address": "r5"}, {"name": "issue-6", "state": "live", "status": "idle", "address": "i6"}, {"name": "review-7", "state": "live", "status": "working", "address": "v7"}]
+(pc.runs / "note.lock").write_text("900001\n")
+assert w.side("pc").do("running") == ["issue-5", "review-7", "run-5"]
+assert w.to("server", wait_min=30) == 1 and "after 30 min: issue-5, review-7, run-5" in w.text() and w.on() == ["pc"] and not F.is_frozen(pc.runs)
+def ends(s, end=w.now + 600):
+    w.now += s
+    if w.now > end: pc.end("r5"); pc.end("v7"); pc.pids.discard(77)
+pc.end("i6")      # (an open window counts as `on` for the fake world)
+assert w.to("server", wait_min=30, sleep=ends) == 0 and w.on() == ["server"], w.text()
+
+# ---- 6. handoffs: a role that does not answer keeps its last one; a role with none at all stops the move
+w = World(); w.m["pc"].deaf = ("inbox",); assert w.to("server") == 0 and "inbox wrote no new handoff" in w.text() and (w.m["server"].runs / "roles/inbox-state.md").read_text() == "old"
+w = World(); w.m["pc"].deaf = ("executor",); assert w.to("server") == 1 and "no handoff at all from: executor" in w.text() and w.on() == ["pc"]
+
+# ---- 7. the copy: the allow list only, and of it no play data, secret, transcript or word about the child; the receiver checks the list too
+w = World(); pc = w.m["pc"]
+pc.put(**{"runner.log": "x", "gh_app_token.json": '{"token": "x"}', "7__worker1.log": "said", "7__review1.out": "said", "game_health__state.json": "{}", "watchdog.step": "x", "control_sessions.json": "{}",
+          "stats.jsonl": '{"token": "' + KEY + '"}', "topics.json": '{"t": "Zorblat likes it"}', "goals.json": '{"sid": "1", "k": "x", "dur_s": 3}', "mission.json": '{"sessionId": "1", "type": "user", "message": {}}', "asks.json": "{}"})
+got = w.side("pc").do("read")
+assert set(got["files"]) == {"runs/roles/inbox-state.md", "runs/governor.json", "runs/7/remote.json", "runs/asks.json", "inspector_handoff"}, sorted(got["files"])
+assert set(got["left"]) == {"runs/stats.jsonl", "runs/topics.json", "runs/goals.json", "runs/mission.json"}, got["left"]
+assert w.to("server") == 0 and KEY not in w.text() and "Zorblat" not in w.text() and not (w.m["server"].runs / "stats.jsonl").exists()
+kept = {k: (pc.runs / k).read_text() for k in ("stats.jsonl", "topics.json", "goals.json", "mission.json")}      # left out of the copy: the only live copy is here
+for trip in (1, 2):
+    if trip == 2: assert w.to("server") == 0, w.text()
+    (w.m["server"].runs / "asks.json").unlink(missing_ok=True); assert w.back() == 0, w.text()
+    assert {k: (pc.runs / k).read_text() for k in kept if (pc.runs / k).exists()} == kept, f"`back` deleted a file that `to` had left out (trip {trip})"
+    assert not (pc.runs / "asks.json").exists(), "a file that went along and ended there still goes"
+for key in ("runs/runner.log", "runs/roles/../../x-state.md", "runs/7/8/where", "../x", "runs//etc/x", "executor_queue"):
+    try: w.side("laptop").do("write", files={key: ["", 1]}, frm="pc"); raise SystemExit(f"accepted {key}")
+    except S.Failed as e: assert "allow list" in str(e)
+w = World(); os.environ["PRIVATE_NAMES"] = ""; assert w.to("server") == 1 and "names list is empty" in w.text() and w.on() == ["pc"]; os.environ["PRIVATE_NAMES"] = "Zorblat"
+
+# ---- 8. a failure at any step, before it or with its answer lost: the side that ran runs, the other one is off
+def steps(run):
+    """The (machine, op) calls of a clean run, each once."""
+    w = World(); run(w, True); w.log.clear(); assert run(w, False) == 0; return list(dict.fromkeys(w.log))
+go = lambda w, prep: None if prep else w.to("server")
+home = lambda w, prep: w.to("server") if prep else w.back()
+for run, stays, other in ((go, "pc", "server"), (home, "server", "pc")):
+    todo = steps(run); assert {o for _, o in todo} >= {"freeze", "running", "ask", "unsaved", "stop", "read", "write", "leave", "start", "up"}, todo
+    for (name, op), when in ((s, x) for s in todo for x in ("before", "lost")):
+        w = World(); run(w, True); w.fail = (name, op, when); rc = run(w, False); at = (stays, name, op, when, w.text())
+        assert w.fail is None, at
+        if op == "up": assert rc == 0 and w.on() == [other], at; continue      # one lost look is no failure: it looks again
+        assert rc == 1 and w.on() == [stays], at
+        assert not F.is_frozen(w.m[stays].runs), at
+        if op in ("leave", "start") or (op, when) == ("write", "lost"): assert F.moved(w.m[other].runs), ("half copied and not marked as off", at)
+        if stays == "server": assert F.moved(w.m["pc"].runs) == "server", at
+        assert run(w, False) == 0 and w.on() == [other], ("the next try works", at, w.text())
+w = World(); w.dead_on_start = ("server",); assert w.to("server") == 1 and "did not come up" in w.text() and w.on() == ["pc"] and F.moved(w.m["server"].runs) == "pc"
+
+# the new side was told to start and does not confirm its stop: nothing is started here, `back` sorts it out
+w = World(); w.dead_on_start = ("server",); real = w.m["server"].recover
+def gone(): w.cut.add("server"); return real()
+w.m["server"].recover = gone; assert w.to("server") == 1 and "NOT started" in w.text() and w.on() == [] and F.moved(w.m["pc"].runs) == "server"
+w.cut.clear(); w.dead_on_start = (); w.m["server"].recover = real; assert w.back() == 0 and w.on() == ["pc"], w.text()
+
+# ---- 9. back with a target that cannot be reached: only after the word that it is off
+w = World(); assert w.to("server") == 0; w.cut = {"server"}
+assert w.back() == 1 and "--target-is-off" in w.text() and w.on() == ["server"] and F.moved(w.m["pc"].runs) == "server"
+w.m["server"].terms, w.m["server"].pids = [], set()      # somebody switched it off
+assert w.back(target_is_off=True) == 0 and w.on() == ["pc"] and "KEEP server OFF" in w.text(), w.text()
+w = World(); assert w.to("server") == 0; w.m["server"].sick = True; w.m["server"].pids = set()      # it answers, but cannot say what runs: it is not off
+assert w.back(target_is_off=True) == 1 and w.on() == ["server"], w.text()
+
+# ---- 10. the PC died in the middle: before the other side was asked to start, `back` starts the PC with its own state
+w = World(); w.side("pc").do("stop", to="server", phase="leaving"); w.cut = {"server"}; assert w.on() == []
+assert w.back() == 0 and w.on() == ["pc"] and (w.m["pc"].runs / "governor.json").read_text() == '{"lanes": 3}', w.text()
+
+# ---- 11. the real terminal calls, with a fake runner; and the command line
+class R:
+    RUNS, HERE, CFG, calls, out = T / "real", T, {"inspector_handoff": "x"}, [], '{"terminals": [{"name": "inbox", "state": "live", "address": "a1"}]}'
+    def hc(self, *a, timeout=0): self.calls.append(a); return (0, self.out) if self.out else (1, "down")
+m = object.__new__(S.Machine); m.R, m.runs, m.files = R(), R.RUNS, {}
+assert [t["name"] for t in m.terminals()] == ["inbox"]
+m.end("a1"); assert R.calls[-3:] == [("keep", "a1", "--off"), ("kill", "a1"), ("rm", "a1")]
+m.ask("inbox", "a1"); assert R.calls[-2][:2] == ("send", "a1") and "HANDOFF NOW" in R.calls[-2][2]
+R.out = ""
+try: m.terminals(); raise SystemExit("no answer must not read as `nothing runs`")
+except S.Failed: pass
+def cli(*a, text="", **env):
+    p = subprocess.run([sys.executable, str(HERE / "switch.py"), *a], input=text, capture_output=True, text=True, encoding="utf-8", timeout=120, env={**os.environ, "RUNNER_RUNS": str(T / "cli"), **env})
+    return p.returncode, p.stdout
+rc, out = cli("serve", text=json.dumps({"from": "x", "to": "y", "op": "stop"})); assert rc == 0 and "failed" in json.loads(out)
+assert cli("to")[0] == cli("back", "--force")[0] == 2
+rc, out = cli("to", "server", OREN_ROLE="inbox"); assert rc == 1 and "plain terminal" in out
+rc, out = cli("to", "server"); assert rc == 1 and "nothing was changed" in out, out
+rc, out = cli("back"); assert rc == 0 and "nothing to do" in out, out
+print("test_switch: all ok")
