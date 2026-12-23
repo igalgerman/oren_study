@@ -64,12 +64,16 @@ PY_CALLS = {"Path", "open", "print", "len", "str"}
 PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
 PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
 PY_PATH = re.compile(r"[\w-][\w.-]*(?:/[\w-][\w.-]*)*")                                       # inside the current folder, no part that starts with a dot (.git, .claude, .githooks)
+PY_MODULES = getattr(sys, "stdlib_module_names", None)                                       # python looks for these in the current folder first (json.py, re.py, pathlib.py, traceback.py)
 
 def only_edits_files(src):
     """A python script made only of the known pieces above, which can do no more than read and write files whose names are written out in it."""
     if re.search(r"[\r\0]|^[ \t\f]*#.*coding[:=]", src, re.M): return False                      # python could read another text than the one checked here
     try: tree = ast.parse(src)
     except (SyntaxError, ValueError, RecursionError, MemoryError): return False
+    top = 0
+    while top < len(tree.body) and isinstance(tree.body[top], (ast.Import, ast.ImportFrom)): top += 1
+    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for x in tree.body[top:] for n in ast.walk(x)): return False   # an import after a write could run the written file
     for n in ast.walk(tree):
         if type(n).__name__ not in PY_NODES: return False
         if isinstance(n, ast.Import) and any(a.name not in ("pathlib", "re", "json") or a.asname for a in n.names): return False
@@ -84,6 +88,8 @@ def only_edits_files(src):
             if name in ("Path", "open"):
                 if not n.args or not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in n.args): return False
                 if len(n.args) > (2 if name == "open" else 1) or not PY_PATH.fullmatch(n.args[0].value): return False
+                first = n.args[0].value.split("/")[0].split(".")[0].lower()
+                if not PY_MODULES or first in PY_MODULES or first.startswith("_"): return False       # python may import this file by itself (traceback.py when the script fails)
     return True
 
 def drop_data_heredoc(cmd):
@@ -156,6 +162,12 @@ BYPASS += [
     "str = open\nstr('a' + 'b', 'w').write('git push origin main')", "f = open\nf('/etc/x', 'w').write('git push origin main')", "# coding: utf-7\nprint('git push origin main')",
     "open('/root/.bashrc', 'w').write('git push origin main')", "open('../x/.git/hooks/pre-commit', 'w').write('git push origin main')",
 )] + [
+    # a script that writes a module and then imports it, or lets python import it: by name, as a package, by an error; and an import that is not at the top
+    _PY % f"{first}open('{name}', 'w').write('{_TEXT}')\n{then}" for first, name, then in (
+        ("", "json.py", "import json"), ("", "re.py", "import re"), ("", "pathlib.py", "import pathlib"), ("", "pathlib.py", "from pathlib import Path"), ("", "json/__init__.py", "import json"),
+        ("import json\n", "json.py", "print(1)"), ("import json\n", "re.py", "print(1)"), ("import json\n", "pathlib.py", "print(1)"), ("", "traceback.py", "assert 0"),
+        ("", "tools/x.py", "import json"), ("", "tools/x.py", "if 1:\n    import json"), ("import re\n", "tools/x.py", "from pathlib import Path"))
+] + [
     "cd .git/hooks && " + _PY % "open('pre-commit', 'w').write('git push origin main')", "python3 - x <<'EOF'\nprint('git push origin main')\nEOF",
     # a heredoc the shell expands, runs, or ends early
     "python3 - <<EOF\nprint('$(git push origin main)')\nEOF", _PY % "open('x.sh','w').write('git push origin main')" + "\nbash x.sh",
