@@ -25,6 +25,7 @@ function fakeD1() {
   const fam = 'a0'.repeat(16), H = { headers: { 'x-admin-key': 'sekret' } };
   const post = (b, e) => f('/api/log', { method: 'POST', body: typeof b === 'string' ? b : JSON.stringify(b) }, e);
   const rows = () => D1.db.prepare('SELECT * FROM evlog').all();
+  const fresh = () => D1.db.exec("DELETE FROM meta WHERE k LIKE 'rc:%'");   // #5379 summary answers are kept 5 minutes: forget them before reading new batches
   const t0 = Date.now();
   // ---------- part 1: server ----------
   { const ev = [{ i: 1, t: t0, k: 'ss', dev: 'desktop' }, { i: 2, t: t0 + 1000, k: 'mis', m: 'add-0' }, { i: 3, t: t0 + 2000, k: 'q', m: 'add-0', q: 'x1' },
@@ -190,6 +191,7 @@ function fakeD1() {
   // #1455 an automated session (auto:1 on its session start) stays in the raw log, marked, and the summary leaves it out unless all=1
   { await post({ fam, sid: 'real0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet', auto: 0 }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'r1' }] });
     await post({ fam, sid: 'auto0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'desktop', auto: 1 }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'a1' }, { i: 3, t: t0 + 2000, k: 'q', m: 'add-0', q: 'a2' }] });
+    fresh();
     const d0 = ((await (await f('/api/log/summary?days=1', H)).json()).days || [])[0] || {}, d1 = ((await (await f('/api/log/summary?days=1&all=1', H)).json()).days || [])[0] || {};
     const rw = await (await f('/api/log/raw?sid=auto0001', H)).json();
     ok('#1455 summary skips the automated session by default (1 session, 1 question)', d0.sessions === 1 && d0.questions === 1, JSON.stringify([d0.sessions, d0.questions]));
@@ -200,6 +202,7 @@ function fakeD1() {
     await post({ fam, sid: 'real0002', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'r1' }] });
     await post({ fam, sid: 'adlt0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'a1', ad: 1 }] });
     await post({ fam, sid: 'bot00001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet' }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'b1', bot: 1 }] });
+    fresh();
     const e0 = ((await (await f('/api/log/summary?days=1', H)).json()).days || [])[0] || {}, e1 = ((await (await f('/api/log/summary?days=1&all=1', H)).json()).days || [])[0] || {};
     ok('#3895 summary skips adult (ad:1) and bot (bot:1) sessions by default', e0.sessions === 1 && e0.questions === 1, JSON.stringify([e0.sessions, e0.questions]));
     ok('#3895 summary with all=1 counts them too', e1.sessions === 3 && e1.questions === 3, JSON.stringify([e1.sessions, e1.questions]));
@@ -248,7 +251,7 @@ function fakeD1() {
     r.writeHead(x.status, hd); r.end(ab);
     } finally { if (release) release(); } }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
-  const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
+  const summary = async (raw) => { fresh(); return (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json(); };
   const b = await chromium.launch();
   const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */ await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
