@@ -1,7 +1,7 @@
 """#2052: cut conflict-resolve churn. (1) A daily line with the top causes of conflict-resolve runs (overlapping open PRs,
 shared built files, stale base). (2) At intake an open issue that names the same files is named in a note (#5268: no `Blocked by` line).
 Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
-import json, re, time
+import json, os, re, sys, time
 from collections import Counter
 from pathlib import Path
 
@@ -25,8 +25,8 @@ def shared_files(pr, others):
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
 def log_path():
-    import runner as R      # #5068 (g4): lazy, so the pure readers below (the tree check, the filing warning, the groomer's file finder) never load the runner
-    return R.RUNS / "churn.jsonl"
+    R = sys.modules.get("runner")      # #5283, #5068 (g4): file.py and the pure readers below must not load the runner just to find the run folder
+    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())
