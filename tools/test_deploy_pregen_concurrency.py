@@ -27,4 +27,14 @@ p = job("pregen")
 assert re.search(r"Save pregen state\n\s+if: always\(\)", p), "pregen state must be saved even when the job is cancelled"
 assert re.search(r"restore-keys:\s*pregen-state-\s*$", p, re.M), "pregen state must restore from the newest earlier run"
 assert "needs: [plan, deploy]" in p and "deployed == 'true'" in p, "deploy order unchanged"
+# #5350: pregen state saved right after the pregen step; the voice check never runs on a cancelled job or an unrestored state
+steps = re.findall(r"^      - (?:name: )?(.*?)\n((?:        .*\n|\s*#.*\n)*)", p, re.M)
+names = [n for n, _ in steps]
+by = dict(steps)
+assert names[names.index("Voice pregen") + 1] == "Save pregen state", "the state is saved right after the pregen step: %s" % names
+assert "id: vcstate" in by["Restore voice check state (#405)"]
+for name, need in (("Voice check (#405)", "!cancelled()"), ("Voice check (#405)", "steps.vcstate.outcome == 'success'"),
+                   ("Save voice check state", "steps.vcstate.outcome == 'success'"), ("Save pregen state", "steps.pgstate.outcome == 'success'")):
+    cond = re.search(r"^        if: (.*)$", by[name], re.M)
+    assert cond and need in cond.group(1), "%s: its if: must hold %s" % (name, need)
 print("ok")

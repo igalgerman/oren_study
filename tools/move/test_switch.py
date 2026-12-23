@@ -211,4 +211,42 @@ assert cli("to")[0] == cli("back", "--force")[0] == 2
 rc, out = cli("to", "server", OREN_ROLE="inbox"); assert rc == 1 and "plain terminal" in out
 rc, out = cli("to", "server"); assert rc == 1 and "nothing was changed" in out, out
 rc, out = cli("back"); assert rc == 0 and "nothing to do" in out, out
+
+# ---- 12. #5489: private state outside .runs goes along too: private notes, Claude memory, work-folder notes and reports. No key, play data or secret
+import re
+def private(f):
+    """A machine's private places, each at its own path: Claude names a memory folder after the checkout's path."""
+    top = f.runs.parent; f.home, f.claude, f.work = top / f"private-{f.name}", top / f"claude-{f.name}", top / f"work-{f.name}"; f.reports = f.work / "reports"
+def mem(f, suffix="-a"): return f.claude / "projects" / (re.sub(r"[^A-Za-z0-9]", "-", str(f.work)) + suffix) / "memory"
+def put(p, text, at=1000): p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); os.utime(p, (at, at))
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+goes = {("home", "roles/inbox-private.md"): "my note", ("home", "relay/records.jsonl"): "{}", ("home", "reports/usage/week.md"): "w",
+        ("home", "ask_ledger.json"): '{"items": []}', ("home", "intake_trace.json"): "{}", ("home", "dot_reminders.json"): "{}",
+        ("home", "relay/askback.json"): "{}", ("home", "audit/actions.jsonl"): "{}", ("home", "audit/dot_ops.jsonl"): "{}",
+        ("work", "NOTES.md"): "n", ("reports", "vps-move.md"): "r", ("reports", "sub/a.txt"): "a"}
+stays = {("home", "app.pem"): "k", ("home", "anthropic_key"): "k", ("home", "cf_read.token"): "k", ("home", "console.json"): "{}", ("home", "diag.key"): "k",
+         ("home", "private_names.txt"): "Zorblat", ("home", "playlog/2026-01-01.json"): "[]", ("home", "digest/d.txt"): "d", ("home", "slack/bot_token"): "x",
+         ("work", "other.bin"): "b", ("work", "a/x.md"): "a checkout's file", ("reports", "shot.png"): "png", ("reports", "kid/day.md"): "d",
+         ("reports", "key.md"): KEY, ("reports", "named.md"): "Zorblat played"}
+for (area, rel), text in {**goes, **stays}.items(): put(getattr(pc, area) / rel, text)
+put(mem(pc) / "MEMORY.md", "remember"); put(mem(pc, "") / "root.md", "root"); put(pc.claude / ".credentials.json", "{}"); put(pc.claude / "projects" / "other" / "memory" / "o.md", "o")
+put(srv.work / "only-there.md", "kept")
+assert w.to("server") == 0, w.text()
+for (area, rel), text in goes.items(): assert (getattr(srv, area) / rel).read_text() == text, (area, rel)
+for area, rel in stays: assert not (getattr(srv, area) / rel).exists(), (area, rel)
+assert (mem(srv) / "MEMORY.md").read_text() == "remember" and (mem(srv, "") / "root.md").read_text() == "root", "under the other machine's folder name"
+assert not (srv.claude / ".credentials.json").exists() and not (srv.claude / "projects" / "other").exists()
+assert (srv.work / "only-there.md").read_text() == "kept" and "Zorblat" not in w.text() and KEY not in w.text()
+# back: a newer file comes home, an older one does not replace a newer one, nothing private is deleted
+put(mem(srv) / "MEMORY.md", "learned there", 3000); put(pc.work / "NOTES.md", "edited on the PC meanwhile", 4000); (srv.reports / "vps-move.md").unlink()
+assert w.back() == 0, w.text()
+assert (mem(pc) / "MEMORY.md").read_text() == "learned there" and (pc.work / "NOTES.md").read_text() == "edited on the PC meanwhile"
+assert (pc.reports / "vps-move.md").read_text() == "r" and (pc.runs / "before_move/memory/@-a/MEMORY.md").read_text() == "remember"
+# the receiver checks the list too, and writes nothing into a git checkout
+for key in ("home/app.pem", "home/playlog/x.json", "reports/../x.md", "reports/a.png", "work/a/x.md", "memory/@-a/../x.md", "memory/x/a.md", "memory/@/../../a.md", "claude/settings.json"):
+    try: w.side("laptop").do("write", files={key: ["", 1]}, frm="pc"); raise SystemExit(f"accepted {key}")
+    except S.Failed as e: assert "allow list" in str(e)
+(w.m["laptop"].reports / ".git").mkdir(parents=True)
+try: w.side("laptop").do("write", files={"reports/x.md": ["", 1]}, frm="pc"); raise SystemExit("wrote into a checkout")
+except S.Failed as e: assert "git checkout" in str(e)
 print("test_switch: all ok")
