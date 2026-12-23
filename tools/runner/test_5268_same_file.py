@@ -9,13 +9,13 @@ R.log_line = lambda m: None; R.FACTORY_MAX = 100
 opens = [{"number": 5, "title": "Rocket mission sound louder", "body": "edit oren2/talents.js"}]
 class Ok: returncode = 0; stdout = json.dumps(opens); stderr = ""
 def filed(title, body):
-    calls, saved = [], (F.gh, F.duplicates, F.pool_for)
+    calls, saved = [], (F.gh, F.duplicates, F.issue_list)
     class Made: returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 9}), ""
     def gh(args, **kw):
         calls.append(list(args)); return Made() if "-X" in args else Ok()
-    F.gh = gh; F.duplicates = lambda *a, **k: []; F.pool_for = lambda *a, **k: []
+    F.gh = gh; F.duplicates = lambda *a, **k: []; F.issue_list = lambda *a, **k: ([{**i, "state": "OPEN"} for i in opens], "live")
     try: assert F.main(["issue", "--title", title, "--body", body]) == 0
-    finally: F.gh, F.duplicates, F.pool_for = saved
+    finally: F.gh, F.duplicates, F.issue_list = saved
     make = next(c for c in calls if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues"))
     return next(x[5:] for x in make if x.startswith("body="))
 for title, body in (("Other thing", "change oren2/talents.js\n\n## Acceptance\n- x\nMeasured: #5268"), ("Rocket mission sound louder today", "none\n\n## Acceptance\n- x\nMeasured: #5268")):
