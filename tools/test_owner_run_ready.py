@@ -170,13 +170,13 @@ print("ok held")
 
 # ---- the real registry (#4108, #4113) ----
 reg = R.load_registry(); by = {e["id"]: e for e in reg}; assert R.problems(reg) == []
-for i in ("3290", "2885"): assert by[i]["status"] == "blocked" and "#3538" in by[i]["note"], i
+assert by["3290"]["status"] == "blocked" and "#3538" in by["3290"]["note"]
+assert by["2885"]["status"] == "pending" and by["2885"]["kind"] == "owner-only", "#3691: released; still his own run"
 assert by["3295"]["status"] == "retired" and "3378" in by["3295"]["note"], "3295: the rule is already in CLAUDE.md (#3378)"
             # held until #3538
 for i in ("3586", "3589"): assert by[i]["status"] == "retired" and "3730" in by[i].get("note", ""), i              # replaced by 3730
 assert by["2785"]["status"] == "retired" and "3540" in by["2785"]["note"]                                        # declined by the owner on 11 Dec
 for i in ("2425", "3596", "talk_rule"): assert by[i]["status"] == "blocked" and "size cap" in by[i]["note"], i   # each would push a rules file over its cap
-assert by["2885"]["status"] == "blocked" and "size cap" in by["2885"]["note"]
 for i in ("2240", "2091"): assert by[i]["status"] == "done", "the dry runs of these two exit 1 here, so they must not be pending (the run-all would skip them anyway)"
 DONE = "2422 1732 1837 2055 2067 1858 2240 2415 2091 2635 2634 2807 3503 3445 3730 3732 3972 4112".split()      # the list of #4108
 assert not [i for i in DONE if by[i]["status"] != "done"], [i for i in DONE if by[i]["status"] != "done"]
