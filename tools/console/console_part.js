@@ -551,7 +551,7 @@ async function conWhyMap(env,cards){/* #4671 only the shown cards: one indexed r
    A card with no why record says 'אין סיבה רשומה' (nothing invented); 'לא חוסם כלום' only when a record exists and names no blocked work. */
 function conCardFacts(q){
  const w=q.why||null,NR='אין סיבה רשומה',g=(q.gates||[]).map(x=>String(x).includes('#')?String(x):'#'+x),b=w&&w.blocks;
- const kind=w&&w.keep==='money'?['money','כסף','meter']:q.todo?(q.kind==='merge-ok'?['merge','אישור מיזוג','check']:['step','צעד שרק אתה יכול','work']):(q.merge||g.length)?['merge','אישור מיזוג','check']:['question','שאלה','bell'];
+ const kind=w&&w.keep==='money'?['money','כסף','meter']:q.todo?(q.kind==='merge-ok'?['merge','אישור מיזוג','merge']:['step','צעד שלך','work']):(q.merge||g.length)?['merge','אישור מיזוג','merge']:['question','שאלה','bell'];
  const blocks=b&&b.n?(b.n===1?'משימה אחת מחכה לזה':b.n+' משימות מחכות לזה')+((b.titles||[]).length?': '+b.titles.join('; '):''):g.length?'חוסם: '+g.join(', '):w?'לא חוסם כלום':NR;
  /* the plain title: the first line without a '#n' and cut to 90; a merge-ok line (merge_ok.question: 'אישור מיזוג: PR #n - <title>. בדיקה עצמאית: PASS. בדיקות אוטומטיות: עברו. גרסה abc1234. [אצלך כי: …] 1) … 2) …')
     loses its kind prefix and 'PR #n - ', and its review / tests / version tail goes to 'what is asked'. The link and the machine marker lines are not shown. */
@@ -563,7 +563,7 @@ function conCardFacts(q){
  const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,700);/* #4034: the card already keeps whole sentences (verdict 120, why 230, each plus the rest-is-in-the-PR sentence): 700 holds the longest card, so this never cuts a sentence */
  const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
  /* the boxes, in order: ONE list for the page and the chat card (c = colour class) */
- const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:'למה זה צריך אותך (ולא אושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
+ const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:q.todo?'למה זה אצלך':'למה זה אצלך (לא מאושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
  /* #3737 a card with its Hebrew fields (owner_card.py): the order is title, what is asked, the recommendation and why, yes, no, why it needs him, then what it blocks. An old card keeps the boxes above. */
  const cd=w&&w.card;
  if(cd&&(cd.title||cd.asked||cd.reco)){const rw=[cd.reco,w.why].filter(Boolean).join(' - ');
