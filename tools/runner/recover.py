@@ -891,6 +891,7 @@ def main():
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
     def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
     def start_herdr():
+        if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
         try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server

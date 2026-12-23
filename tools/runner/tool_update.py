@@ -43,7 +43,11 @@ def newer(latest, installed):
     a, b = ver_tuple(latest), ver_tuple(installed)
     return bool(a and b and a > b)
 
-def load_installs(path=None):
+def load_installs(path=None, os_name=None):
+    """The installs to keep up to date. #5318: Codex is off on Linux until #5324: not looked for there, so a missing one never alarms."""
+    return [i for i in _installs(path) if (os_name or os.name) == "nt" or i["tool"] != "codex"]
+
+def _installs(path):
     try: d = json.loads(Path(path or scrub.HOME / SETTINGS).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError): return list(DEFAULT_INSTALLS)
     return [i for i in d if isinstance(i, dict) and i.get("tool") in PKG and i.get("name")] if isinstance(d, list) else list(DEFAULT_INSTALLS)
