@@ -73,7 +73,7 @@ override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TE
 - Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
 - A yes carries to a new head when main was merged in and the PR's OWN diff is the same (`mechsync.pr_diff_unchanged`; main may change other lines, even of the same files), also when a worker or resolver session
   made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted; one try per head). The way from the asked head must be clean merges of main only (`only_clean_merges`: every first-parent commit is a
-  two-parent merge whose tree is exactly git's own merge, second parent already in main): a plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
+  two-parent merge whose tree is git's own merge, second parent already in main, or what `mechsync.sync` adds, #5149: a difference or conflict only in the built files and `budget.txt`, or a one-parent rebuild commit of those files only): any other plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
   or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
 - The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR and a table id, one digit per row: 1 approve, 2 not now; `owner_cards.py answer <table id> "1,2,1" --quote "..."` records each row, only while the list still has the id he saw, through the inspector's chat path). Test: `test_owner_table.py`.
 

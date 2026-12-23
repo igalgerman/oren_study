@@ -2128,7 +2128,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         b4 = chosen
         chosen = [c for c in chosen if c not in slot_picks or c in kept]
         _step(b4, chosen, "fix_first", "the free lane goes to a waiting fix round (" + ", ".join(f"#{n}" for n in sorted(waiters)) + ")")
-        if not count_only(): log_fix_first(lines)
+    if not count_only(): log_fix_first(lines if waiters else [])      # #5177: no waiter = the wait ended: a later identical decision is logged again
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     lbusy = sum(where(b) != "remote" and not off(b) for b in busy)      # #4139: an off-lane local run (finished worker, waiting) holds no local lane, as remote_count for the cloud
     rest = assign_where([c for c in chosen if c not in free], lbusy, rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
@@ -5715,7 +5715,7 @@ def cap_adapters():
         if os.environ.get("OREN_TEST") == "1": return False                      # a test never starts a real cloud session
         return bool(remote.launch(diag, prompt, CFG.get("main_checkout", "."), name=f"plan-{task}", model=floors("planner", "opus")[0], effort=floors("planner", "opus")[1]).get("ok"))   # counted on the diagnosis issue; #5108: a plan = Opus medium (docs/agents/models.md)
     def file_issue(title, body):                                                   # #956: through tools/file.py (duplicate check, lane labels, the registry's repo)
-        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis"], timeout=120)   # #4916: a script filer names its creator
+        rc, out = run([sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body, "--label", "P1", "--label", NL.HAND, "--creator", "diagnosis", "--wait"], timeout=120)   # #4916: a script filer names its creator
         m = re.search(r"/issues/(\d+)\s*$", (out or "").strip())
         return int(m[1]) if rc == 0 and m else None
     def labels(k, add=(), remove=()):                                               # blocked also carries hand (no restart path takes it); a task parked for good: blocked + parked-final only

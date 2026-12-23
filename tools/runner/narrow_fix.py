@@ -111,11 +111,11 @@ def body_with_fixes(body, issue, repo="", word="Fixes"):
     b = (body or "").rstrip("\n")
     return (b + "\n\n" if b else "") + f"{word} {repo}#{issue}\n"
 
-def _link_word(issue, info=None):
+def _link_word(issue, info=None, repo=""):
     """#4870: `Refs` when precheck.needs_refs gives a reason (main-red, a live or owner Acceptance step, #4037), else `Fixes`.
     info(issue) -> {labels, body} or None (default precheck.issue_info); unreadable = `Fixes` (the old rule)."""
     import precheck
-    d = (info or precheck.issue_info)(issue)
+    d = info(issue) if info else precheck.issue_info(issue, repo=repo)
     return "Refs" if d and precheck.needs_refs(d.get("labels"), d.get("body")) else "Fixes"
 
 def run_actions(actions, wt, git, br, remote="origin", rebuild=None, get_body=None, set_body=None, repo="", info=None):
@@ -134,7 +134,7 @@ def run_actions(actions, wt, git, br, remote="origin", rebuild=None, get_body=No
                 if rebuild is None or rebuild()[0]: failed.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both"); continue   # game-tree-ok: message text only
                 done += 1; changed = True
             elif a["kind"] == "fixes_line":
-                if not (get_body and set_body and set_body(body_with_fixes(get_body(), a["issue"], repo, _link_word(a["issue"], info)))): failed.append(f"the PR body has no `Fixes #{a['issue']}` line"); continue
+                if not (get_body and set_body and set_body(body_with_fixes(get_body(), a["issue"], repo, _link_word(a["issue"], info, repo)))): failed.append(f"the PR body has no `Fixes #{a['issue']}` line"); continue
                 done += 1
         except Exception as e:
             failed.append(f"{a.get('kind')}: {e!r}")
