@@ -1,6 +1,6 @@
 """#1474 observer label check: ready-for-agent + blocked, two P labels, no P label, two model:/effort: labels. No network (fake gh).
 Run: python3 tools/runner/test_observer.py   (pytest works too)"""
-import os, sys, tempfile
+import json, os, sys, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
@@ -213,6 +213,30 @@ def test_health_regression_done_no_restart():   # #4900: a 'Health regression:' 
     assert mk("Health regression: build minutes up", [{"body": "RESULT: DONE"}])     # bare DONE, no finding: as today
     assert mk("Other task", done)                                                    # not a health regression: as today
     assert mk("Health regression: build minutes up", [])                             # no RESULT yet: as today
+
+def acts_from_snapshot(body, *others):   # #5454: the real read path: gh issue list -> snapshot() -> rules()
+    listed = [{"number": n, "title": f"t{n}", "labels": [{"name": l} for l in labels], "body": b, "createdAt": "2000-01-01T00:00:00Z",
+               "updatedAt": "2000-01-01T00:00:00Z", "comments": []}
+              for n, labels, b in [(5280, ["P2", "needs-orchestrator"], body), *others]]
+    o = (R.gh, R.hc)
+    R.gh = lambda *a, **k: (0, json.dumps(listed if a[:2] == ("issue", "list") else []))
+    R.hc = lambda *a, **k: (0, json.dumps({"terminals": [{"name": "orchestrator", "status": "idle", "state": "live"}]}))
+    try: sn = ob.snapshot(time.time(), {"orch_idle_since": 1})
+    finally: R.gh, R.hc = o
+    return [a for a in ob.rules(sn) if a[0] == "make_ready" and a[1] == 5280]
+
+LONG = "## Acceptance\n" + "- x\n" * 500   # pushes what follows past character 1500
+
+def test_late_future_due_no_make_ready():   # #5454
+    assert not acts_from_snapshot(LONG + "Due: 2099-01-01 08:00\n")
+
+def test_late_open_blocker_no_make_ready():   # #5454
+    assert not acts_from_snapshot(LONG + "Blocked by: #2895\n", (2895, ["P2"], "## Acceptance\n- x"))
+    assert acts_from_snapshot(LONG + "Blocked by: #2895\n")   # the blocker is closed: as today
+
+def test_late_passed_due_as_early_one():   # #5454
+    assert acts_from_snapshot("Due: 2000-01-01 08:00\n" + LONG)
+    assert acts_from_snapshot(LONG + "Due: 2000-01-01 08:00\n")
 
 if __name__ == "__main__":
     for k, v in list(globals().items()):
