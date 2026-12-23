@@ -11,7 +11,7 @@ Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. 
 the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
-import argparse, base64, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, tomllib
+import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
@@ -152,8 +152,18 @@ def _less_project(text, names, pattern):
 
 def plain(text): return re.sub(r"\\+u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), text)       # JSON writes Hebrew as \uXXXX
 
+def named_lines(text, names):
+    """Pure: the lines of the text where a name stands, also between nikud. The slow name patterns get only these: over the whole
+    list of files they take minutes (#5493), and none of them goes over a line end. A name of two words counts by its first."""
+    bare = text if text.isascii() else NIKUD.sub("", text)
+    at = re.compile("|".join(re.escape(n.split()[0]) for n in names), re.I)
+    if not at.search(bare): return ""
+    return "\n".join(line for line, b in zip(text.split("\n"), bare.split("\n")) if at.search(b))
+
 def names_child(text, names):
-    text = _less_project(re.sub(r'\\+[nrtbf/]', " ", plain(text)).replace('\\"', '"'), names, PROJECT)
+    if not names: return False
+    text = named_lines(re.sub(r'\\+[nrtbf/]', " ", plain(text)).replace('\\"', '"'), names)
+    text = _less_project(text, names, PROJECT)
     return any(scrub.scrub(t, names) != t for t in (text, NIKUD.sub("", text)))
 
 def path_names_child(rel, names):
@@ -184,27 +194,48 @@ def by_content(data, mark, names):
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
-def collect(pack, mark=b"", stats=None):
-    """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list.
-    stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since)."""
-    names = scrub.names()
-    if not names: raise Refused("the names list (private_names.txt in the private folder) is empty: files about the child cannot be told apart, nothing was packed")
-    files, left = [], []
+def walk(pack, names):
+    """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
         if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else sorted(p for d, ds, fs in os.walk(top) for p in [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]):
             rel = "" if f == top else f.relative_to(top).as_posix()
-            why, data = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real), b""
+            why = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real)
             if not why and path_names_child(less_claude_folder(f, rel or f.name), names): why = ABOUT_CHILD
-            arc = f"{name}/{rel}" if rel else name
+            yield f"{name}/{rel}" if rel else name, f, why
+
+def child_names():
+    names = scrub.names()
+    if not names: raise Refused("the names list (private_names.txt in the private folder) is empty: files about the child cannot be told apart, nothing was packed")
+    return names
+
+def listed_bytes(pack, say):
+    """-> bytes of the files the list takes by their paths, from file sizes only: at least as much as gets packed. say: progress lines."""
+    total, names = 0, child_names()
+    for name, top in pack.items():
+        part = 0
+        for n, (_, f, why) in enumerate(walk({name: top}, names), 1):
             if not why:
-                try:
-                    if stats is not None: stats[arc] = f.stat()
-                    data = f.read_bytes(); why = by_content(data, mark, names)
-                except OSError as e: why = f"could not be read ({e.strerror})"
-            if why: left.append((why, arc))
-            else: files.append((arc, f, data))
+                with contextlib.suppress(OSError): part += f.stat().st_size      # gone or unreadable: `make` says so
+            if n % 1000 == 0: say(f"  {name}: {n} files ...")
+        say(f"  {name}: {part / 1e6:.1f} MB"); total += part
+    return total
+
+def collect(pack, mark=b"", stats=None):
+    """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list.
+    stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since)."""
+    names = child_names()
+    files, left = [], []
+    for arc, f, why in walk(pack, names):
+        data = b""
+        if not why:
+            try:
+                if stats is not None: stats[arc] = f.stat()
+                data = f.read_bytes(); why = by_content(data, mark, names)
+            except OSError as e: why = f"could not be read ({e.strerror})"
+        if why: left.append((why, arc))
+        else: files.append((arc, f, data))
     return files, left
 
 def make_again(): print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
