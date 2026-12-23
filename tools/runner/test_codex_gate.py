@@ -43,7 +43,13 @@ check(pcload.codex_block(r, NOW, 10) == "", "11% free: Codex may start at the 10
 check("RAM 11% free" in pcload.codex_block(r, NOW, 15), "the floor back at 15% refuses")
 pc(r, 9, ["ram"]); check("RAM 9% free" in pcload.codex_block(r, NOW, 10), "9% free refuses")
 pc(r, 40, ["cpu"], why={"cpu": "CPU 95% for 6 min"}); check(pcload.codex_block(r, NOW, 10) == "CPU 95% for 6 min", "CPU still refuses, named")
-pc(r, 40, ["claude"], why={"claude": "7 claude processes"}); check(pcload.codex_block(r, NOW, 10) == "7 claude processes", "claude count still refuses, named")
+# #5399: the claude process count is not Codex's cause (owner 23 Dec); it stays for Claude lanes and other local work
+pc(r, 40, ["claude"], why={"claude": "7 claude processes"}); check(pcload.codex_block(r, NOW, 10) == "", "claude count does not refuse Codex")
+check(pcload.busy(r, NOW), "claude count still stops other local work")
+pc(r, 40, ["chrome", "claude"], why={"chrome": "6 chrome-headless-shell", "claude": "7 claude processes"}); check(pcload.codex_block(r, NOW, 10) == "6 chrome-headless-shell", "chrome still refuses, named")
+many = [{"pid": i, "ppid": 0, "name": "claude.exe"} for i in range(1, 8)]
+s = tmp(); pcload.tick([], log=print, notify=print, now=NOW, sample={"cpu": 1, "ram_free": 40, "procs": many}, runs=s, st={})
+check(pcload.busy(s, NOW) and "claude" in pcload.load(s)["causes"] and pcload.codex_block(s, NOW, 10) == "", "the watchdog's own sample: claude count")
 pc(r, 5, ["ram"], now=NOW - 3600); check(pcload.codex_block(r, NOW, 10) == "", "a stale sample refuses nothing")
 s = tmp(); pcload.tick([], log=print, notify=print, now=NOW, sample={"cpu": 1, "ram_free": 11, "procs": []}, runs=s, st={})
 check(pcload.codex_block(s, NOW, 10) == "" and "RAM 11% free" in pcload.codex_block(s, NOW, 15) and "RAM" in json.loads((s / "pc.json").read_text())["why"]["ram"], "the watchdog's own sample")
@@ -55,6 +61,9 @@ try:
 except L.Refused as e: check("another Codex run is going" in str(e), str(e))
 r = tmp(); X.begin_extra(4, r)
 check(X.extra_pick([iss(5)], [], gv, True, ON, lambda i, g: [(i[0], "remote")], r, NOW, USE)[0] is None, "one extra run at a time")
+
+pc(r, 40, ["claude"], why={"claude": "7 claude processes"})      # #5399: many claude processes open the gate, never a second Codex task
+check(X.extra_pick([iss(5)], [], gv, True, ON, lambda i, g: [(i[0], "remote")], r, NOW, USE)[0] is None, "one Codex run at a time, whatever the claude count")
 
 # ---- the gate in the router: nothing is tried or blocked while it refuses; the next pass tries Codex once it is clear
 def one(issues, g): return [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
