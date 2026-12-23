@@ -576,6 +576,12 @@ print("ok model labels")
 # #133: remote lanes (local_lanes / remote_lanes), remote worker start, results from GitHub
 assert r.CFG["local_lanes"] == 0 and r.CFG["remote_lanes"] >= 1 and "max_parallel" not in r.CFG
 assert r.total_lanes() == r.CFG["local_lanes"] + r.GOV["floor"]   # no governor.json: the floor, not remote_lanes (#1220); the count is set by the usage governor (#239)
+# #5522: the config slots never stop a pass below the governor number (owner 23 Dec: 12)
+_many = [{**I(k, [R, "pack"]), "body": "## Acceptance\n- [ ] a\n"} for k in range(1, 16)]
+for _n in (10, 12):
+    _pc = r.pass_choice(_many, r.CFG["local_lanes"], r.CFG["remote_lanes"], {"lanes": _n, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
+    assert len(_pc) == _n, ("a pass fills up to the governor number", _n, len(_pc))
+print("ok #5522 a pass fills up to the governor number above 6")
 ch = [I(1, [R, "pack"]), I(2, [R, "pack"]), I(3, [R, "pack"])]
 assert [(i["number"], w) for i, w in r.assign_where(ch, 0, 0, 1, 4)] == [(1, "local"), (2, "remote"), (3, "remote")]
 assert [(i["number"], w) for i, w in r.assign_where(ch, 1, 0, 1, 4)] == [(1, "remote"), (2, "remote"), (3, "remote")]   # local busy -> remote
@@ -2864,7 +2870,7 @@ try:
     r.GOV["fix_inputs"] = False; assert r.remote_busy([1, 2, 3]) == 2
 finally:
     r.GOV["fix_inputs"] = True; r.where_of = _where; r.waiting_core = _wc
-# a gap in governor samples (no / old governor.json) plans the floor, never remote_lanes (6)
+# a gap in governor samples (no / old governor.json) plans the floor, never remote_lanes
 _gj = r.RUNS / "governor.json"; r.RUNS.mkdir(exist_ok=True)
 if _gj.exists(): _gj.unlink()
 assert r.governor_now()["lanes"] == r.GOV["floor"] and r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]
