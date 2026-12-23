@@ -2,6 +2,7 @@
 A copy of tools/ in a temp git repo with its own settings file; no token, no network (a dead proxy). Run: python3 tools/runner/test_linux_run_5318.py"""
 import json, os, re, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
+os.environ["OREN_TEST"] = "1"      # this process only: the two real programs below get their own small environment
 if not sys.platform.startswith("linux"): print("skipped: Linux only"); sys.exit(0)
 ROOT = Path(__file__).resolve().parents[2]
 T = Path(tempfile.mkdtemp(prefix="linux-run-5318-")); repo, b, calls = T / "a", T / "bin", T / "calls.jsonl"
