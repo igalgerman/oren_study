@@ -180,3 +180,25 @@ def merged_gh(*a, **k):
 MG.merge_where = lambda: "actions"; R.gh = merged_gh; rc, text = out(["--pr", "7"]); FAIL[0] = False; R.gh = fake_gh
 assert rc == 1 and not alarms, (rc, text, alarms)
 print("OK test_disarm_stale #3806")
+
+# 9. #5355: a skipped call (abandoned watchdog step) or a timeout is gh exit 124: the armed state is only unknown. No alarm; None = not done, the next pass retries.
+SKIP, TIMEOUT = R.CANCELLED, (124, "timed out after 30 s")
+for bad in (SKIP, TIMEOUT):
+    g, _ = scripted([bad], [bad]); assert MG.disarm(7, g) is None, bad
+    raised.clear(); g, _ = scripted([bad], [bad]); R.gh = g; assert R.disable_auto(7) is False and not raised, (bad, raised)
+    g, _ = scripted([vw()], [bad]); assert MG.disarm(7, g) is None, ("armed, but the disarm was not run to its end", bad)
+    g, _ = scripted([vw(), bad], [(1, "boom")]); assert MG.disarm(7, g) is None, ("the check after the retry is skipped: the state is unknown", bad)
+    g, _ = scripted([vw()], [bad, (0, "")]); assert MG.disarm(7, g) == "", "the retry in the same pass works"
+# 9b. a real failure on an armed PR still alarms, also after a timed-out first try
+g, _ = scripted([vw()], [TIMEOUT, (1, "boom")]); assert MG.disarm(7, g) == "boom"
+raised.clear(); g, _ = scripted([vw()], [TIMEOUT, (1, "boom")]); R.gh = g; assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], raised
+# 9c. the sweep: a skipped disarm is no alarm and does not claim "disarmed"; the next pass finds the PR still armed and disarms it
+MG.merge_where = lambda: "pc"
+def skipping_gh(*a, **k):
+    if "--disable-auto" in a: calls.append(a); return SKIP
+    return fake_gh(*a, **k)
+R.gh = skipping_gh; alarms.clear(); PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
+MG.alarm = lambda text, *a, **k: alarms.append(text)
+rc, text = out(["--sweep"]); assert rc == 0 and not alarms and "next pass" in text and "disarmed)" not in text and "ALARM" not in text, (rc, text, alarms)
+R.gh = fake_gh; calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed)" in text, (rc, text)
+print("OK test_disarm_stale #5355")
