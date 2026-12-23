@@ -67,6 +67,11 @@ f = w.send(PC, "watchdog", "executor", "TASK", "report"); w.step()
 n_typed = len(w.typed[PC]); w.send(SRV, "executor", "watchdog", "RESULT", "ok", re=f["id"]); w.step(times=2)
 assert w.open(PC) == set() and len(w.typed[PC]) == n_typed
 assert all(not w.waiting(n) for n in (PC, SRV))
+# a reply that could not be stored (disk full) is told at once and closes nothing
+g = w.send(SRV, "executor", "orchestrator", "ASK", "q"); w.step(times=2); keep_put = L.put
+def full(*a, **k): raise OSError("disk full")
+L.put = full; h = w.send(PC, "orchestrator", "executor", "ANSWER", "a"); L.put = keep_put
+assert h["rc"] == 1 and "closed" not in h and "waiting" not in h and g["id"] in w.open(PC), h
 
 # 2 waiting until the other side has stored it; stored is enough, its watchdog may type it later
 w = two(); w.off.add(SRV)

@@ -89,7 +89,6 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     pair = _pair(load(runs)["open"], frm, to) if away and kind in CLOSES and not re else []
     if len(pair) == 1: re = pair[0]      # the id travels along, so the ask closes on the asker's machine too
     mid = mid or (new_id() if not away else "m" + secrets.token_hex(6)); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}      # longer: unique over all machines
-    if len(pair) == 1: out["closed"] = pair
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
     if away:
         import link
@@ -98,6 +97,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     elif to == "watchdog" and kind in CLOSES: res = (0, "")      # #5203: a script, no window: the reply only closes the ask; nobody is woken
     else: res = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)
     rc = res[0]; out["rc"] = rc
+    if rc == 0 and len(pair) == 1: out["closed"] = pair
     if rc == 124 and len(res) > 1 and str(res[1]).startswith("skipped:"): return {**out, "not_sent": True}      # #5283: herdr was not called (term_adapter.raw)
     try:
         import journal_events
