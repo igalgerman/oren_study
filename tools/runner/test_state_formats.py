@@ -321,6 +321,7 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}, cards: [numbers]} rewritten on a change; read by runner_rungs.order_key via cards_seen; a missing or bad file means at worst one repeated log line and no card skip in the pick order"
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
 OTHER["label_first_seen.json"] = "#5068: {\"<issue>|<label>\": first epoch} (label_rules.first_seen); a missing or bad file starts the 7-day clock of `later` again"
