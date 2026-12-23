@@ -230,6 +230,12 @@ def issue_info(issue, gh=None, repo=""):
         return {"labels": [l.get("name") for l in d.get("labels") or [] if isinstance(l, dict)], "body": d.get("body") or ""} if isinstance(d, dict) else None
     except Exception: return None
 
+def close_word(n, gh, closing="Fixes"):
+    """#4266: the word a PR body of issue n uses, for the worker prompts and the runner's own line: `Refs` when `check` refuses a closing word (needs_refs),
+    else `closing`. gh = the runner's gh(*args). An unreadable issue = `closing`, as before (the pre-check reads it again)."""
+    info = issue_info(n, lambda cmd: gh(*cmd[1:]))
+    return "Refs" if info and needs_refs(info["labels"], info["body"]) else closing
+
 def _gh(cmd):
     import os, subprocess   # #4427: the whole runner is not loaded just for the no-window flag
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000 if os.name == "nt" else 0)

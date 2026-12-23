@@ -9,6 +9,18 @@ def _write(fd, stream, data):
         try: os.write(fd, data)
         except OSError: pass
 
+def has_desktop(env=None, os_name=None, platform=None):
+    """#5318: is there a screen to show a window or play a sound on: always on Windows and a Mac, on Linux only with a display."""
+    env = os.environ if env is None else env
+    return (os_name or os.name) == "nt" or (platform or sys.platform) == "darwin" or bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+_said = set()
+def no_desktop(what, log):
+    """True = no desktop here: the caller does nothing. The log gets ONE line per kind of thing left out."""
+    if has_desktop(): return False
+    if what not in _said: _said.add(what); log(f"{what}: this machine has no desktop, nothing is shown or played (#5318)")
+    return True
+
 def main(argv):
     if not argv: return 2
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0

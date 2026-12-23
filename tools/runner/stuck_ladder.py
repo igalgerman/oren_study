@@ -19,7 +19,7 @@ Rules (key -> limit key -> ladder: first rung, second rung):
                    get only the line (which edge or member is wrong is a judgement). dead-root, manual-no-card and later-old are only COUNTED by the tree: `held`, `chain` and `labels` alarm them. Never an issue guarded here, running or an owner order.
   question    10   a control role tab idle with a question in its tab        reply (ONE msg.py message: 'decide by the written rules or ask the role that decides'; it NEVER approves an action) -> alarm
 SAFETY (tests list every case): no action on an issue / PR labelled no-automerge, owner-merge, keep-owner, hold-owner-design, on future plans (797, 1035, 1332), on the cutover (796) or on work the
-owner said 'not now' to: those get ONE line (never an action, never an alarm); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
+owner said 'not now' to: those get ONE line (never an action, never an alarm), except a PR held by his 'not now', which gets nothing (#3952); `waiting` (budget zero, week used up, token ceiling, governor 0 lanes) is not stuck; a source that could not be read
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per minute since the last pass (a slow PC runs a pass
 every 10-15 min, not every minute: the cap grows with the gap, at most 15 minutes' worth, so the newest item is not starved behind older ones).
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
@@ -116,10 +116,10 @@ def candidates(facts, rules, now):
     for p in f.get("prs") or []:
         r = "pr_green" if p.get("kind") == "green" else "pr_red" if p.get("kind") in ("red", "refused") else ""
         card, own = p.get("card"), set(p.get("labels") or ()) & {"owner-merge", "no-automerge"}      # card: an owner card is open for exactly this head: True / False / None = not known
-        if r not in ok or card is True or (p.get("reason") == "owner card" and card is not False) or (r == "pr_red" and p.get("fix_busy")): continue
+        if r not in ok or p.get("owner_no") or card is True or (p.get("reason") == "owner card" and card is not False) or (r == "pr_red" and p.get("fix_busy")): continue
         orphan = bool(r == "pr_green" and card is False and own and not p.get("approved"))      # only the owner may merge it and NOBODY asks him (or his yes was given and the merge refused): no action, but ONE alarm, never silence
         labs = set(p.get("labels") or ()) - (own if p.get("approved") or orphan else set())      # the merge approver approved exactly this head: the owner-merge guard no longer hides it (the merge guard still decides)
-        guard = guard_of(labs, p.get("n")) or ("the owner said 'not now' for this head" if p.get("owner_no") else "")
+        guard = guard_of(labs, p.get("n"))
         why = (f"green and reviewed, not merged ({p.get('reason') or 'other'})" + ("; the merge approver approved this head" if p.get("approved") else "") + ("; only the owner may merge it, and no owner card is open for this head" if orphan else "") + (f"; gate: {p['gate']}" if p.get("gate") else "")
                if r == "pr_green" else "the review start was refused or failed: no logged verdict for this head, no review running" if p.get("kind") == "refused" else "red review and no fix run is going")
         refused = p.get("kind") == "refused"
