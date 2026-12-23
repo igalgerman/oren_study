@@ -50,7 +50,8 @@ def drop_lane_push(cmd):
 
 HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
 BEFORE_OK = re.compile(r"(?:cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?|(?:echo|mkdir|ls)(?: .*)?|python[\d.]* [\w./-]+\.py(?: .*)?|gh (?:pr|issue) .*|"
-                       r"git (?:add|commit|push|status|diff|log|show|fetch|switch|checkout)(?: .*)?)")     # nothing that can run the text later or change what `cat` is
+                       r"git (?:add|commit|status|diff|log|show|switch|checkout)(?: .*)?|" + LANE_PUSH.pattern + ")")     # nothing that can run the text later or change what `cat` is;
+                                                                                              # no fetch, and only the written-out lane push: --upload-pack, --receive-pack and --exec run a program
 AFTER_OK = re.compile(r"git (?:add|status|diff)(?: .*)?")
 REDIRECT = re.compile(r"(?<=\bcat)[ \t]*>>?[ \t]*[\w./-]+[ \t]*$")                             # `cat > x.md <<'EOF'`
 TO_DOC = re.compile(r"[ \t]*>>?[ \t]*[\w./-]+\.(?:md|txt)[ \t]*")                            # a document: nothing here runs it
@@ -184,6 +185,12 @@ BYPASS += [
     "cat() { bash; }; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "alias cat=bash; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "PATH=/x cat > x.md <<'EOF'\n" + _TEXT + "\nEOF",
     "export PATH=/x; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "hash -p /bin/bash cat; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "bash x.sh && cat > x.md <<'EOF'\n" + _TEXT + "\nEOF",
     "python3 -c 'import x' && cat > x.md <<'EOF'\nimport os; os.system('git push origin main')\nEOF", "cat <<<'EOF'\n" + _TEXT + "\nEOF", "echo $((1<<'2'\n" + _TEXT + "\n2",
+    # a fetch or push before the heredoc whose option runs a program (which can run the file later), also shortened, after the branch or as a separate word
+] + [f"{c} && cat > x.md <<'EOF'\n{_TEXT}\nEOF" for c in (
+    "git fetch --upload-pack='bash x.sh' origin", "git fetch --upload-pack 'bash x.sh' origin main", "git fetch origin --upload-pack=./x.sh", "git fetch --upl=./x.sh origin",
+    "git push --receive-pack='bash x.sh' origin lane/1", "git push --receive-pack 'bash x.sh' origin lane/1", "git push origin lane/1 --receive-pack=./x.sh", "git push --rec=./x.sh origin lane/1",
+    "git push --exec='bash x.sh' origin lane/1", "git push --exec 'bash x.sh' origin lane/1", "git push -u origin lane/1 --exec=./x.sh", "git push 'ext::bash x.sh' lane/1")
+] + [
     # the second hole: a separator that still belongs to the push (inside a substitution or quotes)
     _PY % "import os\nos.system('git push origin HEAD:$(true; git rev-parse --abbrev-ref main)')", _INLINE + "git push origin lane/1 $(true; gh api x) -f",
     _INLINE + "git push origin HEAD:$(true; git rev-parse --abbrev-ref main)", _INLINE + "git push origin HEAD:`true; git log -1 main`", _INLINE + "git push -o \"; gh api \" origin main",
