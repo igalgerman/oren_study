@@ -113,6 +113,12 @@ const path = require('path');
       const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
       ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b1 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
       sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
+    // #4989 the card read (conQuestions) polls too: it keeps the same rows, through indexes only
+    { const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\b(FROM|JOIN) (questions|todos|merge_cards)\b/.test(q)) seen.push(q); return prep(q); };
+      await call('show_questions', {}); sq.prepare = prep;
+      const plan = q => prep('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+      const bad = seen.filter(q => / OR /.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|m)( \||$)/.test(plan(q)));
+      ok('#4989 card read: ' + seen.length + ' SELECTs, no OR and no whole-table scan', seen.length >= 3 && bad.length === 0, bad.map(q => q.slice(0, 120) + ' => ' + plan(q)).join(' ;; ')); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -976,6 +982,26 @@ const path = require('path');
       const mg19 = fsx.readFileSync(path.join(L.CON, 'migrations', '0019_questions_open_index.sql'), 'utf8'), m19 = new DatabaseSync(':memory:');
       m19.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m19.exec(mg19); m19.exec(mg19);
       ok('#3854 migration 0019: runs twice and creates the composite index, the same statement as CON_SQL', m19.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND name='idx_questions_answered_asked'").get().n === 1 && (mg19.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st)));
+      // #4989 the poll reads: every SELECT the lists and the factory read send to these four tables walks an index (no full scan), no OR or computed ORDER BY that defeats one
+      { for (let i = 0; i < 3; i++) await c('/question', 'push-k', { ...Q, key: 'plan' + i, merge: { pr: 8 + i, head: 'c'.repeat(40) } });
+        const seen = new Set(), prep4 = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\b(FROM|JOIN) (questions|todos|merge_cards|events)\b/.test(q)) seen.add(q); return prep4(q); };
+        const fx = await m.default.fetch(new Request('https://plan.test/api/console/factory', { headers: { 'x-console-key': 'read-k' } }), { ...cenv, FACTORY_CACHE_S: '0' });
+        for (const u of ['/questions?state=open', '/questions?state=answered', '/questions?state=all', '/questions?state=answered&since=1', '/todos?state=open', '/todos?state=all', '/todos?state=full']) await c(u, 'read-k');
+        sq.prepare = prep4;
+        const bad = [...seen].filter(q => / OR |IS NULL\) DESC/.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|events|m)( \||$)/.test(plan(q)));
+        ok('#4989 poll queries: ' + seen.size + ' SELECTs, none scans a whole table or orders by what no index gives', fx.status === 200 && seen.size >= 9 && bad.length === 0, bad.map(q => q.slice(0, 160) + ' => ' + plan(q)).join(' ;; '));
+        const mcq = [...seen].find(q => /ORDER BY m\.at/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
+        ok('#4989 merge cards newest first read the at index, no temp sort (' + mcp4 + ')', /idx_merge_cards_at/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
+        // the split reads give the same rows in the same order as the old one-piece reads
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-done','infra','o/r','step','x','done',?,?)").run(Date.now() + 5, Date.now());
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-old','infra','o/r','step','x','done',?,1)").run(Date.now() + 9);
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at) VALUES('p-open','infra','o/r','step','x','open',?)").run(Date.now() + 1);
+        const got = (await (await c('/todos?state=all', 'read-k')).json()).todos.map(t => t.key).join();
+        const want = sq.prepare("SELECT key FROM todos WHERE status='open' OR done_at>? ORDER BY created_at DESC LIMIT 400").all(Date.now() - 864e5).map(r => r.key).join();
+        ok('#4989 todos all: open plus done in the last 24 h, newest first, as before', got === want && got === 'p-done,p-open', got + ' / ' + want);
+        const mg20 = fsx.readFileSync(path.join(L.CON, 'migrations', '0020_poll_indexes.sql'), 'utf8'), m20 = new DatabaseSync(':memory:'), st20 = mg20.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || [];
+        m20.exec('CREATE TABLE merge_cards(at,key);CREATE TABLE todos(done_at)'); m20.exec(mg20); m20.exec(mg20);
+        ok('#4989 migration 0020: runs twice, the three indexes, the same statements as CON_SQL', st20.length === 3 && st20.every(x => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(x))); }
       const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
       ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
     { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
