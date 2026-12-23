@@ -15,6 +15,7 @@ State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order
+import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +37,7 @@ def cfg():
     return _CFG
 
 def sh(cmd, env=None):
+    if cmd[:1] == [TA.CMD]: return __import__("runner").hc(*cmd[1:])      # #4997: terminal calls go through the seam (#4647)
     alt_env = None; app_only = False
     if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
         testguard.gh_write(cmd, env)                      # #3678: a test never starts a real gh write (before any token work or process)
@@ -129,14 +131,15 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
         task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
-    fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
-    task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
+    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    task = cap_prompt(task, task_budget([*fixed, HC]))           # HC: the real line starts with the hc path; #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
     except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
-    run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
+    run([TA.CMD, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:
+        starts.unstep(n, take_as or name)                        # #5279: nothing ran: the step's brake is not used up
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
@@ -175,7 +178,7 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
     sleep = sleep or time.sleep
     waited = 0
     while True:
-        res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
+        res = parse_start(run([TA.CMD, "read", name, "--lines", "200"])[1])
         if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
@@ -186,8 +189,10 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
     if not s["ok"]: return s
     name = s["name"]
-    run([HC, "wait", name, "--timeout", "180", "--json"])
+    run([TA.CMD, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
+    if not res["ok"]:
+        starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)

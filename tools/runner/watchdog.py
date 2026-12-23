@@ -56,6 +56,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import term_adapter
 import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
@@ -152,6 +153,9 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _seam_run(timeout):
+    """#4998: a run(argv)->rc for owner_task, whose argv starts with term_adapter.CMD: the rest goes to runner.hc."""
+    return lambda c: R.hc(*c[1:], timeout=timeout)[0]
 def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
@@ -381,6 +385,17 @@ def refuse_unreadable(refuse, key="check_lanes", budget_s=None, clock=time.monot
         return asked[n]
     return f
 
+def note_all_refused(issues, now=None):
+    """#5056: this check found nothing to start, so no pass starts: record its refusals in pass.json for ALL-PICKS-REFUSED. A stop or a 0-lane hold is no refusal;
+    a live pass writes its own result (its issue locks are no refusal either)."""
+    try:
+        now = time.time() if now is None else now
+        if R.FileLock("pass").held_by_other(): return
+        gv = _gov_file()
+        held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
+        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+    except Exception as e: log(f"all-refused note failed: {e!r}")
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
@@ -389,8 +404,14 @@ def check_lanes(ts):
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
-    ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
+        w = R.pr_waits(n); R.REFUSED.pop(n, None)
+        if w: R.REFUSED[n] = "pr-wait"
+        return w
+    ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -488,9 +509,9 @@ def check_intake(ts):
               f"+ the tests that prove them, and 'Out of scope' (#186). If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: write that section into #{n}'s body. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
-    cmd = [R.HC, "run", "--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
+    args = ["--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
-    rc, out = R.run(cmd, timeout=60)
+    rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
 
@@ -749,7 +770,7 @@ def handoff_tick(ts):
     def ot_restart(name, addr, issue):
         row = R.hc_json("get", addr, "--json") or {}
         row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
-        return OT.restart_tab(os.environ.get("HC", "hc"), issue, row, lambda c: R.run(c, timeout=60)[0])
+        return OT.restart_tab(term_adapter.CMD, issue, row, _seam_run(60))
     def ot_saved(issue):
         try: return os.path.getmtime(OT.progress_path(issue))
         except OSError: return None
@@ -1232,6 +1253,10 @@ def gh_stale_tick(now=None):
 
 def idle_tick(now=None):
     """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator) with the reason. Never raises."""
+    try:      # #5056: every pick refused for 30+ min: name the rule per pick (deduped by the alarm path; its own step, before the counts can return)
+        t = __import__("reason").refused_alarm(R.RUNS, now)
+        if t: alarm("ALL-PICKS-REFUSED", "runner", t)
+    except Exception as e: log(f"all-refused check failed: {e!r}")
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
@@ -2538,7 +2563,7 @@ def owner_task_tick():
     al = OT.reconcile(ws, terms, now) if gh else []
     ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
-        try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
+        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"))
         except Exception as e: log(f"owner_task close: {e!r}")
         try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
@@ -2839,6 +2864,9 @@ def tree_pass(c, log):
     now = time.time()
     try: TC.tick(now, R.RUNS, c, SW.cards_now(now), state_of, SW.first_seen_since(R.RUNS), log=log)
     except Exception as e: log(f"tree: check failed: {type(e).__name__}: {e}")
+    if not R.DRY:      # #5344: every open non-task carries the one label
+        try: TC.mark((c or {}).get("open"), R.gh, R.REPO, log=log)
+        except Exception as e: log(f"tree: marking failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
 def stuck_ladder_tick():
@@ -3399,9 +3427,16 @@ def _windows_or_none():
     except Exception: return None   # #1802: no herdr window list = the board counts locks and lanes.json only
 
 _bd = {"last": 0.0}
+def nocard_send(text):
+    """#5056: the missing owner cards are made first, then the alarm says what was done per issue."""
+    import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text))
+
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
-    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only
+    if text.startswith("WAITS-NO-CARD"):      # #3727: for the orchestrator only; #5056: the cards are made first, the alarm says what was done per issue
+        import alerts
+        if alerts.due("WAITS-NO-CARD", "board"): fast_bg("nocard_fix", lambda: nocard_send(text))      # it reads GitHub: at most once per 15 min (the alarm's own clock), never in the fast thread
+        return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     alarm(rule, "board", text)      # repeats follow the alert_repeat_minutes dedupe
 def board_tick():

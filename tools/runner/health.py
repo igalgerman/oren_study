@@ -240,7 +240,7 @@ def f8(c):
 
 @metric("T1", "THROUGHPUT", "merges per hour, last 6 h", dir="high", th=(2, 1), unit="/h")
 def t1(c):
-    n = len({e.get("issue") for e in c.get("events") or [] if e.get("event") == "merged" and c["now"] - 6 * HOUR < e.get("ts", 0) <= c["now"]})
+    n = stats.merged_count(c.get("events") or [], c["now"] - 6 * HOUR, c["now"])      # #5275: PRs, not issues (as C6, #3557)
     v = n / 6
     return v if len(c.get("ready") or []) >= 3 else (v, "g")          # judged only while work waits
 
@@ -419,6 +419,8 @@ def c2(c):
     if c.get("idle_ticks") is None: return None
     return float(sum(1 for t in c["idle_ticks"] if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
 
+# #3120 verdict (17 and 22 Dec alerts): expected, the limits stay. A yellow C3 is a long pass, mostly serial start checks on a slow GitHub; since #2294 each such step stops
+# after runner_spent.START_CHECK_S. A normal pass is under 3 min. A new yellow sample of this kind needs no new investigation.
 @metric("C3", "CAPACITY", "pass.lock held (min)", th=(3, 10), incl=True)        # FileLock('pass'), the lock pass_lock_tick reads
 def c3(c): return float(c.get("lock_min") or 0)
 
