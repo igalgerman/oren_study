@@ -37,7 +37,7 @@ With the link down both show one line with the time of the last data and no numb
 ## First day: everything still untested
 Before the switch:
 - [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
-- [ ] Logins and private files put there by hand (the move copies none): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
+- [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
 - [ ] Both clocks are right (a wrong clock makes the board look old or current when it is not).
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
