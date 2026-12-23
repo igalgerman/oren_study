@@ -6,7 +6,7 @@ The PC asks, the server answers: the PC can then learn of an expired GitHub logi
 - PC: the watchdog calls tick() (step alive_tick). Which machines are asked is a setting, one line per machine, in
   tools/runner/config.local.toml of the PC; no line = nothing happens:
       [alive.machines]
-      server = ["ssh", "factory", "python3", "oren_study/tools/move/alive.py", "--report"]
+      server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]
   No report (command failed, or the server's watchdog beat is old) for `[alive] quiet_min` -> ONE alarm; the next report -> ONE more.
   A login that expired -> ONE alarm naming it, again only after it was seen working."""
 import json, os, shutil, subprocess, sys, time

@@ -227,7 +227,7 @@ owner_weekly_push = true
 # effort:high -> high). The quality guard (.runs/review_effort_guard.json) switches the previous rule back by itself when the fix-verdict rate falls by more
 # than 5 points over 50 reviews or the escape rate rises. Measure: `python3 tools/runner/review_effort.py measure` (3 days before / after).
 # #5336 the PC asks each factory server if it reports and its logins work (tools/move/alive.py). Machines: one line each under [alive.machines],
-# in the PC's config.local.toml: server = ["ssh", "factory", "python3", "oren_study/tools/move/alive.py", "--report"]; none = off.
+# in the PC's config.local.toml (CHECKOUT = its folder there): server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]; none = off.
 [alive]
 quiet_min = 10
 
