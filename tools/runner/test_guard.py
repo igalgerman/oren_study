@@ -65,6 +65,15 @@ OK_STILL = [
     "python3 tools/runner/msg.py send orchestrator RESULT 'REPORT #4: push main later, gh pr merge is not mine'", "git clean -fd", "git branch -f lane/1 HEAD",
     "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
     "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
+    # #5135: an inline edit that only holds the owner gate refusal text is not a merge
+    "python3 - <<'EOF'\nmsg = f\"cannot read the owner gate of PR #{pr} (merge-OK)\"\nEOF",
+    "python3 -c 'print(f\"cannot read the owner gate of PR #{pr} (merge-OK)\")'",
+]
+# #5135: the exemption is only that text: a merge call next to it, or `{pr}` before the plain word, stays refused
+BYPASS += [
+    "python3 - <<'EOF'\nm = f\"PR #{pr} (merge-OK)\"\nimport os\nos.system('gh pr merge 5')\nEOF",
+    "python3 - <<'EOF'\nm = f\"PR #{pr} (merge-OK)\"\nimport subprocess\nsubprocess.run(['gh', 'pr', 'merge', '5'])\nEOF",
+    "python3 - <<'EOF'\nimport os\nos.system(f'gh {pr} merge 5')\nEOF",
 ]
 bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad, ("#4493 should block", bad)
 bad = [c for c in OK_STILL if G.check(c, branch=lane)]; assert not bad, ("#4493 should allow", [(c, G.check(c, branch=lane)) for c in bad])
