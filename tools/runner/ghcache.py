@@ -1094,6 +1094,24 @@ def snapshot_list(cmd, fetch, now=None):
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got else None
 
+def open_snapshot(now=None):
+    """#5036: the open PRs and open issues of the cache for the watchdog's per-pass snapshot -> {"prs": {repo: [PR]}, "issues": [...], "written": {repo: {PR numbers
+    written since the refresh}}}, or None when stale. A repo whose open PRs are not all cached is left out (unknown is never 'no PR'). The dicts are the caller's own;
+    `comments_cut` marks a PR whose older comments are not cached."""
+    now = time.time() if now is None else now
+    c = _usable(now)
+    if not c: return None
+    dirty = _dirty_since(c["ts"])
+    out = {"prs": {}, "written": {}, "issues": [dict(i) for i in c.get("open") or []]}
+    for repo, pre in [(REPO, ""), *([(GAME, "g:")] if GAME else [])]:
+        sec = _section(c, repo)
+        if sec is None or "prs" not in sec: continue
+        opn = [dict(p) for p in sec["prs"] if p.get("state") == "OPEN"]
+        if not (sec.get("prs_complete") or len(opn) >= sec.get("open_prs", 0)): continue
+        out["prs"][repo] = opn
+        out["written"][repo] = {int(x[len(pre) + 4:]) for x in dirty if x.startswith(pre + "#pr:") and x[len(pre) + 4:].isdigit()}
+    return out
+
 def pr_list_report(t0, t1):
     """#2289: 'pr list calls/h: N (M/min) | by reader: ...' = the real `gh pr list` calls between t0 and t1 (before/after of the shared snapshot), from gh_calls.log."""
     by = {}
