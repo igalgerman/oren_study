@@ -141,14 +141,26 @@ finally:
     R.hc, R.run, FP.finish = real_hc, real_run, real_finish
 assert ran == [["herdr-app", "ls"]], "no hc call may reach runner.run"
 
+# 6e (#4997 group c) remote.py's cloud start (rm, run, wait, read) through its default command runner: every argv goes to runner.hc
+import remote as RM
+seen = []
+real_hc, real_take = R.hc, RM.starts.take
+R.hc = lambda *a, timeout=300: (seen.append(a), (0, "Created cloud session https://claude.ai/code/session_ab" if a[0] == "read" else ""))[1]
+RM.starts.take = lambda *a: None
+try:
+    assert RM.start(9, "t", ".", sleep=lambda s_: None)["session"] == "session_ab"
+    assert [a[0] for a in seen] == ["rm", "run", "wait", "read"], seen
+    assert seen[0] == ("rm", "remote-9") and seen[1][1] == "--bg" and seen[2] == ("wait", "remote-9", "--timeout", "180", "--json"), seen
+finally:
+    R.hc, RM.starts.take = real_hc, real_take
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
     "tools/runner/runner.py": 6,          # (e) space ls, 4 hc run cmds; tab.settle UI mod
-    "tools/runner/recover.py": 2,         # (c) herdr-app ls of spaces, app start (UI)
-    "tools/runner/remote.py": 4,          # (c)
+    "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
     "tools/runner/watchdog.py": 2,        # (d) done (#4998); terminal.pin UI mods stay herdr-only
 }
 found = {}
