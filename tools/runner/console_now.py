@@ -80,7 +80,7 @@ def build_due(st, now):
 def by_project_of(names, parts, b, cn):
     """#3734 the numbers of each project, counted BEFORE any list is cut, so they add up to the numbers of 'all': working / can start / waits for you / blocked / parked
     (work parts, `by_project`), open PRs, merged today and the inspector's open cards (`needs_you`, the tile's own source: the work part `waits_for_you` counts issues, the tile counts cards). An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
-    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm) for nm in names}
+    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm and not r.get("waits")) for nm in names}      # #5278 a row that only waits uses no worker
     done, nq = b.get("done_by_project") or {}, b.get("owner_q_by_project") or {}
     prs = b.get("prs")
     out = {}
@@ -121,7 +121,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     running = [{"n": r["n"], "t": t(r), "step": CS.cut(("שלך · " if r.get("own") else "") + scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
-                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None), "waits": bool(r.get("waits"))} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    running.sort(key=lambda x: x["waits"])      # #5278 the cuts below drop waiting rows before working ones
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
