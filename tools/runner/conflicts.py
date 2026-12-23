@@ -43,15 +43,32 @@ def issue_of(p):
     m = re.match(r"^lane/(\d+)(?:-\d+)?$", head) or FIXES.search(p.get("body") or "") or re.match(r"^claude/github-issue-(\d+)-", head)
     return int(m[1]) if m else p.get("issue")
 
-def lookup(p, find):
+def pr_numbers(gh, path):
+    """#5196: is_pr(n) over the INFRA numbers: a PR number (a merged PR mentioned in a body) is never an issue, so it is read once and remembered in `path`.
+    A failed or unreadable read = unknown = False (the lookup is asked as before, nothing is remembered)."""
+    known = set(_load(path).get("prs") or [])
+    def is_pr(n):
+        if n in known: return True
+        import remote
+        rc, out = gh("api", f"repos/{remote.REPO}/issues/{n}")
+        try: hit = rc == 0 and "pull_request" in json.loads(out)
+        except (ValueError, TypeError): hit = False
+        if hit:
+            known.add(n)
+            try: path.write_text(json.dumps({"prs": sorted(known)}), encoding="utf-8")
+            except OSError: pass
+        return hit
+    return is_pr
+
+def lookup(p, find, is_pr=lambda n: False):
     """#3808: a claude/* (#4816: or lane/*) head that names no issue: the runner's own PR lookup (find(n) -> (pr, branch, ...), the find_pr rule: lane,
     RESULT line, Fixes) is asked about the number of a lane/<n>-<word> head, then the issues the body mentions, `Refs #n` first, at most LOOKUPS.
-    -> issue number or None."""
+    #5196: a mentioned number that is a PR (is_pr) is skipped. -> issue number or None."""
     body = p.get("body") or ""
     # #4870: this regex also matches lane/<n>-<digits> (a numbered retry branch); issue_of already maps those directly, so lookup only sees them when
     # issue_of found nothing; the find() check below still decides
     nums = dict.fromkeys(int(n) for n in re.findall(r"^lane/(\d+)-", p.get("headRefName") or "") + re.findall(r"\bRefs\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", body, re.I) + re.findall(r"#(\d+)\b", body))
-    return next((n for n in list(nums)[:LOOKUPS] if tuple(find(n)[:2]) == (p["number"], p["headRefName"])), None)
+    return next((n for n in list(nums)[:LOOKUPS] if not is_pr(n) and tuple(find(n)[:2]) == (p["number"], p["headRefName"])), None)
 
 def is_dirty(p):
     return (p.get("mergeable") or "").upper() == "CONFLICTING" or (p.get("mergeStateStatus") or "").upper() == "DIRTY"
@@ -159,10 +176,11 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
     except OSError: pass
+    is_pr = pr_numbers(gh, path.parent / "pr_numbers.json")                # #5196
     for p in prs:
         if find and is_dirty(p) and not p.get("isDraft") and issue_of(p) is None and (p.get("headRefName") or "").startswith(("claude/", "lane/")):   # #4816: lane/<n>-<word> too
             import remote
-            try: p["issue"] = lookup(p, find)
+            try: p["issue"] = lookup(p, find, is_pr)
             except remote.ReadRefused: p["unread"] = UNREAD               # unknown is not absent: no alarm on a refused read
     state = _load(path)
     nums = {n for p in prs for n in [issue_of(p)] if n}
