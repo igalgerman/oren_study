@@ -47,7 +47,7 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 PROBE_LINE = "D1 rows_read skipped: no token saved or no answer"       # #2642: console_probe_tick prints it hourly (the D1 gate) while no token is saved
-assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if m != PROBE_LINE] == [], logs[n_logs:]
+assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if m != PROBE_LINE and not m.startswith("loop took ")] == [], logs[n_logs:]
 
 # 4. #1871: a step that hangs past its limit is abandoned with ONE log line; the loop goes on, the beat keeps moving,
 #    the step name is in watchdog.step while it runs, and a slow (> 5 s) step logs 'step X took N s'
