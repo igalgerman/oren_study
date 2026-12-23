@@ -4,18 +4,23 @@ Every model start for an issue (cloud launch, a message sent to its cloud sessio
 The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
 all add to the same count (a per-head count alone is not enough: the head moves every fix round).
 #4957: a day rule on top: more than day_start_limit (5) real model starts of one task in one Israel day = no start, blocked + manual, one alarm line; and a wait throttle (note_wait / throttled).
+#5279: the steps of an open PR (PR_STEPS: resolve, review, approver, test) are never refused by the run cap, the day limit, a park or the token
+ceiling. Their own brake: the same step on the same head starts at most STEP_MAX (2) times, then ON_STEP (the task is blocked, one line).
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
 DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
-FREE = ("resolve-", "review", "plan-")   # #4311: only worker and fix runs count toward the cap; a merge-main resolve, a review and a planner run are logged, never counted (a park and the token ceiling still hold)
-GATE = ("approver-", "test-")      # #4032: the merge gate of a reviewed PR (approver, tester) is not the task's work: logged, never counted against the cap
+PR_STEPS = ("resolve-", "review", "approver-", "test-")   # #5279: the steps of an open PR: never counted (#4311, #4032), never refused by a limit, braked per head
+FREE = ("plan-",)          # #4311: a planner run is logged, never counted (a park and the token ceiling still hold)
+STEP_MAX = 2               # #5279: starts of one PR step on one head
+HEAD_OF = None             # runner.py sets it: head_of(n, what) -> the head sha of the PR the step works on ('' = unknown: no brake)
+ON_STEP = None             # runner.py sets it: on_step(n, step, head, first) blocks the task; first = tell the orchestrator (once per step and head)
 
 def limit():
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
@@ -78,40 +83,69 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
     d = _read(k, runs)
     c = int(d.get("count", 0) or 0)
     over = ""
-    if what.startswith("review") and has_grant(k, runs) and c >= lim:       # #3699: the one free re-review of a new head (a PR that had a PASS), granted by grant_rereview; the token ceiling still holds
-        try: import run_cap; over = run_cap.token_block(k, d, runs)
-        except Exception: over = ""
-        if not over and d.get("stage") != "parked-final":
-            d["count"] = c + 1; d["rereview_grant"] = ""
-            d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": "rereview-free", "head": (head or "")[:12]})
-            d["log"] = d["log"][-50:]
-            _write(k, d, runs); return
+    if what.startswith(PR_STEPS): return _pr_step(k, d, what, head, runs, now)
     if what.startswith("plan-") and d.get("stage") == "replanned" and d.get("planner_pending"):   # #4343: the ONE planner run of a capped task that is its own diagnosis (a comment, no diagnosis issue): not counted, the park does not refuse it, and it cannot be used twice
         d.pop("planner_pending", None)
         d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
-    free = what.startswith(GATE + FREE)                                 # #4032: a gate start takes no start; #4311: a FREE start (resolve / review / plan) neither; the token ceiling and a park still hold
+    free = what.startswith(FREE)                                        # #4311: a planner run takes no start; the token ceiling and a park still hold
     if not free and not d.get("parked"): _day_block(k, what, runs, dlim, now)       # #4957: the 6th real start of the Israel day
     if c < lim or free:                                          # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; over = run_cap.token_block(k, d, runs)
         except Exception: over = ""
     if (c >= lim and not free) or over or d.get("parked") or d.get("stage") == "parked-final":     # a park flag (#3674: also a stall park below the cap) refuses every path
         first = not d.get("parked")
-        void = bool(d.get("rereview_grant")) and not what.startswith("review")   # #3699: a non-review start refused here voids the grant, so refused() holds the parked task again
         if first:
             d["parked"] = time.time() if now is None else now
             d["limit_why"] = over or f"{c} model starts (cap {lim})"      # the real cause for the park comment / diagnosis issue (#3674: a token ceiling hit is no cap hit)
-        if void: d["rereview_grant"] = ""
-        if first or void: _write(k, d, runs)
-        if (first or d.get("rereview_out")) and ON_LIMIT:             # #3699: out of the cap hold for its free re-review: a refused start puts the hold back
+        if first: _write(k, d, runs)
+        if (first or d.get("rereview_out")) and ON_LIMIT:             # #3699 / #5279: out of the hold for a PR step: a refused fix start puts the hold back
             try: ON_LIMIT(k, c, what)
             except Exception: pass
         raise LimitHit(f"#{k}: {over or f'{c} model starts (limit {lim})'}; {what} not started, the issue is parked")
     if not free: d["count"] = c + 1; _day_add(k, 1, runs, now)
-    if what.startswith("review"): d["rereview_grant"] = ""       # #3699: every review start uses the grant (the normal under-cap path too), never a leftover
     d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12], **({"free": True} if free else {})})
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
+
+# ---------- #5279: the steps of an open PR and their own brake.
+def step_name(what):
+    """'review-12-2' -> 'review', 'review-12-sec1' -> 'review-sec', 'approver-99' -> 'approver'."""
+    return re.sub(r"-?\d+", "", what)
+
+def _pr_step(k, d, what, head, runs, now):
+    """Log one start of a PR step (never counted). The third start of the same step on the same head: ON_STEP, LimitHit, nothing started."""
+    if not head and HEAD_OF:
+        try: head = HEAD_OF(k, what) or ""
+        except Exception: head = ""
+    step, key = step_name(what), ""
+    if head:
+        key = f"{step}@{head[:12]}"
+        steps = d.setdefault("steps", {})
+        if int(steps.get(key, 0)) >= STEP_MAX:
+            first = key not in d.get("step_told", [])
+            d["step_told"] = (d.get("step_told", []) + [key])[-20:] if first else d["step_told"]
+            d["step_blocked"] = head
+            _write(k, d, runs)
+            if ON_STEP:
+                try: ON_STEP(k, step, head, first)
+                except Exception: pass
+            raise LimitHit(f"#{k}: the {step} step already started {STEP_MAX} times on head {head[:7]}; {what} not started (#5279)")
+        steps[key] = int(steps.get(key, 0)) + 1
+        d["steps"] = dict(list(steps.items())[-20:])
+    d["seq"] = int(d.get("seq", 0) or 0) + 1
+    d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": head[:12], "free": True})
+    d["log"] = d["log"][-50:]
+    _write(k, d, runs)
+
+def unstep(n, what, runs=None):
+    """A start of a PR step that failed ran nothing: it does not use up the brake."""
+    k = issue_of(n)
+    if k is None or not what.startswith(PR_STEPS): return
+    d = _read(k, runs); last = (d.get("log") or [{}])[-1]
+    key = f"{step_name(what)}@{last.get('head', '')}"
+    if last.get("what") == what and d.get("steps", {}).get(key):
+        d["steps"][key] -= 1; _write(k, d, runs)
 
 # ---------- #4957: the day rule and the wait throttle.
 # Day rule: more than day_start_limit (5) real model starts (take() keeps them: worker, fix round, send; not FREE / GATE, not refunded) of one task in one Israel day
@@ -159,7 +193,10 @@ def _day_block(n, what, runs, dlim, now):
     if dlim <= 0 or int(d.get("count", 0) or 0) < dlim: return
     first = not d.get("alarmed")
     if first: d["alarmed"] = True; _day_write(n, d, runs)
-    if first and ON_DAY:
+    s = _read(n, runs)                                  # #5279: day_hold = auto_resume may leave this hold for a PR step
+    again = bool(s.pop("rereview_out", None))           # ... and a refused worker / fix start then puts it back
+    s["day_hold"] = True; _write(n, s, runs)
+    if (first or again) and ON_DAY:
         try: ON_DAY(n, dlim)
         except Exception: pass
     raise LimitHit(f"#{n}: more than {dlim} model starts today; {what} not started, the issue is parked (#4957)")
@@ -185,28 +222,6 @@ def note_wait(n, fp, runs=None, now=None):
     f.write_text(json.dumps({"fp": fp, "until": (time.time() if now is None else now) + THROTTLE_S}), encoding="utf-8")
 
 def note_ran(n, runs=None): _throttle_file(n, runs).unlink(missing_ok=True)
-
-def has_grant(n, runs=None, head=None):
-    """#3699: a free re-review is granted and not yet used; with `head`, only when it was granted for exactly that head."""
-    g = _read(n, runs).get("rereview_grant")
-    return bool(g) and (head is None or g == head)
-
-def grant_rereview(n, head, had_pass, runs=None):
-    """#3699: a PR that already had a review PASS on an earlier head and now needs a re-check (main was merged in) may take ONE review start past the run cap,
-    once per head (bounded; the token ceiling still holds in take()). -> 'granted' | 'have' (already granted, unused) | 'used' (this head had its free one) | 'none' (no earlier PASS / parked for good / token ceiling)."""
-    k = issue_of(n)
-    if k is None or not had_pass or not head: return "none"
-    d = _read(k, runs)
-    if d.get("stage") == "parked-final": return "none"
-    try: import run_cap; over = run_cap.token_block(k, d, runs)
-    except Exception: over = ""
-    if over: return "none"
-    if d.get("rereview_grant") == head: return "have"
-    if head in d.get("rereview_heads", []): return "used"
-    d["rereview_grant"] = head
-    d["rereview_heads"] = (d.get("rereview_heads", []) + [head])[-20:]
-    _write(k, d, runs)
-    return "granted"
 
 def refund(n, base, runs=None, why="waiting"):
     """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no
