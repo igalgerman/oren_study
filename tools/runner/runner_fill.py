@@ -13,6 +13,7 @@ def once(refuse):
     def f(n):
         if n not in asked: asked[n] = refuse(n)
         return asked[n]
+    f.first = getattr(refuse, "first", ())      # #2294: pass_choice still checks the unread picks first
     return f
 
 def start_checks(cs, dropped, local):

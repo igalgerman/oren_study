@@ -17,13 +17,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 for _d in ("backup", "move", "", "runner"): sys.path.insert(0, str(TOOLS / _d))
-import backup, freeze as F, handoff, link, recover, scrub
+import backup, freeze as F, handoff, link, localcfg, recover, scrub
 
 CALL_S = 600             # one call of the other side (the setup check asks GitHub and Claude; a copy can be large)
 POLL_S = 10
 HANDOFF_S = 600          # the roles get this long to write their handoffs
 START_S = 900            # recover waits up to 5 minutes for the network
 STOP_TRIES = 20
+VIEW_TAIL = 3000         # lines of stats.jsonl that the PC's panel gets (away_view.py, #5327)
 WAIT_MIN = 180           # default time for the running work to end
 
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
@@ -68,6 +69,7 @@ class Machine:
         import runner as R
         self.R, self.runs = R, R.RUNS
         self.files = {k: Path(R.CFG[k]) for k in FILES if R.CFG.get(k)}
+        self.conf_dir = R.HERE
 
     def terminals(self):
         rc, out = self.R.hc("ls", "--all", "--json", timeout=60)
@@ -95,6 +97,16 @@ class Machine:
         with open(self.runs / "switch.log", "a", encoding="utf-8") as log: slack_io.spawn_detached(script, log, cwd=str(TOOLS.parent))
         return "it will not start by itself after a restart of the machine: `recover.py --install` failed" if rc else ""
 
+    def cli(self, script, *args):
+        """-> what one of the runner's read-only commands printed, or None."""
+        rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
+        return out if rc == 0 else None
+
+    def mirror(self):
+        """#5327: this side's board and panel show the machine the factory is on now."""
+        sys.path.insert(0, str(TOOLS / "herdr" / "factory-board")); import away_view
+        away_view.ensure(self.runs)
+
     def missing(self):
         """What is not ready for the factory on this machine. Reads only."""
         import alive
@@ -117,7 +129,7 @@ def allowed(key): return key in FILES or (".." not in key.split("/") and any(fnm
 
 class Side:
     """What one machine does for a move, one short call each. The other machine's Side is reached through Remote."""
-    OPS = ("state", "check", "freeze", "unfreeze", "running", "ask", "unsaved", "stop", "leave", "read", "write", "start", "up")
+    OPS = ("state", "check", "freeze", "unfreeze", "running", "ask", "unsaved", "stop", "leave", "read", "write", "start", "up", "view")
 
     def __init__(self, name, io): self.name, self.io, self.runs = name, io, Path(io.runs)
     def do(self, op, **args): return getattr(self, "op_" + op)(**args)
@@ -149,7 +161,7 @@ class Side:
                 and (t["name"].startswith(("run", "resolve")) or t.get("status") not in ("done", "idle"))}
         auto = self.runs / "codex" / "auto.lock"      # the automatic Codex pass writes a time, not a process id (codex_auto.py)
         if auto.exists() and time.time() - auto.stat().st_mtime < 70 * 60: busy.add("codex")
-        return sorted(busy | {n for n, p in locks.items() if p not in ours and n != "move"})
+        return sorted(busy | {n for n, p in locks.items() if p not in ours and n not in ("move", "away_view")})
 
     def op_ask(self):
         """Ask every live role for its handoff. -> {role: the age mark of the file before}"""
@@ -224,6 +236,31 @@ class Side:
         return (self.runs / "watchdog.beat").exists() and "watchdog" in self._locks() and recover.live_roles(self._live()) >= set(recover.CONTROL)
 
 
+    def op_view(self):
+        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}}"""
+        files = {}
+        def text(p):
+            try: return p.read_text(encoding="utf-8", errors="replace")
+            except OSError: return None
+        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json"):
+            files[name] = text(self.runs / name)
+        files.update({p.relative_to(self.runs).as_posix(): text(p) for p in self.runs.glob("[0-9]*/where")})
+        stats = text(self.runs / "stats.jsonl")
+        if stats is not None: files["stats.jsonl"] = "".join(stats.splitlines(keepends=True)[-VIEW_TAIL:])
+        try: files["owner_q.json"] = json.dumps({"issue": json.loads(text(self.runs / "owner_q.json") or "")["issue"]})      # the number only, not the questions
+        except (ValueError, KeyError, TypeError): pass
+        try:      # the lane numbers only: the rest of the settings stays on its machine
+            cfg = localcfg.load(self.io.conf_dir)
+            files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
+        except (OSError, ValueError): pass
+        files["cloud.json"] = self.io.cli("remote.py", "cloud")
+        asked = self.io.cli("owner_q.py", "open")
+        if asked is not None: files["questions.json"] = str(len(re.findall(r"(?m)^[0-9a-f]{12}\s", asked)))
+        try: files["windows.json"] = json.dumps({"terminals": self.io.terminals()})
+        except Failed: pass
+        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}}
+
+
 # ---------- the other side ----------
 def serve(request, cfg, side):
     """The called machine: one op for a machine of the same list. side = a function that gives this machine's Side."""
@@ -235,11 +272,11 @@ def serve(request, cfg, side):
     except Failed as e: return {"failed": str(e)}
     except Exception as e: return {"failed": f"{me}: {r['op']}: {e!r}"[:300]}
 
-def _call(argv, request):
+def _call(argv, request, timeout=CALL_S):
     """Run the settings' command with the request on its stdin -> its answer, or None."""
     import term_adapter, testguard, utf8run
     testguard.run("switch " + str(argv[0]))
-    try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=CALL_S)
+    try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired): return None
     return term_adapter.parse_json(p.stdout) if p.returncode == 0 else None
 
@@ -342,6 +379,8 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
     say("1. " + STEPS[0].format(src=here.name, dst=target) + ": ok")
     try: move(here, remote(target), say, clock, sleep, wait_min * 60)
     except Failed as e: say(str(e)); return 1
+    try: here.io.mirror()
+    except Exception as e: say(f"the board here does not show {target} yet ({e}); the heartbeat check tries again")
     say(f"DONE: the factory runs on {target}; {here.name} is off until `python3 tools/move/switch.py back`"); return 0
 
 def back(here, cfg, remote, check=False, target_is_off=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
