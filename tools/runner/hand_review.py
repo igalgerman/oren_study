@@ -8,8 +8,8 @@ import hashlib, json, os, re, time
 from datetime import datetime, timezone
 from pathlib import Path
 import review_log, trust
+from reviewed_head import reviewed_head
 
-_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}((?=[0-9a-f]*[0-9])[0-9a-f]{7,40})\b", re.I)      # same shape as runner._SHA_AT: a comment that names a head
 _KINDS = {"PASS-NOTES": "notes", "PASS": "pass", "PURPLE": "purple", "FIX": "fix"}
 
 def _file(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "hand_reviews.jsonl"
@@ -79,9 +79,9 @@ def settle(pr, comments, head_now="", runs=None):
             line = remote.verdict_from([c.get("body") or ""])[0]
             kind = _verdict_kind(line)
             if not kind: continue
-            m = _SHA_AT.search(c.get("body") or "")
-            if m:
-                if not st["head"].lower().startswith(m.group(1).lower()): continue      # it names another head
+            named = reviewed_head(c.get("body"))
+            if named is not None:
+                if not named or not st["head"].lower().startswith(named): continue        # it names another (or only an earlier) head
             elif head_now and head_now != st["head"]: continue                           # the head moved since the start: not this head's review
             if not review_log.record(st["pr"], st["head"], st["model"], st["effort"], "review", kind, runs, task=st.get("n")): continue
             used.add(key); wrote += 1
