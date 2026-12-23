@@ -3,6 +3,7 @@
 # The play log, anything about the child and session transcripts are left out by the tool, whatever this list says; `size` shows what was left out.
 # A text that speaks of the kid without the name is packed and listed by `size`: look at it, and list narrower folders to leave it out.
 # public_key = "~/.oren/backup.pub"      # the default. It only locks; the private key that opens an archive is never on this machine (`new-key PRIVATE_KEY`)
+# Daily copy on Google Drive (#5321): `python3 tools/backup/drive.py connect` once; see the head of drive.py for restore and test-restore.
 
 [pack]
 runs = "/path/to/checkout/tools/runner/.runs"                       # runner state
