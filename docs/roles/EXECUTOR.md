@@ -26,7 +26,8 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 
 ## How you report
 When a task is done or stuck, send ONE line back to whoever sent the task (the orchestrator, or the inspector for its non-code tasks; FLOW.md, **Task and report rule**):
-`python3 tools/runner/msg.py send <sender> RESULT "EXECUTOR TASK <id>: DONE <one line + PR/issue link>" --re <task id>` (or `STUCK <reason>`; task id from its `[from>to TASK id]` head). (No Enter key is needed.)
+`python3 tools/runner/msg.py send <sender> RESULT "EXECUTOR TASK <id>: DONE <one line + PR/issue link>" --re <task id>` (or `STUCK <reason>`; task id from its `[from>to TASK id]` head).
+Never leave a question in your own tab: send it (#5068).
 `hc` is the herdr-core CLI (`hc.exe`); Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
@@ -34,6 +35,6 @@ Once at turn end, not per decision: update `tools/runner/.runs/roles/executor-st
 
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md; no usage analysis on your own, only the daily report line; deeper: governor issue, Sonnet.
-To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (an answer is NEEDS YOU); status/FYI: `journal_events.py note executor <text>` (#3357).
+To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (owner must act, or an answer; never a report, #5203); else `journal_events.py note executor <text>` (#3357).
 
 - Lane, restart, credit, task-history questions: run `python3 tools/runner/journal_events.py status` or `task <n>` FIRST; open logs only if it says unknown (#3449).

@@ -175,6 +175,9 @@ print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
+# #3952: a blocked issue whose PR the owner holds with 'not now' raises no blocked alarm either; without that answer it does
+_bl = [{"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-20T00:00:00Z"}]
+assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["bl9"]
 assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
 # #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
@@ -406,12 +409,13 @@ assert not hasattr(r, "show")                                                   
 
 _orig_run_w, _orig_app = W.R.run, W.R.HERDR_APP
 W.R.run = _mock_run(""); W.R.HERDR_APP = sys.executable
+import quiet as _quiet; _has = _quiet.has_desktop; _quiet.has_desktop = lambda *a, **k: True      # #5318: with no desktop nothing is pinned
 _ran.clear(); W.pin({"address": "t:1"}, True)
 assert _ran[-1][1:] == ["do", "terminal.pin", "--terminal", "t:1", "--pinned", "true"], _ran
 W.pin({"address": "t:1"}, False); assert _ran[-1][-1] == "false"
 n = len(_ran); W.pin({}, True); assert len(_ran) == n                                         # no address: nothing to pin
 W.R.HERDR_APP = r"C:\no\such\herdr-app.exe"; W.pin({"address": "t:1"}, True); assert len(_ran) == n   # app missing: nothing
-W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app
+W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app; _quiet.has_desktop = _has
 assert W.needs_you_line("issue-16", "QUESTION: a or b?", "tail") == "NEEDS YOU: #16 a or b?"
 assert W.needs_you_line("review-7", "", "x\nlast line") == "NEEDS YOU: #7 (waiting for an answer) last line"
 assert W.needs_you_line("intake", "QUESTION: ok?", "") == "NEEDS YOU: intake ok?"
@@ -2063,6 +2067,7 @@ try:                                                                            
     _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
     _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
     _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert any((e["issue"], e["event"]) == (7, "reopen") for e in r.stats.read_events(r.RUNS / "stats.jsonl")), "#4213: the runner's reopen is marked for health Q5"
     assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
     assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
@@ -2272,9 +2277,9 @@ print("ok #289 one poller for cloud lanes")
 
 # the orchestrator's reviews / fixes go to cloud sessions (ORCHESTRATOR.md): runner.py <n> --cloud-review | --cloud-fix=<points>
 _calls = []
-assert r.cloud_job(7, "review", "", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "https://claude.ai/code/session_1"}) == "started https://claude.ai/code/session_1"
+assert r.cloud_job(7, "review", "", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd, **k: _calls.append(t) or {"ok": True, "url": "https://claude.ai/code/session_1"}) == "started https://claude.ai/code/session_1"
 assert "VERDICT" in _calls[-1] and "70" in _calls[-1]
-assert r.cloud_job(7, "fix", "FIX a; b", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}) == "started u"
+assert r.cloud_job(7, "fix", "FIX a; b", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd, **k: _calls.append(t) or {"ok": True, "url": "u"}) == "started u"
 assert "FIX a; b" in _calls[-1] and "claude/x" in _calls[-1]
 assert r.cloud_job(7, "review", "", pr_for=lambda n: (None, None), start=None) == "no open PR for #7"
 # #2668 review: staged_call holds stage-<n> while it runs and frees it after
@@ -2282,8 +2287,8 @@ _seen = []
 assert r.staged_call("fix", 987654, lambda x, y=0: _seen.append((r.RUNS / "stage-987654").read_text()) or (x, y), 1, y=2) == (1, 2) and _seen == ["fix"] and not (r.RUNS / "stage-987654").exists()
 # #2668: --cloud-fix respects the lane cap; the refusal says so and nothing starts (P0 / express are let through by the cap check itself)
 _n = len(_calls)
-assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (False, "over the cap: working 4, allowed 2")).startswith("refused: over the cap") and len(_calls) == _n
-assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (True, "")) == "started u"
+assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd, **k: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (False, "over the cap: working 4, allowed 2")).startswith("refused: over the cap") and len(_calls) == _n
+assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd, **k: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (True, "")) == "started u"
 _orch = (r.ROOT / "ORCHESTRATOR.md").read_text(encoding="utf-8")
 assert "--cloud-review" in _orch and "--cloud-fix" in _orch and "read-only lookups" in _orch
 print("ok #289 orchestrator reviews/fixes in the cloud")
@@ -2654,7 +2659,7 @@ try:
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(_made) == 1, _made                            # four runs at once, one issue
     _lbl = _made[0][_made[0].index("--label") + 1].split(",")
-    assert "later" in _lbl and "pack" in _lbl, _lbl          # #3649: a new collecting list carries later
+    assert "rolling-list" in _lbl and "later" not in _lbl and "pack" in _lbl, _lbl          # #3649, #5068: a new collecting list carries its own marker
 finally: r.gh = _g0
 print("ok #978 post_polish")
 # --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
@@ -2913,7 +2918,9 @@ assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "op
 assert _pl(["canary"], _code)["model"] == "opus" and _pl(["canary"], _code)["effort"] in ("medium", "high", "xhigh", "max")
 assert _pl(["pack"], _docs)["model"] == "opus" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter checklist, Opus (#4397)
 assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
-assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+_plain = _d("tools/runner/eta.py")
+assert r.review_plan(["effort:high"], "x", _plain, None)["effort"] == "medium" and r.review_plan([], "x", _plain, "xhigh")["effort"] == "medium"   # #4339: the issue effort no longer raises the review
+assert r.review_plan(["core"], "x", _plain)["effort"] == "high" and r.review_plan([], "x", _code)["effort"] == "high" and r.review_plan([], "x", _d(".github/workflows/a.yml"))["effort"] == "high"   # #4339: core label, Tier R file
 assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
 assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
 assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged
@@ -3311,18 +3318,6 @@ _got = r.read_ok_each("fresh-work", [{"number": 1}, {"number": 2}, {"number": 3}
 assert [c["number"] for c in _got] == [1, 3] and r.SKIPPED == ["fresh-work"]
 r.SKIPPED.clear()
 print("ok #2185 read_ok_each")
-# #2329: the idle-lane alarm is pushed to Slack + Dot through the existing path (dot_digest.slack_post); fake sender proves it
-_sent = []
-assert W.push_idle_slack(["2 lane(s) free for 20 min while work is ready"], post=lambda t: _sent.append(t) or True) is True
-assert len(_sent) == 1 and "IDLE ALARM" in _sent[0] and "2 lane(s) free" in _sent[0], _sent
-assert W.push_idle_slack(["x"], post=lambda t: False) is False                    # a refused post is reported, never raises
-assert W.push_idle_slack(["x"], post=lambda t: 1 / 0) is False                    # a crashing sender never breaks the alarm tick
-_real = []; _w_run = W.R.run; W.R.run = lambda cmd, timeout=0: (_real.append(cmd), (0, ""))[1]
-try:
-    assert W.push_idle_slack(["y"]) is True and "slack_io.py" in " ".join(map(str, _real[0])) and "dot" in _real[0] and "--as" in _real[0], _real
-finally: W.R.run = _w_run
-print("ok #2329 idle alarm pushed to Slack/Dot")
-
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []
@@ -3408,3 +3403,62 @@ try:
 finally:
     _rm4267.pr_where, r.log_line = _sv4267
 print("ok #4267 refused reads")
+
+# #5455: a task whose PR is merged and whose `Due:` time is still ahead only waits for a dated live check: no new worker on any start path
+import remote as _rm5455, ready_hold as _rh5455
+_sv5455 = (_rm5455.pr_for, r.gh, r.log_line, r.set_labels, r.process_one, r.note_guard_refusal, r.RUNS)
+_open5455, _merged5455, _events5455, _log5455, _lab5455, _ran5455, _ref5455 = {}, {}, {}, [], [], [], []
+def _pr_for5455(n, run=None, state="open", repo=None, merged_since=None):
+    if state == "open": return (_open5455[n], f"lane/{n}") if n in _open5455 else (None, None)
+    at = _merged5455.get(n)
+    return (900 + n, f"lane/{n}") if at and (not merged_since or at >= merged_since) else (None, None)
+def _gh5455(*a, **k):
+    m = re.search(r"/issues/(\d+)/timeline", " ".join(map(str, a)))
+    return (0, json.dumps(_events5455.get(int(m[1]), [])) if m else "[]")
+_rm5455.pr_for, r.gh, r.log_line = _pr_for5455, _gh5455, lambda t: _log5455.append(t)
+r.set_labels = lambda n, add=(), remove=(): _lab5455.append((n, list(add), list(remove)))
+r.process_one = lambda issue, where="local": _ran5455.append(issue["number"]) or "DONE"
+r.note_guard_refusal = lambda n, t: _ref5455.append(n)
+r.RUNS = __import__("pathlib").Path(tempfile.mkdtemp(prefix="runs-5455-"))
+FUT, PAST = "2099-12-30 10:00", "2020-01-02 10:00"
+def D(n, due=FUT, labels=(R, "pack")): return {"number": n, "labels": list(labels), "createdAt": f"2026-01-01T00:00:{n % 60:02d}Z", "body": f"Due: {due}\n\n## Acceptance\n- [ ] x"}
+holds5455 = r.DUE_HOLDS
+def _pick5455(issues):
+    holds5455.clear()
+    return nums(c for c, _ in r.pass_choice(issues, 0, 1, {"stop": False}, 0, lambda n: False, off=lambda n: False))
+try:
+    free = {"number": 56, "labels": [R, "pack"], "createdAt": "2026-02-01T00:00:00Z", "body": "## Acceptance\n- [ ] x"}
+    _merged5455[55] = "2026-12-20T10:00:00Z"
+    # 1+2: merged + future Due: not picked, the next ready task takes the one lane; no refused start; the log names the time
+    assert _pick5455([D(55), free]) == [56], _pick5455([D(55), free])
+    assert 55 not in r.PICK_REFUSED and 55 not in r.PICK_DROPPED, "not a refused start"
+    assert any("#55" in t and FUT in t for t in _log5455), _log5455
+    n = len(_log5455); _pick5455([D(55), free]); assert len(_log5455) == n, "said once per Due time, not on every pass"
+    # 1: every other start path goes through process() (lanes poller, watchdog orphan pickup, red_stale, hand start)
+    holds5455.clear(); res = r.process(D(55), "remote")
+    assert res.startswith("WAITING") and FUT in res and not _ran5455, res
+    assert (55, [], ["in-progress"]) in _lab5455 and not _ref5455, (_lab5455, _ref5455)
+    # the start counters and the alarms' split see the same hold
+    holds5455.clear(); sp5 = _rh5455.split([D(55), free], [], 5, runner=r)
+    assert sp5["startable"] == [56] and sp5["due"] == [55], sp5
+    assert "Due" in _rh5455.reasons([D(55)], [], 5, runner=r)[55]
+    # 3: the time has passed: it starts again
+    assert _pick5455([D(55, PAST)]) == [55]
+    # 4: reopened after the only merge: not held
+    _events5455[55] = [{"event": "closed", "created_at": "2026-12-20T10:00:05Z"}, {"event": "reopened", "created_at": "2026-12-21T09:00:00Z"}]
+    assert _pick5455([D(55)]) == [55]
+    # ... but the runner's own reopen after a merge close (no LIVE line yet) is the very case that waits
+    _events5455[55] = [{"event": "closed", "created_at": "2026-12-20T10:00:05Z", "commit_id": "abc"}, {"event": "reopened", "created_at": "2026-12-20T10:05:00Z"}]
+    assert _pick5455([D(55)]) == []
+    # 5: no merged PR (a plain reminder) or an open PR: as before
+    assert _pick5455([D(57)]) == [57]
+    _merged5455[58] = "2026-12-20T10:00:00Z"; _open5455[58] = 12
+    assert _pick5455([D(58)]) == [58]
+    holds5455.clear(); assert r.process(D(58), "remote") == "DONE" and _ran5455 == [58]
+    # a refused read is unknown: not started this pass
+    def _no5455(*a, **k): raise _rm5455.ReadRefused("x")
+    _rm5455.pr_for = _no5455
+    assert _pick5455([D(55), free]) == [56]
+finally:
+    _rm5455.pr_for, r.gh, r.log_line, r.set_labels, r.process_one, r.note_guard_refusal, r.RUNS = _sv5455
+print("ok #5455 merged task waits for its Due time")

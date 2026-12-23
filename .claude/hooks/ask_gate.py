@@ -24,7 +24,7 @@ def decide(ev, role=None, home=None):
     import ask_ledger as L
     ok, line = L.gate(home)
     if ok: return None
-    return {"decision": "block", "reason": f"{line}. Every owner ask needs an issue or an answer before you end the reply: "
+    return {"decision": "block", "reason": f"{line}. Open:\n{L.render(home)}\nShow them in your reply (an item holding several asks: `add` each extra one). Every owner ask needs an issue or an answer before you end the reply: "
             "`python3 tools/runner/ask_ledger.py list`, then `file <id> <issue>` or `answer <id> <text>`, then print the count line."}
 
 if __name__ == "__main__":

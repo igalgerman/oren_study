@@ -25,7 +25,7 @@ assert R.start_waits(backlog[1]) == "", "the guard must let a stacked issue thro
 assert not logs and not labels, (logs, labels)
 # review fix 1: a start outside the pass (process / run_issue / poller) also writes stacked_on, so the merge guard holds the PR
 assert R.stacked_on(11) == {10: {"pr": 900, "sha": "a" * 40}}, R.stacked_on(11)
-assert "stacked on #10" in R.stack_refusal([11], state=lambda b: "OPEN", labels=lambda b: [])
+assert "stacked on #10" in R.stack_refusal([11], state=lambda b: "OPEN", labels=lambda b: [], merged=lambda b, v: False)
 R._resume_file(11, "stacked_on").unlink()
 R.issue_by_number = lambda n: backlog[1]; R.ensure_labels = lambda: None
 R.process = lambda issue, where="local": "DONE"; R.print = lambda *a, **k: None

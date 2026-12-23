@@ -4,6 +4,7 @@
    Never an issue labelled owner-order / owner-decision / ready-for-human / in-progress / core / game (a game issue closes with its LIVE line, #1343).
 3. ready work below what the lanes can use in 24 h -> ONE message to the orchestrator (file tasks from the open audits).
 4. ONE summary line in the watchdog log. No run for 26 h -> ONE alarm. State keys live in nightly.state.json (upkeep_*)."""
+import no_lane as NL
 import calendar, json, re, time
 import nightly as N
 
@@ -47,7 +48,7 @@ def duplicates(issues):
     return sorted(out)
 
 def ready_count(issues):
-    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & {"blocked", "in-progress", "manual"})
+    return sum(1 for i in issues if {"ready-for-agent"} <= _labels(i) and not _labels(i) & ({"blocked", "in-progress"} | NL.NO_LANE))
 
 def shortage(ready, lanes):
     need = lanes * PER_LANE

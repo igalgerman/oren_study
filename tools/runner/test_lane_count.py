@@ -154,8 +154,10 @@ assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old be
 (rd2 / "fixlock" / "84-nohead.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts while its PR is open
 assert 84 not in L.fix_rounds(rd2, T + 60, heads={})      # #2977: ... and not once no open PR is left
+import runner as R7
 assert L.pr_heads(None) is None and L.pr_heads([]) == {}      # #2977: no PR list read = unknown (None), an empty open list = no round is live
-assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes x/y#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": f"Fixes {R7.REPO}#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes other/repo#80\nPart of #82"}]) == {82: "h1"}      # #5244: the runner's own rule (runner.pr_issues): another repo's issue is not ours
 # the tick path (the real symptom): moved head = no lane, no over-cap alarm
 rd3 = Path(tempfile.mkdtemp()); (rd3 / "fixlock").mkdir(); (rd3 / "fixlock" / "80-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 (rd3 / "governor.json").write_text(json.dumps({"lanes": 0}), encoding="utf-8"); logs.clear(); alarms.clear()
@@ -208,17 +210,17 @@ assert not L.fix_room(bd, 99, T + 5001, [], {"lanes": 1})[0]                    
 assert L.running_for_governor(bd, T + 5001, 0) == {"n": 1, "labels": [90]}      # the governor / scheduled pass reads running 1: it starts no new issue into that slot
 (bd / "issue-90.lock").unlink(); L.tick(T + 6000, [iss(90, "in-progress")], bd, logs.append, lambda r, s, t: alarms.append((r, t)))
 assert L.read_working(bd, T + 6001)["labels"] == [], "the run ended (lock gone, RESULT out): no lane stays held"
-# #2977 Windows path: pid checked with credit_jobs.pid_alive (tasklist), never the lock age
-import credit_jobs as CJ, time as _t
-wd = Path(tempfile.mkdtemp(prefix="winrun-")); _old = (L._nt, CJ.pid_alive); alive_pids = {4242}
-L._nt = lambda: True; CJ.pid_alive = lambda pid: int(pid) in alive_pids
+# #2977 the pid is checked with procs.alive (#5318: Windows and Linux), never the lock age
+import procs as PR, time as _t
+wd = Path(tempfile.mkdtemp(prefix="winrun-")); _old = PR.alive; alive_pids = {4242}
+PR.alive = lambda pid: int(pid) in alive_pids
 try:
     for n, pid in ((95, 4242), (96, 9999)):
         (wd / str(n)).mkdir(); (wd / str(n) / "worker1.out").write_text("RESULT: DONE https://x/pull/1\n", encoding="utf-8")
         lk = wd / f"issue-{n}.lock"; lk.write_text(f"{pid}\n", encoding="utf-8"); os.utime(lk, (_t.time() - L.FIX_LOCK_S - 600,) * 2)   # lock older than FIX_LOCK_S
-    assert L.run_alive(wd, 95) and not L.finished(wd, 95), "windows: live pid, old lock, between stages keeps its lane"
-    assert not L.run_alive(wd, 96) and L.finished(wd, 96), "windows: dead pid frees the lane"
-finally: L._nt, CJ.pid_alive = _old
+    assert L.run_alive(wd, 95) and not L.finished(wd, 95), "live pid, old lock, between stages keeps its lane"
+    assert not L.run_alive(wd, 96) and L.finished(wd, 96), "dead pid frees the lane"
+finally: PR.alive = _old
 print("lane_count tests ok")
 
 # 9) #2977 (reopened 8 Dec): (a) a fix round whose PR is merged / closed is no lane (phantom lock), (b) the start gate and the alarm use ONE count,

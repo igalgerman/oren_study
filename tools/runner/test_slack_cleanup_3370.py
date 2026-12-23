@@ -36,21 +36,15 @@ for p in sorted((ROOT / "tools").rglob("*.py")):
         if any(r.search(l) for r in rx): bad.append(f"{p.relative_to(ROOT)}:{i}")
 assert not bad, f"callers of a removed topic: {bad}"
 
-# 4 the ask escalation goes to the owner channel, never to a `questions` channel
+# 4 the ask escalation goes to the inspector, never to Slack (#5270)
 clk = E.Clk(); br, hc, slack, flags = E.wired(clk); br.owner_channel = "COWN"
 t0 = clk.t; aid = AR.new(home=br.home, now=t0, aid="dq-aaaaaa"); d = AR.load(br.home); d["asks"][aid]["sent"] = AR.MAX_REMINDERS; AR.save(d, br.home)
 clk.t = t0 + 4 * AR.DEFAULT_TIMEOUT_S; br.flush()
-own = [p for p in slack.posts if p[0] == "COWN"]
-assert len(own) == 1 and f"<@{E.OWNER}> " in own[0][1] and "dq-aaaaaa" in own[0][1] and "no content" in own[0][1], f"the escalation note is in the owner channel: {slack.posts}"
-assert not [p for p in slack.posts if "questions" in str(p[0]).lower()], "nothing goes to a questions channel"
+esc = [t for r, t in hc if r == "inspector" and "ASK ESCALATION" in t]
+assert len(esc) == 1 and "dq-aaaaaa" in esc[0] and "no content" in esc[0], f"the escalation reaches the inspector: {hc}"
+assert not [p for p in slack.posts if "no content" in p[1]], f"nothing of it goes to Slack: {slack.posts}"
 assert AR.load(br.home)["asks"][aid]["state"] == "escalated", "the ask is escalated once"
-br.flush(); assert len([p for p in slack.posts if p[0] == "COWN"]) == 1, "once"
-# without an owner channel the note is not posted anywhere else (flag + one line to the inspector)
-clk2 = E.Clk(); br2, hc2, slack2, flags2 = E.wired(clk2); br2.owner_channel = ""
-t1 = clk2.t; AR.new(home=br2.home, now=t1, aid="dq-bbbbbb"); d = AR.load(br2.home); d["asks"]["dq-bbbbbb"]["sent"] = AR.MAX_REMINDERS; AR.save(d, br2.home)
-clk2.t = t1 + 4 * AR.DEFAULT_TIMEOUT_S; br2.flush()
-assert not [p for p in slack2.posts if "dq-bbbbbb" in p[1]] and "out:owner-channel-missing" in flags2, "no owner channel: flagged, not posted elsewhere"
-
+br.flush(); assert len([t for r, t in hc if r == "inspector" and "ASK ESCALATION" in t]) == 1, "once"
 # 5 ONE current-state doc of at most 80 lines
 doc = (ROOT / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
 assert len(doc.splitlines()) <= 80, f"the Slack doc has {len(doc.splitlines())} lines"

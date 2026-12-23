@@ -19,6 +19,11 @@ assert cnt("Zivoland, unzivo") == 0
 assert cnt("window.ZIVO.save; zivo2/; zivo4-v1; window.__zivo4; https://zivo-game.pages.dev; ~/.cache/zivo-pregen; https://zivo.test/") == 0
 assert cnt("history.pushState({zivo:1},''); history.state.zivo; C:\\work\\Zivo_study") == 0
 assert cnt("zivo-game but zivo plays") == 1
+# #5254: the repo folder name in a path is not the name, whatever case the configured form has
+paths = "cd C:\\work\\Zivo_study\\a; ~/zivo_study/x; github.com/x/ZIVO_study"
+for en in ("Zivo", "zivo", "ZIVO"):
+    assert C.count_forms(paths, [], [en]) == 0, en
+    assert C.count_forms(paths + " zIvO plays", [], [en]) == 1, en
 
 tmp = pathlib.Path(tempfile.mkdtemp(prefix="namecheck-"))
 try:

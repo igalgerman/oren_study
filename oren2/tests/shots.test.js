@@ -40,6 +40,10 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     ok('write budget: a batch with screenshots is still ONE write', D1.log.slice(w0).filter(s => WR.test(s) && !/^\s*DELETE FROM evlog WHERE at</.test(s) && !/UPDATE evlog SET sh=NULL/.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s) /* #4886 hourly prune slot claim */).length === 1, JSON.stringify(D1.log.slice(w0).filter(s => WR.test(s))));
     const w1 = D1.log.length; await post({ fam, sid: 'ses00001', tz: 0, ev: [{ i: 5, t: now + 3000, k: 'help', h: 'tip' }], sh: [{ i: 5, d: JPG }] });
     ok('write budget: the next batch within the hour = exactly one INSERT', D1.log.slice(w1).filter(s => WR.test(s)).length === 1, JSON.stringify(D1.log.slice(w1).filter(s => WR.test(s))));
+    // #5379 the hourly shot prune reads only the rows that have shots: a partial index, added to this old table too
+    { const q = D1.log.find(s => /FROM evlog WHERE ns>0/.test(s));
+      const plan = q ? D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ') : '';
+      ok('#5379 the shotPrune read uses the partial index on an existing database', /USING (COVERING )?INDEX evlog_ns/.test(plan), plan); }
     ok('a too big body is refused (413)', (await post('{"x":"' + 'a'.repeat(600001) + '"}')).status === 413);
     // key protection
     ok('review page: no key = 401, wrong key = 401', (await f('/api/log/review?day=' + day)).status === 401 && (await f('/api/log/review?key=nope&day=' + day)).status === 401);
@@ -88,6 +92,20 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     ok('digest: a screenshot link per place that has one (the stuck moment, not the mission start)', j.top[0].shot === 'https://oren.test/api/log/review?day=' + tday + '#sdig00001-' + sa && j.top[1].shot.endsWith('-' + sc) && j.top[3].shot === null, JSON.stringify(j.top.map(p => p.shot)));
     ok('digest: prints as text lines with the links', tx.split('\n')[0].startsWith('Where Noam got stuck') && /^1\. p-a - 6 wrong, 0 silences \(30 s\), 0 errors - https:\/\/oren\.test\/api\/log\/review\?day=/m.test(tx) && /^5\. p-e /m.test(tx) && !/p-f|p-g/.test(tx), tx);
     D1.db.exec('DELETE FROM evlog'); }
+  // #5379 summary and digest answers are kept 5 minutes per query string: a second call does not read evlog
+  { const RK = { headers: { 'x-admin-key': 'sekret' } };
+    const reads = async (u, o) => { const w = D1.log.length, r = await f(u, o), t = await r.text(); return { s: r.status, t, type: r.headers.get('content-type'), n: D1.log.slice(w).filter(x => /FROM evlog/.test(x)).length }; };
+    for (const u of ['/api/log/summary?days=3', '/api/log/digest?days=3', '/api/log/digest?days=3&fmt=json']) {
+      const a = await reads(u, RK), b = await reads(u, RK);
+      ok('#5379 ' + u + ': the second call gives the same answer without reading evlog', a.s === 200 && a.n > 0 && b.n === 0 && b.s === 200 && b.t === a.t && b.type === a.type, JSON.stringify([a.n, b.n, a.type, b.type]));
+      const k = await reads(u + '&key=sekret');
+      ok('#5379 ' + u + ': ?key= is not part of the cache key', k.n === 0 && k.t === a.t, String(k.n));
+      for (const [nm, o] of [['no key', undefined], ['wrong key', { headers: { 'x-admin-key': 'nope' } }]]) { const x = await reads(u, o);
+        ok('#5379 ' + u + ': ' + nm + ' never gets the cached answer', x.s === 401 && x.t !== a.t && x.n === 0, x.s + ' ' + x.t.slice(0, 60)); }
+      const real = Date.now; Date.now = () => real() + 6 * 6e4; let c; try { c = await reads(u, RK); } finally { Date.now = real; }
+      ok('#5379 ' + u + ': read again after the cache time', c.n > 0, String(c.n)); }
+    ok('#5379 another query string is not answered from the cache', (await reads('/api/log/summary?days=4', RK)).n > 0);
+    ok('#5379 no key is stored in the cache', !/sekret/.test(JSON.stringify(D1.db.prepare("SELECT * FROM meta WHERE k LIKE 'rc:%'").all()))); }
   // ---------- part 2: the real page through the worker ----------
   let posts = 0;
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {

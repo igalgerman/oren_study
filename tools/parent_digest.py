@@ -56,12 +56,11 @@ def run(day, get=None, send=None):
     """-> 'sent' | 'no-play' | 'already' | 'failed'. The marker is written only after the delivery took the message."""
     send = send or (lambda t: keep(day, t))
     if marker(day).exists(): return "already"
-    frm, to = PL.day_range(day)
     if get is None:
         key = PL.read_token()
         if not key: return "failed"
         get = PL.http_get(key)
-    try: ev = PL.fetch_all(get, frm, to)
+    try: ev = PL.fetch_day(get, day)[1]   # #5092 through the private copy of the day
     except (OSError, ValueError, RuntimeError): return "failed"
     skip = PL.automated(ev) | PL.adults(ev)                              # #1455 tour/preview/test sessions (and #3388 adult try-outs) never reach the parent's message
     ev = [e for e in ev if e.get("sid", "?") not in skip]

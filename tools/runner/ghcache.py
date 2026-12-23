@@ -90,6 +90,28 @@ def wait_s(text, default=60):
 _TICK = globals().get("_TICK") or threading.local()
 def tick_cap(): return getattr(_TICK, "cap", None)
 
+# #5068: what a watchdog step waited for. step() sets _TICK.waits = {"s": longest finished call, "what": its label, "live": {thread id: (label, start)}}; a timed call (a subprocess, an HTTP request)
+# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself.
+@contextmanager
+def waiting(label):
+    w = getattr(_TICK, "waits", None)
+    if w is None: yield; return
+    me, t0 = threading.get_ident(), time.time()
+    w["live"][me] = (label, t0)
+    try: yield
+    finally:
+        w["live"].pop(me, None); d = time.time() - t0
+        if d > w["s"]: w["s"], w["what"] = d, label
+
+def slow_text(w, now=None):
+    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None."""
+    if w is None: return ""
+    now = time.time() if now is None else now
+    live = sorted(w["live"].values(), key=lambda v: v[1])
+    if live and now - live[0][1] >= w["s"]: return f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
+    if w["s"] > 0: return f"slowest call {w['what']} {w['s']:.0f} s"
+    return "no timed call: the time went in the step's own code or a lock"
+
 _clock = time.monotonic    # tests swap in a fake clock
 _sleep = lambda s: time.sleep(s)   # #3824: tests swap in a recorder
 class quick:
@@ -517,6 +539,8 @@ def _load_shared():
         return c
 
 def _usable(now, max_age=None):
+    """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
+    a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
     c = _load_shared()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 
@@ -580,7 +604,7 @@ def stale_report(t0, t1):
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 GAME_PRS = 50          # #3834: the game part of the cache query asks for fewer PRs / files / comments (RESOURCE_LIMITS_EXCEEDED on game.prs); more -> *_cut / not complete -> real gh
 def _prs(n, files, comments):
-    return (" prs:pullRequests(first:" + str(n) + ",orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
+    return (" prs:pullRequests(first:" + str(n) + ",orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName baseRefName body state isDraft"
       " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:" + str(files) + "){totalCount nodes{path additions deletions}} comments(last:" + str(comments) + "){totalCount nodes{body createdAt url author{login}}}}}"   # #3643: lighter (RESOURCE_LIMITS_EXCEEDED); more -> *_cut -> real gh. #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
@@ -1070,6 +1094,24 @@ def snapshot_list(cmd, fetch, now=None):
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got else None
 
+def open_snapshot(now=None):
+    """#5036: the open PRs and open issues of the cache for the watchdog's per-pass snapshot -> {"prs": {repo: [PR]}, "issues": [...], "written": {repo: {PR numbers
+    written since the refresh}}}, or None when stale. A repo whose open PRs are not all cached is left out (unknown is never 'no PR'). The dicts are the caller's own;
+    `comments_cut` marks a PR whose older comments are not cached."""
+    now = time.time() if now is None else now
+    c = _usable(now)
+    if not c: return None
+    dirty = _dirty_since(c["ts"])
+    out = {"prs": {}, "written": {}, "issues": [dict(i) for i in c.get("open") or []]}
+    for repo, pre in [(REPO, ""), *([(GAME, "g:")] if GAME else [])]:
+        sec = _section(c, repo)
+        if sec is None or "prs" not in sec: continue
+        opn = [dict(p) for p in sec["prs"] if p.get("state") == "OPEN"]
+        if not (sec.get("prs_complete") or len(opn) >= sec.get("open_prs", 0)): continue
+        out["prs"][repo] = opn
+        out["written"][repo] = {int(x[len(pre) + 4:]) for x in dirty if x.startswith(pre + "#pr:") and x[len(pre) + 4:].isdigit()}
+    return out
+
 def pr_list_report(t0, t1):
     """#2289: 'pr list calls/h: N (M/min) | by reader: ...' = the real `gh pr list` calls between t0 and t1 (before/after of the shared snapshot), from gh_calls.log."""
     by = {}
@@ -1286,13 +1328,41 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     finally: _SUB.on = False; cmd[:] = orig
 
 # #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
-# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; ANY write clears it; a step that
-# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
+# questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; a write drops the reads it can change (memo_drop_for, #4587); a step that
+# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised,
+# except inside pass_memo (#5417): one runner pass asked the same PR lists about 195 times in 150 s and its start checks ran out of time.
 MEMO_S = 90
+MEMO_MAX = 5000     # #4587: a pass reads hundreds of items; the old 500 cap wiped the fresh reads of the same pass
 _MEMO, _MEMO_LOCK = {}, threading.Lock()
 
 def memo_clear():
     with _MEMO_LOCK: _MEMO.clear()
+
+@contextmanager
+def pass_memo():
+    """#5417: inside (this thread), one runner pass reads the same thing once, by the tick's memo rules (MEMO_S, writes drop, _TICK.nomemo reads live).
+    Starts empty. Other threads (a run started by the pass) keep reading live."""
+    prev = getattr(_TICK, "memo", False); memo_clear(); _TICK.memo = True
+    try: yield
+    finally: _TICK.memo = prev
+
+def _memo_item(cmd):
+    """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
+    if len(cmd) > 3 and cmd[1] in ("issue", "pr") and cmd[2] in ("view", "checks", "diff"): t = write_target(cmd)
+    elif len(cmd) > 2 and cmd[1] == "api" and "graphql" not in cmd and re.search(r"/(?:issues|pulls)/\d+(?:/|$)", str(cmd[2])): t = write_target(cmd)
+    else: return None
+    t = t.removeprefix("g:")
+    return t if t.isdigit() else None
+
+def memo_drop_for(cmd):
+    """#4587: a write drops only the memo reads it can change (as the disk cache's dirty keys do, #1246): the reads of its own number and every
+    non-item read (lists, search, graphql). A write with no single known number, or a merge (it also closes the issues it fixes), drops all.
+    Before, ANY write of any thread wiped every step's reads, so one pass re-read the same PRs again and again (conflicts_tick: 89 calls, 0 memo hits)."""
+    wt = write_target(cmd).removeprefix("g:")
+    merge = (len(cmd) > 2 and cmd[1] == "pr" and cmd[2] == "merge") or any(re.search(r"/pulls/\d+/merge$", str(a)) for a in cmd)
+    if merge or not (wt.isdigit() or wt == "new"): return memo_clear()
+    with _MEMO_LOCK:
+        for key in [k for k in _MEMO if _memo_item(k[0]) in (None, wt)]: _MEMO.pop(key, None)
 
 def _tick_count(kind):
     c = getattr(_TICK, "count", None)
@@ -1303,16 +1373,27 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
-        finally: memo_clear()
-    if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
-    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+        finally: memo_drop_for(cmd)      # #4587: only what this write can change
+    if not memo_on() or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    return memoed((tuple(map(str, cmd)), who), lambda: _call(cmd, raw, now, sleep, alt, who), now)
+
+def memo_on():
+    """True inside a watchdog tick or a runner pass (this thread), unless the step reads live (_TICK.nomemo)."""
+    return bool(tick_cap() or getattr(_TICK, "memo", False)) and not getattr(_TICK, "nomemo", False)
+
+def memoed(key, read, now=None):
+    """read() -> (rc, out), answered from the memo for MEMO_S s where memo_on(). key = (argv, identity); also for a non-gh read (#5417: git ls-remote)."""
+    if not memo_on(): return read()
+    t = time.time() if now is None else now
     with _MEMO_LOCK: hit = _MEMO.get(key)
     if hit and t - hit[0] < MEMO_S and t >= hit[0]:
         _tick_count("memo"); return hit[1]
-    res = _call(cmd, raw, now, sleep, alt, who)
+    res = read()
     if res[0] == 0:
         with _MEMO_LOCK:
-            if len(_MEMO) > 500: _MEMO.clear()
+            if len(_MEMO) > 500:                 # #4587: prune answers too old to use; a full clear only past MEMO_MAX
+                for k in [k for k, v in _MEMO.items() if not (0 <= t - v[0] < MEMO_S)]: _MEMO.pop(k, None)
+                if len(_MEMO) > MEMO_MAX: _MEMO.clear()
             _MEMO[key] = (t, res)
     return res
 

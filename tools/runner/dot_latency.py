@@ -2,6 +2,7 @@
 """#2739 Time to a SUBSTANTIVE answer of a dot request. Each roy_req record keeps `stages` {stage: time}: sent (Slack ts), received (bridge), queued (handed to the inspector),
 assigned (first receipt / ETA / blocked reply: someone owns it), answered (an `ok` with text, or `no`). A receipt, ETA or blocked reply never counts as answered.
  - tick(br): a request with no answered stage after LIMIT_S ([dot_waits] substantive_min, default 30) raises ONE alarm to the inspector naming the request id and who holds it (ids only, never the text).
+ - wake_count(roy, now, days): #4380 how many inspector wakes (and requests) this alarm caused; `python3 tools/runner/dot_latency.py wakes [state.json] [days]`.
  - report(roy, now): per request, the stage where it waited longest (finished) or is waiting now (open); `python3 tools/runner/dot_latency.py report [state.json]` prints it.
 No new role or agent: the holder is named from the stage ("the bridge", "the inspector", "the executor")."""
 import json, sys
@@ -62,8 +63,13 @@ def tick(br):
     if not ids: return []
     parts = "; ".join(f"{rid} ({int((now - br.roy[rid]['stages']['received']) // 60)} min, with {holder(br.roy[rid])})" for rid in ids[:8])
     if br.send("inspector", f"DOT SLOW ANSWER (#2739): {len(ids)} request{'s' if len(ids) != 1 else ''} with no substantive answer (a receipt or ETA does not count): {parts}.") != 0: return []
-    for rid in ids: br.roy[rid]["slow_alarmed"] = True
+    for rid in ids: br.roy[rid]["slow_alarmed"] = now      # #4380 the alarm time (truthy): wake_count reads it
     return ids
+
+def wake_count(roy, now, days=7):
+    """#4380 inspector wakes by this alarm in the last `days` days: one per tick send (requests alarmed in the same tick share one time). Counts only; a flag from before #4380 (True) has no time and is skipped."""
+    ts = [r["slow_alarmed"] for r in roy.values() if isinstance(r, dict) and type(r.get("slow_alarmed")) in (int, float) and now - days * DAY_S <= r["slow_alarmed"] <= now]
+    return {"wakes": len(set(ts)), "requests": len(ts)}
 
 def stages_of(rec):
     """The stage dict; a record from before #2739 has none: fall back to what it already holds (ts = sent, at = received, state_at = answered when state == answered)."""
@@ -97,4 +103,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "report":
         doc = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")) if len(sys.argv) > 2 else {}
         print(report(doc.get("roy_req", doc), time.time()))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "wakes":      # #4380 `python3 tools/runner/dot_latency.py wakes [state.json] [days]`
+        doc = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")) if len(sys.argv) > 2 else {}
+        print(wake_count(doc.get("roy_req", doc), time.time(), int(sys.argv[3]) if len(sys.argv) > 3 else 7))
     else: print(__doc__); sys.exit(2)

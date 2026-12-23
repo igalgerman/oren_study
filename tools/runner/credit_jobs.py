@@ -197,7 +197,7 @@ def _options(cwd, model, effort, key, s, env=None, tail=None):
         deny += [A.read_deny(Path(h) / "**") for h in dict.fromkeys([scrub.HOME, playlog.HOME])]        # the private data folder (play log, names): never readable
     except Exception: deny += [A.read_deny(Path.home() / ".oren" / "**")]
     return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=deny, permission_mode="dontAsk",
-                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key}, stderr=keep)
+                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key}, stderr=keep, cli_path=A.installed_cli())
 
 async def _collect(stream, key=""):
     texts, err, res = [], None, None

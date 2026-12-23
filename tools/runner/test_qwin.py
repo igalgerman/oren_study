@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
-import json, re, sys, tempfile, time
+import json, re, sys, tempfile, time, types
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -192,7 +192,9 @@ others = {1: {"ppid": 2, "ctime": 900}, 2: {"ppid": 3, "ctime": 880, "alive": Fa
 assert 20 in pids(others) and 10 not in pids(others) and not ok_i(pids(others), [INS, other])
 assert len(QW.walk_chain(1, lambda p: {"ppid": p + 1, "ctime": 10 ** 6 - p})) == 32   # at most 32 steps
 assert QW.walk_chain(1, lambda p: {"ppid": p + 1, "ctime": 10 ** 6 - p}, limit=3)[-1][0] == 3
-if os.name != "nt": assert QW.chain_pids() == [] and QW._chain_info() == []
+if sys.platform.startswith("linux"): assert QW.chain_pids()[0] == os.getpid() and QW._chain_info()[0][1]["ppid"] == os.getppid()      # #5318: the real chain from /proc
+assert len(QW.walk_chain(1, {1: {"ppid": 10, "ctime": 900}, 10: {"ppid": 0, "ctime": 900}}.get, same_tick=True)) == 2      # Linux: same clock tick
+assert len(QW.walk_chain(1, {1: {"ppid": 10, "ctime": 900}, 10: {"ppid": 0, "ctime": 901}}.get, same_tick=True)) == 1      # a later parent still ends it
 # live_terminals: hc ls --json, then hc get per live terminal
 _calls = []
 def _fh(*a, **kw):
@@ -320,6 +322,7 @@ _ok_app = [False]; OQ.post_app = lambda n, text, gh=None: _ok_app[0] and _real_p
 saved = opened[:]; opened.clear(); QW.tick(h7.ts(), now=t0 + 60)
 assert key in OQ.local_chat() and OQ.gate(61, [], [qcard(key)], OQ.local_chat()) and key in OQ.queued_keys(), "kept while queued"
 assert marked == [(key, "כן")] and OQ.local_chat()[key]["relay"] == "done", (marked, OQ.local_chat()[key])   # the tick does the relay (ANSWERED, orchestrator) even while the App cannot post
+assert (QW.load().get(key) or {}).get("answered") and OQ.answered_elsewhere(key), QW.load()                # #4973: the tick's own save never drops the answered entry the relay wrote
 # the next loop (flush_pending, then the qwin tick) posts the records then the final markers, oldest first, as the App
 _ok_app[0] = True; QW.chat_flush([key]); OQ.post_app = _real_pa
 for i in (61, 62): assert [("via=inspector-chat" in b, QW.FINAL(key) in b) for b in BODY(i)] == [(True, False), (False, True)], BODY(i)
@@ -384,12 +387,13 @@ assert answers == [(Q1["key"], "כן", {"via": "console"})], answers
 # #3419: the answers read is lite (no merge cards / why texts) and asks only for answers newer than the last good pull minus 24 h
 _urls = []; _h = CM.http
 CM.http = lambda m, u, k, b=None: (_urls.append(u), _h(m, u, k, b))[1]
-_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); CM.tick(now=1210, answers=True)
+_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); _clock, CM.time = CM.time, types.SimpleNamespace(time=lambda: 2_000_000.0)       # #3854: a fixed clock for pull_ok
+CM.tick(now=1210, answers=True)
 assert any("state=answered&lite=1&since=0" in u for u in _urls), _urls          # no good pull yet: everything
 _urls.clear(); CM.tick(now=1220, answers=True)
 _sn = [int(u.split("since=")[1]) for u in _urls if "state=answered" in u]
-assert _sn and abs(_sn[0] - (time.time() - 86400) * 1000) < 120_000, _sn         # after a good pull: its time minus 24 h
-CM.http = _h
+assert _sn == [(2_000_000 - 86_400) * 1000], _sn         # after a good pull: its time minus 24 h
+CM.http, CM.time = _h, _clock
 # #885: an answer tapped on the chat card (via=chat-card) is pulled with that via
 answers.clear(); st = CM._load(); st["pulled"] = []; CM._save(st); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "לא", "via": "chat-card"}]
 CM.tick(now=1250, answers=True); assert answers == [(Q1["key"], "לא", {"via": "chat-card"})], answers

@@ -76,6 +76,25 @@ rk = O.extras(replay, {})
 assert rk and all(x <= 2 * max(rec) for x in rk.values()), rk
 assert O.extras(replay, {})[4] <= 1.6 and O.extras(replay, {})[5] <= 1.6, rk
 
+# #4949: every weekday counts: a Sunday spike (1.4 against a normal 0.3) keeps points for the next Sunday, also when it is the only recorded Sunday or its
+# last reading was before 18:00 (the PC went off), and a quiet weekday still keeps nothing
+def sunday(first, hour, pts=1.4, last=date(2026, 12, 22)):
+    out = {(first + timedelta(days=k)).isoformat(): {"pts": 0.3, "hour": 23} for k in range((last - first).days + 1)}
+    out["2026-12-20"] = {"pts": pts, "hour": hour}
+    return out
+SUN = at(2026, 12, 26, 22)              # the next Sunday, 27 Dec 00:00 in Israel
+def next_sunday(days):
+    (RUNS / O.NAME).write_text(json.dumps(days), encoding="utf-8")
+    try: return O.margin_fn({}, RUNS, at(2026, 12, 22, 10))(SUN, SUN + 24 * H)
+    finally: (RUNS / O.NAME).unlink()
+for first in (date(2026, 12, 1), date(2026, 12, 14)):          # three recorded Sundays, then only this one
+    for hour in (23, 13):
+        assert abs(next_sunday(sunday(first, hour)) - 1.65) < 1e-6, (first, hour, next_sunday(sunday(first, hour)))      # (1.4 - 0.3) x 1.5
+    assert next_sunday(sunday(first, 23, 0.3)) == 0 and next_sunday(sunday(first, 13, 0.1)) == 0
+assert next_sunday(sunday(date(2026, 12, 1), 9)) == 0          # a morning reading is mostly the day before: it does not count
+assert 6 not in O.extras(sunday(date(2026, 12, 1), 13, last=date(2026, 12, 20)), {})      # the day is still running: live() handles it, not the history
+assert "sun 1.6 (1 day, newest 20 Dec)" in O.line(sunday(date(2026, 12, 14), 13), {}), O.line(sunday(date(2026, 12, 14), 13), {})
+
 # ONLINE: from noon today's own use raises today's margin above what the history expected; before noon it does not
 days = history([8, 8, 8], [2, 2, 2]); days["2026-12-11"] = {"pts": 14.0, "hour": 13}
 noon, early = FRI + 13 * H, FRI + 9 * H

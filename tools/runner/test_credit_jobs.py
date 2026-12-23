@@ -87,7 +87,7 @@ finally: os.kill = _kill
 
 # 3b2. #2227: the Windows branch (tasklist) says live for a listed pid and dead for an unlisted one, never raises, never calls os.kill
 import types
-import runner as _R                                  # #4263: the one pid_alive lives in runner
+import procs as _R                                   # #4263, #5318: the one copy is procs.alive (runner.pid_alive asks it)
 _jos, _jrun = _R.os, _R.subprocess.run
 class _NoKill:
     name = "nt"
@@ -144,6 +144,7 @@ q = stream("Partial text. FINDING: P1 | pack | half | body")
 r = runs(); f = Filed(); res = J.run_job("test_gap", "talents.js", CFG, runs=r, env=ENV, query_fn=q, file=f, now=T0)
 assert res["status"] == "incomplete" and not f.issues and rows(r)[0]["status"] == "incomplete", res
 o = J._options(".", "opus", "high", KEY, J.settings(CFG), ENV)
+assert o.cli_path == J.A.installed_cli()                          # #5109: the installed CLI, not the SDK bundled one (old models only)
 assert o.max_budget_usd == 1.75 and o.model == "opus" and o.env == {A.KEY_ENV: KEY} and o.permission_mode == "dontAsk", o
 assert J.settings({"credit_review": CR})["max_budget_usd"] <= 3.0, "a default cap exists"
 res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=stream("", is_error=True), file=f, now=T0)

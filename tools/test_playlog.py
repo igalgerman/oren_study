@@ -47,7 +47,7 @@ def fake(q, page=3):
     part = sel[start:start + page]
     return {"ev": part, "next": str(start + page) if start + page < len(sel) else None}
 
-got = P.fetch_all(fake, frm, to)
+got, _ = P.fetch_new(fake, frm, to, 0)
 ok("paging: every event once, in order, page after page", [e["i"] for e in got] == list(range(1, 11)) and len(calls) == 4, str([e["i"] for e in got]))
 ok("paging: each call asks for this day only, the next page with after=", all(c["from"] == frm and c["to"] == to for c in calls) and calls[1].get("after") == "3" and "after" not in calls[0])
 
@@ -58,6 +58,39 @@ ok("summary: missions in order with time on screen and why", "mission add-0 60 s
 ok("summary: questions right/wrong", "questions 2, right 1, wrong 0" in txt, txt)
 ok("summary: a silent voice wait from the first fail to the next play", "silent voice waits 1" in txt and "sentence abc: 4.0 s until the next voice" in txt, txt)
 ok("summary: repeats of a mission and a question", "repeats: add-0 x2, question x1 x2" in txt, txt)
+
+# #5092 D1 rows_read: a day already on this machine is never read whole again: the next read asks only for the rows after the newest one it has (since)
+def rows_site(rows, calls, top=True):
+    def get(q):
+        calls.append(dict(q)); sv = q.get("since")
+        R = [r for r in rows if not top or sv is None or r[0] > sv]
+        return {"ev": [e for _, L in R for e in L if q["from"] <= e["t"] < q["to"]], "next": None, **({"top": max([sv or 0] + [r[0] for r in R])} if top else {})}
+    return get
+D5 = "2026-11-20"; T5 = P.day_range(D5)[0] + 3600_000
+rows5, c5 = [(7, [{"sid": "d5", "i": 1, "t": T5, "k": "ss"}]), (9, [{"sid": "d5", "i": 2, "t": T5 + 1000, "k": "mis", "m": "add-0"}])], []
+g5 = rows_site(rows5, c5)
+m1 = P.fetch_day(g5, D5)[1]; rows5.append((12, [{"sid": "d5", "i": 3, "t": T5 + 2000, "k": "tap"}])); m2 = P.fetch_day(g5, D5)[1]; m3 = P.fetch_day(g5, D5)[1]
+ok("#5092 the first read of a day is whole, every later read passes since = the newest row it has", [c.get("since") for c in c5] == [0, 9, 12], str(c5))
+ok("#5092 the day stays complete: the private copy and the new rows", [len(m1), len(m2), len(m3)] == [2, 3, 3] and [e["i"] for e in m3] == [1, 2, 3], str(m3))
+(Path(HOME) / "playlog" / f"{D5}.json").unlink(); c5.clear(); m4 = P.fetch_day(g5, D5)[1]
+ok("#5092 the private copy is gone or broken: the day is read whole again, nothing is lost", c5[0]["since"] == 0 and len(m4) == 3, str(c5))
+def boom(q): raise OSError("cut")
+rows5.append((15, [{"sid": "d5", "i": 4, "t": T5 + 3000, "k": "tap"}]))
+try: P.fetch_day(boom, D5)
+except OSError: pass
+ok("#5092 a failed read moves nothing: the next one still gets the missed row", len(P.fetch_day(g5, D5)[1]) == 4)
+D6 = "2026-11-19"; c6 = []; g6 = rows_site([(3, [{"sid": "d6", "i": 1, "t": P.day_range(D6)[0] + 5000, "k": "ss"}])], c6, top=False)
+P.fetch_day(g6, D6); ok("#5092 an older worker without top: whole reads, no duplicates", len(P.fetch_day(g6, D6)[1]) == 1 and [c["since"] for c in c6] == [0, 0], str(c6))
+# #5085 the newest row id belongs to ONE site: another site (OREN_SITE, its own database) reads the day whole
+site0, P.SITE = P.SITE, "https://other.example"; c5.clear(); P.fetch_day(g5, D5); P.fetch_day(g5, D5); P.SITE = site0
+ok("#5085 another site's row ids are never used as since", [c["since"] for c in c5] == [0, 15], str(c5))
+P.fetch_day(g5, D5)
+o5 = io.StringIO()
+with contextlib.redirect_stdout(o5): P.main(["day", D5], get=g5)
+ok("#5092 main reads through the private copy and does not call a small read a loss", "4 events" in o5.getvalue() and "local copy has" not in o5.getvalue(), o5.getvalue())
+import parent_digest as PD
+c5.clear(); r5 = PD.run(D5, get=g5, send=lambda t: 1)
+ok("#5092 the parent digest shares the copy: no whole read", r5 == "sent" and [c.get("since") for c in c5] == [15], str((r5, c5)))
 
 # #730 mission ends: done/skip/left per mission
 E2 = EV + [{"sid": "s1", "i": 11, "t": T + 95000, "k": "mdone", "m": "add-0", "sec": 40},

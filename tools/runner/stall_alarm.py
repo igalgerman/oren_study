@@ -6,13 +6,15 @@ the owner, CLAUDE.md 'Owner load'); it never fixes anything.
    raises the alarm alone (nothing to unblock).
 2. An open P0 issue with neither ready-for-agent nor a lane label (core / pack / review) for P0_H (2) hours: ONE alarm naming it. In-progress P0s are fine.
 Deduplicated: the state (.runs/stall_alarm.json) remembers what was alarmed; the merge alarm repeats only after the stall ended (a merge, or no PR waits), a P0 only
-after it was fixed (the alarm forgets it) and lost its label again. Frozen = no alarm, the clock restarts."""
+after it was fixed (the alarm forgets it) and lost its label again. Frozen = no alarm, the clock restarts.
+#5068 (owner 21 Dec 2026, one alarm for one fault): check 1 is now a LOG LINE only (prefix MERGE_LOG); the one alarm for a green, reviewed, unmerged PR is the stuck ladder's STUCK-ITEM (stuck_ladder.py), which names the same reason per PR."""
 import calendar, json, os, re, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STALL_H, P0_H = 4, 2
+MERGE_LOG = "stall (log only, #5068): "
 STATE = "stall_alarm.json"
 LANES = ("core", "pack", "review")
 CACHE_MAX_AGE = 600           # an older cache = watchdog trouble, not a stall: no verdict
@@ -102,7 +104,7 @@ def tick(now, cache, send, log=print, runs=None, owner_prs=(), frozen=False, hel
     wait = [p for p in waiting(prs) if p.get("number") not in held] if stalled_s >= STALL_H * 3600 else []
     if wait:
         if not st.get("merge_alarm"):
-            parts.append(merge_text([(p["number"], reason(p, owner_prs)) for p in sorted(wait, key=lambda p: p["number"])], int(stalled_s // 3600)))
+            log(MERGE_LOG + merge_text([(p["number"], reason(p, owner_prs)) for p in sorted(wait, key=lambda p: p["number"])], int(stalled_s // 3600)))
             st["merge_alarm"] = True
     else: st["merge_alarm"] = False                                # the stall ended: the next one alarms again
     now_p0 = p0_unlabelled(cache.get("open"), now)

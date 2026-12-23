@@ -82,3 +82,9 @@ A question that describes how the kid plays stays in the private play-review fol
 | #2384 | Do the friend's cues on arcade, building and story screens work as intended? | waiting | 2026-12-07 |
 | #2393 | Does the guided backgammon move allocation lead to a short play as intended? | waiting | 2026-12-07 |
 | #2686 | Is chess play easier or shorter as intended? | waiting | 2026-12-07 |
+| #3391 | Does every screen fit a short desktop window, with full screen from the start tap, as intended? | waiting | 2026-12-11 |
+| #3392 | Do the existing puzzles open from the thinking games hub and lead back to it as intended? | waiting | 2026-12-12 |
+| #3393 | Does trying a math world boss early open the next world on a pass as intended? | waiting | 2026-12-11 |
+| #3394 | Do the reading and number drills move up in level as intended? | waiting | 2026-12-12 |
+| #3395 | Does the four in a row game work against the friend and for two players as intended? | waiting | 2026-12-12 |
+| #3396 | Does a story step on the day path open the story shelf with unread stories first as intended? | waiting | 2026-12-13 |

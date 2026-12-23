@@ -55,7 +55,7 @@ assert started == [], started
 _head = lambda r, a: a[:9] == ["claude", "--settings", a[2], "--model", "sonnet", "--disallowedTools", a[6], "--remote-control", rc.rc_name(r)]
 cwd, a = rc.control_argv("inbox", "C:/work/Or" + "en_study/a", "P")
 assert cwd == "C:/work/Or" + "en_study/a" and _head("inbox", a) and "INBOX" in a[9]
-assert "effort:" in a[9] and "split" in a[9] and "500 lines" in a[9]   # #718
+assert "effort:" in a[9] and "split" in a[9] and "200 lines" in a[9]   # #718
 cwd, a = rc.control_argv("inspector", "C:/work/Or" + "en_study/a", "P")
 assert Path(cwd) == Path("C:/work/Or" + "en_study") and _head("inspector", a) and "INSPECTOR_HANDOFF.md" in a[9]
 cwd, a = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")
@@ -488,7 +488,7 @@ sys.modules["gitid"] = types.SimpleNamespace(set_email=lambda mc, run: None)
 _rc2.ensure_handoff = lambda live, tpl: False
 for _role in ("inspector", "inbox", "executor", "orchestrator"):
     _seen = []
-    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Or" + "en_study/a"}, ROOT=Path("C:/work/Or" + "en_study/a"), HERE=Path("C:/work/Or" + "en_study/a/tools/runner"), pythonw=lambda: "pythonw", RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
+    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Or" + "en_study/a", "inspector_handoff": "h.md"}, ROOT=Path("C:/work/Or" + "en_study/a"), HERE=Path("C:/work/Or" + "en_study/a/tools/runner"), pythonw=lambda: "pythonw", RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
                                run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (_seen.append(list(a)), (0, "ok"))[1])
     assert _rc2.start_control(_R, _role, space_id="") == 0
     _argv = _seen[0]
@@ -505,14 +505,14 @@ import tomllib
 _cm = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_models"]
 assert set(_cm) == set(rc.CONTROL), _cm
 assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
-assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": "medium"}, _cm   # #4788 trial: --effort medium
+assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # #5205: trial reverted, default effort
 _a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
 assert _a[3:8] == ["--model", "opus", "--effort", "high", "--disallowedTools"] and _a[9] == "--remote-control", _a   # #4841: --settings first
-_ia = rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]; assert _ia[_ia.index("--effort") + 1] == "medium", _ia   # #4788: the restart passes --effort medium
+_ia = rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]; assert "--effort" not in _ia, _ia   # #5205: the restart passes no --effort flag
 
 def _started(runs, role, cfg, here):
     seen = []
-    R_ = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": cfg}, ROOT=Path("C:/m"), HERE=here, pythonw=lambda: "pythonw", RUNS=runs,
+    R_ = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "inspector_handoff": "h.md", "control_models": cfg}, ROOT=Path("C:/m"), HERE=here, pythonw=lambda: "pythonw", RUNS=runs,
                                run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (seen.append(list(a)), (0, "ok"))[1])
     assert _rc2.start_control(R_, role, space_id="") == 0
     return seen[0]
@@ -532,7 +532,7 @@ with tempfile.TemporaryDirectory() as tmp:
         _argv = _started(_runs, _r, _cm, none); _sid = _argv[_argv.index("--session-id") + 1]
         assert json.loads((_runs / "control_sessions.json").read_text())[_r]["session"] == _sid, f"start path of {_r} does not record its session id"
         _before = json.loads((_runs / "control_sessions.json").read_text())[_r]["session"]; _live = Path(tmp) / f"live-{_r}"; _live.write_text("x")
-        _R2 = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": _cm}, ROOT=Path("C:/m"), HERE=none, pythonw=lambda: "pythonw", RUNS=_runs,
+        _R2 = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "inspector_handoff": "h.md", "control_models": _cm}, ROOT=Path("C:/m"), HERE=none, pythonw=lambda: "pythonw", RUNS=_runs,
                                     run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (0, "ok"))
         rc.refresh(_r, dict(hc=lambda *a: (0, "HANDOFF SAVED"), find=lambda r: {"address": "a", "status": "done"}, start=lambda r: _rc2.start_control(_R2, r, space_id=""),
                             live_file=_live, queue="", patterns=[], wait_min=1, now=lambda: _live.stat().st_mtime + 5, sleep=lambda s: None, tell=lambda *a: None, log=lambda m: None,

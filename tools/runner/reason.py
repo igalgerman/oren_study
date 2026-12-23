@@ -15,20 +15,35 @@ def start_path(picked, dropped, results, step=""):
     if picked is not None and not picked: return step or "pass_now picked nothing"      # #4098: step = the stage of pass_choice that emptied the picks
     return ""
 
+def step(dropped, first, before, after, name, why):
+    """#5293: one filter step of pass_choice: each pick in `before` that is not in `after` gets 'name: why' in `dropped` {issue: why} (the first reason stays).
+    #4098: a step that leaves none is named in `first` (runner.PICK_WHY) when no earlier one was."""
+    kept = {c["number"] for c in after}
+    for c in before:
+        if c["number"] not in kept: dropped.setdefault(c["number"], f"{name}: {why}")
+    if before and not after and not first: first.append(f"{name}: {why}")
+
+def log_drops(dropped, log):
+    """#5293: a pass that starts nothing: one log line naming every dropped pick and why. -> dropped (saved in pass.json)."""
+    if dropped: log("pass dropped picks: " + "; ".join(f"#{n} {w}" for n, w in sorted(dropped.items())))
+    return dropped
+
 def lane_busy(busy, off=None):
     """#4098: the busy lanes by the lane state's rule: a run off lane (waits for a core slot, sits past review PASS) holds none. The pass counted them,
     so it said 'no free lane' while the lane state showed 0 working."""
     return [n for n in busy or [] if not (off and off(n))]
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None):
-    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None, timed=()):
+    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
+    #5417: timed = the skipped steps that hit their time limit (only those: code TIME-LIMIT, never 'read refused').
     #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
     sp = start_path(picked, dropped, results, step)
     if disk: return out("DISK", disk)
-    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
+    if skipped: return out("TIME-LIMIT" if set(skipped) <= set(timed) else "GH-REFUSED",
+                           "; ".join(f"step {s} skipped ({'time limit' if s in timed else 'GitHub read refused'})" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
@@ -42,6 +57,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if kinds == {"start-gate"}: return out("START-GATE", "the start gate holds ready issues (clock hold or script close, #4344): " + " ".join(f"#{n}" for n in iss))
     if "start-guard" in kinds: return out("START-GUARD", "the start guard refused: " + " ".join(f"#{n}" for n in iss))
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
+    if "same-file" in kinds: return out("SAME-FILE", "ready issues name the same file as an issue in progress: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
     free = busy is not None and isinstance(lanes, int) and lanes > busy
@@ -101,6 +117,27 @@ def alarm_why(runs, fallback="", now=None, pass_expected=True):
     if not code: return fallback or log_blocker(runs, now)      # #3626: no saved code, no given reason: the first blocker runner.log names
     st = saved_step(runs, now)
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + (f" [{st}]" if st else "") + f" (saved {int((age or 0) // 60)} min ago)"
+
+REFUSED_ALARM_S = 30 * 60      # #5056: every pick refused this long -> ALL-PICKS-REFUSED
+
+def refused_all(why, refused):
+    """#5056: {issue: rule} when the last pass_choice refused every pick (start checks or run cap; runner.PICK_WHY / PICK_REFUSED), else {}. A copy: the next pass_choice clears the original."""
+    return dict(refused) if why and why[0].startswith(("start checks: all", "run cap:")) else {}
+
+def cap_refused(issues, capped, free):
+    """#5056: {issue: rule} of the tasks the run cap left out before the picks; {} with no free lane (then the lanes, not the cap, hold them)."""
+    return {i["number"]: f"run cap ({capped[i['number']]})" for i in issues if free and i["number"] in capped and not {"in-progress", "blocked"} & set(i["labels"])}
+
+def refused_alarm(runs, now=None):
+    """#5056: the alarm text when every pick of the runner passes has been refused for over 30 min (pass.json refused_since), naming the rule per pick; else ''."""
+    try:
+        d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
+        now = time.time() if now is None else now
+        since, ref = d.get("refused_since"), d.get("refused") or {}
+        if not isinstance(since, (int, float)) or not ref or now - since < REFUSED_ALARM_S or now - (d.get("refused_at") or d.get("at", 0)) > MAX_AGE_S: return ""
+        return (f"ALL-PICKS-REFUSED (runner): every pick refused for {int((now - since) // 60)} min: " + "; ".join(f"#{n}: {w}" for n, w in sorted(ref.items(), key=lambda x: int(x[0])))
+                + ". Action: clear the rule that holds each pick (lock, PR wait, run cap, follow-up rule).")
+    except (OSError, ValueError, TypeError, AttributeError): return ""
 
 def refine(runs, refusal, now=None):
     """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""

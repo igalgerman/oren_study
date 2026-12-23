@@ -12,7 +12,7 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 # 1. a goal = one parent issue: the owner's own words, a done test, the orchestrator as its owner
 n = G.new_issue("the kid can play three missions in a row without a crash", "python3 tools/runner/test_goal.py")
-assert n["title"].startswith("Goal: the kid can play three missions") and "goal" in n["labels"] and "manual" in n["labels"], n   # manual: the runner never starts it, the orchestrator works it
+assert n["title"].startswith("Goal: the kid can play three missions") and "goal" in n["labels"] and "hand" in n["labels"], n   # hand (#5068): the runner never starts it, the orchestrator works it
 assert "the kid can play three missions in a row without a crash" in n["body"] and "python3 tools/runner/test_goal.py" in n["body"] and "orchestrator" in n["body"], n["body"]
 p = G.parse({"number": 50, "body": n["body"]})
 assert (p["text"], p["done_test"], p["owner"], p["children"]) == ("the kid can play three missions in a row without a crash", "python3 tools/runner/test_goal.py", "orchestrator", []), p
@@ -29,7 +29,7 @@ assert [k["role"] for k in kids] == ["worker", "executor", "inspector"]
 w, e, i = kids
 assert "Goal: #50" in w["body"] and "Role: worker" in w["body"] and "## Acceptance\n1. mission 3 no longer crashes\n2. a test proves it" in w["body"], w["body"]
 assert w["labels"] == ["ready-for-agent", "pack"], w["labels"]                      # code -> a worker lane
-assert e["labels"] == ["manual"] and i["labels"] == ["manual"] and "Role: executor" in e["body"] and "Role: inspector" in i["body"], (e, i)   # non-code: no runner lane
+assert e["labels"] == ["hand"] and i["labels"] == ["hand"] and "Role: executor" in e["body"] and "Role: inspector" in i["body"], (e, i)   # non-code: no runner lane
 for bad in ({"title": "t", "role": "worker", "acceptance": []}, {"title": "t", "role": "kid", "acceptance": ["a"]}, {"title": "", "role": "worker", "acceptance": ["a"]}):
     try: G.split_plan(50, [bad]); raise AssertionError(f"accepted {bad}")
     except ValueError: pass

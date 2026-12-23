@@ -12,6 +12,7 @@ import json, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 import runner as R
 import parked as PK
 import pc_down as PD
@@ -30,9 +31,9 @@ def leftovers(issues, prs, qs, now):
     return [i for i in sorted(PK._open(issues), key=lambda i: i["number"]) if live(i, issues, prs, qs, bm, now) is None]
 
 def missing(i):
-    return "owner question" if {"manual", "later"} & set(i["labels"]) else "ready-for-agent"
+    return "owner question" if ({"later"} | NL.NO_LANE) & set(i["labels"]) else "ready-for-agent"
 
-HOLD_LABELS = {"needs-info", "needs-triage", "blocked", "owner-worker", "manual", "wontfix", "later", "ready-for-human",
+HOLD_LABELS = {"needs-info", "needs-triage", "blocked", "owner-worker", *sorted(NL.NO_LANE), "wontfix", "later", "ready-for-human",
                "needs-orchestrator", "hold-owner-design"}
 LANE_LABELS = {"core", "pack", "review"}
 
@@ -129,7 +130,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     if not st: st.update(_load())
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
-    got, ql = PK.fetch(gh), questions()
+    got, ql = PK.fetch(gh, state="open"), questions()      # #4587: only open issues can be stuck; a closed batch counts like a missing one
     if got is None or ql is None: log("stuck: GitHub unreadable"); return None
     issues, prs = got
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
@@ -163,7 +164,7 @@ _st = {}
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
     hours = float(argv[argv.index("--hours") + 1]) if "--hours" in argv else STUCK_H
-    got, ql = PK.fetch(R.gh), open_qs()
+    got, ql = PK.fetch(R.gh, state="open"), open_qs()
     if got is None or ql is None: print("could not read GitHub (gh)"); return 1
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
     rows = stuck(*got, qnums, time.time(), hours)

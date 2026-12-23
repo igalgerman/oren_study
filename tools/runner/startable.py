@@ -8,12 +8,13 @@
 import json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 import owner_order as OO
 
 READY = "ready-for-agent"
-STOP = ("blocked", "manual", "later")                 # labels that stop select(): ready_issues() in runner.py
-HANDLED = {"blocked", "needs-orchestrator", "manual", "ready-for-human", "owner-merge", "needs-info", "later", "wontfix", "parked-final", "in-progress", "tracker", "epic", "review"}   # a normal wait, or a state somebody owns
+STOP = ("blocked", *sorted(NL.NO_LANE), "later")                 # labels that stop select(): ready_issues() in runner.py
+HANDLED = NL.NO_LANE | {"blocked", "needs-orchestrator", "ready-for-human", "owner-merge", "needs-info", "later", "wontfix", "parked-final", "in-progress", "tracker", "epic", "review"}   # a normal wait, or a state somebody owns
 AFTER_S = 2 * 3600
 DAY_S = 24 * 3600
 STATE = "startable_alarm.json"
@@ -79,7 +80,7 @@ def plan(issue, blockers_open):
     rm = [x for x in CLEAR if x in L]
     if not rm: return [], [], "it has neither blocked nor needs-orchestrator: nothing to clear"
     if blockers_open: return [], [], "Blocked by " + ", ".join(f"#{b}" for b in blockers_open) + " still open: clearing would hide it (the blocker line keeps it waiting by itself once ready-for-agent is there)"
-    held = sorted({"manual", "ready-for-human", "later", "in-progress"} & set(L))
+    held = sorted(({"ready-for-human", "later", "in-progress"} | NL.NO_LANE) & set(L))
     if held: return [], [], f"label {', '.join(held)} holds it: the owner or a run owns it, decide that first"
     return rm, ([] if READY in L else [READY]), ""
 

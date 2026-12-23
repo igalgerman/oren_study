@@ -114,14 +114,56 @@ import dashboard
 assert "PRs with conflicts: 2" in dashboard.conflicts_line([10, 20]) and dashboard.conflicts_line([]) == "PRs with conflicts: 0"
 print("ok dashboard")
 
-# #3496: fewer resolve runs. (a) a PR that only waits for the owner's merge-OK (owner-merge / no-automerge, no auto-merge set) gets none
+# #5430 (was #3496 a): a held PR (owner-merge / no-automerge, no auto-merge set) with a review PASS gets its first resolve run at once, no person acting
 def lab(p, *names): return {**p, "labels": [{"name": n} for n in names]}
-st = {}
-assert C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "owner-merge")], set(), set(), st) == [] and st == {}
-assert C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "no-automerge")], set(), set(), {}) == []
+for _l in ("owner-merge", "no-automerge"):
+    st, sk = {}, {}
+    assert [(a["do"], a["n"], a["round"]) for a in C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), _l)], set(), set(), st, now=5, skips=sk)] == [("start", 330, 1)] and not sk, sk
+sk = {}; assert C.decide([lab(pr(30, "lane/330"), "owner-merge")], set(), set(), {}, skips=sk) == [] and "no review PASS" in sk["30"], sk      # not reviewed: still nothing
 assert [a["do"] for a in C.decide([lab(pr(30, "lane/330", auto=True), "owner-merge")], set(), set(), {})] == ["start"]   # auto-merge set (owner OK given): it must merge
 assert [a["do"] for a in C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "tier-2")], set(), set(), {})] == ["start"]
-print("ok owner-waiting PR gets no resolve")
+print("ok #5430 held PR gets a resolve run on the first tick")
+
+# #5430: then at most one run per 3 hours, through the real tick (state on disk)
+class Held:
+    """A held PR 31 driven through C.tick; .step(minutes, ...) -> [(do, round)] of that tick."""
+    def __init__(self): self.d = Path(tempfile.mkdtemp()); self.said = []
+    def step(self, minute, head, mergeable="CONFLICTING", start=lambda a: True, repo="", labels=("owner-merge",)):
+        p = lab(pr(31, "lane/331", mergeable, comments=["VERDICT: PASS"], head=head), *labels)
+        acts = C.tick(set(), lambda ns: set(), lambda *a: (0, ""), start, self.said.append, self.d / "conflicts.json", now=3_000_000 + minute * 60,
+                      read_prs=lambda: [] if repo else [p], game=repo or None, read_game=(lambda: [p]) if repo else None)
+        return [(a["do"], a["round"]) for a in acts]
+    def skip(self): return json.loads((self.d / "conflict_skips.json").read_text()).get("31", "")
+h = Held()
+assert h.step(0, "h1") == [("start", 1)]
+assert h.step(20, "h2", "MERGEABLE") == [] and h.step(100, "h2", "MERGEABLE") == []      # resolved; a clean reading after 60 min keeps the record
+assert h.step(110, "h2") == [] and h.skip() == C.SKIP_HELD_WAIT and "3 hours" in h.skip(), h.skip()   # main moved again
+assert h.step(179, "h2") == []
+assert h.step(181, "h2") == [("start", 1)] and h.skip() == ""
+assert h.step(200, "h3", "MERGEABLE") == [] and h.step(362, "h3", "MERGEABLE") == [] and json.loads((h.d / "conflicts.json").read_text()) == {}   # clean after 3 hours: record dropped
+h = Held(); assert h.step(0, "h1", labels=()) == [("start", 1)] and h.step(59, "h2", labels=()) == [] and h.step(61, "h2", labels=()) == [("start", 1)]   # no label: 60 min as before
+print("ok #5430 held PR: one run per 3 hours")
+
+# #5430: a held PR whose head does not move after two rounds is escalated once
+h = Held()
+assert [h.step(m, "h1") for m in (0, 60, 181, 362, 543, 900)] == [[("start", 1)], [], [("start", 2)], [("escalate", 2)], [], []]
+assert len(h.said) == 1 and "#31" in h.said[0], h.said
+print("ok #5430 held PR: two failed rounds escalate once")
+
+# #5430: a head the owner answered no / not now (or one carried from it) gets no run; a later head that is no carry does
+import merge_ok as MOK, owner_q as OQ
+def sha(c): return c * 40
+MOK.note_answer(31, sha("a"), "לא עכשיו"); MOK.note_answer(31, sha("d"), "no"); MOK.note_answer(31, sha("f"), "yes")   # as the console and mech_update write them: the main state, for a GAME PR too
+assert MOK.carry(31, sha("a"), sha("b")) and MOK.carry(31, sha("b"), sha("c"))      # mech_update records these after a clean merge of main
+assert MOK.carry(31, sha("d"), sha("f"))                                            # declined, carried, then answered yes: the newer answer counts
+for _repo in ("", "owner/game"):                       # the same answers hold for an INFRA and a GAME PR
+    _key = "game:31" if _repo else "31"
+    for _h in "abcd":
+        h = Held(); assert h.step(0, sha(_h), repo=_repo) == [], (_repo, _h)
+        assert json.loads((h.d / "conflict_skips.json").read_text()) == {_key: C.SKIP_DECLINED} and "no" in C.SKIP_DECLINED, (_repo, _h)
+    for _h in "ef":
+        assert Held().step(0, sha(_h), repo=_repo) == [("start", 1)], (_repo, _h)
+print("ok #5430 the owner's no / not now stands")
 
 # (b) cooldown: a PR resolved less than COOLDOWN_MIN ago is not resolved again after main moved, unless auto-merge is set (it is about to merge)
 st = {}; T0 = 2_000_000
@@ -141,7 +183,7 @@ print("ALL OK")
 # #289: the resolve run is a CLOUD session on the PR branch (no local worker): the watchdog launches it without waiting
 import watchdog as W
 calls = []
-ok = W.resolve_start({"n": 221, "pr": 10, "round": 2, "branch": "claude/x-221"}, launch=lambda n, task, cwd, name=None: calls.append((n, task, name)) or {"ok": True})
+ok = W.resolve_start({"n": 221, "pr": 10, "round": 2, "branch": "claude/x-221"}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, name)) or {"ok": True})
 assert ok and calls[0][0] == 221 and calls[0][2] == "resolve-221", calls
 task = calls[0][1]
 assert "claude/x-221" in task and "merge" in task and "RESULT: DONE" in task and "#221" in task and "never force-push" in task.lower(), task
@@ -234,13 +276,13 @@ _repos.GAME = GAME_REPO; R.CFG = {**R.CFG, "main_checkout": "/m/infra", "game_ch
 _remote.CFG = R.CFG; _isdir = _remote.os.path.isdir; _remote.os.path.isdir = lambda p: True
 try:
     calls = []
-    assert W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda n, task, cwd, name=None: calls.append((n, task, cwd, name)) or {"ok": True})
+    assert W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd, name)) or {"ok": True})
     n_, task, cwd, name = calls[0]
     assert cwd == "/m/game" and name == "resolve-60", calls
     assert f"repo {GAME_REPO}" in task and "lane/60" in task and f"gh issue comment 60 --repo {R.REPO}" in task, task
     assert "build_talents.py" in task and "oren2/index.html" in task                    # the rebuild runs in the GAME tree it starts in
     calls.clear()
-    assert W.resolve_start({"n": 61, "pr": 6, "round": 1, "branch": "lane/61", "repo": ""}, launch=lambda n, task, cwd, name=None: calls.append((n, task, cwd)) or {"ok": True})
+    assert W.resolve_start({"n": 61, "pr": 6, "round": 1, "branch": "lane/61", "repo": ""}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd)) or {"ok": True})
     assert calls[0][2] == "/m/infra" and f"in repo {R.REPO}" in calls[0][1] and GAME_REPO not in calls[0][1], calls    # INFRA unchanged
     _remote.os.path.isdir = lambda p: False                                              # no GAME checkout: no start, no crash
     assert not W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda *a, **k: calls.append("started") or {"ok": True}) and "started" not in calls
