@@ -10,7 +10,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = __import__("providers").for_machine(localcfg.load(HERE))                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -3294,13 +3294,11 @@ def resume_step(mergeable, verdict):
     kind = parse_verdict(verdict)[0]
     return {"fix": "fix", "pass": "merge", "notes": "merge", "none": "review"}.get(kind, "")
 
-_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}((?=[0-9a-f]*[0-9])[0-9a-f]{7,40})\b", re.I)
-
 def _on_head(body, created, head_time, head_sha):
-    """Pure: does this comment belong to the PR head? A comment that names a head sha (`head abc1234`) counts only for that sha
+    """Pure: does this comment belong to the PR head? A comment that names the reviewed head (reviewed_head.py, #5475) counts only for that sha
     (a rebase or amend keeps no new commit time ordering); one that names none falls back to its time (at/after the head commit)."""
-    m = _SHA_AT.search(body or "")
-    if m and head_sha: return head_sha.lower().startswith(m.group(1).lower())
+    named = reviewed_head.reviewed_head(body)
+    if named is not None and head_sha: return bool(named) and head_sha.lower().startswith(named)
     return created >= (head_time or "")
 
 def head_verdict(comments, head_time, head_sha=""):
