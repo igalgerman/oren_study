@@ -7,7 +7,6 @@ from pathlib import Path
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
-BLOCKED = re.compile(r"Blocked by:?\s*([#\d,\s and]+)", re.I)
 CAUSES = ("overlapping issues", "same files", "stale base")
 
 def cause_of(pr, others):
@@ -65,9 +64,6 @@ GUESS = re.compile(r"(?im)^[ \t>*-]*files[ \t]*\(groomer-guessed\)[ \t]*:.*$")
 FILES_ANY = re.compile(r"(?i)^\W*files?\s*(?:\(groomer-guessed\)\s*)?:")      # a Files line, written by a person or guessed
 def strip_guess(text): return GUESS.sub("", text or "")
 def plain_paths(text): return paths_in(strip_guess(text))
-
-def already_blocked(body):
-    return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
 
 STOP = {"owner", "task", "batch", "that", "this", "with", "from", "into", "the", "and", "for", "please", "make", "add", "fix"}
 def title_words(title): return {w for w in re.findall(r"[a-z\u0590-\u05ff]{4,}", (title or "").lower())} - STOP
