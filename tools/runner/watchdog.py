@@ -1021,9 +1021,11 @@ def wtclean_tick():
         if stamp.read_text(encoding="utf-8") == day: return
     except OSError: pass
     stamp.parent.mkdir(parents=True, exist_ok=True); stamp.write_text(day, encoding="utf-8")
-    sys.path.append(str(Path(__file__).resolve().parents[1]))
-    import wt_clean
-    wt_clean.main(["--apply", "--checkout", str(R.ROOT)], out=lambda t: log(f"wt_clean: {t}"))
+    try:
+        sys.path.append(str(Path(__file__).resolve().parents[1]))
+        import wt_clean
+        wt_clean.main(["--apply", "--checkout", str(R.ROOT)], out=lambda t: log(f"wt_clean: {t}"))
+    except Exception as e: log(f"wt_clean tick: {e!r}")   # its own thread: an uncaught error would leave no line in this log
 
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")

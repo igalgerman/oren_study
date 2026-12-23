@@ -25,17 +25,21 @@ def groom_close_why(n):
     if __import__("findwork").groom_close_ok(comments): return ""
     return "#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE"
 
-def write_refs(n, pr, body, log=None):
+def write_refs(n, pr, body, log=None, tries=3):
     """#5349: put `body` (the closing word of issue n turned into `Refs`) on PR `pr` -> True only when GitHub no longer lists the issue in the PR's
     closingIssuesReferences; still listed, not written or unreadable -> False (the PR goes back to the worker as before)."""
     rc, out = _R().gh("pr", "edit", str(pr), "--body", body, log=log)
     if rc: _R().log_to(log, f"[runner] #5349 #{pr}: body not rewritten: {out.strip()[:200]}"); return False
-    rc, out = _R().gh("pr", "view", str(pr), "--json", "closingIssuesReferences", log=log)
-    try:
-        if rc: raise ValueError(out.strip()[:200])
-        refs = json.loads(out)["closingIssuesReferences"]
-        listed = any(r.get("number") == n and (not r.get("url") or r["url"].lower().endswith(f"/{_R().REPO}/issues/{n}".lower())) for r in refs)
-    except (ValueError, KeyError, TypeError, AttributeError) as e: _R().log_to(log, f"[runner] #5349 #{pr}: closingIssuesReferences not read: {e!r}"); return False
-    if listed: _R().log_to(log, f"[runner] #5349 #{pr}: rewritten to Refs, but the PR still closes #{n}"); return False
+    for k in range(tries):   # a failed read, or GitHub still showing the old link right after the edit, is read again
+        if k: _R().poll_sleep(10)
+        rc, out = _R().gh("pr", "view", str(pr), "--json", "closingIssuesReferences", log=log)
+        try:
+            if rc: raise ValueError(out.strip()[:200])
+            refs = json.loads(out)["closingIssuesReferences"]
+            listed = any(r.get("number") == n and (not r.get("url") or r["url"].lower().endswith(f"/{_R().REPO}/issues/{n}".lower())) for r in refs)
+        except (ValueError, KeyError, TypeError, AttributeError) as e: why = f"closingIssuesReferences not read: {e!r}"; continue
+        if not listed: break
+        why = f"rewritten to Refs, but the PR still closes #{n}"
+    else: _R().log_to(log, f"[runner] #5349 #{pr}: {why}"); return False
     _R().log_to(log, f"[runner] #5349 #{pr}: closing word for #{n} rewritten to Refs by the script, no fix round")
     return True
