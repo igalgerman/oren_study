@@ -496,7 +496,7 @@ def _save(s):
     path = _state_path()
     if not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
@@ -630,7 +630,8 @@ def _read_retry(call, args, tries=None):
         rc, txt = call("api", *args)
         if not rc or not_an_issue(txt): return rc, txt       # #4974: no issue of that number: asking again cannot help
         first = (str(txt or "").strip().splitlines() or [""])[0][:200]
-        try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
+        num = next((m[1] for a in args if (m := re.search(r"(?:^n=|/pulls/)(\d+)$", str(a)))), "?")
+        try: print(f"owner_q: gh read failed of #{num} (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
         if i < tries - 1:
             if not ghcache.waiting_allowed(): break      # #911 (note of PR #2099): a runner pass holds pass.lock, no retry sleeps (as gate_read); the next pass reads again
@@ -643,13 +644,28 @@ LAST_WHY = ""                                        # #2095: reason of the last
 
 def not_an_issue(txt):
     """Pure (#4974): True when a failed GraphQL read says the repository exists but NO ISSUE has that number (data.repository.issue is null with a NOT_FOUND on that path):
-    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted issue. It has no owner question; it is not an unreadable gate. A missing repository, a rate limit or garbage is False."""
+    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted or unknown number (_is_pull_request tells them apart). A missing repository, a rate limit or garbage is False.
+    #4956: the real text is the JSON answer followed by gh's own error line (R.run returns stdout + stderr); only the line of that same error may follow."""
     try:
-        d = json.loads(txt or "")
+        text = (txt or "").strip()
+        d, end = json.JSONDecoder().raw_decode(text)
         errs = d.get("errors") or []
         return isinstance(d.get("data", {}).get("repository"), dict) and d["data"]["repository"].get("issue", 1) is None and bool(errs) \
-            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs)
+            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs) \
+            and text[end:].strip() in ("", *(f"gh: {e.get('message')}" for e in errs))
     except (ValueError, AttributeError, TypeError): return False
+
+def _is_pull_request(n, call):
+    """#4956: the second read before a number that is no issue counts as 'no owner gate': True only when GitHub says #n is a pull request
+    (an unknown or deleted number, or a failed read, is False: the gate stays unreadable)."""
+    with ghcache.gate_read():
+        rc, txt = _read_retry(call, [f"repos/{repo_now()}/pulls/{int(n)}"])
+    try: return not rc and json.JSONDecoder().raw_decode((txt or "").strip())[0].get("number") == int(n)
+    except (ValueError, AttributeError, TypeError): return False
+
+def _read_why(n, txt):
+    """#4956: the reason of a failed read, one line, naming the number. At the end: readers match the start (console_mirror 'skipped:')."""
+    return f"{' '.join((txt or '').split())[:180]} (#{int(n)})"
 
 def _is_question_issue(n):
     s = _state()
@@ -675,7 +691,7 @@ def comments(n, gh=None, max_age=None):
     if hit is not None and _stale_for(n, focus): hit = None
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if limited:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
-        LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
+        LAST_WHY = _read_why(n, f"GitHub GraphQL limited, retry in {w} s (tick skips the read)")
         return None
     call = gh or GH
     if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
@@ -714,11 +730,15 @@ def _read_pages(n, call, focus, incremental):
         args = ["graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
             rc, txt = _read_retry(call, args)                  # #2093: retried
-        if rc and not_an_issue(txt): _store(n, []); return []     # #4974: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever)
+        global LAST_WHY
+        if rc and not_an_issue(txt):
+            # #4974/#4956: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever). Never for a questions issue
+            # or archive (it would read as 'no questions'), and only when a second read confirms a pull request.
+            if not _is_question_issue(n) and _is_pull_request(n, call): _store(n, []); return []
+            print(f"owner_q: gh read failed of #{n}: no such issue, and not a confirmed pull request that may be skipped", file=sys.stderr)
         if rc and chunk and "Could not resolve to a node" in (txt or ""): return _REREAD     # #5312: a cached card was deleted
         if rc:
-            global LAST_WHY
-            LAST_WHY = (txt or "").strip()[:200]
+            LAST_WHY = _read_why(n, txt)
             return failed()
         try:
             data = json.loads(txt)["data"]
