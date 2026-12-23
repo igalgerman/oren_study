@@ -606,7 +606,7 @@ function tableSec(b, ui, showTopics) {
     if (o.untagged) o.note = 'משימות שעוד לא קיבלו תג. מטפל: לא רשום. צפוי: לא ידוע. משימות חדשות מקבלות תג כבר כשהן נפתחות.'
     if (Array.isArray(r.subs) && r.subs.length) o.subs = r.subs.map(s => row(s, r.key))
     else {
-      o.items = (r.items || []).filter(x => AREA_ST[x.part]).slice(0, 4).map(x => ({ st: AREA_ST[x.part], name: cutWord(x.title || 'שם לא שמור', 68), ref: `(#${x.n})`, note: cutWord(why.get(x.n), 90) || (x.part === 'waits_for_you' ? 'מחכה לך' : x.part === 'blocked' ? 'הסיבה לא רשומה' : 'בעבודה'), url: issueUrl(b, x.n) }))
+      o.items = (r.items || []).filter(x => AREA_ST[x.part]).slice(0, 4).map(x => ({ st: AREA_ST[x.part], name: cutWord(x.title || 'שם לא שמור', 68), ref: `(#${x.n})`, note: cutWord(why.get(x.n), 90) || (x.part === 'waits_for_you' ? 'מחכה לך' : x.part === 'blocked' ? 'הסיבה לא רשומה' : 'רצה'), url: issueUrl(b, x.n) }))
       const left = r.open - o.items.length
       o.more = left > 0 ? `ועוד ${left} פתוחות, אפשר להתחיל או אחר כך` : ''
     }

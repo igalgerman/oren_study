@@ -234,7 +234,7 @@ def verdict(runs=None, cfg=None, now=None, today=None, cache=None, events=None):
         if ci["status"] == "behind": why_fix.append(f"credit: spend about {ci['need_per_day'] - ci['spent_24h']:.2f} USD more per day (credit-lane jobs); unused credit is lost at renewal")
     c = cache or {}
     merged = sorted(t for t in __import__("eta").merged_events(ev).values() if now - 7 * DAY < t <= now)
-    lines.append(f"Backlog: {len(c.get('open') or [])} open issues, {c.get('open_prs', 0)} open PRs; merged {sum(t > now - DAY for t in merged)} in 24 h, {len(merged) / 7:.1f}/day over 7 days" + ("" if cache else " (no gh cache)"))
+    lines.append(f"Backlog: {sum(__import__('no_lane').is_task(i) for i in c.get('open') or [])} open issues, {c.get('open_prs', 0)} open PRs; merged {sum(t > now - DAY for t in merged)} in 24 h, {len(merged) / 7:.1f}/day over 7 days" + ("" if cache else " (no gh cache)"))
     lines.append("Finish by the end date: " + ("YES" if not why_fix else "NO"))
     lines += [f"Change: {x}" for x in why_fix]
     return ("Verdict: " + ("ON TRACK" if not why_fix else "NEEDS ACTION") + "\n" + "\n".join(lines))

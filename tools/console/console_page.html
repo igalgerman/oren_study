@@ -641,7 +641,7 @@ function tlCard(sl,i,r,nd,proj){
    +'<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';}
  const open='<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';
  if(proj){const v=x.pv;return '<b><bdi>'+when+'</bdi></b>'+pn+'<div>'+esc(tlPSentence(v))+'</div><div class="kv"><span>עובדים בפרויקט</span><b>'+(v?v[0]:'לא ידוע')+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+(v?v[1]:'לא ידוע')+'</b><span>תקלות בזמן הזה</span><b>'+(v?(v[2]?'יש':'אין'):'לא ידוע')+'</b></div><div class="sm">משימה שהפרויקט שלה לא ידוע לא נספרת</div>'+open;}
- return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
+ return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>מחכות למשימה אחרת</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
   +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'')+open;
 }
 /* #3734 the timeline of one project: only what its own events say (merges, problems) in the same buckets; the worker bands are not split by project, so they say 'unknown', and a stretch the events do not reach (they cover 48 hours) is 'no data' */
@@ -661,7 +661,7 @@ function tlHtml(d,built){
  const si=sl.findIndex(x=>x.t0===tlSel),sel=si<0?N-1:si;      /* the tapped time stays; not in this range (or none yet): the newest */
  const wM=Math.max(1,...sl.map(x=>P?(x.pv?x.pv[0]:0):Math.max(x.b[0]||0,x.b[1]||0))),cM=Math.max(1,...sl.map(x=>x.b[2]||0)),kM=Math.max(1,...sl.map(x=>x.b[3]||0));
  let g='<defs><pattern id="tlh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern><pattern id="tlh2" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern><pattern id="tlh3" width="5" height="5" patternUnits="userSpaceOnUse"><circle class="hat" cx="2" cy="2" r="1"/></pattern></defs>';
- (P?[['עובדים',20],['מוזגו',50],['בעיות',76]]:[['עובדים',20],['אפשר להתחיל',50],['חסומות',80],['מוזגו',108],['בעיות',134]]).forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
+ (P?[['עובדים',20],['מוזגו',50],['בעיות',76]]:[['עובדים',20],['אפשר להתחיל',50],['מחכות למשימה',80],['מוזגו',108],['בעיות',134]]).forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
  for(let i=0;i<N;){      /* a no-data stretch with ONE reason is ONE hatched block over the bands, with its reason in words when it is wide enough; the three reasons have three patterns (the legend names them) */
   if(!sl[i].nd){i++;continue;}let z=i;while(z+1<N&&sl[z+1].nd&&sl[z+1].nc===sl[i].nc)z++;
   const w=(z-i+1)*sw,nm=TLN[sl[i].nc];
@@ -685,8 +685,8 @@ function tlHtml(d,built){
  g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="'+H+'" rx="2"/>';
  sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="'+H+'"/>';});
  tlCtx={sl,nd,p:tlP};
- const lg=P?'<span><i style="background:var(--run)"></i>עובדים</span><span><i style="background:var(--done)"></i>מוזגו</span><span><i style="background:var(--bad)"></i>בעיות</span>':'<span><i style="background:var(--run)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--done)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span>';
- return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 '+VH+'" role="img" tabindex="0" aria-label="ציר זמן: '+(P?'עובדים, מוזגו ובעיות של הפרויקט':'עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות')+'. נגיעה ברגע פותחת את היומן בזמן הזה">'+g+'</svg></div><p class="sm lg">'+lg+'<span><i class="hx"></i>אין נתונים: המחשב כבוי</span><span><i class="hx h2"></i>אין נתונים: אין נתונים מהשומר</span><span><i class="hx h0"></i>אין נתונים: לא ידוע</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,nd,tlP)+'</div></section>';
+ const lg=P?'<span><i style="background:var(--run)"></i>עובדים</span><span><i style="background:var(--done)"></i>מוזגו</span><span><i style="background:var(--bad)"></i>בעיות</span>':'<span><i style="background:var(--run)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--done)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>מחכות למשימה אחרת · בעיות · אין עובדים</span>';
+ return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 '+VH+'" role="img" tabindex="0" aria-label="ציר זמן: '+(P?'עובדים, מוזגו ובעיות של הפרויקט':'עובדים, אפשר להתחיל, מחכות למשימה אחרת, מוזגו ובעיות')+'. נגיעה ברגע פותחת את היומן בזמן הזה">'+g+'</svg></div><p class="sm lg">'+lg+'<span><i class="hx"></i>אין נתונים: המחשב כבוי</span><span><i class="hx h2"></i>אין נתונים: אין נתונים מהשומר</span><span><i class="hx h0"></i>אין נתונים: לא ידוע</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,nd,tlP)+'</div></section>';
 }
 /* a hover or the arrow keys only move the outline and the card (no redraw: the page keeps its place); a tap, Enter or the card's button opens the diary at that time */
 function tlPick(t0){
@@ -901,7 +901,7 @@ function drawProjects(app){
  if(!bp||!names.length)h+='<p class="sm">אין נתונים</p>';
  else{h+=sh(names,pjAll).map(n=>{const x=bp[n]||{},tot=P.every(k=>isNum(x[k]))?P.reduce((a,k)=>a+x[k],0):null,st=!isNum(x.blocked)?['grey','לא ידוע','q']:x.blocked>0?['red','תקוע','warn']:['green','לא תקוע','check'];
    return '<button type="button" class="pjrow" data-p="'+esc(n)+'"><span class="kd"><svg class="ico c-'+st[0]+'" aria-hidden="true"><use href="#i-'+st[2]+'"/></svg><b><bdi>'+esc(n)+'</bdi></b><span class="sp"></span><span class="pill st-'+st[0]+'">'+st[1]+'</span></span>'
-    +'<span class="sm">'+(tot==null?'מספר המשימות לא ידוע':plr(tot,'משימה אחת','משימות'))+' · '+(isNum(x.prs)?plr(x.prs,'בקשה אחת','בקשות'):'מספר הבקשות לא ידוע')+(isNum(x.blocked)&&x.blocked>0?' · '+plr(x.blocked,'חסומה אחת','חסומות'):'')+'</span></button>';}).join('');
+    +'<span class="sm">'+(tot==null?'מספר המשימות לא ידוע':plr(tot,'משימה אחת','משימות'))+' · '+(isNum(x.prs)?plr(x.prs,'בקשה אחת','בקשות'):'מספר הבקשות לא ידוע')+(isNum(x.blocked)&&x.blocked>0?' · '+plr(x.blocked,'אחת מחכה למשימה אחרת','מחכות למשימה אחרת'):'')+'</span></button>';}).join('');
   if(!pjAll&&names.length>MAXR)h+='<button type="button" class="more" id="pjmore">עוד '+(names.length-MAXR)+'</button>';}
  h+='</section>';
  /* the open PRs: the title, the panel's one-word why; the number only in the details */

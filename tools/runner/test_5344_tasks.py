@@ -66,6 +66,28 @@ check("a marked epic still blocks, a rolling list still does not", not BH.never_
 rep = PK.night_report([{**i} for i in NOT + TASKS], [], set(), 1.8e9)
 check("night report lists no non-task", not any(f"#{i['number']} " in rep for i in NOT), rep)
 
+import runner as R
+both = [iss(50, "A list", ["ready-for-agent", "rolling-list"]), iss(51, "Real", ["ready-for-agent"])]
+got = [i["number"] for i in R.ready_issues([{**i} for i in both])]
+check("a ready rolling list is not queued (can start = the group)", got == [51], got)
+w, part = B._work({"open": both, "open_complete": True, "prs": []}, set(), set(got), {})
+check("can start count equals the queue", w["parts"]["can_start"]["n"] == len(got), w["parts"]["can_start"]["n"])
+_, _ = w, part
+w, _ = B._work({"open": [both[1]], "open_complete": True, "prs": []}, set(), set(), {"same_file": [51]})
+why = w["parts"]["parked"]["items"][0]["why"]
+check("a held task names the rule", B.HOLD_HE["same_file"] in why, why)
+
+import startup as S, pace as PC
+cache = {"prs": [], "open": [{**i, "labels": [{"name": l} for l in i["labels"]]} for i in NOT + TASKS], "closed": []}
+line = [l for l in S.live_state(cache, gh=lambda *a: (1, ""), runs=tempfile.mkdtemp()).splitlines() if l.startswith("open issues:")][0]
+check("state line counts tasks only", line.startswith(f"open issues: {len(TASKS)} (") and "standing" not in line and "retro" not in line, line)
+gh_open = lambda *a: (0, json.dumps([{"number": i["number"], "title": i["title"], "labels": [{"name": l} for l in i["labels"]]} for i in NOT + TASKS] if a[0] == "issue" else []))
+S._cache = lambda: None
+line = [l for l in S.live_state(gh=gh_open, runs=tempfile.mkdtemp()).splitlines() if l.startswith("open issues:")][0]
+check("state line without a cache counts tasks only", line.startswith(f"open issues: {len(TASKS)} ("), line)
+v = PC.verdict(cfg={}, runs=Path(tempfile.mkdtemp()), events=[], cache=cache)
+check("pace backlog counts tasks only", f"Backlog: {len(TASKS)} open issues" in v, v)
+
 import file as F
 for title, want in (("Epic: big", True), ("Fix the button", False)):
     pl = F.plan("issue", "infra", title, "## Acceptance\n- x", [])

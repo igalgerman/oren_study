@@ -936,6 +936,9 @@ def _topics(runs, now, projects, moving, base):
 LANE_LINE_FRESH_S = 300   # = lane_count.WORKING_MAX_AGE_S: the lane line writes working.json every minute
 TILE_KEYS = ("needs_you", "workers", "can_start", "done_today", "health", "week")
 PARTS = ("working", "can_start", "waits_for_you", "blocked", "parked")
+# #5344: the hold rules of ready_hold.split that have no line of their own in _work, in words
+HOLD_HE = {"factory": "תקרת עבודת התשתית", "run_cap": "תקרת הריצות או הטוקנים", "guard": "שומר ההתחלה סירב לה", "parked": "הגיעה לתקרת ההתחלות",
+           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום"}
 ITEMS_MAX, REASONS_MAX = 10, 4
 
 def _lane_line(runs, now):
@@ -1039,7 +1042,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif NL.no_lane(L): k, why = "parked", "עבודה ידנית"
         elif "later" in L: k, why = "parked", "נדחתה בכוונה (later)"
         elif n in set(held.get("core") or []): k, why = "blocked", "מחכה שמשימת ליבה אחרת תסתיים"
-        elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה כרגע"
+        elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה: " + next((HOLD_HE[r] for r, v in held.items() if r in HOLD_HE and n in (v or [])), "לא ידוע איזה")
         elif "in-progress" in L: k, why = "blocked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
         parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
