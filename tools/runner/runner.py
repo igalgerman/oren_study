@@ -2818,7 +2818,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{close_word(n)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
@@ -4745,7 +4745,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
              f"{CFG['shots_dir']}/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
              f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `{GIT_PUSH} -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
-             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `{close_word(n, 'Closes')} {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
+             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `{precheck.close_word(n, gh, 'Closes')} {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
              "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
     if review_text:
@@ -5919,19 +5919,13 @@ def draft_pr(n):
     try: return pr if rc == 0 and json.loads(out).get("isDraft") else None
     except (ValueError, AttributeError): return None
 
-def close_word(n, closing="Fixes"):
-    """#4266: the word a PR body of issue n uses: `Refs` when the pre-check refuses a closing word (#4037, precheck.needs_refs), else `closing`.
-    An unreadable issue = `closing`, as before (the pre-check reads it again)."""
-    info = precheck.issue_info(n, lambda cmd: gh(*cmd[1:]))
-    return "Refs" if info and precheck.needs_refs(info["labels"], info["body"]) else closing
-
 def add_fixes_line(n, pr):
     """#1930: a worker PR without 'Fixes #n' in its body made the runner raise a false STUCK (4 on 4 Dec): append the line ourselves."""
     rc, out = gh("pr", "view", str(pr), "--json", "body")
     try: body = (json.loads(out).get("body") or "") if rc == 0 else None
     except (ValueError, AttributeError): body = None
     if body is None or remote.fixes(body, n, cur_repo()): return
-    gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\n{close_word(n)} {fixes_ref(n)}\n")
+    gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\n{precheck.close_word(n, gh)} {fixes_ref(n)}\n")
 
 def pr_is_open(pr):
     """#2303: True only when `gh pr view` says the PR is OPEN (merged, closed or unreadable: False)."""
@@ -5970,7 +5964,7 @@ def ensure_pr_ready(n, line=""):
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
     if rc or not out.strip(): return None
     rc, out = gh("pr", "create", "--base", BRANCH, "--head", f"lane/{n}", "--title", f"#{n} (opened by the runner)",
-                 "--body", f"{close_word(n)} #{n}\n\nOpened by the runner: the worker said DONE and pushed lane/{n} but opened no PR.")
+                 "--body", f"{precheck.close_word(n, gh)} #{n}\n\nOpened by the runner: the worker said DONE and pushed lane/{n} but opened no PR.")
     return find_pr(n) if rc == 0 else None
 
 def branch_of(n):
