@@ -18,7 +18,8 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
   HELD scripts (status blocked, the note says what holds them) are refused in every mode (plain, --only, --ready, --cmd) and by the script itself when run directly (tools/owner_scripts/_start.py).
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
-Run: python3 tools/owner_run.py [--check] [--only ID | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
+No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296).
+Run: python3 tools/owner_run.py [--check] [--only ID [--yes] | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
 import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -157,8 +158,18 @@ def one_command(script, registry=None, cfg=None):
     try: reg = load_registry(registry)
     except (OSError, ValueError, KeyError): reg = []
     e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
-    rest = f"tools/owner_run.py --only {e['id']}" if e and e.get("status") == "pending" else f"tools/owner_scripts/{key}"
+    rest = f"tools/owner_run.py --only {e['id']}" + ("" if terminal_only(chain(reg, e)) else " --yes") if e and e.get("status") == "pending" else f"tools/owner_scripts/{key}"
     return _py.cmd(f"{_py.main_checkout(cfg)}/{rest}", python=_py.python(cfg))
+
+def chain(reg, e):
+    """The entry `e` and the still pending scripts it needs (--only runs them all)."""
+    by = {x["id"]: x for x in reg if x.get("status") == "pending"}; out = [e]; seen = {e["id"]}
+    while out[-1].get("needs") in by and out[-1]["needs"] not in seen: out.append(by[out[-1]["needs"]]); seen.add(out[-1]["id"])
+    return out
+
+def terminal_only(entries):
+    """#5296: True when --yes may not answer for these: a secret is typed by hand, an irreversible delete keeps its own typed yes."""
+    return any(e.get("secret") or e.get("reason") == "delete" for e in entries)
 
 def to_clipboard(text):
     """-> True when `text` is now on the clipboard of this PC. Never raises."""
@@ -266,17 +277,18 @@ def close_todos(passed, reg, conf=None, owner_todo=None):
 
 def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
-def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None):
-    """#4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run). #5060: close(passed ids) = the to-dos of the scripts that passed (only the real run passes it)."""
+def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None, yes=False):
+    """#5296: yes = the --yes of the ready command (only with `only`): it answers that run's y/N, never a secret or delete step.
+    #4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run). #5060: close(passed ids) = the to-dos of the scripts that passed (only the real run passes it)."""
     rep = {"passed": [], "failed": [], "notrun": []}
-    rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep)
+    rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes)
     print(verdict_block(rep["passed"], rep["failed"], rep["notrun"], use_colour()))
     if close and rep["passed"] and not rep["failed"] and not check:
         done = close(rep["passed"])
         if done: print("Board: closed " + ", ".join(done))
     return rc
 
-def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep):
+def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes=False):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
     root = Path(root or HERE.parent); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
     reg = load_registry(registry or (sd / "registry.json"))
@@ -298,9 +310,12 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
         if e["status"] != "pending":
             print(f"{e['id']} is {e['status']}: nothing to run. Nothing changed."); rep["notrun"].append((e["id"], e["status"]))
             return 0 if e["status"] == "done" else 1
-        by = {x["id"]: x for x in pend}; want = [e["id"]]
-        while by[want[-1]].get("needs") in by and by[want[-1]]["needs"] not in want: want.append(by[want[-1]]["needs"])
+        want = [x["id"] for x in chain(reg, e)]
         pend = [x for x in pend if x["id"] in want]; blocked = []
+        if yes and terminal_only(pend):
+            print(f"{e['id']} needs a terminal you type in (a secret, or a delete that cannot be undone): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'))}")
+            rep["notrun"] += [(x["id"], "needs a terminal") for x in pend]; return 1
+        if yes: ask = lambda q: print(q + "y (--yes)") or "y"
     rep["notrun"] += [(e["id"], "held") for e in blocked]
     if blocked: print("Held, refused (never checked or run): " + ", ".join(f"{e['id']} ({e.get('note') or 'no reason written'})" for e in blocked))
     if not pend: print("Nothing pending. Nothing to run."); return 0
@@ -327,7 +342,18 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
     own = [e for e in pend if not e.get("secret") and (own_step(e) or dep(e))]          # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
     batch = [e for e in pend if not e.get("secret") and not own_step(e) and not dep(e)]
     rest = order_after_needs(own + secret)                                              # #3021: own steps, then secret ones, but a script always after the one it needs
-    if batch and ask("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ").strip().lower() != "y":
+    def answer(q):      # #5296: no keyboard input (pasted in the chat) = None, never a traceback
+        try: return ask(q).strip().lower()
+        except (EOFError, RuntimeError): return None      # RuntimeError: input() with no stdin at all
+    def no_input(changed):
+        print("\nNo keyboard input here (a command pasted in the chat cannot answer y/N), so " + (f"nothing more was changed (applied before: {changed})." if changed else "nothing was changed."))
+        for e in [x for x in pend if x["id"] not in rep["passed"]]:
+            cmd = cmd_for(e["id"])
+            print(f"To confirm {e['id']}, " + (f"paste this: {cmd}" if cmd.endswith(" --yes") else f"run this in a terminal you type in: {cmd}"))
+            rep["notrun"].append((e["id"], "no keyboard input"))
+    got = answer("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ") if batch else "y"
+    if got is None: no_input(""); return 1
+    if got != "y":
         print("Not applied. Nothing changed."); rep["notrun"] += [(e["id"], "you answered no") for e in pend]; return 1
     folder = bak / f"owner-run-{time.strftime('%Y%m%d-%H%M%S')}"
     items = snapshot(folder, files_to_save(root, home))
@@ -355,7 +381,9 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
             q = f"Secret step {e['id']} ({e['file']}): it asks you for a secret. Run it now? [y/N] "
         else:                   # #2996: each one its own y/N that says in plain words what it does
             q = f"Own step {e['id']} ({e['file']}): " + (f"it needs {n} first (done). " if n else "") + f"{own_why(e)} Run it now? [y/N] "
-        if ask(q).strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); rep["notrun"].append((e["id"], "you answered no")); continue
+        got = answer(q)
+        if got is None: no_input(", ".join(manifest["applied"])); return 2 if manifest["applied"] else 1
+        if got != "y": print(f"Skipped {e['id']} (still pending)."); rep["notrun"].append((e["id"], "you answered no")); continue
         if not apply(e, bool(e.get("secret"))): unreached(); return 2
     print(f"Done: {len(manifest['applied'])} scripts applied. Undo all: {undo}"); return 0
 
@@ -525,6 +553,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: only the checks, change nothing")
     ap.add_argument("--undo", metavar="FOLDER", help="put back every file saved in that backup folder")
     ap.add_argument("--only", metavar="ID", help="run one script (and the pending scripts it needs)")
+    ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret or delete step")
     ap.add_argument("--ready", action="store_true", help="check every pending script, run the ready ones one by one (a y/N each), print one summary table (#4113)")
     ap.add_argument("--cmd", metavar="ID", help="print the owner's one command for that script and copy it to the clipboard; runs nothing")
     return ap.parse_args(argv)
@@ -533,4 +562,5 @@ if __name__ == "__main__":
     a = parse(sys.argv[1:])
     if a.ready and (a.only or a.undo or a.cmd): print("--ready cannot be combined with --only, --undo or --cmd. Nothing changed."); sys.exit(2)
     if a.ready and not a.check and not sys.stdin.isatty(): print("--ready asks you a y/N for each script: it needs a terminal you type in. Agents do not run it. Nothing changed."); sys.exit(1)   # #4113: owner only
-    sys.exit(undo(a.undo) if a.undo else give(a.cmd) if a.cmd else ready(check=a.check, close=lambda ids: close_todos(ids, load_registry())) if a.ready else main(check=a.check, only=a.only, close=lambda ids: close_todos(ids, load_registry())))
+    if a.yes and (not a.only or a.undo or a.cmd or a.check): print("--yes goes only with --only <id>. Nothing changed."); sys.exit(2)
+    sys.exit(undo(a.undo) if a.undo else give(a.cmd) if a.cmd else ready(check=a.check, close=lambda ids: close_todos(ids, load_registry())) if a.ready else main(check=a.check, only=a.only, yes=a.yes, close=lambda ids: close_todos(ids, load_registry())))
