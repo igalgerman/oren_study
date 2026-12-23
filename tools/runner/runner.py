@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE))
 import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
-CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
+CFG = __import__("providers").for_machine(localcfg.load(HERE))                       # #1837: config.toml with the owner's untracked config.local.toml over it
 REPO, REMOTE, BRANCH, MODEL = CFG["repo"], CFG["remote"], CFG["branch"], CFG["model"]
 BASH = CFG["bash"]
 DRY = "--dry-run" in sys.argv
@@ -40,7 +40,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
-from runner_resume import *   # #5149: pr_resume_info, carried_test
+from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 
@@ -2067,7 +2067,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
-    PICK_WHY.clear(); PICK_REFUSED.clear()    # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
+    PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear()    # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
     if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full))})      # #3739: at most once per pass; #2294: last pass's unread picks first
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
@@ -2097,8 +2097,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         both = rounds({i["number"] for i in issues if i["number"] not in held_n and i["number"] not in keep})
         if keep <= {c["number"] for c in both}: out = both
     pool = [i for i in issues if i["number"] not in dropped]
-    def _step(before, after, name, why):
-        if before and not after and not PICK_WHY: PICK_WHY.append(f"{name}: {why}")
+    _step = __import__("functools").partial(__import__("reason").step, PICK_DROPPED, PICK_WHY)      # #5293: records each pick a step removes; names the step that empties them
     if not out and hand and k == 0 and any("ready-for-agent" in i["labels"] for i in pool):      # #4870: only when hand took every slot (a free slot left = the cause is elsewhere); #4860: the hand-started runs took the slots: name them (the reason blamed core limit / blocker / pace)
         PICK_WHY.append(lane_count.hand_text(hand) + f": {len(hand)} of {slots} slot(s), the owner-worker issues are manual + in-progress")
     if not out:
@@ -2129,6 +2128,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     lbusy = sum(where(b) != "remote" and not off(b) for b in busy)      # #4139: an off-lane local run (finished worker, waiting) holds no local lane, as remote_count for the cloud
     rest = assign_where([c for c in chosen if c not in free], lbusy, rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
+    _step(chosen, free + [c for c, _ in rest], "assign_where", f"no free local or cloud slot (local {lbusy}/{local_lanes}, cloud {rbusy}/{remote_lanes} busy)")
     return [(c, "remote") for c in free] + rest
 
 def cap_hold(chosen, busy_n, cap, tester=None):
@@ -3384,84 +3384,6 @@ def _count(n, name):
     try: return int(_resume_file(n, name).read_text().strip() or 0)
     except (OSError, ValueError): return 0
 
-def auto_resume(issues, lookup, set_labels, comment, tell):
-    """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
-    -> unblock and store the step (lookup(n) -> pr_resume_info or None). Max AUTO_RESUMES per issue, then it stays with the
-    orchestrator (told once). Updates the labels in `issues` so select() can start them in this pass. -> [(n, step)]."""
-    out = []
-    for i in issues:
-        n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
-        cap = run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
-        if NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
-        info = lookup(n)
-        if not info or not info.get("pr"): continue
-        if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
-        step, red = resume_of(info)
-        if not step: continue
-        if stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
-        if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
-        if starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
-        if step == "fix" and run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
-        k = _count(n, "resumes")
-        if k >= AUTO_RESUMES and not (cap and (NL.no_lane(L) or "parked-final" in L)):   # #5279: the hold of a limit is left for a PR step whatever the resume count
-            if not _resume_file(n, "resume_capped").exists():
-                _resume_file(n, "resume_capped").write_text("1")
-                comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
-                tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
-            continue
-        if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
-        hold = ["blocked", "needs-orchestrator"] + (sorted(NL.NO_LANE) + ["parked-final"] if cap else [])
-        set_resume(n, step, red, info.get("sha", ""))
-        _resume_file(n, "resumes").write_text(str(k + 1))
-        set_labels(n, add=["ready-for-agent"], remove=hold)
-        comment(n, f"Runner (#5279): out of the limit hold for the {step} step of PR #{info['pr']} (head {info.get('sha', '')[:7]})." if cap
-                   else f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
-        i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
-        out.append((n, step))
-    return out
-
-# #1209: after a PC reboot a cloud run that died mid-flight stays in-progress with no run behind it (the lanes poller only takes ready issues).
-ORPHAN_GRACE_S = 300         # an issue must look runless for this long before it is picked up (a run between two steps is not an orphan)
-MAX_ORPHAN_RESUMES = 3
-
-def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, where=None, tell=None, grace=ORPHAN_GRACE_S):
-    """#1209, each watchdog tick: OPEN issues labelled in-progress (cloud, not manual) with NO live run (not in `live` = the poller's lanes and run-<n> windows,
-    no issue lock) whose lane PR is open and not a draft -> store the right step (review / fix / resolve / merge, same rule as #264) and hand the issue to the lanes
-    poller (queue(issue)): no new worker, no new label, and it goes before any new work. Only after `grace` s of being seen runless (seen = {str(n): first time}, kept
-    by the caller), at most MAX_ORPHAN_RESUMES per issue, then it stays with the orchestrator (told once). Every pickup is one log line. -> [(n, step)]"""
-    locked, where = locked or (lambda n: False), where or where_of
-    out, now_orph = [], set()
-    for i in issues:
-        n, L = i["number"], i["labels"]
-        if "in-progress" not in L or NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
-        info = lookup(n)
-        if _resume_file(n, "merge_ok_hold").exists():
-            try: h = json.loads(_resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
-            except (OSError, ValueError): h = {}
-            if not red_releases(h, info): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red; #4870: not when only main is red, the held_merge_ok rule)
-            _resume_file(n, "merge_ok_hold").unlink(missing_ok=True)
-        if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
-        step, red = resume_of(info)
-        if not step: continue                                              # a PURPLE owner question: never auto-resumed
-        now_orph.add(str(n))
-        first = seen.setdefault(str(n), now)
-        if now - first < grace: continue
-        k = _count(n, "orphans")
-        if k >= MAX_ORPHAN_RESUMES:
-            if not _resume_file(n, "orphan_capped").exists():
-                _resume_file(n, "orphan_capped").write_text("1")
-                if tell: tell(f"#{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
-            continue
-        set_resume(n, step, red, info.get("sha", ""))
-        _resume_file(n, "orphans").write_text(str(k + 1))
-        queue({kk: i[kk] for kk in ("number", "labels", "title", "createdAt") if kk in i})
-        seen.pop(str(n), None)
-        log(f"#{n}: in-progress with no live run, PR #{info['pr']} open -> resumed at {step} ({k + 1}/{MAX_ORPHAN_RESUMES}, #1209)")
-        out.append((n, step))
-    for k in [k for k in seen if k not in now_orph and k not in {str(n) for n, _ in out}]: seen.pop(k, None)    # not runless any more: forget it
-    return out
-
 # #364: watchdog safety net: a run waiting on a worker whose PR is quiet NET_QUIET_MIN with no VERDICT resumes at review.
 NET_QUIET_MIN = 20
 PHASES = ("start", "worker_done", "review_fix", "fix_done", "review_pass")
@@ -4470,15 +4392,8 @@ def park_issue(n, name, tail, since):
     return True
 
 def pid_alive(pid):
-    """Is a process with this pid running (#2006, #4263: the one copy; credit_jobs reuses it). Windows: tasklist with a timeout (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
-    try: pid = int(pid)
-    except (TypeError, ValueError): return False
-    if os.name == "nt":
-        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=no_window()).stdout
-        except (OSError, subprocess.SubprocessError): return False
-        return f" {pid} " in out
-    try: os.kill(pid, 0); return True
-    except (OSError, SystemError, ValueError): return False
+    """Is a process with this pid running (#2006, #4263: credit_jobs reuses it; #5318: the one copy is procs.py, Windows and Linux)."""
+    return __import__("procs").alive(pid)
 
 class FileLock:
     """Cross-process lock: lock file holding our pid (+ #181: a note and the time taken); stale (dead pid) locks are taken over.
@@ -5815,7 +5730,7 @@ def block(n, why, log):
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
-PICK_WHY, PICK_REFUSED = [], {}    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: the rule that refused it}
+PICK_WHY, PICK_REFUSED, PICK_DROPPED = [], {}, {}    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 
 def skip_step(step, e):
@@ -7427,6 +7342,7 @@ def run_pass():
     _rf = held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)      # #4707: a spent budget does not refuse a cache-fresh issue
     if not DRY: _rf.first = load_unread()      # #2294
     pairs = pass_now(issues, gv, _rf)   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pick_drops = {**PICK_REFUSED, **PICK_DROPPED}      # #5293: read now: a second pass_choice (other provider) clears both
     if not DRY: save_unread(_rf, REFUSED)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
@@ -7489,6 +7405,7 @@ def run_pass():
                              busy=len(lbusy), picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
+    if not started: dropped = reason.log_drops({**pick_drops, **dropped}, lambda t: log_line(f"{now()} {t}"))      # #5293: why each pick was dropped
     if not DRY:
         import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None, refused=__import__("reason").refused_all(PICK_WHY, PICK_REFUSED) if not started else None)      # #5056: all picks refused: the rule per pick + its clock; #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, send_notify, batch=tell_orchestrator)   # #279, #1513

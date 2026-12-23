@@ -136,10 +136,23 @@ def _default_gate(r):
     import merge_ok
     return merge_ok.gate_state(r["pr"], r["sha"], R.pr_issues(r["body"]))
 
+def _row_read(r):
+    """#3952: owner_q.gate_read, each issue read once per row and pass: the older-head look of a 'not now' costs no read on top of the declined check."""
+    def read(n):
+        import owner_q
+        got = r.setdefault("_reads", {})
+        if n not in got: got[n] = owner_q.gate_read(n)
+        return got[n]
+    return read
+
 def _default_declined(r):
     """#3451: the owner already answered 'not now' for exactly this head (an answer record or his chat answer)."""
     import merge_ok
-    return merge_ok.declined(r["pr"], r["sha"], R.pr_issues(r["body"]))
+    return merge_ok.declined(r["pr"], r["sha"], R.pr_issues(r["body"]), read=_row_read(r))
+
+def _default_older(r):
+    import merge_ok
+    return merge_ok.refused_card_head(r["pr"], r["sha"], R.pr_issues(r["body"]), read=_row_read(r))
 
 def _default_rejected(r):
     import merge_ok
@@ -171,14 +184,17 @@ def carry_not_now(prs, state, main_only=None):
         s = state.get(k) or {}
         old = merge_ok.last_refusal(p["number"])
         if old is None: old = s.get("notnow") or s.get("declined")
-        if not old: s.pop("notnow", None); continue
+        if not old:
+            s.pop("notnow", None)
+            if old == "": s.pop("declined", None)       # his latest noted answer is another one: the recorded 'not now' is over
+            continue
         if head in (old, s.get("notnow")): held = True
         else:
             try: held = main_only(p["number"], old, head)
             except Exception: held = False                  # unreadable: decide nothing, the next pass tries again
         if held and head: state[k] = {**s, "notnow": head}
 
-def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, first=None, stuck=None, approved=None, rejected=None, card_open=None, escalate=None, limit=None, declined=None):
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, first=None, stuck=None, approved=None, rejected=None, card_open=None, escalate=None, limit=None, declined=None, older=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
     (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state.
@@ -190,6 +206,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
     approved = approved or (lambda r: R._approved_for(r["pr"], r["sha"], R.pr_issues(r["body"])))
     first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}))
     rejected, card_open, escalate = rejected or _default_rejected, card_open or _default_card_open, escalate or _default_escalate
+    older = older or (_default_older if declined is None else (lambda r: ""))
     declined = declined or _default_declined
     todo = [r for r in rows if r["held"] == "tier-r" and not r["untested"] and r["sha"]]
     for r in todo:                                                # #2855: the idle alarm skips a PR that only waits for the owner (its head); #3897: every head, also one over the cap
@@ -214,10 +231,15 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
                 continue
-            if declined(r):                                           # #3451: his 'not now' for THIS head is his answer: no card, no 'reissue it' alarm; listed as held by the owner (not as waiting). A new head asks again as today
-                state[k] = {**{x: v for x, v in state.get(k, {}).items() if x != "owner"}, "declined": r["sha"]}
+            no = declined(r)
+            if no:                                                    # #3451: his 'not now' for THIS head is his answer: no card, no 'reissue it' alarm; listed as held by the owner (not as waiting). A new head asks again as today
+                state[k] = {**{x: v for x, v in state.get(k, {}).items() if x not in ("owner", "notnow")}, "declined": r["sha"]}
                 continue
-            state.get(k, {}).pop("declined", None)
+            if no is not None: state.get(k, {}).pop("declined", None)          # #3952: None = the read failed: the recorded 'not now' stays
+            # #3952: a 'not now' with no local record: look on the older heads' cards (once per head when there is none; carry_not_now then proves main-only)
+            seen = state.get(k, {})
+            if not (seen.get("notnow") or seen.get("declined")) and seen.get("ochk") != r["sha"] and (old := older(r)) is not None:
+                state[k] = {**seen, **({"declined": old} if old else {"ochk": r["sha"]})}
             if rejected(r):                                           # #3015
                 state.get(k, {}).pop("appr", None)                    # #4988: the approval is gone: unpinned, back to the per-pass limit
                 if card_open(r) is not True: escalate(r)
