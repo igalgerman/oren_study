@@ -2595,6 +2595,7 @@ def owner_task_tick():
     idf = R.RUNS / "owner_task_idle.json"      # #5200: {tab: idle since}, on disk so a watchdog restart does not start the clock again
     try: saved = json.loads(idf.read_text(encoding="utf-8"))
     except (OSError, ValueError): saved = {}
+    if not isinstance(saved, dict): saved = {}
     idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")} if ts else saved      # herdr unreadable: keep it
     if idle != saved: idf.write_text(json.dumps(idle), encoding="utf-8")
     terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
