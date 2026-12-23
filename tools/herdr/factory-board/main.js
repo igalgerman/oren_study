@@ -248,6 +248,7 @@ export default class FactoryBoard extends View {
     const sq = (kind, size = 11) => {
       const r = size > 20 ? 6 : 3, box = [["flex_none"], ["w", size], ["h", size], ["rounded", r]];
       if (kind === "miss") return S(div(), ...box, ["border_2"], ["border_color", C.bad], ["bg", alpha(C.bad, 16)]);
+      if (kind === "empty") return S(div(), ...box, ["border_1"], ["border_color", C.dim], ["bg", C.card]);   // #4457: what an empty part of a strip box looks like
       if (kind === "gap") return hatch(S(div(), ...box, ["border_1"], ["border_color", C.dim]), C.dim, 2, 2.5);
       return S(div(), ...box, ["bg", kind === "badfill" ? C.bad : col(kind)]);
     };
