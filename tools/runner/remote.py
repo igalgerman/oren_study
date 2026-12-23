@@ -173,13 +173,15 @@ START_POLL_S = 5
 
 def read_start(name, run=sh, sleep=None, wait_s=None):
     """#1237: read the start window until it shows the created session or a real error line. `hc wait` can return before the
-    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session)."""
+    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session). #5114: still
+    neither after the wait = ok False with pending True: the session may well be alive."""
     import time
     sleep = sleep or time.sleep
     waited = 0
     while True:
         res = parse_start(run([TA.CMD, "read", name, "--lines", "200"])[1])
-        if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
+        if res["ok"] or re.search("rror|fail", res["error"]): return res
+        if waited >= (START_WAIT_S if wait_s is None else wait_s): return {**res, "pending": True}
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
 def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, take_as=None):
@@ -619,11 +621,7 @@ def waiting_core(n, runs=None, name="core_wait"):
     """#277: the runner writes .runs/<n>/core_wait (its pid) while the run waits for a core slot. #1219: name="post_pass" = the same for a run past review PASS."""
     try: pid = int(((runs or RUNS) / str(n) / name).read_text().strip())
     except (OSError, ValueError): return False
-    if os.name != "nt":
-        try: os.kill(pid, 0); return True
-        except OSError: return False
-    rc, out = sh(["tasklist", "/FI", f"PID eq {pid}", "/NH"])
-    return f" {pid} " in out
+    return __import__("procs").alive(pid)      # #5318
 
 def _epoch(iso):
     import calendar, time

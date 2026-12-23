@@ -115,20 +115,13 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, issues=None):
     parked = {i["number"] for i in issues or () if "blocked" in i["labels"]}      # #5145: a parked task runs nothing
     return out | (set(hand_sends(runs, now)) - parked)             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
-def _nt(): return os.name == "nt"
-
 def run_alive(runs, n):
     """#2977: True while the runner process of issue n is alive: it holds .runs/issue-<n>.lock (first line = its pid) for the whole run, review and fix rounds included.
-    Never raises; on Windows the pid is checked with tasklist through credit_jobs.pid_alive (never os.kill, never the lock age)."""
+    Never raises; the pid is checked with procs.alive (#5318), never the lock age."""
     try:
         pid = int((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[0].strip())
     except (OSError, ValueError): return False
-    if _nt():
-        try: import credit_jobs; return bool(credit_jobs.pid_alive(pid))
-        except Exception: return False
-    try: os.kill(pid, 0); return True
-    except PermissionError: return True
-    except OSError: return False
+    return __import__("procs").alive(pid)
 
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
