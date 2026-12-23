@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   finishedRuns, parseBlockers, parseWindows, usageJson, rereadAskedMs, refreshAction, withTimeout, STUCK_REFRESH_MS, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
 } from './lanes'
+import { machineOf, watchdogArgv, workFolder } from './lanes'
 import type { PanelIn, Pr } from './lanes'
 
 const L = (...n: string[]) => n.map(name => ({ name }))
@@ -211,11 +212,38 @@ test('#245 usage line shows efficiency (merged PRs per 10% of 5h) and wasted run
   expect(panel(base({ limits: lim, gov: { at } })).header[1]!.text).not.toMatch('eff')
 })
 
+// #5315: a PC-style config.toml and a Linux config.local.toml
+const PC = 'max_core = 1\nowner_python = "D:/py/python.exe"   # note\nmain_checkout = "D:/w/a"\nhc = "D:/bin/hc.exe"\n[providers.claude]\nhc = "no"\n'
+const LINUX = "main_checkout = '/srv/factory/a'\nowner_python = \"/usr/bin/python3\"\nhc = \"/usr/local/bin/hc\"\n"
+
+test('#5315 where things are comes from the settings; config.local.toml wins', () => {
+  const root = 'D:\\w\\a\\tools\\mods\\oren-lanes'
+  expect(machineOf(PC, '', root)).toEqual({ main: 'D:/w/a', runs: 'D:/w/a/tools/runner/.runs', hc: 'D:/bin/hc.exe', py: 'D:/py/python.exe' })
+  expect(machineOf(PC, LINUX, root)).toEqual({ main: '/srv/factory/a', runs: '/srv/factory/a/tools/runner/.runs', hc: '/usr/local/bin/hc', py: '/usr/bin/python3' })
+  expect(machineOf(PC, '[t]\nhc = "in a table"', root).hc).toBe('D:/bin/hc.exe')
+  expect(machineOf('', '', root)).toEqual({ main: 'D:/w/a', runs: 'D:/w/a/tools/runner/.runs', hc: 'hc', py: 'python3' })   // no settings file: the checkout this panel is in
+})
+
+test('#5315 the panel opens in every checkout next to the main one, only there', () => {
+  expect(workFolder('D:/w/a').test('d:\\w\\wt-5\\tools')).toBe(true)
+  expect(workFolder('D:/w/a').test('D:/w')).toBe(true)
+  expect(workFolder('D:/w/a').test('D:/w2/a')).toBe(false)
+  expect(workFolder('/srv/factory/a').test('/srv/factory/wt-5')).toBe(true)
+})
+
+test('#5315 a missing watchdog is started with the paths of the settings', () => {
+  const argv = watchdogArgv(machineOf(PC, LINUX, '/x/a/tools/mods/oren-lanes'))
+  expect(argv.slice(0, 2)).toEqual(['/usr/local/bin/hc', 'run'])
+  expect(argv.slice(argv.indexOf('--name'))).toEqual(['--name', 'watchdog', '--cwd', '/srv/factory/a', '/usr/bin/python3', 'tools/runner/watchdog.py'])
+})
+
 test('#305 every process call goes through pythonw + quiet.py', () => {
-  expect(quietArgv(['gh', 'x']).slice(0, 2).map(a => a.replace(/^.*[/]/, ''))).toEqual(['pythonw.exe', 'quiet.py'])
+  expect(quietArgv(machineOf(PC, '', '/x/a/tools/mods/oren-lanes'), ['gh', 'x'])).toEqual(['D:/py/pythonw.exe', 'D:/w/a/tools/runner/quiet.py', 'gh', 'x'])
+  expect(quietArgv(machineOf(PC, LINUX, '/x/a/tools/mods/oren-lanes'), ['gh', 'x'])).toEqual(['/usr/bin/python3', '/srv/factory/a/tools/runner/quiet.py', 'gh', 'x'])   // no windowless twin off Windows
   const src = readFileSync(new URL('./register.tsx', import.meta.url), 'utf8')
   const direct = src.split(String.fromCharCode(10)).filter(l => /\$\.process\.(run|spawn|exec)\(/.test(l) && !l.includes('quietArgv('))
   expect(direct).toEqual([])
+  expect((src.match(/quietRun\(\$, (?!m, )[^\n]*/g) ?? [])).toEqual([])   // #5315: every call passes the machine's paths
 })
 
 test('#297 cloud row waiting review shows the PR number even without a PR in the list; #263 manual', () => {
@@ -243,7 +271,7 @@ test('#330 the panel shows the canary line (.runs/canary.json text), red on NEED
   expect(panel(base({ canary: 'NEEDS-ATTENTION: canary #401 step pr late (30 min)' })).canary!.tone).toBe('red')
 })
 
-import { fromCache, GH_CACHE, modeRecord } from './lanes'
+import { fromCache, modeRecord } from './lanes'
 
 test('#329 the panel reads GitHub only from the shared cache (.runs/gh_cache.json), never when stale', () => {
   const L = (...n: string[]) => n.map(name => ({ name }))
@@ -263,7 +291,6 @@ test('#329 the panel reads GitHub only from the shared cache (.runs/gh_cache.jso
   let err = ''
   try { fromCache(JSON.stringify(cache), 1400 * 1000) } catch (e) { err = String(e) }
   expect(err).toMatch('GitHub cache 400 s old')
-  expect(GH_CACHE).toMatch('tools/runner/.runs/gh_cache.json')
 })
 
 test('#437 UP NEXT shows the tier and sorts express, P0, tier, bug, P1..P3', () => {

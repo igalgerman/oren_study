@@ -360,7 +360,9 @@ OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
 OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
                      "When the file is saved and your turn ends you are restarted fresh in this tab and resume from it (#4964): save it only when none of your background agents or shells are still running.")
 OWNER_TASK_RESAVE_S, OWNER_TASK_IDLE_S = 1200, 60
-def owner_task_progress(issue): return f"C:/work/Oren_study/reports/owner-task-{issue}-progress.md"      # the file of PR 4831 (owner_task.py first message)
+def owner_task_progress(issue):
+    """The file of PR 4831: the one owner_task.py names in the worker's first message."""
+    import owner_task; return owner_task.progress_path(issue)
 
 def said_done(path):
     """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; the tab closes after 30 quiet minutes)."""
