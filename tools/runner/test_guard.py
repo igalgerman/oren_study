@@ -149,4 +149,25 @@ STILL = [
 bad = [c for c in STILL if not G.check(c, branch=lane)]; assert not bad, ("#5076 should still block", bad)
 # a real inline script while on a protected branch still stops
 assert G.check(PY % "import subprocess\nsubprocess.run(['git', 'push'])  # push main", branch=mainb)
+# #5118: the `-f` of a later `gh api` call is its field flag, not a force flag of the push before it
+_PUSH = "git push -u origin lane/5118"
+_LINES = ["python3 -c 'print(1)' && " + _PUSH + " && gh api -X POST repos/a/b/pulls -f title=x",
+          _PUSH + " && gh api repos/a/b/pulls -f title=x && python3 -c 'print(1)'",
+          # #5175: a later command that names the protected branch
+          "python3 -c 'print(1)' && " + _PUSH + " && git fetch origin main",
+          "python3 -c 'print(1)' && " + _PUSH + "; gh pr create --base main --head lane/5118 --title t --body b",
+          "python3 - <<EOF\nprint(1)\nEOF\n" + _PUSH + " && gh api repos/a/b/pulls -f base=main"]
+bad = [c for c in _LINES if G.check(c, branch=lane)]; assert not bad, ("#5118/#5175 should allow", [(c, G.check(c, branch=lane)) for c in bad])
+_STILL = ["python3 -c 'print(1)' && " + _PUSH + " -f && gh api repos/a/b/pulls -f title=x",
+          "python3 -c 'print(1)' && git push origin main && git fetch origin",
+          "python3 -c 'print(1)' && git fetch origin && git push origin HEAD:main",
+          "python3 -c \"import os;os.system('git push origin lane/1 -f')\"",
+          "python3 -c \"import os;r='a';os.system('git push ' + r + '; true -f')\"",
+          "python3 -c \"import os;os.system('git push origin main; git log')\""]
+bad = [c for c in _STILL if not G.check(c, branch=lane)]; assert not bad, ("#5118/#5175 should block", bad)
+# #5311: editing a test file whose text only names the merge command
+_EDIT = "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('tools/runner/test_x.py')\np.write_text(p.read_text().replace('a', 'gh pr merge 5'))\nEOF"
+assert not G.check(_EDIT, branch=lane), G.check(_EDIT, branch=lane)
+assert G.check(_EDIT + "\npython3 tools/runner/test_x.py && gh pr merge 5", branch=lane)
+assert G.check("python3 - <<'EOF'\nimport subprocess\nsubprocess.run('gh pr merge 5', shell=True)\nEOF", branch=lane)
 print("ok guard #800")

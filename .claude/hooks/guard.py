@@ -12,7 +12,7 @@ marks the session; from then on every PreToolUse call that writes (owner_order.h
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
 #5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most."""
-import json, os, re, shlex, subprocess, sys, tempfile
+import ast, json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
 PROTECTED = ("main", "master")
@@ -147,9 +147,51 @@ OWN_SETTINGS = re.compile(r"(?:LANE_A_MARKS|CLAUDE_PROJECT_DIR)(?:=|$)")
 PROT = r"(?:\.claude/(?:hooks|settings)|\.githooks|claude-lane-a|LANE_A_MARKS)"          # the guard, its settings, the hooks, the lane A marks
 TAMPER_REDIR = re.compile(r">>?\s*['\"]?[^\s'\"<>|;&]*" + PROT)
 MUTATORS = {"rm", "mv", "cp", "chmod", "chown", "chattr", "tee", "truncate", "ln", "dd", "install", "unlink", "rmdir", "shred", "rsync", "patch"}
-INLINE_BAD = [(re.compile(r"\bpr\W+merge\b"), "gh pr merge"),
-              (re.compile(r"\bpush\b[^\n]{0,80}?(?<![\w/.-])(?:main|master)\b"), "push to the protected branch"),
-              (re.compile(r"\bpush\b[^\n]{0,80}?(?:--force|--mirror|\s-f\b)"), "forced or mass push")]
+# #5118/#5175: the push patterns do not read past a later `gh` or read-only git command (its -f or `main` is its own, not the push's)
+_NOT_LATER = (r"(?:(?!(?:&&|\|\||[;|&])[ \t]*(?:gh[ \t]+(?:api|pr[ \t]+(?:create|view|list|checks|edit))|"
+              r"git[ \t]+(?:fetch|log|diff|status|show|merge|merge-base|rev-list|rev-parse|checkout|switch|pull))\b)[^\n]){0,80}?")
+INLINE_BAD = [(re.compile(r"\bpr(?!\}[ \t]*[(;]merge-OK[);])\W+merge\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate's message, not a merge
+              (re.compile(r"\bpush\b" + _NOT_LATER + r"(?<![\w/.-])(?:main|master)\b"), "push to the protected branch"),
+              (re.compile(r"\bpush\b[^\n]{0,80}?(?:--force|--mirror)"), "forced or mass push"),
+              (re.compile(r"\bpush\b(?:(?!(?:&&|\|\||[;|&])[ \t]*gh[ \t]+api\b)[^\n]){0,80}?\s-f\b"), "forced or mass push")]
+
+# ---------- #5076/#5311: a heredoc that is only data ----------
+# Only a QUOTED heredoc (the shell expands nothing in it), with a known consumer and nothing but harmless commands after it, is left out of
+# the reading. Every doubt = today's behaviour: the whole text is read.
+HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n(?:(.*?)\n)??\2[ \t]*(?=\n|$)", re.S)
+TO_DOC = re.compile(r"[ \t]*>>?[ \t]*[\w./-]+\.(?:md|txt)[ \t]*")                        # a document: nothing runs it
+AFTER_OK = re.compile(r"[ \t]*(?:\)\"?[ \t]*)?(?:(?:--?[\w-]+(?:[ \t]+[\w./-]+)?(?:[ \t]+|$))*|git[ \t]+(?:add|status|diff)\b[ \t\w./-]*)")
+TEXT_FLAG = re.compile(r"(?:gh[ \t]+(?:pr|issue)[ \t]+(?:create|comment|edit)|git[ \t]+commit)\b[^\n`$]*[ \t](?:--body|--title|-m|--message)[ \t]+\"\$\($")
+BODY_FILE = re.compile(r"gh[ \t]+(?:pr|issue)[ \t]+(?:create|comment|edit)\b[^\n`$]*[ \t](?:--body-file|-F)[ \t]+-")
+PY_STDIN = re.compile(r"python[\d.]*(?:\.exe)?(?:[ \t]+-)?")
+PY_MODULES = {"pathlib", "re", "json"}
+PY_BANNED = {"os", "sys", "system", "popen", "subprocess", "modules", "builtins", "exec", "eval", "compile", "getattr", "setattr", "globals", "locals", "vars", "breakpoint"}
+
+def inert_python(src):
+    """A script that can only read, change and write files: it imports pathlib/re/json only and names nothing that could run a command."""
+    try: tree = ast.parse(src)
+    except (SyntaxError, ValueError): return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import): names, mods = [], [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom): names, mods = [a.name for a in n.names], [n.module]
+        else: names, mods = [getattr(n, "id", None) or getattr(n, "attr", None) or ""], []
+        if any(m not in PY_MODULES for m in mods) or any(x in PY_BANNED or x.startswith("__") or x == "*" for x in names): return False
+    return True
+
+def drop_data_heredoc(cmd):
+    """-> the command without its heredoc when that body is only data, else the command unchanged."""
+    m = HEREDOC.search(cmd)
+    if not m: return cmd
+    head, tail, body, after = cmd[:m.start()], m[3], m[4] or "", cmd[m.end():]
+    if any(not AFTER_OK.fullmatch(p) for p in SPLIT.split(after) if p.strip(" \t)\"")): return cmd
+    line = head.rsplit("\n", 1)[-1]
+    seg = re.split(r"&&|\|\||[;|&]", line)[-1].strip()
+    if seg == "cat" or seg.startswith("cat "): ok = TO_DOC.fullmatch(seg[3:] + " " + tail) is not None      # written to a document
+    elif tail.strip(): ok = False                                                                        # something else reads it on that line
+    elif PY_STDIN.fullmatch(seg): ok = inert_python(body)
+    elif seg.endswith("$(cat"): ok = TEXT_FLAG.match(seg[:-3]) is not None                               # `--body "$(cat <<'EOF'`
+    else: ok = BODY_FILE.fullmatch(seg) is not None
+    return head + tail + after if ok else cmd
 
 def base(t): return re.sub(r"\.exe$", "", t.replace("\\", "/").rsplit("/", 1)[-1]).lower()
 
@@ -198,6 +240,7 @@ def check_tok(tok, full, branch, depth):
 
 def check(cmd, branch=current_branch, depth=0):
     if depth > 4: return "commands nested too deep for the guard to read"
+    cmd = drop_data_heredoc(cmd)
     expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys((cmd, expanded)):
         for part in SPLIT.split(text):
