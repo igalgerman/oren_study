@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
-import runner as R
+import runner as R, findwork
 
 STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RUNS / "observer.last"
 LOCK = R.RUNS / "integrate.lock"
@@ -166,7 +166,7 @@ def last_result(comments):
 def _answered_health(i):
     """#4900: a 'Health regression:' issue whose last worker RESULT is DONE with a finding and no PR (#2738) waits for the orchestrator to close it:
     make_ready would only start another paid worker run for the same answer."""
-    return __import__("findwork").is_health_regression_with_finding(i.get("title"), i.get("last_result"))
+    return findwork.is_health_regression_with_finding(i.get("title"), i.get("last_result"))
 
 def _due_waits(body):
     """#4506: True when the body has a 'Due:' time still in the future (the issue only waits for it: no worker run)."""

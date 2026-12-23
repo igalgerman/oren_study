@@ -5,6 +5,14 @@ import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o
 
 LOG = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "stats.jsonl"   # #229
 
+def mark_reopen(n, runs=None):
+    """#4213: a tool reopened issue n on purpose; health Q5 leaves it out. Never raises."""
+    try:
+        path = Path(runs) / LOG.name if runs else LOG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "issue": int(n), "lane": "", "event": "reopen"}) + chr(10))
+    except Exception: pass
+
 def read_events(path=LOG):
     out = []
     try:
@@ -62,8 +70,8 @@ def owner_wait_prs(prs, state):
     return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("owner") and state[str(p["number"])]["owner"] == p.get("headRefOid")}
 
 def declined_prs(prs, state):
-    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined'): held by his answer, not waiting for it."""
-    return {p["number"] for p in prs if (state.get(str(p["number"])) or {}).get("declined") and state[str(p["number"])]["declined"] == p.get("headRefOid")}
+    """#3451: numbers of open PRs whose CURRENT head got the owner's 'not now' (state .runs/mergegap.json 'declined', or 'notnow' = carried over merges of main, #3952): held by his answer, not waiting for it."""
+    return {p["number"] for p in prs if p.get("headRefOid") and p["headRefOid"] in ((state.get(str(p["number"])) or {}).get("declined"), (state.get(str(p["number"])) or {}).get("notnow"))}
 
 def mergegap_state():
     try: return json.loads((LOG.parent / "mergegap.json").read_text(encoding="utf-8"))

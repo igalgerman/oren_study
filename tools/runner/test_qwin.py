@@ -4,7 +4,7 @@ Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
-import json, re, sys, tempfile, time
+import json, re, sys, tempfile, time, types
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -385,12 +385,13 @@ assert answers == [(Q1["key"], "כן", {"via": "console"})], answers
 # #3419: the answers read is lite (no merge cards / why texts) and asks only for answers newer than the last good pull minus 24 h
 _urls = []; _h = CM.http
 CM.http = lambda m, u, k, b=None: (_urls.append(u), _h(m, u, k, b))[1]
-_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); CM.tick(now=1210, answers=True)
+_st = CM._load(); _st.pop("pull_ok", None); CM._save(_st); _clock, CM.time = CM.time, types.SimpleNamespace(time=lambda: 2_000_000.0)       # #3854: a fixed clock for pull_ok
+CM.tick(now=1210, answers=True)
 assert any("state=answered&lite=1&since=0" in u for u in _urls), _urls          # no good pull yet: everything
 _urls.clear(); CM.tick(now=1220, answers=True)
 _sn = [int(u.split("since=")[1]) for u in _urls if "state=answered" in u]
-assert _sn and abs(_sn[0] - (time.time() - 86400) * 1000) < 120_000, _sn         # after a good pull: its time minus 24 h
-CM.http = _h
+assert _sn == [(2_000_000 - 86_400) * 1000], _sn         # after a good pull: its time minus 24 h
+CM.http, CM.time = _h, _clock
 # #885: an answer tapped on the chat card (via=chat-card) is pulled with that via
 answers.clear(); st = CM._load(); st["pulled"] = []; CM._save(st); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "לא", "via": "chat-card"}]
 CM.tick(now=1250, answers=True); assert answers == [(Q1["key"], "לא", {"via": "chat-card"})], answers

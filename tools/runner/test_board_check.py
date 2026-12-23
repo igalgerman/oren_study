@@ -106,4 +106,38 @@ BC.mismatches = real
 assert len(sent) == 1 and sent[0][0] == "BOARD-MISMATCH" and "workers: 3 rows" in sent[0][2] and sent[0][1] == "board workers", sent
 wd = (HERE / "watchdog.py").read_text(encoding="utf-8")      # read as text: a watchdog is never imported here
 assert '("board_check_tick", board_check_tick)' in wd[wd.index("FAST_STEPS = ("):], "the check is on the watchdog's schedule"
+# ---- 7. #5204: a row the board keeps through #5090 (live owner-task tab, open lane/<n>-* PR) is no mismatch, whatever owner_task.py or GitHub call it
+d = Path(tempfile.mkdtemp(prefix="runs-5204-"))
+gh2 = {"ts": NOW, "open_complete": True, "prs_complete": True, "closed": [iss(9022, state="CLOSED")],
+       "prs": [pr(80, 9020), pr(81, 9021), {**pr(82, 9021, "OPEN"), "headRefName": "lane/9021-more"}, pr(83, 9023)],
+       "open": [iss(9020, "Owner task: live tab"), iss(9021, "Owner task: suffixed PR"), iss(9023, "Owner task: owner step left\n", labels=("owner-worker", "owner-action"))]}
+live = [{"name": f"owner-task-{n}", "state": "live"} for n in (9020, 9022, 9023)]
+write(d, gh2)
+ws = OT.workers_of(gh2, d)
+(d / "owner_task.json").write_text(json.dumps({"at": NOW, "workers": ws, "panel_rows": OT.panel_rows(ws), "alarms": []}), encoding="utf-8"); os.utime(d / "owner_task.json", (NOW - 5, NOW - 5))
+kb = B.build(d, NOW, windows=live)
+assert {9020, 9021, 9022} <= {r["n"] for r in kb["running"]}, kb["running"]
+assert {w["issue"]: w["state"] for w in ws}[9023] == "waiting-owner" and 9023 not in {r["n"] for r in kb["running"]}, "an owner step left: it waits for the owner, it is not work going on, live tab or not"
+got = [m for m in BC.mismatches(d, kb, NOW) if m.startswith("workers")]
+assert got == [], got
+x = copy.deepcopy(kb)
+for r in x["running"]: r.pop("still_on", None)
+got = [m for m in BC.mismatches(d, x, NOW) if m.startswith("workers: #")]
+assert {w["issue"]: w["state"] for w in ws}[9021] == "running", "#5198: an open lane/<n>-suffix PR is running in owner_task.py itself"
+assert got == ["workers: #9020 is shown as working, but its worker is finished", "workers: #9022 is shown as working, but its issue is closed"], ("a row the board did not keep on purpose is still reported", got)
+# ---- 8. #5210: both sides on a finished record: a live terminal = no mismatch; no terminal and no open PR = a row shown as working is one
+def finished_row(windows):
+    d = Path(tempfile.mkdtemp(prefix="runs-5210-"))
+    gh3 = {"ts": NOW, "open_complete": True, "prs_complete": True, "closed": [], "prs": [pr(90, 9030)], "open": [iss(9030, "Owner task: merged")]}
+    write(d, gh3)
+    ws = OT.workers_of(gh3, d)
+    assert [w["state"] for w in ws] == ["finished"], ws
+    (d / "owner_task.json").write_text(json.dumps({"at": NOW, "workers": ws, "panel_rows": OT.panel_rows(ws), "alarms": []}), encoding="utf-8"); os.utime(d / "owner_task.json", (NOW - 5, NOW - 5))
+    return d, B.build(d, NOW, windows=windows)
+d, b3 = finished_row([{"name": "owner-task-9030", "state": "live"}])
+assert [r["n"] for r in b3["running"] if r["n"] == 9030] == [9030] and not [m for m in BC.mismatches(d, b3, NOW) if m.startswith("workers: #")], b3["running"]
+d, gone = finished_row([])
+assert 9030 not in {r["n"] for r in gone["running"] or []}, gone["running"]
+gone["running"] = [r for r in b3["running"] if r["n"] == 9030]; gone["running"][0].pop("still_on")      # shown as working all the same
+assert "workers: #9030 is shown as working, but its worker is finished" in BC.mismatches(d, gone, NOW)
 print("ok: board_check")

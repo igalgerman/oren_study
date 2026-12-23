@@ -661,14 +661,16 @@ PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on pur
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
-    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside."""
+    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside
+    (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's)."""
     import conflicts as C
     sym, held = [], []
     for p in prs:
         if not C.is_dirty(p): continue
         why = (skips or {}).get(C.key_of(p))
         if why not in (HELD_OWNER, HELD_PARKED):
-            why = HELD_PARKED if C.issue_of(p) in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+            ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
+            why = HELD_PARKED if ik in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
         (held.append((p["number"], why)) if why else sym.append(p["number"]))
     return sym, held
 
@@ -694,11 +696,30 @@ def dirty_lines_now(api=_rest):
                 full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
                 prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
                             "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
-        parked = {i["number"] for l in sorted(PARKED_LABELS) for i in api(f"repos/{repo}/issues?state=open&labels={l}&per_page=100")}
+        parked = {i["number"] if rp == repo else (rp, i["number"]) for rp in dict.fromkeys([repo, game])      # #4870: each repo's own parked issues
+                  for l in sorted(PARKED_LABELS) for i in api(f"repos/{rp}/issues?state=open&labels={l}&per_page=100")}
         sp = R.RUNS / "conflict_skips.json"
         skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
         return dirty_lines(*dirty_split(prs, skips, parked))
     except Exception: return ""
+
+PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
+
+def precheck_log_report(st, events, now, mode, post):
+    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
+    if mode != "log" or st.get("precheck_log_posted"): return
+    since = st.setdefault("precheck_log_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    import precheck
+    n, by = precheck.would_counts(events, since)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
+              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_log_posted"] = True
+
+def _post_5282(text):
+    rc, out = R.gh("issue", "comment", "5282", "--body", text)
+    if rc: raise RuntimeError(out)
 
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
@@ -711,6 +732,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     d = data()
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
+    try:
+        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+    except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:

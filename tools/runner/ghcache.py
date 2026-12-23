@@ -539,6 +539,8 @@ def _load_shared():
         return c
 
 def _usable(now, max_age=None):
+    """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
+    a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
     c = _load_shared()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 
@@ -602,7 +604,7 @@ def stale_report(t0, t1):
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 GAME_PRS = 50          # #3834: the game part of the cache query asks for fewer PRs / files / comments (RESOURCE_LIMITS_EXCEEDED on game.prs); more -> *_cut / not complete -> real gh
 def _prs(n, files, comments):
-    return (" prs:pullRequests(first:" + str(n) + ",orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
+    return (" prs:pullRequests(first:" + str(n) + ",orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName baseRefName body state isDraft"
       " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:" + str(files) + "){totalCount nodes{path additions deletions}} comments(last:" + str(comments) + "){totalCount nodes{body createdAt url author{login}}}}}"   # #3643: lighter (RESOURCE_LIMITS_EXCEEDED); more -> *_cut -> real gh. #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")

@@ -962,7 +962,7 @@ assert "field:reviewDecision 1" in G.pr_miss_report(_n - 5, _n + 5), G.pr_miss_r
 # every PR read the runner and watchdog make in their loops is answered by the one query (a new field in a caller must be added to the query, or this fails)
 import re as _re
 _cached = G._flat({**{k: None for k in ("number", "url", "title", "headRefName", "body", "state", "isDraft", "mergedAt", "createdAt", "updatedAt", "closedAt",
-                      "mergeable", "mergeStateStatus", "autoMergeRequest", "headRefOid")}, "labels": {"nodes": []}, "closingIssuesReferences": {"nodes": []},
+                      "mergeable", "mergeStateStatus", "autoMergeRequest", "headRefOid", "baseRefName")}, "labels": {"nodes": []}, "closingIssuesReferences": {"nodes": []},
                    "commits": {"nodes": [{"commit": {"committedDate": "x", "statusCheckRollup": {"state": "SUCCESS"}}}]}, "comments": {"totalCount": 0, "nodes": []}})
 G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [{**_cached, "number": 7}], "prs_complete": True, "open_prs": 1})
 _loop_reads = {}

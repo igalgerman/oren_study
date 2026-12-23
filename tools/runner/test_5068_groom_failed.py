@@ -19,12 +19,13 @@ silent = []
 def case(name, cond, info=""):
     if not cond: silent.append(f"{name} {info}".strip())
 
-def drive(passes, rerun_to, names=("groom:intake",)):
-    """passes = the state of the groomer at each watchdog pass; rerun_to = what ONE re-run leaves (a state, or a list per call). -> (reruns, alarms, logs, runs)."""
+def drive(passes, rerun_to, names=("groom:intake",), gap=GH.RETRY_S):
+    """passes = the state of the groomer at each watchdog pass, `gap` seconds apart (the first pass only opens the episode, the re-run comes one RETRY_S later); rerun_to = what ONE re-run leaves
+    (a state, or a list per call). -> (reruns, alarms, logs, runs)."""
     runs = tempfile.mkdtemp(prefix="gh-"); reruns, alarms, logs = [], [], []
     def rerun(n): reruns.append(n); return rerun_to[len(reruns) - 1] if isinstance(rerun_to, list) else rerun_to
     for i, s in enumerate(passes):
-        GH.step(1_800_000_000 + i * 60, names, lambda n, s=s: s, rerun, lambda n, t: alarms.append((n, t)), runs, logs.append, how="sonnet proposer")
+        GH.step(1_800_000_000 + i * gap, names, lambda n, s=s: s, rerun, lambda n, t: alarms.append((n, t)), runs, logs.append, how="sonnet proposer")
     return reruns, alarms, logs, runs
 
 # ---- the records of the real case (21 Dec 12:22: `groom intake ... proposer failed: claude exit 1`, nobody told) ----
@@ -34,7 +35,7 @@ case("stage_state: the 12:22 record reads as failed with its reason", GH.stage_s
 case("stage_state: an exception run reads as failed", GH.stage_state(NOW, "nightly", [rec("nightly", "failed: ValueError('x')")])[0] == "failed")
 case("stage_state: a record with the failed key reads as failed", GH.stage_state(NOW, "intake", [rec("intake", "", failed="proposer failed: cut after 10 min")])[0] == "failed")
 case("stage_state: a good run is ok", GH.stage_state(NOW, "intake", [rec("intake", "")])[0] == "ok")
-case("stage_state: a skipped run (budget, ladder) is ok, not failed", GH.stage_state(NOW, "intake", [rec("intake", "skipped: the week budget is tight (rule 24)")])[0] == "ok")
+case("stage_state: a skipped run (budget, ladder) is waiting, never failed and never recovered", GH.stage_state(NOW, "intake", [rec("intake", "proposer failed: x", 900), rec("intake", "skipped: the week budget is tight (rule 24)", 300)])[0] == "waiting")
 case("stage_state: a newer good run clears an older failure", GH.stage_state(NOW, "intake", [rec("intake", "proposer failed: x", 900), rec("intake", "", 300)])[0] == "ok")
 case("stage_state: a newer failure beats an older good run", GH.stage_state(NOW, "intake", [rec("intake", "", 900), rec("intake", "proposer failed: x", 300)])[0] == "failed")
 case("stage_state: other stages do not mix", GH.stage_state(NOW, "prestart", [rec("intake", "proposer failed: x")])[0] == "ok")
@@ -72,15 +73,15 @@ case("claude exit 1: ONE re-run", r == ["groom:intake"], r)
 case("claude exit 1: ONE alarm", len(a) == 1, a)
 case("claude exit 1: the alarm names the groomer, reason, time since, the re-run and the next action",
      len(a) == 1 and all(w in a[0][1] for w in ("GROOM-FAILED", "groom:intake", "claude exit 1", "since", "sonnet proposer", "Next action", "clears this by itself")), a)
-r, a, l, _ = drive([("failed", "failed: ValueError('boom')")], ("failed", "failed: ValueError('boom')"))
+r, a, l, _ = drive([("failed", "failed: ValueError('boom')")] * 2, ("failed", "failed: ValueError('boom')"))
 case("exception: one re-run and one alarm", len(r) == 1 and len(a) == 1, (r, a))
-r, a, l, _ = drive([("missed", "the nightly run did not happen today (due 02:00)")], ("missed", "the nightly run did not happen today (due 02:00)"), names=("groom:nightly",))
+r, a, l, _ = drive([("missed", "the nightly run did not happen today (due 02:00)")] * 2, ("missed", "the nightly run did not happen today (due 02:00)"), names=("groom:nightly",))
 case("missed hour: one re-run and one alarm", r == ["groom:nightly"] and len(a) == 1 and "did not happen" in a[0][1], (r, a))
 r, a, l, _ = drive([("waiting", "budget zero"), ("waiting", "budget zero")], FAILED)
 case("budget zero: waiting is never re-run and never alarmed", not r and not a, (r, a))
 r, a, l, _ = drive([FAILED, FAILED, FAILED, FAILED], FAILED)
 case("second failure: still ONE re-run and ONE alarm over many passes", len(r) == 1 and len(a) == 1, (r, a))
-r, a, l, _ = drive([FAILED], OK)
+r, a, l, _ = drive([FAILED, FAILED], OK)
 case("recovery by the re-run: no alarm, one re-run", len(r) == 1 and not a and any("-> ok" in x for x in l), (r, a, l))
 r, a, l, runs = drive([FAILED, FAILED, OK], FAILED)
 case("recovery on the next good run: the episode clears itself with a log line", len(a) == 1 and any("recovered" in x and "alarm clears" in x for x in l) and not GH.load(runs), (a, l, GH.load(runs)))
@@ -88,21 +89,35 @@ r, a, l, _ = drive([FAILED, FAILED, OK, FAILED, FAILED], [FAILED, FAILED])
 case("a failure after a recovery is a new episode: re-run + alarm again", len(r) == 2 and len(a) == 2, (r, a))
 r, a, l, runs = drive([FAILED, FAILED, ("waiting", "budget zero")], FAILED)
 case("alarmed then waiting: the episode closes by itself, no second alarm", len(a) == 1 and not GH.load(runs), (a, GH.load(runs)))
-r, a, l, _ = drive([FAILED], ("waiting", "budget zero"))
+r, a, l, _ = drive([FAILED, FAILED], ("waiting", "budget zero"))
 case("a re-run that lands on a budget wait is not an alarm", not a, a)
+r, a, l, runs = drive([FAILED, FAILED], ("waiting", "skipped: the week budget is tight (rule 24)"))
+case("a re-run skipped on purpose is waiting, not recovered (no 'recovered' log, no alarm, the episode closes)", not a and len(r) == 1 and any("-> waiting" in x for x in l) and not any("recovered" in x for x in l) and not GH.load(runs), (a, l))
+# #5068 review notes (PR 5074)
+r, a, l, _ = drive([FAILED], FAILED)
+case("one pass: the failure is only noted, no re-run and no alarm yet (a short GitHub outage must not alarm)", not r and not a and GH.RETRY_S == TGR.RETRY_S, (r, a))
+r, a, l, _ = drive([FAILED, FAILED], FAILED, gap=60)
+case("a second pass inside RETRY_S is no re-run either", not r and not a, (r, a))
+r, a, l, _ = drive([FAILED, OK], FAILED)
+case("it healed by itself inside the wait: no re-run, no alarm", not r and not a, (r, a))
 runs = tempfile.mkdtemp(prefix="gh-"); r, a = [], []
-GH.step(1_800_000_000, ["groom:intake", "groom:nightly"], lambda n: FAILED if n == "groom:intake" else OK, lambda n: (r.append(n), FAILED)[1], lambda n, t: a.append(n), runs, lambda s: None)
+for i in range(2): GH.step(1_800_000_000 + i * GH.RETRY_S, ["groom:intake", "groom:nightly"], lambda n: FAILED if n == "groom:intake" else OK, lambda n: (r.append(n), FAILED)[1], lambda n, t: a.append(n), runs, lambda s: None)
 case("each groomer has its own episode: only the failed one is re-run and alarmed", r == ["groom:intake"] and a == ["groom:intake"], (r, a))
 # a crash in the re-run never loops: the episode was saved BEFORE it, the next pass does not re-run
 runs = tempfile.mkdtemp(prefix="gh-"); calls = []
 def boom(n): calls.append(n); raise RuntimeError("rerun crashed")
-for i in range(3): GH.step(1_800_000_000 + i, ["groom:intake"], lambda n: FAILED, boom, lambda n, t: calls.append("alarm"), runs, lambda s: None)
-case("a crashing re-run is tried once, not every pass", calls == ["groom:intake"], calls)
+for i in range(4): GH.step(1_800_000_000 + i * GH.RETRY_S, ["groom:intake"], lambda n: FAILED, boom, lambda n, t: calls.append("alarm"), runs, lambda s: None)
+case("a crashing re-run is tried once, not every pass, and it still alarms ONCE (an episode that never alarms is silent)", calls == ["groom:intake", "alarm"], calls)
 # another caller's episodes are never overwritten (ticket_groom steps from the watchdog loop, the stages from the groom thread)
 runs = tempfile.mkdtemp(prefix="gh-")
 GH.step(1_800_000_000, ["ticket_groom"], lambda n: ("missed", "no run"), lambda n: ("missed", "no run"), lambda n, t: None, runs, lambda s: None)
 GH.step(1_800_000_060, ["groom:intake"], lambda n: OK, lambda n: OK, lambda n, t: None, runs, lambda s: None)
 case("one caller's open episode survives the other caller's pass", "ticket_groom" in GH.load(runs), GH.load(runs))
+# the mid-loop save writes only its own name: an episode another caller wrote while this pass was running survives
+runs = tempfile.mkdtemp(prefix="gh-")
+def other_writes(n): GH._save({"ticket_groom": {"first": 1, "tries": 1, "alarmed": 0}}, runs); return FAILED
+GH.step(1_800_000_000, ["groom:intake"], other_writes, lambda n: FAILED, lambda n, t: None, runs, lambda s: None)
+case("the first-sight save does not wipe another caller's episode written meanwhile", "ticket_groom" in GH.load(runs) and "groom:intake" in GH.load(runs), GH.load(runs))
 
 # ---- status(): the table over every groomer ----
 rows = GH.status(NOW, {"day": "2026-12-21"}, [rec("intake", "proposer failed: claude exit 1"), rec("prestart", "")], {"nightly": il_at("2026-12-21 02:01")}, il, 5, True)
@@ -140,7 +155,9 @@ case("daily list: a PARTLY stale line is listed (#8), a fully stale one is not (
 case("daily list: no written reason and a chain", "7:held with no written reason" in txt and "9:a blocker that is itself blocked" in txt, txt)
 case("daily list: a module that cannot run gives no facts, never an error", TGR.hygiene_facts(issues, review=lambda *a, **k: 1 / 0) == [])
 line = TGR.report_line({"ok": True, "fixed": {}, "filed": 0, "left": facts, "hygiene": facts})
-case("daily list: the report line counts them", "1 held roots, 1 partly stale lines, 1 holds with no reason, 1 chained" in line, line)
+case("daily list: the report line counts them and names their issue numbers", "1 held roots (#7), 1 partly stale lines (#8), 1 holds with no reason (#7), 1 chained (#9)" in line, line)
+many = [(n, "held root blocker (manual) holds 1: #1") for n in range(30, 38)]
+case("daily list: the numbers are shown even when `left` is cut at 8; more than 5 per class ends in ...", "8 held roots (#30, #31, #32, #33, #34, ...)" in TGR.report_line({"ok": True, "fixed": {}, "filed": 0, "left": many, "hygiene": many}))
 
 # ---- wiring (text checks: the real steps need the runner and run in CI) ----
 src = {n: (HERE / n).read_text(encoding="utf-8") for n in ("groom.py", "watchdog.py", "alerts.py", "alarm_names.py", "test_state_formats.py")}
@@ -149,6 +166,10 @@ case("wiring: a failed proposer / exception marks the record and is not 'finishe
 case("wiring: the re-run uses the fallback model and every pass runs the ladder", "RETRY_MODEL" in src["groom.py"] and "retry=True" in src["groom.py"] and "health(now, runs, c," in src["groom.py"])
 case("wiring: the watchdog raises GROOM-FAILED for both the stages and the daily", src["watchdog.py"].count('alarm("GROOM-FAILED"') == 2 and "GH.step(" in src["watchdog.py"] and 'alarm("TICKET-GROOM-MISSED"' not in src["watchdog.py"])
 case("wiring: inspector only, a Hebrew name, a state-format entry", '"GROOM-FAILED")' in src["alerts.py"] and '"GROOM-FAILED"' in src["alarm_names.py"] and "groom_health.json" in src["test_state_formats.py"])
+
+g = (HERE / "groom.py").read_text(encoding="utf-8")
+case("wiring: the tight week budget is a wait (the re-run must not spend the owner's one allowance)", "week_tight(now) else" in g[g.index("def _waiting"):g.index("def health")])
+case("wiring: the old missed-run alarm and its dead code are gone", "TICKET-GROOM-MISSED" not in src["alarm_names.py"] and "def missed(" not in (HERE / "ticket_groom.py").read_text(encoding="utf-8"))
 
 assert not silent, f"{len(silent)} groomer case(s) stay silent or break the ladder:\n  - " + "\n  - ".join(silent)
 print(f"ok: groom_failed ({len(GH.NAMES)} groomers; failed, missed, waiting, second failure, recovery, ticket_groom, daily list)")

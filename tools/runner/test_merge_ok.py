@@ -499,6 +499,15 @@ for bad in (sweep_pr("c" * 40, isDraft=True), sweep_pr("c" * 40, mergeable="CONF
             sweep_pr("c" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T2\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])):
     assert R.merge_ok_sweep([bad], post=fake_post, issue_labels=nolab) == [], bad
 assert len(asked) == n0, "not reviewed / red / draft / conflicting / untested -> no card"
+# #5244: a T3 file (the save server) raises the reviewer's T1 to T3: no card before TEST: PASS on this head, one card after it
+def t3_pr(*tests):
+    said = lambda body, at: {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+    return sweep_pr("d" * 40, files=[{"path": "oren2/cf/functions/api/save/index.js"}],
+                    comments=[said(f"review head {'d' * 7}\nTEST: T1\nVERDICT: PASS", "2030-01-02T00:00:00Z")] + [said(t, "2030-01-03T00:00:00Z") for t in tests])
+assert R.merge_ok_sweep([t3_pr()], post=fake_post, issue_labels=nolab) == [] and len(asked) == n0, "T1 raised to T3 by the file: untested -> no card"
+assert R.merge_ok_sweep([t3_pr("TEST: PASS")], post=fake_post, issue_labels=nolab) == [1690] and len(asked) == n0 + 1, "tested -> its card"
+same_t1 = sweep_pr("e" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T1\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])
+assert R.merge_ok_sweep([same_t1], post=fake_post, issue_labels=nolab) == [1690], "the same T1 on another game file needs no tester: the file made the difference"
 print("ok #1769 merge-OK sweep: a moved head gets one card without a lane hold")
 
 # ---- #1989: a card the runner closed as stale is not the "carried" card; a chat OK counts only on a marked card of this PR+head ----

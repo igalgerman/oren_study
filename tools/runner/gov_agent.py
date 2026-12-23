@@ -109,7 +109,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -280,7 +280,8 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += ["PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+            "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
 def _expect(d):
@@ -461,14 +462,14 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
     c = settings(cfg)
     text = page or brief(snapshot(runs, cfg), "the owner", load_decisions(runs))
     _write(runs / BRIEF, text)
-    import runner as R
+    import runner as R, term_adapter as TA
     space = ""
     if run_cmd is None:
         import recover
-        run_cmd = lambda cmd: R.run(cmd, timeout=30)
+        run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
            "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
     rc = run_cmd(cmd)[0]

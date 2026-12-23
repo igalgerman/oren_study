@@ -113,6 +113,12 @@ const path = require('path');
       const rows = sq.prepare("SELECT arg FROM console_cmds WHERE cmd='approve'").all();
       ok('answer_card: a good call is queued once (duplicate ignored), channel app', cn() === b1 + 1 && JSON.parse(rows[rows.length - 1].arg).channel === 'app');
       sq.exec("DELETE FROM console_cmds WHERE cmd='approve'"); }
+    // #4989 the card read (conQuestions) polls too: it keeps the same rows, through indexes only
+    { const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\b(FROM|JOIN) (questions|todos|merge_cards)\b/.test(q)) seen.push(q); return prep(q); };
+      await call('show_questions', {}); sq.prepare = prep;
+      const plan = q => prep('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+      const bad = seen.filter(q => / OR /.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|m)( \||$)/.test(plan(q)));
+      ok('#4989 card read: ' + seen.length + ' SELECTs, no OR and no whole-table scan', seen.length >= 3 && bad.length === 0, bad.map(q => q.slice(0, 120) + ' => ' + plan(q)).join(' ;; ')); }
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -182,7 +188,7 @@ const path = require('path');
         const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
         ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
         const sh2 = (await call('show_questions', {})).structuredContent.questions;
-        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה זה צריך אותך \(ולא אושר אוטומטית\)/.test(c1.text) && /מה זה חוסם/.test(c1.text) && /ההמלצה/.test(c1.text));
+        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה זה אצלך \(לא מאושר אוטומטית\)/.test(c1.text) && /מה זה חוסם/.test(c1.text) && /ההמלצה/.test(c1.text));
         ok('#3399 the console page shows the same lines', /facts=\(?function conCardFacts/.test(await (await w('/console')).text()) && !/whyLines/.test(await (await w('/console')).text()));
         // #3737 the Hebrew card fields (title, asked, reco, yes, no) ride in why.card: kept in their own side table, trimmed, unknown keys dropped, an old question has none
         { const CARD = { title: 'תשלום על שירות הקול', asked: 'לשלם עשרים דולר?', reco: 'כן', yes: 'השירות נפתח', no: 'הקול נשאר', junk: 'x' };
@@ -286,7 +292,7 @@ const path = require('path');
         ok('#3405 facts: title is the first line, what is asked the rest, the recommendation and the three why boxes', a.title === 'כותרת' && a.asked === 'מה שואלים עוד' && a.rec === 'כן' && a.why === 'כי כן' && a.whyYou === 'כסף' && a.blocks === '2 משימות מחכות לזה: א; ב');
         ok('#3405 facts: an old card with no why record says "אין סיבה רשומה" everywhere, nothing invented (not "לא חוסם כלום")', o.why === 'אין סיבה רשומה' && o.whyYou === 'אין סיבה רשומה' && o.blocks === 'אין סיבה רשומה' && o.rec === '');
         ok('#3405 facts: a record that names no blocked work says "לא חוסם כלום"; one blocked task says "משימה אחת"; gates name what they block', mg.blocks === 'לא חוסם כלום' && fx({ text_he: 'x', why: { blocks: { n: 1, titles: [] } } }).blocks === 'משימה אחת מחכה לזה' && gt.blocks === 'חוסם: #873');
-        ok('#3405 facts: the kind word + icon: money, merge approval (merge card or gate), step only you can do, plain question', JSON.stringify([a.kind, mg.kind, gt.kind, st.kind, o.kind].map(k => [k.word, k.ic])) === JSON.stringify([['כסף', 'meter'], ['אישור מיזוג', 'check'], ['אישור מיזוג', 'check'], ['צעד שרק אתה יכול', 'work'], ['שאלה', 'bell']]));
+        ok('#3405 facts: the kind word + icon: money, merge approval (merge card or gate), step only you can do, plain question', JSON.stringify([a.kind, mg.kind, gt.kind, st.kind, o.kind].map(k => [k.word, k.ic])) === JSON.stringify([['כסף', 'meter'], ['אישור מיזוג', 'merge'], ['אישור מיזוג', 'merge'], ['צעד שלך', 'work'], ['שאלה', 'bell']]));
         // a REAL merge-card line (tools/runner/merge_ok.question, the text console_mirror sends): the title is plain, the review tail is "what is asked"
         const real = require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for #3405 and PR #7 with a very long title '+'x'*100,'VERDICT: PASS','o/r','זה שינוי במנגנון המיזוג'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }), rt = JSON.parse(real), rm = fx({ text_he: rt, merge: { pr: 3405, head: 'abc1234' } });
         ok('#3405 a real merge-card line: the title has no #n, no PR, no PASS, no kind prefix, and is cut to 90', rm.title.length <= 90 && !/#\d/.test(rm.title) && !/PASS|PR |אישור מיזוג/.test(rm.title) && /^Console: one list for/.test(rm.title), rm.title);
@@ -298,6 +304,8 @@ const path = require('path');
         }
         ok('#3405 a real merge-card line is a merge approval card; a short title is not cut', rm.kind.word === 'אישור מיזוג' && fx({ text_he: 'כותרת קצרה #12' }).title === 'כותרת קצרה');
         ok('#3405 facts: the boxes are ONE list (recommendation first and green, then why, why you amber, blocks), used by the page and the chat card', JSON.stringify(a.boxes.map(b => [b.k, b.c])) === JSON.stringify([['rec', 'g'], ['why', ''], ['you', 'a'], ['blocks', '']]) && o.boxes.length === 3 && /f\.boxes/.test(c1.text) && /f\.boxes/.test(await (await w('/console')).text()));
+        const you = c => c.boxes.find(b => b.k === 'you').l;
+        ok('#3405 facts: the "why it is his" label is one wording for the page and the chat card (the old card adds "not approved automatically", a step does not)', you(a) === 'למה זה אצלך (לא מאושר אוטומטית)' && you(st) === 'למה זה אצלך', you(a) + ' | ' + you(st));
         const pageHtml = await (await w('/console')).text(), icons = [...pageHtml.matchAll(/<symbol id="i-(\w+)"/g)].map(x => x[1]);
         ok('#3405 facts: every kind icon is in the page\'s ONE icon set (no new icon)', [a, mg, st, o].every(f => icons.includes(f.kind.ic)), icons.join());
         ok('#3405 the chat card draws the same kind, boxes and a "עשיתי, לבדוק" step button, and no bare issue number in its head', /facts\(q\)/.test(c1.text) && /עשיתי, לבדוק/.test(c1.text) && !/'#'\+q\.issue/.test(c1.text)); }
@@ -967,12 +975,35 @@ const path = require('path');
         ok('#4886 the answered poll with since reads only the newer answers (a search on the answered_at index, not a walk of every question: ' + pl + ')', /SEARCH questions USING (COVERING )?INDEX idx_questions_answered/.test(pl), q); }
       ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
       const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
-      ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));
+      ok('#3854 questions open list uses an index, no temp sort (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen) && !/TEMP B-TREE/.test(pOpen));
       ok('#3419 questions answered list uses an index (' + pAns + ')', /USING (COVERING )?INDEX/.test(pAns));
       ok('#3419 questions asked_at list uses an index, no temp sort (' + pAll + ')', /USING (COVERING )?INDEX/.test(pAll) && !/TEMP B-TREE/.test(pAll));
       const mg = fsx.readFileSync(path.join(L.CON, 'migrations', '0015_questions_index.sql'), 'utf8'), m15 = new DatabaseSync(':memory:');
       m15.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m15.exec(mg); m15.exec(mg);
       ok('#3419 migration 0015: runs twice and creates the questions indexes, the same statements as CON_SQL', m15.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='questions' AND name LIKE 'idx_questions%'").get().n >= 2 && (mg.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st.replace(/^--.*\n/, ''))));
+      const mg19 = fsx.readFileSync(path.join(L.CON, 'migrations', '0019_questions_open_index.sql'), 'utf8'), m19 = new DatabaseSync(':memory:');
+      m19.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m19.exec(mg19); m19.exec(mg19);
+      ok('#3854 migration 0019: runs twice and creates the composite index, the same statement as CON_SQL', m19.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND name='idx_questions_answered_asked'").get().n === 1 && (mg19.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st)));
+      // #4989 the poll reads: every SELECT the lists and the factory read send to these four tables walks an index (no full scan), no OR or computed ORDER BY that defeats one
+      { for (let i = 0; i < 3; i++) await c('/question', 'push-k', { ...Q, key: 'plan' + i, merge: { pr: 8 + i, head: 'c'.repeat(40) } });
+        const seen = new Set(), prep4 = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\b(FROM|JOIN) (questions|todos|merge_cards|events)\b/.test(q)) seen.add(q); return prep4(q); };
+        const fx = await m.default.fetch(new Request('https://plan.test/api/console/factory', { headers: { 'x-console-key': 'read-k' } }), { ...cenv, FACTORY_CACHE_S: '0' });
+        for (const u of ['/questions?state=open', '/questions?state=answered', '/questions?state=all', '/questions?state=answered&since=1', '/todos?state=open', '/todos?state=all', '/todos?state=full']) await c(u, 'read-k');
+        sq.prepare = prep4;
+        const bad = [...seen].filter(q => / OR |IS NULL\) DESC/.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|events|m)( \||$)/.test(plan(q)));
+        ok('#4989 poll queries: ' + seen.size + ' SELECTs, none scans a whole table or orders by what no index gives', fx.status === 200 && seen.size >= 9 && bad.length === 0, bad.map(q => q.slice(0, 160) + ' => ' + plan(q)).join(' ;; '));
+        const mcq = [...seen].find(q => /ORDER BY m\.at/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
+        ok('#4989 merge cards newest first read the at index, no temp sort (' + mcp4 + ')', /idx_merge_cards_at/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
+        // the split reads give the same rows in the same order as the old one-piece reads
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-done','infra','o/r','step','x','done',?,?)").run(Date.now() + 5, Date.now());
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-old','infra','o/r','step','x','done',?,1)").run(Date.now() + 9);
+        sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at) VALUES('p-open','infra','o/r','step','x','open',?)").run(Date.now() + 1);
+        const got = (await (await c('/todos?state=all', 'read-k')).json()).todos.map(t => t.key).join();
+        const want = sq.prepare("SELECT key FROM todos WHERE status='open' OR done_at>? ORDER BY created_at DESC LIMIT 400").all(Date.now() - 864e5).map(r => r.key).join();
+        ok('#4989 todos all: open plus done in the last 24 h, newest first, as before', got === want && got === 'p-done,p-open', got + ' / ' + want);
+        const mg20 = fsx.readFileSync(path.join(L.CON, 'migrations', '0020_poll_indexes.sql'), 'utf8'), m20 = new DatabaseSync(':memory:'), st20 = mg20.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || [];
+        m20.exec('CREATE TABLE merge_cards(at,key);CREATE TABLE todos(done_at)'); m20.exec(mg20); m20.exec(mg20);
+        ok('#4989 migration 0020: runs twice, the three indexes, the same statements as CON_SQL', st20.length === 3 && st20.every(x => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(x))); }
       const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
       ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
     { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
@@ -1016,7 +1047,7 @@ const path = require('path');
     { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
       ok('console page: /console serves RTL Hebrew html, no-cache, phone viewport, manifest link', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && /dir="rtl"/.test(h) && /viewport/.test(h) && /rel="manifest" href="\/console.webmanifest"/.test(h) && pg.headers.get('cache-control') === 'no-cache');
       ok('console page: holds no key and no data (keys come from the browser), and has no unreplaced marker', !/push-k|read-k|ans-k/.test(h) && !h.includes('/*SORT*/') && /function conSortCollapse/.test(h));
-      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐', 'תשובה אחרת', 'פרטים', 'אישור מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה', 'ההמלצה', 'למה זה צריך אותך (ולא אושר אוטומטית)', 'מה זה חוסם', 'לא עכשיו', 'עשיתי, לבדוק', 'צעד שרק אתה יכול', 'אין סיבה רשומה'].every(t => h.includes(t)));
+      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐', 'תשובה אחרת', 'פרטים', 'אישור מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה', 'ההמלצה', 'למה זה אצלך (לא מאושר אוטומטית)', 'מה זה חוסם', 'לא עכשיו', 'עשיתי, לבדוק', 'צעד שלך', 'אין סיבה רשומה'].every(t => h.includes(t)));
       ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
       ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
       const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());

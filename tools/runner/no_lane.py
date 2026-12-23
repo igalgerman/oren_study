@@ -1,17 +1,30 @@
 """#5068 (owner, 21 Dec 2026): the ONE place that names the labels `manual` and `hand`. Before this the label `manual` meant four things (a step only the owner can do, an owner worker's live task,
 hand work of the executor / codex / the orchestrator, "no lane takes it"), so an issue that carried it looked handled and nobody owned it.
-  OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual.
+  OWNER_STEP = 'manual': ONLY a step only the owner can do. It MUST have an open owner card or owner question at once (label_rules.findings); no card = it is not manual (a task held by a future Due or an open Blocked by is not flagged, #5195).
   HAND       = 'hand'  : an agent outside the lanes works on it (owner worker tab, executor, codex, the orchestrator's parked run). Never the owner.
   no_lane(labels): no lane may start it = either of the two. Every lane-skip test in tools/ calls this (test_5068_labels.py fails with the list of files that test the bare literal).
-Live issues still carry `manual` until the change-over (reports/5068-label-golive.md), so every reader accepts both: lane(), no_lane(), is_hand_work()."""
+An issue that still carries the older `manual` for hand work is kept away from the lanes by no_lane(), but reads as an owner step until it is relabelled; label_rules.findings names it (no open card)."""
+import re
+
 OWNER_STEP = "manual"
 HAND = "hand"
 LIST = "rolling-list"      # a rolling list (polish backlog, follow-ups, health readings, intake lists): collects notes, is never worked as one task, never blocks
 MAILBOX = "standing"       # a pinned system mailbox (owner questions, desk links, observer feed): never a task. Both are SYSTEM markers: outside every task count, never startable, never a blocker, never flagged
-SYSTEM = frozenset((LIST, MAILBOX))
+NOT_TASK = "not-a-task"    # #5344: the ONE label of an issue that is not a task (standing list, epic, mailbox, record); set by file.py for a new one, by the watchdog's tree pass for an open one
+SYSTEM = frozenset((LIST, MAILBOX, NOT_TASK))
+NOT_TASK_LABELS = SYSTEM | {"retro", "epic", "tracker", "ai-observer"}
+NOT_TASK_TITLE = re.compile(r"^(Polish backlog \(|Follow-up \(|Epic\b|Daily retro( \d{4}-\d\d-\d\d)?$)")
 NO_LANE = frozenset((OWNER_STEP, HAND))      # labels that keep a lane away from an issue (a set: `labels & NO_LANE`, or `{...} | NO_LANE` for a bigger skip set)
 
 def _set(labels): return {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
+
+def is_task(issue):
+    """#5344: THE rule of what counts as work: every number the owner sees counts these only. A marker label says no; else a `ready-for-agent` issue is work
+    (a polish list promoted to be worked); else the kind of the issue (label or title) decides."""
+    L = _set(issue.get("labels"))
+    if L & SYSTEM: return False
+    if "ready-for-agent" in L: return True
+    return not (L & NOT_TASK_LABELS or NOT_TASK_TITLE.match(str(issue.get("title") or "")))
 
 def no_lane(labels):
     """True when no lane may take the issue: `manual` (owner step, or an older hand mark) or `hand`."""
@@ -24,5 +37,5 @@ def system_item(labels):
 def is_owner_step(labels): return OWNER_STEP in _set(labels)
 
 def is_hand_work(labels):
-    """Agent work outside the lanes: `hand`, or the older `manual` on an issue that is not an owner step. During the change-over a `manual` issue is told apart by label_rules (an open owner card = owner step)."""
+    """Agent work outside the lanes: the label `hand` only. A `manual` issue always reads as an owner step; label_rules.findings names the ones with no open owner card."""
     return HAND in _set(labels)

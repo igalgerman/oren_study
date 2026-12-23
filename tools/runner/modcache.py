@@ -33,7 +33,8 @@ def todos_of(items):
     import scrub
     return [{"key": str(t.get("key") or ""), "kind": str(t.get("kind") or "step"), "title": scrub.scrub(str(t.get("title") or ""))[:120],
              "at": t["at"] if isinstance(t.get("at"), (int, float)) and not isinstance(t.get("at"), bool) else None,
-             **({"issue": t["issue"]} if isinstance(t.get("issue"), int) and not isinstance(t.get("issue"), bool) else {})} for t in items if isinstance(t, dict)]   # #4980: the issue a step is for (#4408) was dropped here, so the needs-you row never named it
+             **({"issue": t["issue"]} if isinstance(t.get("issue"), int) and not isinstance(t.get("issue"), bool) else {}), **({"repo": str(t["repo"])} if t.get("repo") else {}), **({"auto": t["auto"]} if isinstance(t.get("auto"), bool) else {}),
+             **({"steps": [scrub.scrub(str(s))[:200] for s in t["steps"]][:3]} if isinstance(t.get("steps"), list) else {})} for t in items if isinstance(t, dict)]
 
 def write(path, now, owner_q, prs_waiting, qs=None, todos=None, console_qs=None):
     """owner_q None = unknown (shown as '?'). qs = the open questions (see qs_of) for the factory board, None = unknown.

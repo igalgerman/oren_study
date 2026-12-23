@@ -2063,6 +2063,7 @@ try:                                                                            
     _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
     _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
     _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert any((e["issue"], e["event"]) == (7, "reopen") for e in r.stats.read_events(r.RUNS / "stats.jsonl")), "#4213: the runner's reopen is marked for health Q5"
     assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
     assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
     r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
@@ -3313,18 +3314,6 @@ _got = r.read_ok_each("fresh-work", [{"number": 1}, {"number": 2}, {"number": 3}
 assert [c["number"] for c in _got] == [1, 3] and r.SKIPPED == ["fresh-work"]
 r.SKIPPED.clear()
 print("ok #2185 read_ok_each")
-# #2329: the idle-lane alarm is pushed to Slack + Dot through the existing path (dot_digest.slack_post); fake sender proves it
-_sent = []
-assert W.push_idle_slack(["2 lane(s) free for 20 min while work is ready"], post=lambda t: _sent.append(t) or True) is True
-assert len(_sent) == 1 and "IDLE ALARM" in _sent[0] and "2 lane(s) free" in _sent[0], _sent
-assert W.push_idle_slack(["x"], post=lambda t: False) is False                    # a refused post is reported, never raises
-assert W.push_idle_slack(["x"], post=lambda t: 1 / 0) is False                    # a crashing sender never breaks the alarm tick
-_real = []; _w_run = W.R.run; W.R.run = lambda cmd, timeout=0: (_real.append(cmd), (0, ""))[1]
-try:
-    assert W.push_idle_slack(["y"]) is True and "slack_io.py" in " ".join(map(str, _real[0])) and "dot" in _real[0] and "--as" in _real[0], _real
-finally: W.R.run = _w_run
-print("ok #2329 idle alarm pushed to Slack/Dot")
-
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []

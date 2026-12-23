@@ -196,6 +196,10 @@ function fakeD1() {
       const rq = reqs.filter(r => r.has('from') && r.has('to')).pop();
       ok('diary: the date range sends from (start of the first day) and to (end of the last day) and shows that day', rq && Number(rq.get('to')) - Number(rq.get('from')) === 86400 && /Old merge/.test(await txt()), rq && rq.toString());
       await pg.fill('#dfrom', ''); await pg.fill('#dto', ''); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length > 5); }
+    // #3862.9 a title with markup is shown as text, never as an element
+    await post({ events: [ev({ e: 'work_started', k: 5151, ti: '<img id="inj" src=x> קוד', p: 'game', c: 'esc-1' })] });
+    await pg.fill('#dq', '5151'); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length === 1);
+    ok('diary: a title with markup is escaped (the text shows, no element is made)', (await pg.locator('#drows .tx').innerText()).includes('<img id="inj"') && (await pg.locator('#drows #inj, #drows img').count()) === 0, await pg.locator('#drows').innerHTML());
     // nothing found
     await pg.fill('#dq', 'zzzz'); await pg.waitForSelector('#dempty');
     ok('diary: nothing found says "אין אירועים שמתאימים למסנן"', /אין אירועים שמתאימים למסנן/.test(await pg.locator('#dempty').innerText()) && await rowsN() === 0);

@@ -351,17 +351,20 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
  const m=/^(\\d+)\\.(\\d+)$/.exec(String(q.get(asc?'after':'before')||'')),cr=m?+m[1]:null,cj=m?+m[2]:null;
  /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events, at most ~2 days late when offline) */
+ /* #5092 rows_read: SQLite seeks on ONE lower and ONE upper bound of id and only filters by the others, so with the window start, since and the page cursor as three bounds
+    every page walked the window from its start. lo (first id wanted) and hi (first id not wanted) hold the tightest of them; the query gets each once. */
+ let lo=0,hi=Infinity;if(cr!=null){if(asc)lo=cr;else hi=cr+1;}
  const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+2*864e5);}
  /* #2623 rows_read: ORDER BY id made SQLite walk the id key over the whole table (13-15 rows read per row returned). ids grow with arrival time, so one index lookup (1 row) gives the first id of the window and the paging starts there. */
- if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});W.push('id>=?');B.push(f0.id);
-  /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
-  if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0){W.push('id<?');B.push(t0.id);}}}
- if(since!=null){W.push('id>?');B.push(since);}
- const R=[];let next=null,last=cr,incl=cr!=null,scanned=0,full=false;
- while(!full&&scanned<3000){const W2=W.slice(),B2=B.slice();if(last!=null){W2.push('id'+(asc?'>':'<')+(incl?'=':'')+'?');B2.push(last);}incl=false;
-  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog'+(from!=null?' NOT INDEXED':'')+(W2.length?' WHERE '+W2.join(' AND '):'')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
+ if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});lo=Math.max(lo,f0.id);}
+ /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
+ if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0)hi=Math.min(hi,t0.id);}
+ if(since!=null)lo=Math.max(lo,since+1);
+ const R=[];let next=null,last=cr,scanned=0,full=false;
+ while(!full&&scanned<3000){const W2=W.concat('id>=?'),B2=B.concat(lo);if(hi<Infinity){W2.push('id<?');B2.push(hi);}
+  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog NOT INDEXED WHERE '+W2.join(' AND ')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
   if(!rows.length)break;
-  for(const r of rows){scanned++;last=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
+  for(const r of rows){scanned++;last=r.id;if(asc)lo=r.id+1;else hi=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
     if((from!=null&&t<from)||(to!=null&&t>=to)||(sid&&s!==sid)||(kk&&e.k!==kk))continue;
     if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e,{at:r.at,bsid:r.sid}));/* #1683 arrival time of the batch and the session that sent it */next=r.id+'.'+j;}

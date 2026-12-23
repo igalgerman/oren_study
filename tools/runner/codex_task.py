@@ -452,7 +452,8 @@ class Env:
     def __init__(self):
         import runner as R, pcload, fast_path as F
         self.R, self.repo, self.main = R, R.REPO, ROOT
-        self.system, self.busy, self.owner_id = L.System(), pcload.busy, F._owner_id()
+        self.system, self.owner_id = L.System(), F._owner_id()
+        self.busy = lambda: pcload.codex_block(ram_min=(R.CFG.get("codex_limits") or {}).get("ram_min_pct"))      # #5346: the Codex floor, and it names the cause
         self.runs, self.private, self.owner_sessions = HERE / ".runs" / "codex", scrub.HOME, None
         self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
         self.say = lambda t: print(t, flush=True)
@@ -572,7 +573,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         before, read_at = ping(env, cfg, n, model, before, read_at, now)
     why = check_plan(mode, before, read_at, time.time(), lim)
     if why: raise Refused(why)
-    if env.busy(): raise Refused("the PC is busy (memory or CPU): try later")
+    if why := env.busy(): raise Refused(f"the PC is busy ({why if isinstance(why, str) else 'memory or CPU'}): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)

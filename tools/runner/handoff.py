@@ -138,12 +138,12 @@ WAIT_SCALE_MAX = 4         # #3350: a retry waits for the handoff file this many
 def slug(cwd): return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 def transcript_path(root, cwd, session): return Path(root) / slug(cwd) / f"{session}.jsonl"
 
-def _tail(path):
-    """Parsed json lines of the last TAIL_BYTES of a file (broken or cut lines skipped), oldest first; [] when unreadable."""
+def _tail(path, max_bytes=TAIL_BYTES):
+    """Parsed json lines of the last max_bytes of a file (broken or cut lines skipped), oldest first; [] when unreadable."""
     try:
         with open(path, "rb") as f:
-            size = f.seek(0, 2); f.seek(max(0, size - TAIL_BYTES)); raw = f.read()
-            cut = size > TAIL_BYTES
+            size = f.seek(0, 2); f.seek(max(0, size - max_bytes)); raw = f.read()
+            cut = size > max_bytes
     except OSError: return []
     lines = raw.decode("utf-8", "replace").splitlines()
     out = []
@@ -204,11 +204,20 @@ def _owner_line(o):
     if OWNER_RE.match(c): return True
     return not (MARK_RE.match(c) or FACTORY_RE.match(c[:60]))      # #4199: our own HANDOFF NOW / notices are not the owner
 
-def owner_last(path):
-    """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
-    for o in reversed(_tail(path)):
-        if _owner_line(o): return _epoch(o.get("timestamp"))
-    return None
+def owner_last(path, back_to=None):
+    """Epoch of the newest owner message in the tail, else None (counts as quiet). The tail is the last 256 KB; with back_to (#5063) it grows until it
+    holds an owner line, or a line older than back_to, or the whole file: much tool output after his message must not hide it."""
+    n = TAIL_BYTES
+    while True:
+        lines = _tail(path, n)
+        for o in reversed(lines):
+            if _owner_line(o): return _epoch(o.get("timestamp"))
+        oldest = next((t for t in (_epoch(o.get("timestamp")) for o in lines) if t is not None), None)
+        if back_to is None or (oldest is not None and oldest < back_to): return None
+        try:
+            if n >= os.path.getsize(path): return None
+        except OSError: return None
+        n *= 4
 
 def recent_subagent(path, now, within_s=300):
     """True when a <session>/subagents/*.jsonl changed in the last 5 min."""
@@ -267,7 +276,7 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False, subagent=""):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False, subagent="", talking=""):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions).
     #1383 hard (over the hard size): handoff_every_h does not hold it; only the short hard_gap_h (config) does, so it cannot loop."""
@@ -275,6 +284,7 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if disabled and not hard: return "auto refresh off after 2 failures" + (f" (last: {fail_why})" if fail_why else "")      # #2831: over the hard size the backoff alone holds it (a disabled refresh left a 244k session for hours)
     if retry_in_s > 0: return "backoff after a failed handoff"
     if subagent: return subagent      # #3961: a running sub-agent holds every restart, forced or hard-size too (it would die with the session); the wait is bounded by an alarm, not by a kill
+    if talking: return talking      # #5063: the owner is in a conversation with the role: forced, hard-size and mid-turn restarts wait too
     if not never_idle:      # #1654 never_idle: over the limit, still working, the handoff was asked for and saved, the owner quiet: no turn end will come, so the turn-end checks do not apply
         if status not in ("done", "idle"): return f"status {status}"
         if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
@@ -339,6 +349,7 @@ def save_skippable(saved_at, now, owner_at, max_min=SKIP_SAVE_MIN):
     """#4810 pure: True when the handoff file (mtime saved_at) is the hand-over as it is: saved in the last max_min minutes and not older than the owner's last message."""
     return saved_at is not None and 0 <= now - saved_at <= float(max_min) * 60 and (owner_at is None or saved_at >= owner_at)
 
+OWNER_WAITS = " Then tell the owner in one line, in the language he writes in, that a restart is due and waits until he has been quiet for {n} minutes."      # #5063
 NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard restart if it keeps growing). Keep your state file current."     # #2098
 # #4839: an owner-task worker (tab owner-task-<issue>, owner_task.term_name): over handoff_owner_task_tokens it gets ONE notice per crossing (re-armed when its
 # context falls back under, e.g. after a compaction) to update its progress file. #4964 (owner 20 Dec): then, once the file is saved AFTER the notice, the worker's turn
@@ -469,6 +480,11 @@ def _watch(d, ctx):
     cur["_watch"], cur["_ctx"], cur["_ctx_limit"] = w, out, thr         # keep what _tick wrote (_auto, _req, role times)
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
 
+
+def typed_to(role, addr):
+    """#5286: the inspector is sent to by name, so the line goes to its queue (inspector_queue.hold), never typed by window address."""
+    return "inspector" if role == "inspector" else addr
+
 def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
     busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), orch_alarm(role, text) (optional: alerts.py route), log(msg), state_file, mem (dict kept by the caller).
@@ -501,6 +517,9 @@ def _tick(d):
     never_roles = tuple(cfg.get("handoff_never_idle_roles", ("orchestrator",)))     # #1654: only the roles that really never idle (the owner-facing inspector/inbox keep "never mid-turn")
     notice_st = st.get("_notice") if isinstance(st.get("_notice"), dict) else {}      # #2098: role -> time of the context notice of this episode
     skip_roles, skip_min = skip_save_roles(cfg), skip_save_min(cfg)      # #4810
+    hold_min = float(cfg.get("handoff_owner_hold_min", 10))      # #5063: no restart of a role the owner wrote to in this many minutes ...
+    hold_cap = int(cfg.get("handoff_owner_hold_tokens", 250000))      # ... as long as its context is below this
+    hold_st = st.get("_hold") if isinstance(st.get("_hold"), dict) else {}      # #5063: role -> time of the HANDOFF NOW of a restart that waits for the owner
     hard_dirty = False
     cands = []
     pend = set(d["pending"]()) if d.get("pending") else set()      # #4204: roles whose refresh asked for the handoff and still waits for it: resumed first, the due rules do not apply again
@@ -542,6 +561,7 @@ def _tick(d):
             mem.pop(role, None)
             if nev_st.pop(role, None) is not None: hard_dirty = True
             if notice_st.pop(role, None) is not None: hard_dirty = True
+            if hold_st.pop(role, None) is not None: hard_dirty = True
             continue
         g = d["get"](addr) or {}
         # #1279: hc get = {"status": {"state": ..}, "status_ms": <epoch ms of the last change>} (top level): turn it into an age in ms
@@ -554,7 +574,7 @@ def _tick(d):
         a = auto.get(role) or {}
         last = st.get(role) if isinstance(st.get(role), (int, float)) else None
         disabled = False      # #3350: the auto refresh is never switched off by failures (backoff only); a legacy "disabled" flag in the state file is ignored
-        oa = owner_last(tp) if tp else None
+        oa = owner_last(tp, now - hold_min * 60) if tp else None
         try: saved_at = live_path(role, sf.parent).stat().st_mtime if role in skip_roles else None
         except OSError: saved_at = None
         skip = role in skip_roles and save_skippable(saved_at, now, oa, skip_min)      # #4810: its fresh handoff file is the hand-over of an IDLE role: no notice, no HANDOFF NOW, no save turn
@@ -569,21 +589,33 @@ def _tick(d):
         if hard:
             ep = hard_st.get(role)
             if not ep: ep = hard_st[role] = {"since": now}; hard_dirty = True      # #1383: the hard-size episode starts here
+        talking = f"the owner wrote in the last {hold_min:g} min, the restart waits" if oa is not None and (now - oa) / 60 < hold_min and rthr <= (tokens or 0) < hold_cap else ""      # #5063: the SIZE rule (a usage-alarm request under the limit keeps #1087)
+        due = pending or hard or (overdue and stt.get("state") in ("done", "idle")) or (never_on and role in never_roles and w.get("kind") == "over" and now - w.get("since", now) >= never_after and stt.get("state") == "working")
+        if talking and due and role not in hold_st and d.get("send") and stt.get("state") in ("working", "done", "idle"):      # #5063: it saves now, the owner is told, the restart waits
+            ask = d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)
+            try: d["send"](typed_to(role, addr), ask + OWNER_WAITS.format(n=f"{hold_min:g}"))
+            except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
+            else:
+                hold_st[role] = now; hard_dirty = True
+                if ep is not None: ep["sent_at"] = now
+                if role in never_roles: nev_st[role] = {"sent_at": now}
+                d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, restart due but the owner is talking: sent HANDOFF NOW once")
         nsent = None      # #2098: the HANDOFF NOW time a mid-turn refresh waits for
         never_idle = False      # #1654: a session that is never idle (status working all the time) and over the limit a few minutes: HANDOFF NOW once, refresh a short wait later
-        if never_on and role in never_roles and w.get("kind") == "over" and now - w.get("since", now) >= never_after and not hard and stt.get("state") == "working" and (oa is None or (now - oa) / 60 >= req_quiet):
+        if never_on and role in never_roles and w.get("kind") == "over" and now - w.get("since", now) >= never_after and not hard and not talking and stt.get("state") == "working" and (oa is None or (now - oa) / 60 >= req_quiet):
             nv = nev_st.get(role)
             if skip and not nv: pass      # #4810: fresh handoff: no HANDOFF NOW; a busy role is never restarted mid-turn on it, the restart waits for idle (or the hard size, below)
             elif not nv and d.get("send"):
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, over the limit and never idle: sent HANDOFF NOW once")
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait; nsent = nv.get("sent_at")
-        if hard and never_on and ep.get("sent_at") and stt.get("state") == "working":      # #2098: over the hard cap and still busy: HANDOFF NOW went out, a short wait later it is restarted mid-turn (owner active or not)
+        if hard and never_on and ep.get("sent_at") and stt.get("state") == "working":      # #2098: over the hard cap and still busy: HANDOFF NOW went out, a short wait later it is restarted mid-turn (from handoff_owner_hold_tokens up: owner active or not)
             never_idle = now - ep["sent_at"] >= never_wait; nsent = ep["sent_at"]
+        if role in hold_st and role not in never_roles and (tokens or 0) < hold_cap: never_idle = False      # #5063: an owner-facing role that waited for the owner is restarted only at the end of its turn
         screen_waited = w.get("kind") == "over" and now - w.get("since", now) >= float(cfg.get("handoff_screen_max_min", 10)) * 60      # #3350: the screen-changed deferral ends after this long over the limit
         why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited, sub)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited, sub, talking)
         sw = mem.setdefault("_sub", {})      # #3961: how long this role's restart has been held by a sub-agent; one alarm past the bound, the hold itself never ends by a kill
         if sub and why == sub:
             since = sw.setdefault(role, now)
@@ -596,28 +628,29 @@ def _tick(d):
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
             if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
-        if why and not hard and tokens is not None and tokens >= rthr and d.get("send") and stt.get("state") in ("working", "done", "idle") and role not in notice_st and not skip:      # #4810: no notice turn while the handoff is fresh (idle = restarted at once; busy = waits)
-            try: d["send"](addr, NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
+        if why and not hard and tokens is not None and tokens >= rthr and d.get("send") and stt.get("state") in ("working", "done", "idle") and role not in notice_st and role not in hold_st and not skip:      # #4810: no notice turn while the handoff is fresh (idle = restarted at once; busy = waits)
+            try: d["send"](typed_to(role, addr), NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
             except Exception as e: d["log"](f"handoff: notice to {role} failed ({e!r})")
             else: d["log"](f"handoff: {role} at {int(tokens / 1000)}k: sent the context notice once")
         if hard and why:
             # #1383: a hard-size role that stays busy gets ONE HANDOFF NOW (it saves while the turn runs, nothing is killed before the save) and is refreshed at the next turn end
             # only a running turn ('working'): 'blocked' = an open menu/permission dialog and an unknown state could take the text + Enter as an answer (review of #1383)
-            if stt.get("state") == "working" and not ep.get("sent_at") and d.get("send"):      # #4810: over the hard size and busy: the old ask, fresh handoff or not
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
+            if stt.get("state") == "working" and not talking and not ep.get("sent_at") and d.get("send"):      # #4810: over the hard size and busy: the old ask, fresh handoff or not
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k over the hard size and busy: sent HANDOFF NOW once")
             # one alarm if it still cannot be refreshed after the time from config: names the role and the reason
             if now - ep["since"] >= hard_alarm_s and not ep.get("alarm_at") and d.get("alarm"):
                 d["alarm"](role, f"{role} context {int((tokens or 0) / 1000)}k, over the hard size ({hard_thr // 1000}k) for {int((now - ep['since']) / 60)} min, still not refreshed: {why}")
                 ep["alarm_at"] = now; hard_dirty = True
-        if not why or role in pend: cands.append((role, tokens, force, nsent if never_idle else None, tp, hard, skip))
-    if hard_dirty and not cands:
+        if not talking and (not why or role in pend): cands.append((role, tokens, force, nsent if never_idle else None, tp, hard, skip))
+    def save_episodes():      # the file is read again first: what refresh() wrote stays
         try: cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except (OSError, ValueError): cur = {}
-        cur["_hard"] = hard_st; cur["_never"] = nev_st; cur["_notice"] = notice_st
+        cur["_hard"] = hard_st; cur["_never"] = nev_st; cur["_notice"] = notice_st; cur["_hold"] = hold_st
         try: sf.write_text(json.dumps(cur), encoding="utf-8")
         except OSError: pass
+    if hard_dirty and not cands: save_episodes()
     if not cands: return ""
     cands.sort(key=lambda c: c[0] not in pend)      # #4204: stable: a pending refresh before any new one
     role, tokens, force, sent_at, tp, was_hard, skip = cands[0]
@@ -625,10 +658,11 @@ def _tick(d):
     try: import alerts as _A; _A.mark_refreshing(role, sf.parent, t_start)      # #3695: alarms to the role wait for the fresh session
     except Exception: pass
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
-    rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}), **({"skip_save": True} if skip and sent_at is None and role not in pend else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
+    rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp, now - hold_min * 60) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}), **({"skip_save": True} if skip and sent_at is None and role not in pend else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
     try: _A.clear_refreshing(role, sf.parent)
     except Exception: pass
-    if rc == 5:      # #4204: asked, the role has not saved yet: nothing counted, nothing written; the next tick resumes (ONE log line per wait)
+    if rc == 5:      # #4204: asked, the role has not saved yet: nothing counted; the next tick resumes (ONE log line per wait)
+        if hard_dirty: save_episodes()      # #5063: else another role's held restart sends its HANDOFF NOW again on every tick
         if mem.setdefault("_wait", {}).get(role) is None: mem["_wait"][role] = now; d["log"](f"handoff: {role} asked for its handoff, waiting without holding the loop")
         return ""
     mem.get("_wait", {}).pop(role, None)
@@ -653,14 +687,14 @@ def _tick(d):
     else:
         a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
-        mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
+        mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None); hold_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
     try:
         cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
     except (OSError, ValueError): cur = {}
     if rc not in (3, 4): (cur.get("_req") or {}).pop(role, None)
     cur["_auto"] = auto                                   # refresh() wrote the role's time itself; keep it
-    cur["_hard"] = hard_st; cur["_never"] = nev_st; cur["_notice"] = notice_st
+    cur["_hard"] = hard_st; cur["_never"] = nev_st; cur["_notice"] = notice_st; cur["_hold"] = hold_st
     try: sf.write_text(json.dumps(cur), encoding="utf-8")
     except OSError: pass
     d["log"](msg)

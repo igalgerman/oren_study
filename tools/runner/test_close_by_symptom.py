@@ -41,6 +41,8 @@ assert C.watched(thread(("2026-12-04", 4, 4), ("2026-12-05", 4, 4)), {500: "2026
 assert C.watched(thread(("2026-12-04", 4, 0), ("2026-12-05", 0, 0)), {500: "2026-12-03"}) == []
 ct = (HERE.parents[1] / "docs" / "agents" / "cloud-tasks.md").read_text(encoding="utf-8")
 assert "close_by_symptom.py" in ct and "watched" in ct, "the retro prompt must say: keep the SYMPTOM line while the fix is watched"
+assert ct.count("\n## Nightly retro\n") == 1, "#5239: one Nightly retro heading"
+assert "Play data never goes to GitHub" in ct.split("\n## Nightly retro\n")[1].split("\n## ")[0], "#5239: the play-data line stays in that section"
 
 # fake io for the PC step
 class IO:

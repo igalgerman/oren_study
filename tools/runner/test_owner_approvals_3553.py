@@ -157,7 +157,7 @@ assert "ROY APPROVE" in s.posts[0] and re.search(r"ROY APPROVE oq-a1b2c3d4e5f6-[
 #         local store `texts`). Orchestrator FIX 12 Dec 05:04: a merge card is found by its marker; other cards get their real text from the store. A merge card registers as class A
 #         bound to its full head; money / key / delete / privacy cards register as class B with their owner_q key (qkey): the Dot yes alone does NOT count (owner answer 12 Dec),
 #         only with his console / chat-card yes; a card with numbered options or with no stored text is not registered ----
-import owner_q as _oq, slack_io as _sio, dot_digest as _dd
+import owner_q as _oq, slack_io as _sio, roy_push as _rp
 FULL = "c" * 40
 MQ = MOK.question(2197, FULL, "Tier R rule", "VERDICT: PASS", "o/r")
 SRC = [("aaaaaaaaaaaa", "#2197", MQ, "Merge OK for PR 2197 - Tier R rule. Recommended: yes"),
@@ -176,7 +176,7 @@ assert len(real) == 7 and all("kind" not in c for c in real) and all(c["text"].s
 assert real[0]["mark"] == [2197, FULL] and not any("mark" in c for c in real[1:]), "the merge card carries its machine marker"
 assert RP.is_merge_card(real[0]) and not any(RP.is_merge_card(c) for c in real[1:]), "merge card found by its marker, not by text"
 q = []; p = []
-_oq.question_comments = lambda *a, **k: cs; _oq._state = lambda: {"texts": TX}; _sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
+_oq.question_comments = lambda *a, **k: cs; _oq._state = lambda: {"texts": TX}; _sio.queue_as = lambda op, who: q.append(op); _rp.slack_post = lambda run, t: p.append(t) or True
 RP._private = lambda: True; RP.tick(now=1000.0)
 exp = [o for o in q if o.get("op") == "approval_expect"]
 assert len(p) == 7, "every card is still pushed so the Dot can show it"

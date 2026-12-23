@@ -154,8 +154,10 @@ assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old be
 (rd2 / "fixlock" / "84-nohead.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts while its PR is open
 assert 84 not in L.fix_rounds(rd2, T + 60, heads={})      # #2977: ... and not once no open PR is left
+import runner as R7
 assert L.pr_heads(None) is None and L.pr_heads([]) == {}      # #2977: no PR list read = unknown (None), an empty open list = no round is live
-assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes x/y#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": f"Fixes {R7.REPO}#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes other/repo#80\nPart of #82"}]) == {82: "h1"}      # #5244: the runner's own rule (runner.pr_issues): another repo's issue is not ours
 # the tick path (the real symptom): moved head = no lane, no over-cap alarm
 rd3 = Path(tempfile.mkdtemp()); (rd3 / "fixlock").mkdir(); (rd3 / "fixlock" / "80-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 (rd3 / "governor.json").write_text(json.dumps({"lanes": 0}), encoding="utf-8"); logs.clear(); alarms.clear()

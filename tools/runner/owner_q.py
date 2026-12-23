@@ -296,7 +296,7 @@ def gate(n, issue_comments, question_comments, local=None):
     ng = notgate_keys(question_comments)              # #3607: a card marked not-a-gate is no card of any gate
     for c in trust.only(question_comments):
         b = c.get("body") or ""; m = KEY_RE.search(b)
-        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
+        if m and m[1] not in ng and _card_of(b, n): keys[m[1]] = c   # #630: or it gates #n
     for c in issue_comments or []:                   # #800: an answer record counts only from the App bot (or the owner login before trust_since)
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
@@ -400,9 +400,12 @@ RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limi
 GATE_BACKOFF = (5, 15)                              # seconds to wait before retry 2 and 3
 
 def _gate_read(n, secs):
-    with ghcache.quick(secs):
-        qcs = question_comments()
-        ics = comments(n) if qcs is not None else None
+    prev, _T.focus = getattr(_T, "focus", None), int(n)     # #5312: the cards of n are never taken from an older read
+    try:
+        with ghcache.quick(secs):
+            qcs = question_comments()
+            ics = comments(n) if qcs is not None else None
+    finally: _T.focus = prev
     return ics, qcs
 
 def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
@@ -524,25 +527,69 @@ def find_issue(gh=None):
     s["issue"] = n; _save(s)
     return n
 
-_CQ_HEAD = "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login}"
+_CQ_HEAD = "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){totalCount pageInfo{hasNextPage endCursor} nodes{id body createdAt url author{login}"
 _CQ_TAIL = "}}}} rateLimit{cost}}"
-_CQ = _CQ_HEAD + " reactionGroups{content users(first:20){totalCount nodes{login}}} reactions(first:30){nodes{content createdAt user{login}}}" + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
+_REACTIONS = " reactionGroups{content users(first:20){totalCount nodes{login}}} reactions(first:30){nodes{content createdAt user{login}}}"
+_CQ = _CQ_HEAD + _REACTIONS + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
 _CQ_PLAIN = _CQ_HEAD + _CQ_TAIL                                                                    # #911: every other issue is read for its answer records only (~1 point a page)
 MAX_PAGES = 30
+_CARD_NODES = "... on IssueComment{id body createdAt url author{login}" + _REACTIONS + "}"   # #5312: old cards read again by node id, in the same query as the last page
+IDS_PER_QUERY = 100                                  # GitHub's cap of nodes(ids:)
+
+def _with_cards(q, ids):
+    return q.replace(" rateLimit{cost}}", " cards: nodes(ids:" + json.dumps(ids) + "){" + _CARD_NODES + "} rateLimit{cost}}") if ids else q
+
+def _card_of(body, n):
+    """The one rule for 'this question card is about issue n' (gate() and the #5312 refresh): asked from #n's window, or it gates #n (#630)."""
+    return bool(re.search(rf"\*\*#{n}\*\*", body) or n in gates_of(body))
+
+def _refresh_ids(cards, focus):
+    """Pure (#5312): node ids of the cached cards to read again: every card of the gated issue `focus` (answered or not: a reaction changes without a new
+    comment) and the open cards. A gate read stays in one query: the open cards only fill what the focus cards leave."""
+    done = answered_keys(cards); mine, open_ = [], []
+    for c in cards:
+        b = c.get("body") or ""; m = KEY_RE.search(b)
+        if not m: continue
+        if focus is not None and _card_of(b, focus): mine.append(c["id"])
+        elif m[1] not in done: open_.append(c["id"])
+    return open_ if focus is None else mine + open_[:max(0, IDS_PER_QUERY - len(mine))]
+
+def _stale_for(n, focus):
+    """#5312: True when the cached list of issue n holds a card of issue `focus` that the last incremental read did not read again (never a gate answer)."""
+    if focus is None: return False
+    e = _cache_load().get(_ck(n)) or {}
+    old = set(e.get("stale") or [])
+    return bool(old) and any(c.get("id") in old and _card_of(c.get("body") or "", focus) for c in e["comments"])
 
 def _api(*args):
     return R.run(["gh", *args])        # args start with "api"
 
+_PARSED, _PARSED_LOCK = {"key": None, "c": {}}, threading.Lock()
+
 def _cache_load():
-    try: return json.loads(CACHE.read_text(encoding="utf-8"))
-    except Exception: return {}
+    """The comment cache {issue key: {ts, comments}}. #4587: parsed once per file version (path, mtime, size, inode), not once per read: one retire
+    pass asks it hundreds of times (every card reads each gated issue, the questions issue and its archives) and the file is several MB.
+    -> a shallow copy (_store and touch add and pop keys)."""
+    try: s = CACHE.stat()
+    except OSError: return {}
+    key = (str(CACHE), s.st_mtime_ns, s.st_size, s.st_ino)
+    with _PARSED_LOCK:
+        if _PARSED["key"] != key:
+            try: c = json.loads(CACHE.read_text(encoding="utf-8"))
+            except Exception: return {}                  # a failed parse is not kept
+            _PARSED["key"], _PARSED["c"] = key, c
+        return dict(_PARSED["c"])
+
+def _cache_save(c):
+    """A new file each time (atomic replace): no reader sees half a file, and the new inode makes _cache_load parse it."""
+    AW.write_text(CACHE, json.dumps(c), retries=4)     # #726: Windows refuses the replace while a reader holds the file
 
 def _cached(n, now=None, ttl=None):
     """#912: the cached comments of issue n when younger than CACHE_TTL (#4587: or `ttl`, a reader that can live with older) and no write of ours touched n since; else None."""
     now = time.time() if now is None else now; ttl = CACHE_TTL if ttl is None else ttl
     if CACHE_TTL <= 0: return None
     e = _fresh_entry(n, now, ttl)
-    return e["comments"] if e else None
+    return list(e["comments"]) if e else None       # the caller's own list (the parsed cache is shared)
 
 def _fresh_entry(n, now, max_age):
     """#4870: the one cache-entry check (_cached and _unchanged): issue n's entry when under `max_age` s old and no write of ours touched n since; else None."""
@@ -550,18 +597,22 @@ def _fresh_entry(n, now, max_age):
     if not e or not (0 <= now - e["ts"] < max_age) or {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
     return e
 
-def _store(n, cs, now=None):
+def _store(n, cs, now=None, **extra):
+    """extra (#5312): bounds = [[comments read, cursor after them], ...], stale = ids of cards not read again. ts=0 = a base for the next read, never a hit."""
     c = _cache_load(); ts = time.time() if now is None else now
-    c[_ck(n)] = {"ts": int(ts * 1000) / 1000, "comments": cs}        # ms floor: the dirty log has 3 decimals
-    try: R.RUNS.mkdir(parents=True, exist_ok=True); CACHE.write_text(json.dumps(c), encoding="utf-8")
+    c[_ck(n)] = {"ts": int(ts * 1000) / 1000, "comments": cs, **extra}        # ms floor: the dirty log has 3 decimals
+    try: R.RUNS.mkdir(parents=True, exist_ok=True); _cache_save(c)
     except OSError: pass
 
-def touch(n):
-    """#912: our own write to issue n (post, answer record, ANSWERED line, archive move): the next read of n is fresh (also in other processes)."""
+def touch(n, drop=False):
+    """#912: our own write to issue n (post, answer record, ANSWERED line, archive move): the next read of n is fresh (also in other processes).
+    #5312: a paged questions list is kept as the base of that read (only what changed is asked for); drop=True forgets it (archive: a full read)."""
     ghcache.mark_dirty(_ck(n))
     c = _cache_load()
-    if c.pop(_ck(n), None) is not None:
-        try: CACHE.write_text(json.dumps(c), encoding="utf-8")
+    e = c.pop(_ck(n), None)
+    if e is not None:
+        if e.get("bounds") and not drop: c[_ck(n)] = {**e, "ts": 0}
+        try: _cache_save(c)
         except OSError: pass
 
 def _is_real_gh(f):
@@ -617,34 +668,79 @@ def comments(n, gh=None, max_age=None):
     LAST_WHY = ""
     if max_age is None: max_age = getattr(_PASS, "s", None) or getattr(_T, "age", None)      # #4959: or the chat answer's cache_age; #4745: inside a watch_pass (answers_tick, retire_merge_ok; this thread only) one read per issue serves every card (our own writes still make it fresh)
     hit = _cached(n) if max_age is None else _cached(n, ttl=max_age)
-    limited = ghcache.tick_cap() and ghcache.reset_wait() > 0      # #4870: checked first, so the shared updated-issues search (GraphQL) is not spent while limited
+    w = ghcache.reset_wait() if ghcache.tick_cap() else 0      # #4870: checked once, first, so the shared updated-issues search (GraphQL) is not spent while limited
+    limited = w > 0
     if hit is None and not limited and getattr(_PASS, "s", None) and n != _state().get("issue"): hit = _unchanged(n)   # #4745 fix round: an older list still exact (the issue did not change since); fix round 3: an archive issue too (its cards carry their reaction as a marker), only the pinned questions issue is read live
+    focus = getattr(_T, "focus", None)               # #5312: the issue a gate read is about (_gate_read)
+    if hit is not None and _stale_for(n, focus): hit = None
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
-    if ghcache.tick_cap() and (w := ghcache.reset_wait()) > 0:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
+    if limited:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
         LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
         return None
     call = gh or GH
     if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
+    got = _read_pages(n, call, focus, incremental=_is_question_issue(n))
+    return _read_pages(n, call, focus, incremental=False) if got is _REREAD else got
+
+_REREAD = object()
+
+def _read_pages(n, call, focus, incremental):
+    """The pages of issue n. #5312: with a cached list of a questions issue only the pages from its last full boundary are asked for, plus the old cards
+    that matter (_refresh_ids) by node id; -> _REREAD when that does not add up (a comment was deleted). A read that failed half way is kept, so the
+    next try goes on from there instead of from page 1."""
     owner, name = repo_now().split("/", 1)
-    out, cur = [], ""
-    for _ in range(MAX_PAGES):
-        args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
+    base, bounds, idx, cur = [], [], 0, ""
+    if incremental:
+        e = _cache_load().get(_ck(n)) or {}
+        if e.get("bounds") and all(c.get("id") for c in e["comments"]):
+            base, old_stale = e["comments"], e.get("stale") or []
+            for i, c in e["bounds"]:
+                if i < len(base): bounds.append([i, c]); idx, cur = i, c          # at least one cached comment is read again (the overlap check)
+    prefix, tail, fresh, total = base[:idx], [], {}, None
+    ids = _refresh_ids(prefix, focus) if prefix else []
+    def joined():
+        stale = [c["id"] for c in prefix if c["id"] not in fresh and KEY_RE.search(c.get("body") or "")]
+        return [fresh.get(c.get("id"), c) for c in prefix] + tail, {"bounds": bounds, "stale": stale} if incremental and bounds else {}
+    def failed():
+        out, extra = joined()
+        if extra and len(out) > len(base): _store(n, out, now=0, **extra)
+        return None
+    more, pages = True, 0
+    while more or ids:
+        if pages >= MAX_PAGES: return None           # absurdly long: refuse rather than decide on a partial list
+        pages += 1
+        chunk, ids = ids[:IDS_PER_QUERY], ids[IDS_PER_QUERY:]
+        q = _with_cards(_CQ if n == _state().get('issue') else _CQ_PLAIN, chunk)
+        args = ["graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
             rc, txt = _read_retry(call, args)                  # #2093: retried
         if rc and not_an_issue(txt): _store(n, []); return []     # #4974: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever)
+        if rc and chunk and "Could not resolve to a node" in (txt or ""): return _REREAD     # #5312: a cached card was deleted
         if rc:
+            global LAST_WHY
             LAST_WHY = (txt or "").strip()[:200]
-            return None
+            return failed()
         try:
             data = json.loads(txt)["data"]
             ghcache.log_cost("gate", (data.get("rateLimit") or {}).get("cost"))          # #911: measured, `ghcache.py graphql` sums it
+            if chunk:
+                got = {c["id"]: c for c in data["cards"] if c}
+                if len(got) != len(chunk): return _REREAD
+                fresh.update(got)
+            if not more: continue                     # only the cards were left to read
             c = data["repository"]["issue"]["comments"]
-            out += c["nodes"]; page = c["pageInfo"]
-        except (ValueError, KeyError, TypeError): return None
-        if not page.get("hasNextPage"): _store(n, out); return out
+            nodes, page, total = c["nodes"], c["pageInfo"], c.get("totalCount")
+            if idx and not tail and (not nodes or nodes[0].get("url") != base[idx].get("url")): return _REREAD
+            tail += nodes
+        except (ValueError, KeyError, TypeError): return failed()
+        more = bool(page.get("hasNextPage"))
         cur = page.get("endCursor") or ""
-        if not cur: return None
-    return None                                      # absurdly long: refuse rather than decide on a partial list
+        if cur: bounds.append([idx + len(tail), cur])
+        elif more: return None
+    out, extra = joined()
+    if idx and total is not None and len(out) != total: return _REREAD
+    _store(n, out, **extra)
+    return out
 
 def question_comments(gh=None):
     """#912: the question comments the gate reads: the pinned issue plus its archive issues (answered questions moved out of it).
@@ -747,6 +843,17 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
     if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
     return r
+
+def post_not_gate(window, question, reason, gh=None, **kw):
+    """#5056: ask a question whose answer must never open a gate (a yes is no approval of a merge or a held step). The NOTGATE record of its key goes out BEFORE the card,
+    so the card is never a gate, not even for a minute; no record = no card (None: the caller tries again). -> like post()."""
+    key = key_of(window, question)
+    if key not in _state().get("never_gate", []):
+        with ghcache.quick(LONG_S):
+            n = find_issue(gh)
+            if not n or not post_app(n, notgate_body(key, reason), gh): return None
+        s = _state(); s["never_gate"] = (s.get("never_gate", []) + [key])[-500:]; _save(s)
+    return post(window, question, gh=gh, **kw)
 
 def _auto_apply(window, question, tail, keep, card, auto):
     """#4598: a card of an approved class (owner_auto.decide) is NOT asked: run its recommended answer and log it for the daily digest. -> True when applied.
@@ -878,7 +985,7 @@ def alarm(msg):
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
 def nd_alarm(msg, window=""):
-    """#2379: its own alarm rule, so the repeat counting and the digest show a worker that keeps asking non-decisions (Slack + Dot if it repeats)."""
+    """#2379: its own alarm rule, so the repeat counting and the digest show a worker that keeps asking non-decisions (if it repeats)."""
     import alerts
     try: alerts.raise_alarm("owner-q-non-decision", str(window), msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
@@ -1111,21 +1218,25 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     post = post or (lambda n, text: post_or_queue(n, text))
     st0 = _state()      # #4870: read once, not per card
     queued, out, ok = queued_keys(), [], set(st0.get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
-    bot_lines, seen = trust.bots(qcs), []
+    notes, seen = st0.get("merge_answers") or {}, []
+    # #4587: the bot's ANSWERED lines, read ONCE into {key: his answer, the first line per key} (was: every card searched every bot comment with its own regex)
+    line_re = re.compile(rf"(?m)^\s*ANSWERED owner-q:([0-9a-f]{{12}})\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$")
+    said = {}
+    for l in trust.bots(qcs):
+        for x in line_re.finditer(l.get("body") or ""): said.setdefault(x[1], x[2])
     for c in trust.only(qcs):
         b = c.get("body") or ""; m, mk = KEY_RE.search(b), MO.MARK_RE.search(b)      # #4870: the marker match is reused below
         if not (m and mk) or m[1] in queued: continue
-        a = next((x for l in bot_lines for x in [re.search(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$", l.get("body") or "")] if x), None)
+        a = said.get(m[1])
         if not a: continue
-        notes = st0.get("merge_answers") or {}
         proof = notes.get(f"{mk[1]}:{mk[2]}")
-        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a[1] and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
+        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue
             cs = read(n)
             if cs is None: continue
             if any(trust.answer_ok(x) and (r := record_answer(x.get("body"))) and r[0] == m[1] for x in cs): seen.append(f"{m[1]}:{n}"); continue
-            post(n, answer_body(m[1], a[1], "repair")); out.append((n, m[1]))
+            post(n, answer_body(m[1], a, "repair")); out.append((n, m[1]))
             log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790)")
     if seen:
         s = _state(); s["lost_ok"] = list(dict.fromkeys((s.get("lost_ok") or []) + seen))[-500:]; _save(s)
@@ -1167,7 +1278,9 @@ def archive(apply=False, gh=None, now=None):
     State follows: `archives` lists the archive issues (gate reads them too), `seen` drops by the moved comments, `posted` keys stay (never asked again).
     A question the owner reacted to keeps that reaction as a hidden marker in the archived copy. -> dict(plan=[...], moved=n)."""
     gh = gh or GH
-    q = find_issue(gh); cs = comments(q, gh) if q else None
+    q = find_issue(gh)
+    if q: touch(q, drop=True)          # #5312: the reactions copied into the archive come from a full read
+    cs = comments(q, gh) if q else None
     if cs is None: return {"plan": [], "moved": 0, "error": "unreadable"}
     plan = archive_plan(cs, now)
     res = {"plan": [{"key": p["key"], "month": p["month"], "comments": len(p["comments"])} for p in plan], "moved": 0}
@@ -1198,7 +1311,7 @@ def archive(apply=False, gh=None, now=None):
             rc, _ = (_api if _is_real_gh(gh) else gh)("api", "-X", "DELETE", f"repos/{R.REPO}/issues/comments/{_cid(c)}")
             if rc == 0: removed_idx.add(id(c)); res["moved"] += 1
     if removed_idx:
-        touch(q)
+        touch(q, drop=True)
         gone = sum(1 for i, c in enumerate(cs[:s.get("seen", len(cs))]) if id(c) in removed_idx)
         s = _state(); s["seen"] = max(0, s.get("seen", len(cs)) - gone); _save(s)
     return res
@@ -1243,12 +1356,13 @@ def _unchanged(n, now=None):
     upd = _updated_since(now - UNCHANGED_KEEP_S)
     if upd is None: return None
     t = upd.get(int(n))
-    return e["comments"] if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
+    return list(e["comments"]) if t is None or t < e["ts"] - UNCHANGED_SKEW_S else None
 
 @contextlib.contextmanager
 def watch_pass(gh=None):
     """#4745: ONE pass context for this thread (accepted cache age, gh, the one updated-issues memo); a nested call joins the open one, the outermost clears it."""
-    if getattr(_PASS, "s", None) or getattr(_PASS, "on", False): yield; return
+    if getattr(_PASS, "s", None) or getattr(_PASS, "on", False):     # nested: join the open pass (the outermost one sets and clears it)
+        yield; return
     _PASS.s = max(CACHE_TTL, RETIRE_CACHE_S) if CACHE_TTL > 0 else None
     _PASS.gh, _PASS.upd, _PASS.on = gh, {}, True
     try: yield

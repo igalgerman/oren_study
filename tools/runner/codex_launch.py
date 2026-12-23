@@ -37,8 +37,12 @@ UI_LIMITS = 0xBF      # job UI limits: all but CreateDesktop (Codex's sandbox ru
 
 class Refused(Exception): pass
 
+def settings_path(path=None):
+    """The Codex settings file: `path`, else CODEX_SETTINGS, else <private home>/codex.json (the one rule; tool_update uses it too, #4870)."""
+    return Path(path or os.environ.get("CODEX_SETTINGS") or scrub.HOME / SETTINGS)
+
 def load_settings(path=None):
-    p = Path(path or os.environ.get("CODEX_SETTINGS") or scrub.HOME / SETTINGS)
+    p = settings_path(path)
     try: d = json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError): raise Refused("the Codex settings file is missing or unreadable (run the owner setup first)")
     missing = [k for k in NEED if not (isinstance(d, dict) and d.get(k))]

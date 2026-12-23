@@ -125,6 +125,13 @@ assert warns == 1 and O.warn(120, base, st)[0] == "" and O.warn(50, 80, st)[1]["
 w = [{"issue": 9001, "where": "local", "pr": "#7", "state": "running"}]
 assert "owner-task-9001 (local, #9001, PR #7" in O.state_line(w) and O.panel_rows(w)[0]["kind"] == "owner-worker" and O.state_line([]) == "owner workers: none"
 
+# #4105: the panel row carries the issue title
+assert O.panel_rows([{"issue": 9001, "where": "local", "pr": None, "state": "running", "title": "Fix the thing"}])[0]["title"] == "Fix the thing"
+assert O.workers_of({"open": [{"number": 9002, "title": "Owner job", "labels": [{"name": "owner-worker"}]}], "prs": []})[0]["title"] == "Owner job"
+
+w4 = O.workers_of({"open": [{"number": 9003, "title": "B", "labels": [{"name": "owner-worker"}, {"name": "blocked"}]}], "prs": []})
+assert w4[0]["state"] == "parked" and w4[0]["blocked"] is True and O.panel_rows(w4)[0]["blocked"] is True
+
 # ---- #2654 part 2: wiring (governor warning, usage numbers, state line / panel rows / alarms)
 import json, usage_entities as UE
 NOW = 1_800_000_000; runs = tempfile.mkdtemp(prefix="o2654-")
@@ -210,6 +217,11 @@ RES = ["DONE x"]; R.process({"number": 9005, "title": "t", "labels": ["owner-now
 assert calls["finish"] == 1 and calls["end"] == ["merged"] and calls["close"][-1][-1] == "owner-task-9005", calls
 RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owner-now"]})
 assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
+# #5224 the tab follows the owner task's where (its labels), not the poller's: the cloud-lanes poller calls process(i, "remote")
+calls["close"].clear(); RES = ["DONE x"]; R.process({"number": 9007, "title": "t", "labels": ["owner-now"]}, "remote")
+assert calls["close"] and calls["close"][-1][-1] == "owner-task-9007", calls
+calls["close"].clear(); R.process({"number": 9008, "title": "t", "labels": ["owner-now", "cloud"]}, "local")
+assert not calls["close"], "a cloud owner task has no tab here"
 print("ok")
 # #2887: a local worker that is finished closes its own tab (the runner never reaches `end` for no-PR tasks and skips `manual` issues)
 def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b, "author": {"login": "oren-study-bot"}} for b in comments]}
@@ -315,6 +327,11 @@ assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {},
 _cl = []; assert O.close_finished(_nf, {"owner-task-9003": {"status": "done", "idle_s": 4000}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"
+# #5198: a second PR open on a lane/<n>-suffix branch after the first merged = still running, tab kept
+_sfx = _multi((77, "MERGED", "lane/9004", "no word"), (84, "OPEN", "lane/9004-board", "Refs #9004"))
+assert (_sfx["state"], _sfx["pr"]) == ("running", "#84"), _sfx
+_c6 = []; assert O.close_finished([_sfx], {"owner-task-9004": {"status": "idle", "idle_s": 4000}}, lambda c: _c6.append(c) or 0, "hc", "t", os.path.join(runs, "o7.log")) == [] and not _c6
+assert _multi((77, "MERGED", "lane/9004", "no word"), (84, "OPEN", "lane/90041-board", "no word"))["state"] == "finished"      # another issue's branch
 # #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 30 min (#4964: was 60) keeps its tab; the close log line names the rule
 _rp = [w for w in O.workers_of(gh) if w["issue"] == 8001]
 _c4 = []; _lg5 = os.path.join(runs, "o5.log")
@@ -372,7 +389,7 @@ print("ok 4964")
 # #5069: the keep-going rule: in the start prompt, in a follow-up, and re-sent ONCE to an idle running worker whose progress file still lists open items
 RULE = "Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate"
 assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
-assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
+assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING and "fresh restart at a context notice" in O.KEEP_GOING, O.KEEP_GOING      # review of 5116: the restart needs the turn to end
 assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
 # the one idle nudge is now the stuck ladder's (#5068 area f: stuck_wire sends OT.CONTINUE through follow_up_cmd after 10 idle minutes with open items), so it carries the rule, once
 _nc = O.follow_up_cmd("hc", 9301, O.CONTINUE); assert _nc[:3] == ["hc", "send", "owner-task-9301"] and O.CONTINUE in _nc[3] and _nc[3].count(RULE) == 1, _nc

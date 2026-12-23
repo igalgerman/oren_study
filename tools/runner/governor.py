@@ -169,7 +169,7 @@ def parse_span(s):
     return int(m.group(1)) * {"m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 def hourly(now, runs=None):
-    """the hourly lanes line (Slack + Dot) from this log: allowed, running, reason, projection. '' when the log is empty."""
+    """the hourly lanes line (watchdog log) from this log: allowed, running, reason, projection. '' when the log is empty."""
     ticks = [x for x in read(runs) if x.get("kind") == "tick"]
     if not ticks: return ""
     r = ticks[-1]; proj = ""
