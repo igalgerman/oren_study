@@ -226,13 +226,13 @@ def give(sid, clip_ok=True):
     with contextlib.redirect_stdout(io.StringIO()) as out:
         rc = R.give(sid, registry=sd / "registry.json", backup_root=t / "bak", cfg=cfg, clip=lambda s: got.append(s) or clip_ok)
     return rc, out.getvalue()
-rc, out = give("1"); assert rc == 0 and got == ["P:/py.exe M:/repo/tools/owner_run.py --only 1"] and got[0] in out and "Copied" in out, (got, out)
-rc, out = give("1_x.py"); assert rc == 0 and got[-1].endswith("--only 1"), got
+rc, out = give("1"); assert rc == 0 and got == ["P:/py.exe M:/repo/tools/owner_run.py --only 1 --yes"] and got[0] in out and "Copied" in out, (got, out)
+rc, out = give("1_x.py"); assert rc == 0 and got[-1].endswith("--only 1 --yes"), got
 rc, out = give("1", clip_ok=False); assert rc == 0 and "Not copied" in out and got[-1] in out, out
 n = len(got)
 rc, out = give("3"); assert rc == 1 and "script_gate.py" in out and len(got) == n, out            # agent-kind: not the owner's, nothing copied
 assert give("4")[0] == 1 and give("nope")[0] == 1 and len(got) == n
-R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3"), out   # refused by the gate = his
+R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3 --yes"), out   # refused by the gate = his
 # a script that is not pending or not registered: the script itself
 assert R.one_command("4_x.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/4_x.py"
 assert R.one_command("new.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/new.py"
