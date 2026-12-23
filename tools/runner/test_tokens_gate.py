@@ -21,6 +21,7 @@ SETTINGS = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "com
 def tree(settings=SETTINGS):
     t = Path(tempfile.mkdtemp(prefix="t5044-")); (t / ".claude" / "hooks").mkdir(parents=True)
     (t / ".claude" / "settings.json").write_text(settings if isinstance(settings, str) else json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    (t / "tools" / "runner").mkdir(parents=True); (t / "tools" / "runner" / "run_tokens.py").write_text("", encoding="utf-8")
     return t
 
 # --- the hook, as the script installs it
@@ -84,6 +85,10 @@ for name, ev in (("missing transcript", {"transcript_path": "/nonexistent/x.json
                  ("bad transcript lines", {"transcript_path": transcript(raw="{oops\n[1,2]\n\"s\"\n" + json.dumps({"type": "assistant", "message": {"content": "text"}}) + "\n")})):
     rc, out = run(ev)
     check(f"fails open: {name}", rc == 0 and out is None)
+
+(t / "tools" / "runner" / "run_tokens.py").unlink()
+rc, out = run({"transcript_path": transcript(POST)})
+check("fails open: no runner here (game tree)", rc == 0 and out is None)
 
 # --- install: idempotent, keeps the other hooks, refuses an unexpected file
 st = json.loads((t / ".claude" / "settings.json").read_text(encoding="utf-8"))
