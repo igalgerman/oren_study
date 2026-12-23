@@ -6,10 +6,11 @@ running for RESOLVE_WAIT_MIN while the head has not moved.
 Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator (never ready-for-human: the owner never resolves).
 #1376: a GAME PR (listed with `game=`) gets its resolve run in its own repo and checkout: its action carries `repo`, its state key is
 `game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (issue_of, lookup).
-#3496: fewer resolve runs (141 in a day): a PR that only waits for the owner's merge-OK (label owner-merge / no-automerge, no auto-merge set)
-gets none (the merge-OK step updates it with main before it asks, #1252); a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
+#3496: fewer resolve runs (141 in a day): a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
+#5430: a held PR (label owner-merge / no-automerge, no auto-merge set) gets its first resolve run at once (no merge card is posted while it conflicts, #4417, so
+nothing else moves it), then at most one per HELD_COOLDOWN_MIN; none on a head the owner answered no / not now, or one carried from it (a new head can put a new card in front of him).
 #3808: a dirty PR that gets no resolve run says why in ONE line (.runs/conflict_skips.json, `note` callback, once per change of reason). Reasons: draft,
-no issue (issue_of and the PR lookup find none; the orchestrator is told once), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, waiting for the owner's merge-OK, cooldown, round still running, two rounds done, or the start was refused (run cap; the orchestrator is told once). A pre-check FIX is no review verdict.
+no issue (issue_of and the PR lookup find none; the orchestrator is told once), no PASS and no auto-merge (the last verdict is a FIX, e.g. a pre-check: too big, blocked, conflicts), a live run for the issue, the owner's no / not now (SKIP_DECLINED), waiting for the owner's merge-OK (only a PR with no issue, #5430), cooldown (SKIP_HELD_WAIT for a held PR), round still running, two rounds done, or the start was refused (run cap; the orchestrator is told once). A pre-check FIX is no review verdict.
 #3807: a refused resolve run (REFUSED) is remembered (.runs/conflict_refused.json {key: {head, main, reason}}) and not asked again while the PR head and main stay the same; it is asked again when either moves, and told again when the reason differs.
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
@@ -18,6 +19,9 @@ from pathlib import Path
 
 MAX_ROUNDS = 2
 COOLDOWN_MIN = 60         # #3496: a PR resolved this recently is not resolved again after main moved, unless auto-merge is set (it is about to merge)
+HELD_COOLDOWN_MIN = 180   # #5430: the same for a held PR (owner label, no auto-merge): at most 8 runs a day
+SKIP_HELD_WAIT = f"held PR (owner label) resolved less than {HELD_COOLDOWN_MIN // 60} hours ago: one resolve run per {HELD_COOLDOWN_MIN // 60} hours"   # #5430: the retro reads these two reasons
+SKIP_DECLINED = "the owner answered no / not now on this head"
 RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it counts as running this long (head unchanged)
 FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
 VERDICT = re.compile(r"^\s*VERDICT:(?!\s*FIX pre-check \(no review was started\))\s*(\S+)", re.M)   # #3808: a pre-check is no review
@@ -61,8 +65,25 @@ def eligible(p, passed):
     return p.get("autoMergeRequest") is not None or issue_of(p) in passed or last_verdict(p).startswith("PASS")
 
 def waits_for_owner(p):
-    """#3496: only the owner's merge-OK is missing (Tier R label, no auto-merge set): a resolve now would be redone at every main merge."""
+    """#3496: a held PR: Tier R label, no auto-merge set. The owner or the Opus approver decides its merge."""
     return bool(merge_ok.owner_labels(p.get("labels"))) and p.get("autoMergeRequest") is None
+
+def cooldown_min(p):
+    return HELD_COOLDOWN_MIN if waits_for_owner(p) else COOLDOWN_MIN
+
+def owner_declined(p):
+    """#5430: True when the owner's noted answer on this head is a no / not now, or on the head it was carried from (the newest answered head counts).
+    merge_ok.noted() alone stops before a declined head (#4546), so the recorded carries are followed here. Read in the MAIN repo state: the merge card of a GAME PR sits on its INFRA issue too, and mech_update notes its carries there. Never raises."""
+    try:
+        import owner_q as OQ
+        pr, head, seen = p["number"], p.get("headRefOid"), set()
+        with OQ.in_repo(""):
+            carried = merge_ok.carry_map()
+            while head and head not in seen:
+                if a := merge_ok.noted(pr, head): return OQ.refusal(a["answer"])
+                seen.add(head); head = carried.get(f"{pr}:{head}")
+    except Exception: pass
+    return False
 
 def busy(ts):
     """Issues with a live run-<n> (its own flow resolves), resolve-<n> or issue-<n>-resolve<k> window."""
@@ -72,10 +93,11 @@ def busy(ts):
         if m and t.get("state") == "live": out.add(int(m[1] or m[2]))
     return out
 
-def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main=""):
+def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN, skips=None, refused=None, main="", declined=lambda p: False):
     """Pure: -> [{do: start|escalate, pr, n, branch, round}]. state is changed in place (str(pr) -> {n, rounds, head, told, at}).
     now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait.
-    refused (#3807): {key: {head, main, reason}} of resolve runs the start refused: held back while the PR head and `main` (sha) are the same."""
+    refused (#3807): {key: {head, main, reason}} of resolve runs the start refused: held back while the PR head and `main` (sha) are the same.
+    declined(p) (#5430): True when the owner said no / not now to this head of a held PR (tick passes owner_declined)."""
     acts, open_ = [], {key_of(p) for p in prs}
     skips = {} if skips is None else skips                                 # #3808: key -> why a dirty PR got no resolve run
     for k in [k for k in state if k not in open_]: state.pop(k)            # merged / closed
@@ -83,18 +105,18 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
         k, n = key_of(p), issue_of(p)
         if not is_dirty(p):
             s = state.get(k)
-            if (p.get("mergeable") or "").upper() == "MERGEABLE" and (now is None or not s or now - s.get("at", -1e18) >= COOLDOWN_MIN * 60): state.pop(k, None)   # resolved (#3496: the record stays through the cooldown); UNKNOWN = GitHub still computing
+            if (p.get("mergeable") or "").upper() == "MERGEABLE" and (now is None or not s or now - s.get("at", -1e18) >= cooldown_min(p) * 60): state.pop(k, None)   # resolved (#3496: the record stays through the cooldown); UNKNOWN = GitHub still computing
             continue
         why = ("draft" if p.get("isDraft") else "waits for the owner's merge-OK" if n is None and waits_for_owner(p)   # #4816: the true reason first
                else (p.get("unread") or NO_ISSUE) if n is None
                else "no review PASS and no auto-merge (last verdict: " + (last_verdict(p) or "none") + ")" if not eligible(p, passed)
-               else f"a run for #{n} is live" if n in busy else "waits for the owner's merge-OK" if waits_for_owner(p) else "")
+               else f"a run for #{n} is live" if n in busy else SKIP_DECLINED if waits_for_owner(p) and declined(p) else "")
         if why: skips[k] = why; continue
         r = (refused or {}).get(k)
         if r and r.get("head") == p.get("headRefOid") and r.get("main") == main: skips[k] = r["reason"]; continue   # #3807: the same refusal again would change nothing
         s = state.get(k)
-        if s and now is not None and p.get("autoMergeRequest") is None and now - s.get("at", -1e18) < COOLDOWN_MIN * 60:
-            skips[k] = f"resolved less than {COOLDOWN_MIN} min ago, no auto-merge set"; continue   # #3496: resolved a moment ago, not about to merge: wait
+        if s and now is not None and p.get("autoMergeRequest") is None and now - s.get("at", -1e18) < cooldown_min(p) * 60:
+            skips[k] = SKIP_HELD_WAIT if waits_for_owner(p) else f"resolved less than {COOLDOWN_MIN} min ago, no auto-merge set"; continue   # #3496: resolved a moment ago, not about to merge: wait
         if s and s.get("head") != p.get("headRefOid"): s = None               # a push landed (the resolve worked), main moved again: start over
         if s and now is not None and now - s.get("at", -1e18) < wait_min * 60:
             skips[k] = "a resolve round is still running"; continue   # #289: the cloud round is still working
@@ -150,7 +172,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     refused = {k: v for k, v in _load(rp).items() if k in live}            # merged / closed / clean: the record goes
     try: main_sha = (main() if main else "") or ""
     except Exception: main_sha = ""
-    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha)
+    acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha, declined=owner_declined)
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
