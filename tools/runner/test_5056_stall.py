@@ -87,8 +87,10 @@ assert len(steps) == 1 and "nocard_fix" in steps[0] and sent == [("WAITS-NO-CARD
 NF.handle, W.alarm, A.due = NFh, Wa, Ad
 
 # ---- 3. all picks refused for over 30 min: the alarm names the rule per pick
-import runner as R
+import runner as R, remote
 R.log_line = lambda *a: None
+LOOKUPS = []      # #5436: every real PR lookup is recorded and fails the test at the end (run_cap._has_pr swallows exceptions)
+remote.pr_where = lambda n, *a, **k: LOOKUPS.append(n) or (None, None, None)
 it = lambda n: {"number": n, "labels": ["ready-for-agent", "game", "pack", "P2"], "title": f"t{n}", "createdAt": f"2026-12-11T0{n}:00:00Z", "body": "## Acceptance\n- [ ] x\n"}
 R.REFUSED.clear(); R.REFUSED[7] = "pr-wait"
 R.pass_choice([it(6), it(7)], 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: n == 6, off=lambda n: False, refuse=lambda n: n == 7)
@@ -109,7 +111,8 @@ DS.write_pass(RUNS, 2, 0, "x", now=T0 + 33 * M, code="NO-START", refused={})    
 assert json.loads((Path(RUNS) / "pass.json").read_text()).get("refused_since") is None
 
 # ---- 4. the watchdog's own check refuses every pick: no pass starts, so check_lanes itself records the refusals and the alarm fires
-import starts, severity, provider_run
+import starts, severity, provider_run, run_cap
+run_cap.HAS_PR = lambda n: False      # #5436: no open PR for the "run cap" case (runner.py set the real GitHub lookup)
 WR = Path(tempfile.mkdtemp(prefix="runs-5056-")); R.RUNS = WR; PJ = WR / "pass.json"
 clock, spawned, alarms, pool, locks, waits = [T0], [], [], [], set(), set()
 class FakeTime:      # the watchdog's clock only
@@ -159,4 +162,5 @@ assert data()["refused_since"] == T0 + 40 * M and len(rung(T0 + 71 * M)) == 1
 # it reaches the orchestrator at once, never only the 3 h digest
 f3 = Fake(); assert A.raise_alarm("ALL-PICKS-REFUSED", "runner", a, now=T0, path=Path(tempfile.mkdtemp()) / "alerts.json", orch_state="live", health={}, tell=f3.tell, inspector=f3.inspector, push=f3.push, inspector_state="live", digest_h=3) == "told" and f3.told
 import alarm_names; assert "ALL-PICKS-REFUSED" in alarm_names.RULE_HE
+assert LOOKUPS == [], f"a PR lookup reached remote.pr_where (real GitHub): {LOOKUPS}"
 print("ok #5056 owner-wait cards, WAITS-NO-CARD every 15 min, all-picks-refused alarm")
