@@ -229,3 +229,16 @@ assert [i["key"] for i in _JE.incidents_view(_rn, T0 + 1200)["open"]] == ["USAGE
 tk(T0 + 7 * H)                                                                    # tick keeps the rules that fire in its state file
 assert isinstance(json.loads((U.RUNS / U.STATE).read_text(encoding="utf-8")).get("firing"), list)
 print("ok #3401 a usage alarm whose condition ended closes its incident")
+
+# #4171: the STALE alarm names which source stopped and what restarts it
+f, _ = ev(gv(stale_since=T0 - 600, stale_why="the reader stopped (x); restart: open the panel")); assert "Cause: the reader stopped" in f[0][1] and "restart: open the panel" in f[0][1], f
+import runner as _R4171
+_g = {"stale_s": 1800}
+import datetime as _dt
+iso = lambda t: _dt.datetime.fromtimestamp(t, _dt.timezone.utc).isoformat()      # usage.json times are ISO strings
+_old = {"at": iso(T0 - 7200), "checked_at": iso(T0 - 7000), "read_at": iso(T0 - 7300), "five_h_pct": 40.0}
+assert "reader stopped" in _R4171.stale_why(_old, T0, _g) and "restart" in _R4171.stale_why(_old, T0, _g), "an old file: the reader stopped"
+assert "reader stopped" in _R4171.stale_why(None, T0, _g), "no file: the reader stopped"
+_frozen = {"at": iso(T0 - 30), "checked_at": iso(T0 - 30), "read_at": iso(T0 - 7200), "five_h_pct": 40.0}      # the 14 Dec case: checked_at moves, read_at stands still
+w = _R4171.stale_why(_frozen, T0, _g); assert "reader works" in w and "source is stuck" in w and "restart" in w, w
+print("ok #4171 stale_why")

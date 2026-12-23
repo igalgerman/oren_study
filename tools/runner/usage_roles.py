@@ -1,7 +1,8 @@
 """#2396: tokens per role and model per day for 7 days, plus cache reads and the cache-hit share per role.
 
 Numbers only: no dollars, no prompt text, no play data. Saved in .runs/usage_roles.json as {"days": {"YYYY-MM-DD": {role: {model: {...}}}}}
-(the watchdog's usage tick rewrites today's entry from the last 24 h of rows; older days stay, days older than KEEP_DAYS go).
+(the watchdog's usage tick rewrites today's entry from today's rows only (#4965: the rows it reads span the last 24 h, so without of_day a window of yesterday
+was counted again in today's row); older days stay, days older than KEEP_DAYS go).
 Cache-hit share of a role = cache reads / (fresh input + cache writes + cache reads): how much of what it sent was served from the cache.
 """
 import json, os, re, time
@@ -14,7 +15,8 @@ KEEP_DAYS = 7
 
 def role_of(entity):
     """'#12 worker' -> worker, 'inspector/sub:x' -> inspector, '#5 merged' -> merged (the same rule as governor.burn_by_role)."""
-    return re.sub(r"^#\d+\s+", "", str(entity or "")).split("/")[0].strip() or "other"
+    e = re.sub(r"^#\d+\s+", "", str(entity or "")).split("/")[0].strip()
+    return "approver" if re.match(r"^PR\d+ approver$", e) else e or "other"      # #4829: approver estimate rows are one role
 
 def by_role(rows):
     """Pure: usage rows (entity, model, tokens, cache_read, prompt) -> {role: {model: {tokens, cache_read, prompt}}}. Proxy rows (cloud run-minutes) carry no tokens and are skipped."""
@@ -26,6 +28,19 @@ def by_role(rows):
             v = r.get(k)
             a[k] += v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
     return {r: {m: {k: round(v) for k, v in a.items()} for m, a in ms.items()} for r, ms in out.items()}
+
+def of_day(rows, day):
+    """#4965 pure: only the rows whose time falls in the local day `day` (YYYY-MM-DD, the PC's Israel day). The usage tick reads the last 24 h,
+    which crosses midnight: yesterday's rows belong to yesterday's entry, not today's. A row with no usable time is kept."""
+    try: lo = time.mktime(time.strptime(day, "%Y-%m-%d"))
+    except (ValueError, TypeError): return list(rows or [])
+    hi = lo + 86400
+    out = []
+    for r in rows or []:
+        ts = r.get("ts")
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool) and not lo <= ts < hi: continue
+        out.append(r)
+    return out
 
 def load(runs=None):
     try: d = json.loads((Path(runs or RUNS) / NAME).read_text(encoding="utf-8"))

@@ -1,6 +1,6 @@
 """#3935 a head the owner already answered (yes, no or 'not now') never gets another merge card until the head changes.
 Acceptance, each with its test below:
- 1. (moved to #4625: naming the exact path from the 12-14 Dec runner logs; this file only proves the guards below, it claims no cause)
+ 1. (#4625, read from the runner/owner_q logs 18 Dec: the 12-14 Dec re-posts came from merge_ok.escalate_head via mergegap.tier_r_step, by elimination (ensure_item refused those heads, reissue had no open card); section 2 below replays exactly that case: answered head, no open card)
  2. a head with a recorded answer gets no new card, also after the approver-rejected escalation (the tests fail without the fix)
  3. a duplicate card that is already open is retired with no answer recorded for the owner
  4. a head answered 'not now' gets no 'card still open' push or alarm until the head changes
@@ -147,4 +147,12 @@ assert not sent and not alarms, (sent, alarms)
 iss2 = Issue(); ask(iss2, H2); card2 = merge_cards(iss2)[0]
 CP.tick(shown_cards([card2]), st, NOW, notify, alarm); CP.tick(shown_cards([card2]), st, NOW + 1800, notify, alarm)
 assert len(sent) == 1 and len(alarms) == 1, "the head changed: its card rings as today"
+# ---- 5) #4546: the carry chain stops at a declined head (runner mech-update carry, old map entries) ----
+reset(); iss = Issue(); ask(iss, H1); k = merge_cards(iss)[0]["key"]; M.note_answer(7, H1, M.LATER, k)
+M.carry(7, H1, H2)
+assert M.chain(7, H2, M.carry_map()) == [H2], "a declined head is not part of the chain of a carried head"
+assert M.noted(7, H2) is None
+assert ask(iss, H2).startswith("card-") and any(H2 in q["text"] for q in merge_cards(iss)), "declined old card + carry: the new head still gets one card"
+reset(); iss = Issue(); ask(iss, H1); k = merge_cards(iss)[0]["key"]; M.note_answer(7, H1, "מאשר מיזוג", k); M.carry(7, H1, H2)
+assert M.chain(7, H2, M.carry_map()) == [H2, H1], "a yes card still carries"
 print("OK")

@@ -406,10 +406,36 @@ const path = require('path');
     ok('no console folder: the worker still builds and says so', b.status === 0 && /no console folder/.test(b.stderr), b.stdout + b.stderr);
     const nc = await import(require('url').pathToFileURL(out).href), g = (u, o) => nc.default.fetch(new Request('https://oren.test' + u, o), { SAVES: env.SAVES });
     const post = { method: 'POST', body: '{}' };
-    const st = await Promise.all([['/console'], ['/console/'], ['/console.webmanifest'], ['/api/console/questions'], ['/api/console/question', post], ['/mcp', post], ['/oauth/register', post],
+    const st = await Promise.all([['/console'], ['/console/'], ['/console.webmanifest']].map(async ([u, o]) => u + ' ' + (await g(u, o)).status));
+    ok('no console folder: the old page routes still redirect (302), as in the full build (#3733)', st.every(s => / 302$/.test(s)), st.join(', '));
+    const st2 = await Promise.all([['/api/console/questions'], ['/api/console/question', post], ['/mcp', post], ['/oauth/register', post],
       ['/.well-known/oauth-authorization-server'], ['/api/gh-webhook', post], ['/api/gh-events']].map(async ([u, o]) => u + ' ' + (await g(u, o)).status));
-    ok('no console folder: /console, /api/console/*, /mcp + OAuth and the GitHub hook answer 404', st.every(s => / 404$/.test(s)), st.join(', '));
+    ok('no console folder: /api/console/*, /mcp + OAuth and the GitHub hook answer 410 (#3733)', st2.every(s => / 410$/.test(s)), st2.join(', '));
     ok('no console folder: the game page is still served', (await g('/')).status === 200 && (await (await g('/')).text()).includes('window.OREN')); }
+  // #3733 the old console address on the game site: the page redirects (302) to the console's own address, every console door answers 410 with a short JSON hint,
+  // nothing of the console is served here any more, and each hit is counted (old_console_hits) (at most one row per route kind and hour; the kind only, never a path or a key)
+  { const NEW = 'https://sw-factory.pages.dev', rows = [];
+    const DBx = { prepare: q => ({ bind: (...a) => ({ first: async () => /SELECT/.test(q) ? (rows.find(r => r.text === a[0] && r.at > a[1]) ? { x: 1 } : null) : null,
+      run: async () => { rows.push({ at: a[0], text: a[1] }); return {}; } }) }) };
+    const E3 = { ...env, DB: DBx, CONSOLE_READ_KEY: 'readkey', CONSOLE_PUSH_KEY: 'pushkey' };
+    const h = (u, o, e = E3) => m.default.fetch(new Request('https://oren.test' + u, o), e);
+    const loc = async (u, e) => { const r = await h(u, { redirect: 'manual' }, e); return r.status + ' ' + r.headers.get('location'); };
+    ok('#3733 /console redirects (302) to the console address', (await loc('/console')) === '302 ' + NEW + '/console', await loc('/console'));
+    ok('#3733 /console/ and the manifest redirect too', (await loc('/console/')) === '302 ' + NEW + '/console' && (await loc('/console.webmanifest')) === '302 ' + NEW + '/console.webmanifest');
+    ok('#3733 the redirect target can be set (CONSOLE_URL, a pages.dev address); anything else falls back', (await loc('/console', { ...E3, CONSOLE_URL: 'https://sw-factory-9x2.pages.dev/' })) === '302 https://sw-factory-9x2.pages.dev/console' &&
+      (await loc('/console', { ...E3, CONSOLE_URL: 'https://evil.example' })) === '302 ' + NEW + '/console' && (await loc('/console', { ...E3, CONSOLE_URL: 'http://x.pages.dev' })) === '302 ' + NEW + '/console');
+    const post = { method: 'POST', body: '{}', headers: { 'x-console-key': 'readkey', authorization: 'Bearer pushkey' } };
+    for (const [u, o] of [['/api/console/now'], ['/api/console/questions', post], ['/api/console/push', post], ['/api/console/journal'], ['/mcp', post], ['/oauth/register', post],
+      ['/.well-known/oauth-authorization-server'], ['/api/gh-webhook', post], ['/api/gh-events']]) {
+      const r = await h(u + '?key=abc', o), t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) {}
+      ok('#3733 ' + u + ' answers 410 with a JSON hint and no data', r.status === 410 && /json/.test(r.headers.get('content-type')) && j.error === 'moved' && j.use === NEW + u && t.length < 300 && !/key|abc|readkey|pushkey/.test(t.replace('"use"', '')), r.status + ' ' + t); }
+    ok('#3733 the game keeps /api/mcp, its page and its saves (not touched by the redirect)', (await h('/api/mcp', { method: 'POST', body: '{}' })).status !== 410 && (await h('/')).status === 200 && (await h('/api/save/xyz')).status === 400);
+    const n = rows.length;
+    ok('#3733 hits are counted: one row per route kind and hour, kind only', n === 4 && rows.every(r => /^(page|api|mcp|hook)$/.test(r.text)) && new Set(rows.map(r => r.text)).size === 4, JSON.stringify(rows));
+    await h('/console'); await h('/api/console/now');
+    ok('#3733 a second hit in the same hour adds no row', rows.length === n);
+    ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);
+    ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
   { const fam = 'f1'.repeat(16), ep = 'https://push.example/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
@@ -470,5 +496,20 @@ const path = require('path');
         await p.screenshot({ path: path.join(L.TMP, 'health-' + nm + '.png') }); await c.close();
         ok('#1069 health page ' + w + 'x' + h + ': rtl, readable font, centered column <= 640, no sideways scroll', v.over <= 0 && v.dir === 'rtl' && v.fs >= 16 && v.mw <= 640, JSON.stringify(v)); }
       await b.close(); } }
+  // #4886 the hourly evlog prune (DELETE old rows + the screenshot prune 'FROM evlog WHERE ns>0') runs at most once an hour across ALL isolates:
+  // the last-prune time lives in the database (meta row), not only in one isolate's variable. Two fresh isolates = two fresh imports of the bundle.
+  { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), seen = [];
+    const st = sql => { let a = []; seen.push(sql); return { bind(...x) { a = x; return this; }, async run() { db.prepare(sql).run(...a); return {}; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
+    const ED = { ...env, DB: { prepare: st, exec: async x => { db.exec(x); } } }, url = path.join(L.ROOT, 'cf', 'dist', '_worker.js');
+    const iso = async n => (await import(require('url').pathToFileURL(url).href + '?iso4886=' + n)).default;
+    const prunes = () => seen.filter(s => /FROM evlog WHERE ns>0/.test(s)).length;
+    const post = w => w.fetch(new Request('https://oren.test/api/log', { method: 'POST', headers: O, body: JSON.stringify({ fam: id, sid: 'abcd1234', tz: 0, ev: [{ i: 1, t: Date.now(), k: 'tap' }] }) }), ED);
+    const w1 = await iso(1), w2 = await iso(2), w3 = await iso(3);
+    const r1 = await post(w1); const p1 = prunes(); const r2 = await post(w2); const p2 = prunes(); await post(w3); const p3 = prunes();
+    ok('#4886 the first isolate stores its batch and prunes once', r1.status === 200 && p1 === 1, r1.status + ' prunes=' + p1);
+    ok('#4886 two more fresh isolates within the hour do not prune again (the slot is in the database)', r2.status === 200 && p2 === 1 && p3 === 1, 'prunes=' + p2 + ',' + p3);
+    db.prepare("UPDATE meta SET v=? WHERE k='evprune'").run(String(Date.now() - 37e5));
+    await post(await iso(4)); ok('#4886 after an hour the next fresh isolate prunes again, once', prunes() === 2, 'prunes=' + prunes());
+    await post(await iso(5)); ok('#4886 and another fresh isolate then waits for the next hour', prunes() === 2, 'prunes=' + prunes()); }
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

@@ -7,7 +7,8 @@ Run: python3 tools/runner/test_journal_view.py"""
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
-import json, time
+import json, time, re
+from pathlib import Path
 import factory_journal as J, journal_events as JE, journal_view as JV, sos
 
 NOW = 1_800_000_000
@@ -40,31 +41,27 @@ ev(2, task=11, source="watchdog", event="worker_up", severity="info", worker="cl
 ev(3, task=12, event="work_held", severity="warn", correlation_id="task-12", detail={"reason": "waiting for 11"})
 s = JV.build(TMP, NOW, model(), NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
 assert s["v"] == 1 and s["at"] == NOW
-rows = s["events"]
-assert [e["e"] for e in rows] == ["work_started", "worker_up", "work_held"], "oldest first, as the store gives them"
-e0, e2 = rows[0], rows[2]
-assert e0["t"] == NOW - 599 and e0["s"] == "runner" and e0["v"] == "info" and e0["w"] == "cloud-10" and e0["k"] == 10 and e0["c"] == "task-10", e0
-assert e2["v"] == "warn" and "waiting for 11" in e2["d"], "a short detail line"
+assert "events" not in s and "routine_from" not in s["store"], "#4264 the snapshot carries no events: they are in the console diary"
 assert s["store"]["state"] == "ok" and s["store"]["n"] == 3 and s["store"]["newest_age_s"] == 597
 
 # ---- 2. unknown / stale are shown as such, nothing invented
 reset()
 s = JV.build(TMP, NOW, None, None, {})
-assert s["events"] == [] and s["store"]["state"] == "unknown" and s["store"]["newest_age_s"] is None, "an empty store is UNKNOWN, not 'all quiet'"
+assert s["store"]["n"] == 0 and s["store"]["state"] == "unknown" and s["store"]["newest_age_s"] is None, "an empty store is UNKNOWN, not 'all quiet'"
 assert s["workers"]["state"] == "unknown" and s["lanes"]["requested"]["state"] == "unknown" and s["lanes"]["cap"]["v"] is None, "no data = unknown, never 0"
 assert s["forecast"]["state"] == "unknown" and s["forecast"]["items"] == [] and s["forecast"]["updated_at"] is None, "no scheduler data: the forecast says unknown"
 ev(1, task=10)                                              # one event 50 h ago
 s = JV.build(TMP, NOW + 50 * 3600, None, None, {})
 assert s["store"]["state"] == "stale" and s["store"]["newest_age_s"] > 49 * 3600, "a store whose newest event is over 24 h old is STALE"
-assert s["events"] == [], "only the last 48 h are pushed (#3445), the old one is not repeated as if it were now"
+assert s["store"]["n"] == 0, "only the last 48 h are counted, the old one is not repeated as if it were now"
 reset(); ev(1, task=10)                                     # #3445 an event 30 h ago is inside the 48 h window: shown, and the store is stale (newest over 24 h)
 s = JV.build(TMP, NOW + 30 * 3600, None, None, {})
-assert s["store"]["state"] == "stale" and [e["k"] for e in s["events"]] == [10], "the last 48 h of events are pushed (Roy reads them), stale still means over 24 h"
+assert s["store"]["state"] == "stale" and s["store"]["n"] == 1, "an event of the last 48 h is counted, stale still means over 24 h"
 
 reset(); ev(1, task=10); J.append(source="runner", event="old_event", ts=NOW - 60 * 3600, runs=TMP)    # written LAST but stamped 60 h ago
 s = JV.build(TMP, NOW, None, None, {})
 assert s["store"]["state"] == "ok" and s["store"]["newest_age_s"] == 599, "newest = the latest event TIME, not the last line written"
-assert [e["e"] for e in s["events"]] == ["work_started"]
+assert s["store"]["n"] == 1, "the 60 h old event is not counted"
 assert JV.EVENTS_S == 48 * 3600 and JV.WINDOW_S == 24 * 3600, "#3445 events: 48 h; the forecast horizon and 'stale' stay 24 h"
 
 # ---- 3. the forecast: apart from the events, priority order, blockers, windows, ETA with source and last-updated time
@@ -72,7 +69,6 @@ reset()
 ev(1, task=10)
 s = JV.build(TMP, NOW, model(), NOW - 120, {"retro_hour": 23, "override": {"mode": "fast", "until": NOW + 3600}, "frozen": False})
 f = s["forecast"]
-assert "forecast" not in json.dumps(s["events"]), "the forecast is never mixed into the events"
 assert f["state"] == "ok" and f["updated_at"] == NOW - 120 and f["source"], "ETA source and last-updated time are there"
 assert [i["n"] for i in f["items"]] == [10, 11, 12, 13, 14, 15, 16], "the scheduler's own priority order"
 by = {i["n"]: i for i in f["items"]}
@@ -121,42 +117,13 @@ p = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23}))
 n = len(json.dumps(p["state"], ensure_ascii=False).encode("utf-8"))
 assert n <= JV.MAX_BYTES, n
 assert p["project"] == "journal" and p["repo"] == "o/x"
-kept = p["state"]["events"]
-assert kept and kept[-1]["k"] == 399, "the newest events are kept when it is cut"
+assert "events" not in p["state"], "no events in the pushed row (#4264)"
 assert len(p["state"]["forecast"]["items"]) <= JV.MAX_FORECAST
 
 old_max = JV.MAX_BYTES; JV.MAX_BYTES = 900
 tiny = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23, "override": {"mode": "fast", "until": NOW + 60}}))
 JV.MAX_BYTES = old_max
 assert len(json.dumps(tiny["state"], ensure_ascii=False).encode("utf-8")) <= 900, "even when nothing fits, the payload ends under the limit (last resort: the forecast goes too)"
-
-# ---- #3004 incidents stay visible; routine events go first; the view says where routine events start; a cut reason says so
-reset()
-INC0 = NOW - 20 * 3600
-J.append(runs=TMP, source="watchdog", event="incident_open", severity="warn", correlation_id="inc-a", ts=INC0, detail={"reason": "R" * 110, "kind": "stall"})
-J.append(runs=TMP, source="watchdog", event="incident_owner", severity="info", correlation_id="inc-a", ts=INC0 + 1, detail={"owner": "orchestrator"})
-J.append(runs=TMP, source="watchdog", event="incident_action", severity="info", correlation_id="inc-a", ts=INC0 + 2, detail={"action": "restart"})
-J.append(runs=TMP, source="watchdog", event="incident_resolved", severity="info", correlation_id="inc-a", ts=INC0 + 3, detail={"how": "restart"})
-for i in range(400): ev(i, task=i, event="work_held", severity="info", correlation_id=f"task-{i}", worker=f"cloud-{i}", detail={"reason": "x" * 100, "attempt": i})
-p = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23}))
-evs = p["state"]["events"]
-assert [e["e"] for e in evs if e["c"] == "inc-a"] == ["incident_open", "incident_owner", "incident_action", "incident_resolved"], "all 4 events of a 20 h old incident stay"
-assert sum(1 for e in evs if not e["e"].startswith("incident_")) < 400, "routine events were dropped"
-rf = p["state"]["store"]["routine_from"]
-assert rf == min(e["t"] for e in evs if not e["e"].startswith("incident_")) and rf > INC0, "the view says from what time its routine events start"
-assert [e["t"] for e in evs] == sorted(e["t"] for e in evs), "oldest first"
-d = next(e for e in evs if e["e"] == "incident_open")["d"]
-assert d.startswith("reason=") and d.endswith("\u2026") and len(d) <= 100, "a cut reason says it was cut"
-assert JV._size(p["state"]) <= JV.MAX_BYTES
-# routine events are dropped before incidents even under a tight limit
-old = JV.MAX_BYTES; JV.MAX_BYTES = 6000
-p2 = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23})); JV.MAX_BYTES = old
-assert JV._size(p2["state"]) <= 6000 and len([e for e in p2["state"]["events"] if e["c"] == "inc-a"]) == 4, "incidents outlast routine events"
-# a whole short reason is not marked as cut
-reset()
-J.append(runs=TMP, source="watchdog", event="incident_open", severity="warn", correlation_id="inc-b", ts=NOW - 100, detail={"reason": "short"})
-s = JV.build(TMP, NOW, None, None, {})
-assert s["events"][0]["d"] == "reason=short"
 
 # ---- 5. no private data: scrubbed titles, no detail value that the journal would refuse
 reset()
@@ -192,7 +159,7 @@ api.fail = True; ev(300, task=12)
 assert JV.snapshot_tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
 api.fail = False
 JV.snapshot_tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
-assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
+assert api.calls[-1][3]["state"]["store"]["n"] == 63, "retried next tick with the data it missed (the count has grown)"
 assert JV.snapshot_tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
 # ---- #2910 a refused push logs the server's reason (short error text), never the payload or the key; text of 2-unit characters is cut like the console counts
@@ -223,13 +190,14 @@ io.lanes = 1; io.starts = [{"at": T0 + 50 * MIN, "ok": True, "err": ""}]
 sos.tick(T0 + 60 * MIN, io, sf)                                       # a lane runs and an issue started: resolved
 p = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {}))
 s = p["state"]
-assert len({e["c"] for e in s["events"]}) == 1, "one correlation id for the whole stall"
-names = [e["e"] for e in s["events"]]
+_je = J.read(runs=TMP)
+assert len({e["correlation_id"] for e in _je}) == 1, "one correlation id for the whole stall"
+names = [e["event"] for e in _je]
 assert names[0] == "incident_open" and "incident_owner" in names and "incident_action" in names and names[-1] == "incident_resolved", names
-assert s["events"][0]["v"] == "error" and s["events"][0]["s"] == "sos" and s["incidents_open"] == 0
+assert s["incidents_open"] == 0 and s["incident"] and "events" not in s
 assert "no merge" not in json.dumps(s) and "workers_unknown" not in names, "only what was recorded"
 sent = API(); JV.snapshot_tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
-assert sent.calls[-1][3]["state"]["events"][0]["e"] == "incident_open", "the pushed body carries the stall"
+assert "events" not in sent.calls[-1][3]["state"] and sent.calls[-1][3]["state"]["incidents_open"] == 0, "the pushed body carries the stall state, not the events"
 
 # ---- 8. the forecast uses EXISTING scheduler data only: console_now's saved model (its eta_plan), no gh, no network, no new poll
 import console_now as CN
@@ -255,39 +223,26 @@ import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
 assert body.index("console_now_tick()") < body.index("journal_view_tick()"), "the view tick runs after console_now (it reads that tick's model)"
 
-# ---- #2895: 90 days of history in the store; the console still gets a small page (the last 24 h, inside the size limit and the 120-event page)
+# ---- #2895: 90 days of history in the store; the console still gets a small row, with no events in it (#4264: the diary has them)
 reset()
 for d in range(90):
     for k in range(40): J.append(runs=TMP, source="runner", event="work_started", task=d * 100 + k, ts=NOW - d * 86400 - k * 600 - 60, now=NOW - d * 86400 - k * 600 - 60)
 b = JV.build(TMP, NOW, None, None, {})
-assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.EVENTS_S for e in b["events"]), "only the last 48 h reach the console, whatever the store holds"
-assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays inside the console size limit with 90 days stored"
-assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
-
-# ---- #3445 a realistic 48 h volume: far more than 120 routine events, 25 failures (warn) spread over the 48 h, 3 incidents: every failure and incident is still there, routine events are the newest ones
-reset()
-for k in range(400): J.append(source="runner", event="work_started" if k % 2 else "work_finished", task=k, ts=NOW - 47 * 3600 + k * 400, runs=TMP, now=NOW - 47 * 3600 + k * 400)
-FAIL_T = [NOW - 47 * 3600 + i * 6900 for i in range(25)]
-for i, t in enumerate(FAIL_T): J.append(source="runner", event="work_failed", severity="warn", task=1000 + i, ts=t, runs=TMP, now=t)
-for i in range(3): JE.incident_open(TMP, f"sos-{i}", "sos", "sos", "owner", NOW - (40 - i) * 3600)
-b = JV.build(TMP, NOW, None, None, {})
-body = JV.payload("r", b)["state"]
-fails = sorted(e["k"] for e in body["events"] if e["e"] == "work_failed")
-assert fails == [1000 + i for i in range(25)], "all 25 failures of the 48 h are kept, however many routine events there are"
-assert sum(1 for e in body["events"] if e["e"] == "incident_open") == 3, "the incidents too"
-rt = [e for e in body["events"] if e["v"] == "info" and not e["e"].startswith("incident_")]
-assert 10 <= len(rt) <= JV.MAX_EVENTS and body["store"]["routine_from"] == min(e["t"] for e in rt) and body["store"]["routine_from"] > NOW - 47 * 3600 + 250 * 400, "routine info events: only the newest ones, and routine_from says where they start"
-assert JV._size(body) <= JV.MAX_BYTES and len(body["events"]) <= 200, "inside the size limit and the console's 200-event cap"
-# the size cut drops routine events first, never a failure
-big = JV.payload("r", {**b, "events": [{"t": NOW - i, "s": "runner", "v": "warn", "e": "work_failed", "c": f"c{i}", "k": 2000 + i, "d": "x" * 99} for i in range(45)] + b["events"]})["state"]      # #3738: 45, not 70: the no-data reasons and the project bands (about 3 KB) take their room before the events
-assert sum(1 for e in big["events"] if e["e"] == "work_failed") >= 45 and JV._size(big) <= JV.MAX_BYTES, "a cut for size takes routine events before any failure"
+assert b["store"]["state"] == "ok" and "events" not in b and b["store"]["n"] == 80, "only the last 48 h are counted, whatever the store holds"
+assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the row stays inside the console size limit with 90 days stored"
+assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the row is small, the history is not)"
+# #4264 the event-cut code of the snapshot is gone
+for _n in ("MAX_EVENTS", "MAX_INCIDENT_EVENTS", "MAX_WARN_EVENTS", "MAX_PUSHED", "MIN_PER_SOURCE", "_fold_incidents", "_newest_per_source", "_is_warn"): assert not hasattr(JV, _n), f"{_n} only served the snapshot's event list"
+B4264 = json.loads((Path(__file__).parent / "d1_budget.json").read_text(encoding="utf-8"))["journal_view"]
+assert JV.MAX_BYTES == B4264["max_bytes"] == 20000, "the D1 budget entry of the journal view says the same size (lowered from 26000, #4264)"
+assert B4264["console_max"] == int(re.search(r"CON_JOURNAL_MAX=(\d+)", (Path(__file__).parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")).group(1)) >= JV.MAX_BYTES, "the console accepts what the PC pushes, no more"
 
 print("ok test_journal_view")
 
 # ---- #2910 the journal accepts bare numbers as short ids; the console wants text for s/e/c/w: the view sends text (else HTTP 400 on every push)
 import factory_journal as _J2, journal_view as _JV2
 _J2.append(source="runner", event="odd_numbers", worker=7, task=5, correlation_id=123456, ts=1_800_000_000 - 50, runs=os.environ["RUNNER_RUNS"])
-_ev = [e for e in _JV2.build(os.environ["RUNNER_RUNS"], 1_800_000_000, None, None, {})["events"] if e["e"] == "odd_numbers"][0]
+_ev = _JV2._event([e for e in _J2.read(runs=os.environ["RUNNER_RUNS"]) if e["event"] == "odd_numbers"][0])
 assert _ev["c"] == "123456" and _ev["w"] == "7" and _ev["k"] == 5 and isinstance(_ev["s"], str), _ev
 print("ok #2910 numeric ids sent as text")
 
@@ -296,48 +251,10 @@ reset()
 J.append(source="runner", event="float_ts", ts=NOW - 600.123456, runs=TMP)
 J.append(source="runner", event="float_ts2", ts=NOW - 100.987654, runs=TMP)
 _s = JV.build(TMP, NOW + 0.5, None, None, {})
-for _k in ("routine_from", "newest_age_s", "n"):
+for _k in ("newest_age_s", "n"):
     assert _s["store"][_k] is None or (isinstance(_s["store"][_k], int) and not isinstance(_s["store"][_k], bool)), f"store.{_k} must be a whole number (console 'top' rule): {_s['store'][_k]!r}"
 assert isinstance(_s["at"], int) and isinstance(_s["incidents_open"], int)
-_p = JV.payload("r", _s)["state"]["store"]
-assert isinstance(_p["routine_from"], int), "payload cut keeps routine_from a whole number"
 print("ok #2910 store numbers are whole numbers")
-
-# ---- #3724 the push keeps EVERY source: repeated incident events fold to one, the cut keeps each source's newest events and at least one routine event
-def _fixture(T):
-    reset()
-    for i, so in enumerate(SRC):                                                      # routine info events of 8 sources, the oldest
-        for j in range(40): J.append(runs=TMP, source=so, event="tick_done", task=j, ts=T - 40000 + j * 60 + i, detail={"n": j})
-    for c in range(200):                                                              # 200 incidents of `alerts` with long reasons (about 150 B), newer than the routine events
-        J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id=f"inc-k{c}-{c:x}", ts=T - 20000 + c * 10, detail={"kind": "alarm", "reason": f"reason {c} " + "x" * 100})
-    for so in SRC:                                                                    # the NEWEST events of every source are failures (warn)
-        for j in range(10): J.append(runs=TMP, source=so, event="task_failed", severity="warn", task=1000 + j, ts=T - 5000 + j * 10, detail={"why": "x" * 90})
-SRC = ["runner", "messages", "watchdog", "alerts", "review", "owner_q", "github", "lanes"]
-T3 = NOW
-_fixture(T3)
-_st = JV.build(TMP, T3, None, None, {}); _p = JV.payload("r", _st)["state"]
-_by = {}
-for _e in _p["events"]: _by.setdefault(_e["s"], []).append(_e)
-assert set(_by) == set(SRC), f"every source with events in the window is in the push: {sorted(_by)}"
-assert all(len(_by[so]) >= JV.MIN_PER_SOURCE for so in SRC), {so: len(_by[so]) for so in SRC}
-assert all(sorted(e["k"] for e in _by[so] if e["e"] == "task_failed")[-JV.MIN_PER_SOURCE:] == list(range(1000 + 10 - JV.MIN_PER_SOURCE, 1010)) for so in SRC), "the kept failures are the NEWEST of each source"
-assert any(e["e"] == "tick_done" for e in _p["events"]), "the routine events are not all gone"
-assert isinstance(_p["store"]["routine_from"], int), f"routine_from is set while routine events exist (the newest failures and the large incidents fill the cut): {_p['store']['routine_from']}"
-assert _p["store"]["routine_from"] == min(e["t"] for e in _p["events"] if e["e"] == "tick_done"), "routine_from is where the kept routine events start"
-assert JV._size(_p) <= JV.MAX_BYTES <= 26624, f"size under the console limit: {JV._size(_p)}"
-assert len(_p["day"]) == 96 and len(_p["week"]) == 168, "the sample arrays are never cut"
-# the fold: 30 repeats WITH a count, then 3 repeats WITHOUT one; the open event stays (#3004), the repeats become the newest one with its count
-reset()
-J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id="inc-a-1", ts=T3 - 900, detail={"kind": "alarm", "reason": "r"})
-for r in range(1, 31): J.append(runs=TMP, source="alerts", event="incident_repeated", correlation_id="inc-a-1", ts=T3 - 800 + r, detail={"kind": "alarm", "repeats": r})
-J.append(runs=TMP, source="alerts", event="incident_open", severity="warn", correlation_id="inc-b-1", ts=T3 - 700, detail={"kind": "alarm", "reason": "r"})
-for r in range(3): J.append(runs=TMP, source="alerts", event="incident_repeated", correlation_id="inc-b-1", ts=T3 - 600 + r, detail={"kind": "alarm"})
-_ev = JV.build(TMP, T3, None, None, {})["events"]
-for _cid, _n, _t in (("inc-a-1", 30, T3 - 800 + 30), ("inc-b-1", 3, T3 - 600 + 2)):
-    _r = [e for e in _ev if e["c"] == _cid and e["e"] == "incident_repeated"]
-    assert len(_r) == 1 and f"repeats={_n}" in _r[0]["d"] and _r[0]["t"] == _t, (_cid, _r)
-    assert len([e for e in _ev if e["c"] == _cid and e["e"] == "incident_open"]) == 1, "the open event stays"
-print("ok #3724 every source in the push, repeats folded, routine_from kept")
 
 # ---- #3738 every stretch with no data says why (PC off / the sampler was silent while the PC was up / unknown), and the timeline has per-project bands
 import pc_down as PD, journal_items as JI
@@ -385,3 +302,13 @@ assert _pj["game"]["day"][0] is None and _pj["infra"]["week"][0] is None, "a buc
 assert _pj["game"]["day"][95 - 1][0] + _pj["infra"]["day"][95 - 1][0] == 2, "the task the cache does not know (999) is in no project"
 assert JV._size(JV.payload("r", JV.build(TMP, T8, None, None, {}))["state"]) <= JV.MAX_BYTES
 print("ok #3738 per-project buckets")
+
+import re, pathlib; Path = pathlib.Path   # (the head of this file has none)
+# #3862: the journal view reaches other modules only through their public helpers (no J._names / J._check_text / JI._load)
+import factory_journal as _FJ, journal_items as _JI
+_src = "\n".join(Path(__file__).with_name(f).read_text(encoding="utf-8") for f in ("journal_view.py", "journal_items.py"))
+assert not re.search(r"\b(?:J|JI|_FJ|factory_journal|journal_items)\._\w+", _src), "a private helper of another journal module is used"
+try: _FJ.check_text("t", "mail me at someone@example.com"); raise AssertionError("check_text accepted an email")
+except _FJ.Refused: pass
+_FJ.check_text("t", "a plain sentence", []); assert isinstance(_FJ.private_names(), list) and _JI.load(Path(tempfile.mkdtemp()))["items"] == {}
+print("ok #3862 public helpers")

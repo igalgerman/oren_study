@@ -65,7 +65,8 @@ calls.clear()
 with M.pass_reads():
     assert M.pr_live(7) == ("OPEN", "a" * 40)
     assert M.approver_working(7, "a" * 40, [9]) is False
-assert len(calls) == 1 and "body,labels" in calls[0][4], ("pr_live + approver_working = ONE pr view", calls)
+views = [c for c in calls if c[:2] == ("pr", "view")]      # #4745: the pass also reads the open-PR list once (PR 7 is not in this fake's list)
+assert len(views) == 1 and "body,labels" in views[0][4], ("pr_live + approver_working = ONE pr view", calls)
 calls.clear()
 assert M.approver_working(7, "a" * 40, [9]) is False and len(calls) == 1, "outside a pass approver_working reads on its own"
 assert getattr(M._PASS, "on", None) is None, "the pass dict is gone after the block"

@@ -223,6 +223,13 @@ PR["body"] = "Fixes #5\nFixes #6"; loc({}); stand(S([5, 6])); both([q1], "open",
 stand(S([5])); both([q1], "closed", "#6 not named: refused", issues=(5, 6))
 PR["body"] = "Fixes #5"; real([q1], read=lambda n: (None, None)); assert R.merge_block(7) != "", "unreadable standing decision: refused"
 assert R.gate_status("Fixes #5", lambda n: "closed") == (5, "closed") and R.gate_status("Fixes #5", lambda n: "error") == (5, "error") and R.gate_status("Fixes #5", lambda n: "none") is None
+# #4901: sibling PR 9 (Part of #5) approved; a merge-OK card of PR 8 gates #5: PR 9 is not refused with the CLOSED gate, PR 8's own card still refuses PR 8
+_h9 = "c" * 40; _h8 = "d" * 40
+_sib = {"body": OQ.body("7" * 12, "remote-5", "merge-ok card", gates=[5]) + f"\nmerge-ok PR #8 head {_h8}", "reactionGroups": []}
+_cm = M.carry_map; M.carry_map = lambda: {}
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 9, _h9) is None, "#4901: sibling card is no gate for an approved PR"
+assert R.gate_status("Part of #5", lambda n, pr, head: OQ.merge_state(n, [], [_sib], approver_ok=True, pr=pr, head=head), 8, _h8) == (5, "closed"), "#4901: own card still refuses"
+M.carry_map = _cm
 R.GATE, R.MERGE_OK, R.STANDING = _g, _mo, _stn
 OQ.CHAT_STATE, OQ.STANDING_STATE = _cs, _st
 
@@ -492,6 +499,15 @@ for bad in (sweep_pr("c" * 40, isDraft=True), sweep_pr("c" * 40, mergeable="CONF
             sweep_pr("c" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T2\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])):
     assert R.merge_ok_sweep([bad], post=fake_post, issue_labels=nolab) == [], bad
 assert len(asked) == n0, "not reviewed / red / draft / conflicting / untested -> no card"
+# #5244: a T3 file (the save server) raises the reviewer's T1 to T3: no card before TEST: PASS on this head, one card after it
+def t3_pr(*tests):
+    said = lambda body, at: {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+    return sweep_pr("d" * 40, files=[{"path": "oren2/cf/functions/api/save/index.js"}],
+                    comments=[said(f"review head {'d' * 7}\nTEST: T1\nVERDICT: PASS", "2030-01-02T00:00:00Z")] + [said(t, "2030-01-03T00:00:00Z") for t in tests])
+assert R.merge_ok_sweep([t3_pr()], post=fake_post, issue_labels=nolab) == [] and len(asked) == n0, "T1 raised to T3 by the file: untested -> no card"
+assert R.merge_ok_sweep([t3_pr("TEST: PASS")], post=fake_post, issue_labels=nolab) == [1690] and len(asked) == n0 + 1, "tested -> its card"
+same_t1 = sweep_pr("e" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T1\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])
+assert R.merge_ok_sweep([same_t1], post=fake_post, issue_labels=nolab) == [1690], "the same T1 on another game file needs no tester: the file made the difference"
 print("ok #1769 merge-OK sweep: a moved head gets one card without a lane hold")
 
 # ---- #1989: a card the runner closed as stale is not the "carried" card; a chat OK counts only on a marked card of this PR+head ----
@@ -520,6 +536,7 @@ _sv = (M.pr_live, OQ.post, OQ.question_comments)
 M.pr_live = lambda pr, repo=None: ("OPEN", H2)
 OQ.post = lambda w, qn, tail="", gh=None, gates=(), **kw: cards.append(qn) or "card-url"
 OQ.question_comments = lambda gh=None: []          # GitHub does not show the card yet (the record alone must hold)
+M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 try:
     got = [R.merge_ok_sweep([sweep_pr(H2)], issue_labels=nolab) for _ in range(3)]
     assert got == [[1690], [], []], got
@@ -562,6 +579,23 @@ finally:
     s4 = OQ._state(); s4.get("merge_ok", {}).pop(f"12:{H4}", None); OQ._save(s4)
 print("ok #4004 a card of this head retired as rerouted does not block a new card")
 
+# ---- #4963: the 20 Dec loop (35 posts for one head): the card is retired as rerouted, the approver still works on the head, the next sweep must NOT post again ----
+H4963 = "9" * 40
+k4963, q4963 = qcomment(13, H4963)
+posted4963 = []
+def fp4963(window, text, gates=(), **kw): posted4963.append(text); return "card-4963"
+OK4963 = lambda: ("OPEN", H4963)
+for _ in range(5):      # five sweeps with the first card retired and the approver working (or carrying its approval): none is posted
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: True) == "" and not posted4963
+assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, post=fp4963, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False, working=lambda: False) == "card-4963" and len(posted4963) == 1, "the approver went silent / was refused: the one new card (#4004) stays"
+_aw = M.approver_working
+try:        # production default (post=None): the live read is approver_working; an unreadable read is False (decide nothing)
+    seen4963 = []
+    M.approver_working = lambda pr, head, issues=None, repo=None: seen4963.append((pr, head)) or True
+    assert M.ensure_item(13, [5], H4963, "t", "VERDICT: PASS", REPO, live=OK4963, existing=[q4963, RET(k4963)], answered=lambda: False) == "" and seen4963 == [(13, H4963)]
+finally: M.approver_working = _aw
+print("ok #4963 a head whose cards were retired as rerouted is not re-posted while the approver works on it")
+
 # ---- #4255: closed_stale: the `retired:` ending, and a closing line still queued (post_or_queue) ----
 kq, qq = qcomment(12, "3" * 40)
 assert M.closed_stale(qq, [qq]) is False
@@ -592,7 +626,14 @@ assert M.declined(7, H1, [5], read=lambda n: ([rec(k1, M.LATER)], [q1])) is True
 assert M.declined(7, H2, [5], read=rd([q1, q2])) is False, "a new head is a new question, as today"
 loc({k1: {"answer": M.OK, "final": True}})
 assert M.declined(7, H1, [5], read=rd([q1])) is False, "a yes is no decline"
-assert M.declined(7, H1, [5], read=lambda n: (None, None)) is False, "unreadable: decide nothing"
+assert M.declined(7, H1, [5], read=lambda n: (None, None)) is None, "unreadable: decide nothing (#3952: never read as no refusal)"
+# #3952: the older head's card the owner answered 'not now' (no local record): the sweep records it and carries it over a merge of main
+loc({k1: {"answer": M.LATER, "final": True}})
+assert M.refused_card_head(7, H2, [5], read=rd([q1, q2])) == H1, "the newest ANSWERED card is a refusal"
+assert M.refused_card_head(7, H1, [5], read=rd([q1])) == "", "only older heads count"
+loc({k1: {"answer": M.OK, "final": True}})
+assert M.refused_card_head(7, H2, [5], read=rd([q1, q2])) == "", "a yes is no refusal"
+assert M.refused_card_head(7, H2, [5], read=lambda n: (None, None)) is None, "unreadable: ask again later"
 assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing to read"
 OQ.CHAT_STATE = _cs
 print("ok #3451 merge_ok.declined")
@@ -638,7 +679,7 @@ RET165 = lambda key: {"body": f"ANSWERED owner-q:{key} retired: rerouted\n" + OQ
 OK165 = lambda: ("OPEN", H165)
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER)]) == "" and not posted165
 assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, ANS165(k165, M.LATER), RET165(k165)]) == "" and not posted165, "answered 'not now', then retired: no new card"
-assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"
+assert M.ensure_item(21, [5], H165, "t", "VERDICT: PASS", REPO, post=fp165, live=OK165, existing=[q165, RET165(k165)], answered=lambda: False) == "card-165", "retired and never answered: the #4004 re-post stays"      # #3935: answered= is the injected answer read (no GitHub in a test)
 print("ok #4165 a 'not now' head is never asked again")
 
 # ---- #4165: an open duplicate of a card answered 'not now' for the same head is retired by itself ----

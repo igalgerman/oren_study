@@ -10,23 +10,24 @@ import dashboard as D
 
 # ---- #716: the upgrade ladder replaces the fixed Opus round ----
 assert r.FIX_ROUNDS == 2
-assert r.LADDER == [("sonnet", "medium"), ("sonnet", "high"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]
+assert r.LADDER == [("sonnet", "medium"), ("opus", "medium"), ("opus", "high"), ("opus", "xhigh")]      # #4806: Sonnet high is no rung
+assert r.next_rung("sonnet", "medium") == ("opus", "medium") and r.next_rung("sonnet", "high") == ("opus", "medium")
 for (m, e), want in zip(r.LADDER, r.LADDER[1:] + [r.LADDER[-1]]):           # every step, and the cap
     assert r.next_rung(m, e) == want, (m, e)
 assert r.next_rung("opus", "xhigh") == ("opus", "xhigh")
-assert r.next_rung("haiku", "medium") == ("sonnet", "high") and r.next_rung("sonnet", "low") == ("sonnet", "high")   # haiku/low never used: raised first
+assert r.next_rung("haiku", "medium") == ("opus", "medium") and r.next_rung("sonnet", "low") == ("opus", "medium")   # haiku/low never used: raised first
 assert r.next_rung("claude-fable-5-2", "high") == ("claude-fable-5-2", "high")                                       # fable stays
 assert r.next_rung("opus", "max") == ("opus", "max")                                                                  # max stays owner-only
 assert all(e != "low" and m != "haiku" for m, e in r.LADDER) and all(r.next_rung(m, e)[1] != "low" for m in ("haiku", "sonnet", "opus") for e in ("low", "medium"))
 # #1340: from_round=1 is the OFF switch = the old behaviour (every FIX steps up); the default is round 2 (see below)
-assert r.fix_rung(1, "sonnet", "medium", from_round=1) == ("sonnet", "high")
+assert r.fix_rung(1, "sonnet", "medium", from_round=1) == ("opus", "medium")
 assert r.fix_rung(2, "sonnet", "medium", from_round=1) == ("opus", "high")               # round 2 is at least opus-high
 assert r.fix_rung(2, "opus", "medium", from_round=1) == ("opus", "xhigh") and r.fix_rung(2, "opus", "xhigh", from_round=1) == ("opus", "xhigh")
 assert r.fix_rung(2, "claude-fable-5-2", "medium", from_round=1) == ("claude-fable-5-2", "medium")
 # #1654: a review that already gave the concrete fix never runs the round at xhigh; no concrete fix keeps the rung; reviewer rules are untouched
 assert r.fix_rung(2, "opus", "medium", concrete=True, from_round=1) == ("opus", "high") and r.fix_rung(2, "opus", "xhigh", concrete=True, from_round=1) == ("opus", "high")
 assert r.fix_rung(2, "opus", "medium", concrete=False, from_round=1) == ("opus", "xhigh")
-assert r.fix_rung(1, "sonnet", "medium", concrete=True, from_round=1) == ("sonnet", "high") and r.fix_rung(2, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "high")
+assert r.fix_rung(1, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "medium") and r.fix_rung(2, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "high")
 # #1340: the model goes up only on the 2nd FIX: the first FIX keeps the worker's rung (model AND effort), the 2nd is at least opus-high
 assert r.fix_rung(1, "sonnet", "medium", from_round=2) == ("sonnet", "medium") and r.fix_rung(1, "sonnet", "high", from_round=2) == ("sonnet", "high")
 assert r.fix_rung(1, "opus", "high", from_round=2) == ("opus", "high")                     # never lowers, never steps on round 1
@@ -38,7 +39,7 @@ assert r.fix_rung(1, "sonnet", "medium") == ("sonnet", "medium") and r.fix_rung(
 _cfg = r.CFG.get("stage_models")
 try:
     r.CFG["stage_models"] = {"fix_step_up_round": 1}                                       # config off switch: the old rule
-    assert r.fix_step_up_round() == 1 and r.fix_rung(1, "sonnet", "medium") == ("sonnet", "high")
+    assert r.fix_step_up_round() == 1 and r.fix_rung(1, "sonnet", "medium") == ("opus", "medium")
     r.CFG["stage_models"] = {"fix_step_up_round": "x"}; assert r.fix_step_up_round() == 2    # a broken value never raises: the default
     r.CFG["stage_models"] = {}; assert r.fix_step_up_round() == 2
     # the tester stage: Sonnet at every level by the rule; "" = off = the old rule (T3 Opus)
@@ -144,9 +145,40 @@ print("ok dashboard count")
 (r.RUNS / str(n_) / "rung.blocked").write_text("model"); assert r.read_block_kind(n_) == "model"
 (r.RUNS / str(n_) / "rung.blocked").unlink(); assert r.read_block_kind(n_) is None
 src2 = inspect.getsource(r.process_locked)
-assert 'upgrade = "blocked restart (model failure)"' in src2 and 'kept = "blocked restart (kept rung' in src2 and "block_cause" in src2
 assert "if upgrade: gh(" in src2 and "if kept" not in src2.split("Runner: upgraded to {rung_name(wm, eff)}")[0].rsplit("\n", 1)[-1]   # a kept rung writes no upgrade comment
 print("ok kept rung")
 # #3348 fix: block_cause comes only from the rung.blocked kind, never from a budget-shift upgrade
-assert "bk = None" in src2 and '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
+assert '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
 print("ok block_cause")
+
+# #3852: the kept/climbed choice is run, not read from source: a `wait` marker keeps the rung, a `model` marker climbs one
+(r.RUNS / str(n_)).mkdir(parents=True, exist_ok=True)
+r.write_rung(n_, "sonnet", "medium")
+(r.RUNS / str(n_) / "rung.blocked").write_text("wait")
+assert r.restart_pick(n_, "sonnet", "medium") == ("sonnet", "medium", None, "blocked restart (kept rung: wait or infra)", "wait")
+assert not (r.RUNS / str(n_) / "rung.blocked").exists()                      # the marker is consumed
+r.write_rung(n_, "sonnet", "medium")
+(r.RUNS / str(n_) / "rung.blocked").write_text("model")
+assert r.restart_pick(n_, "sonnet", "medium") == ("opus", "medium", "blocked restart (model failure)", None, "model")      # #4806: Sonnet medium climbs straight to Opus medium
+(r.RUNS / str(n_) / "rung.blocked").write_text("1")                          # an old marker counts as model
+r.write_rung(n_, "opus", "high"); assert r.restart_pick(n_, "opus", "high")[:2] == ("opus", "xhigh")
+assert r.restart_pick(n_ + 1000, "sonnet", "medium") == ("sonnet", "medium", None, None, None)   # no earlier run: untouched
+print("ok restart_pick")
+
+# #3852: drift guard: every `raise Blocked(<text>)` in runner.py is classified by block_kind; the model failures are exactly the listed ones
+import ast, causes
+tree = ast.parse(Path(r.__file__).read_text())
+def _text(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str): return node.value
+    if isinstance(node, ast.JoinedStr): return "".join(_text(v) if isinstance(v, ast.Constant) else "{}" for v in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)): return _text(node.left)
+    return None                                                              # a computed reason (res, verdict ...): not checkable here
+texts = [t for nd in ast.walk(tree) if isinstance(nd, ast.Raise) and isinstance(nd.exc, ast.Call) and getattr(nd.exc.func, "id", "") == "Blocked"
+         and nd.exc.args and (t := _text(nd.exc.args[0])) is not None]
+assert len(texts) > 15, texts
+MODEL_TEXTS = {"cloud worker silent {} min ({}); already auto-resumed {} times",
+               "auto-resume: no open PR for #{}",
+               "worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')"}
+got = {t for t in texts if causes.block_kind(t) == "model"}
+assert got == MODEL_TEXTS, ("block_kind drifted from the raise Blocked texts in runner.py", sorted(got ^ MODEL_TEXTS))
+print("ok block_kind drift")

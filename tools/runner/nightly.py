@@ -16,6 +16,7 @@ From retro_hour on the watchdog looks for that issue (every RELAY_MIN) and only 
 after retro_hour -> one note to the orchestrator. "local" = the old headless run here.
 Usage: python tools/runner/nightly.py retro   (one local retro run now)
        python tools/runner/nightly.py post-retro <YYYY-MM-DD> <file>   (#4313: post the day's report as a comment on the standing 'Daily retro' issue; REST only)
+       python tools/runner/nightly.py dirty-prs   (#4817: dirty PRs with no resolve run = symptom; held on purpose = owner merge-OK / issue parked, own line)
 """
 import atomic_io as AW
 import base64, calendar, json, re, shutil, subprocess, sys, threading, time
@@ -23,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 import creator   # #4315
 
@@ -192,7 +194,7 @@ def batchable(issues):
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", "manual", "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
         t = i.get("title") or ""
         if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
         if blocked_by[i["number"]] or i["number"] in blocking: continue
@@ -400,7 +402,7 @@ def open_retro_issue(props, date, log):
     return url
 
 def write_inspector_handoff(text, log):
-    p = Path(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"))
+    p = Path(R.CFG["inspector_handoff"])
     try:
         import recover; tpl = Path(R.CFG.get("main_checkout", str(R.ROOT))) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md"
         try:
@@ -413,7 +415,7 @@ ORCH_HEADROOM = 300   # #3516: a PR merged beside the handoff must not push the 
 def ORCH_CAP():
     import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"] - ORCH_HEADROOM      # #2884: the cap lives only in startup.py
 
-def orchestrator_handoff_pr(text, date, log, retro_url=None):
+def orchestrator_handoff_pr(text, date, log, retro_url=None, tell=None):
     """ORCHESTRATOR.md handoff section through a PR (GitHub REST, no local checkout touched, never a direct push to main)."""
     api, branch = f"repos/{R.REPO}", f"nightly/handoff-{date}"
     rc, out = gh("api", f"{api}/contents/ORCHESTRATOR.md?ref={R.BRANCH}")
@@ -422,8 +424,13 @@ def orchestrator_handoff_pr(text, date, log, retro_url=None):
     new, left = fit_section(old, ORCH_HEADING, text, ORCH_CAP())
     if left:    # #3800: name what did not fit in the retro issue
         log("handoff: day's items left out (over cap)")
+        msg = "Handoff: these items did not fit ORCHESTRATOR.md and were left out:\n\n" + left
         n = re.search(r"/issues/(\d+)", retro_url or "")
-        if n: gh("issue", "comment", n.group(1), "--repo", R.REPO, "--body", "Handoff: these items did not fit ORCHESTRATOR.md and were left out:\n\n" + left)
+        num = n.group(1) if n else None
+        if not num:      # #4021: no new retro issue today (no proposals, or it already exists): the existing standing issue, else the tell() message
+            sd = standing_in(list_retro_items()); num = str(sd["number"]) if sd else None
+        if num: gh("issue", "comment", num, "--repo", R.REPO, "--body", msg)
+        elif tell: tell("NIGHTLY HANDOFF: " + msg)
     if new == old: log("handoff: ORCHESTRATOR.md unchanged"); return None
     rc, out = gh("api", f"{api}/git/ref/heads/{R.BRANCH}")
     if rc: log(f"handoff: no {R.BRANCH} sha: {out[:120]}"); return None
@@ -476,7 +483,7 @@ def run_once(tell=print, log=print, now=None):
     url = open_retro_issue(props, date, log) if props else None
     if not props: log("retro: no proposals with evidence today")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log, url) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, url, tell) if orch else None
     tell(f"NIGHTLY RETRO {date}: {len(props)} proposal(s)" + (f" in {url}" if url else "") + (f"; handoff PR {pr}" if pr else "")
          + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
@@ -534,7 +541,7 @@ def cloud_retro(tell, log, hour, now):
     try: import close_by_symptom; log(f"close by symptom: reopened {close_by_symptom.step(close_by_symptom.real_io())}")      # #3338: the PC step (this runs on the PC watchdog, the cloud retro stays read-only)
     except Exception as e: log(f"close by symptom: skipped ({e!r})")
     if insp: write_inspector_handoff(insp, log)
-    pr = orchestrator_handoff_pr(orch, date, log, found.get("url")) if orch else None
+    pr = orchestrator_handoff_pr(orch, date, log, found.get("url"), tell) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
          + (f"; handoff PR {pr}" if pr else "") + ". Turn the accepted ones into tickets.")
     usage_tell(tell)
@@ -649,6 +656,71 @@ def game_line_now(now=None, prs=merged_prs):
         return "" if got is None else game_line(got, now or time.time())
     except Exception: return ""
 
+HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
+PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on purpose
+
+def dirty_split(prs, skips, parked=()):
+    """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
+    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside
+    (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's)."""
+    import conflicts as C
+    sym, held = [], []
+    for p in prs:
+        if not C.is_dirty(p): continue
+        why = (skips or {}).get(C.key_of(p))
+        if why not in (HELD_OWNER, HELD_PARKED):
+            ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
+            why = HELD_PARKED if ik in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+        (held.append((p["number"], why)) if why else sym.append(p["number"]))
+    return sym, held
+
+def dirty_lines(sym, held):
+    """#4817: the two retro lines: the symptom count, and the held-on-purpose PRs with their reason (not counted)."""
+    return (f"DIRTY PRs with no resolve run (symptom, #4817): {len(sym)}" + (f" ({', '.join(f'#{n}' for n in sym)})" if sym else "") + "\n"
+            + "DIRTY PRs held on purpose (not counted): " + ("; ".join(f"#{n} {w}" for n, w in held) or "none"))
+
+def _rest(path):
+    rc, out = R.run(["gh", "api", path], timeout=60)
+    if rc: raise RuntimeError(path)
+    return json.loads(out or "null")
+
+def dirty_lines_now(api=_rest):
+    """-> the two lines from the open PRs (REST only: the cloud retro has no GraphQL), .runs/conflict_skips.json (when this machine has it)
+    and the parked issues; '' when GitHub is unreadable. api(path) -> parsed JSON."""
+    import projects
+    try:
+        repo, prs = projects.repo_for("infra"), []
+        game = projects.repo_for("game")
+        for rp in dict.fromkeys([repo, game]):      # #4870: the GAME repo's PRs too (their skips are keyed game:<n>, conflicts.key_of); one repo for both = read once
+            for q in api(f"repos/{rp}/pulls?state=open&per_page=100"):
+                full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
+                prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
+                            "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
+        parked = {i["number"] if rp == repo else (rp, i["number"]) for rp in dict.fromkeys([repo, game])      # #4870: each repo's own parked issues
+                  for l in sorted(PARKED_LABELS) for i in api(f"repos/{rp}/issues?state=open&labels={l}&per_page=100")}
+        sp = R.RUNS / "conflict_skips.json"
+        skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
+        return dirty_lines(*dirty_split(prs, skips, parked))
+    except Exception: return ""
+
+PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
+
+def precheck_log_report(st, events, now, mode, post):
+    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
+    if mode != "log" or st.get("precheck_log_posted"): return
+    since = st.setdefault("precheck_log_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    import precheck
+    n, by = precheck.would_counts(events, since)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
+              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_log_posted"] = True
+
+def _post_5282(text):
+    rc, out = R.gh("issue", "comment", "5282", "--body", text)
+    if rc: raise RuntimeError(out)
+
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
     ready-for-agent with its reason (batch #N / later until X / waiting for owner question / ...); no reason = ALARM."""
@@ -660,6 +732,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     d = data()
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
+    try:
+        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+    except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
@@ -668,6 +743,8 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import churn; text += "\n" + churn.line_now(now)      # #2052: top causes of conflict-resolve runs
     except Exception as e: text += f"\nCONFLICTS: unavailable ({e!r})"
+    dl = dirty_lines_now()      # #4817: held-on-purpose dirty PRs are not in the symptom count
+    if dl: text += "\n" + dl
     try:
         import health; fx = health.flaky_line_now()      # #2246: flaky commits by failed job + step
         if fx: text += "\n" + fx
@@ -677,7 +754,10 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
     try:
         import causes, stats; ev = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400]      # #2526: the split of sent-back reviews
-        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev))
+        ev7 = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 8 * 86400]      # #4958: 7 d of merges + their 24 h
+        try: import health; rv = health._commits(health._git(["log", "-n", "400", "--since=8.days.ago", "--format=%ct%x09%s", "main"]))
+        except Exception: rv = []      # no git here (cloud retro): the escape count then counts the stat events only
+        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev), esc=causes.escapes_now(ev7, now, rv))
     except Exception as e: text += f"\nREVIEWS: unavailable ({e!r})"
     try:
         import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []
@@ -708,11 +788,17 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import stats; text += "\n" + starts_line(stats.read_events(R.RUNS / "stats.jsonl"), now)      # #3766: game vs factory starts, the weekly check of the 40% cap
     except Exception as e: text += f"\nSTARTS: unavailable ({e!r})"
     try:
+        import providers; gr = providers.weekly(runs=R.RUNS, now=now); text += "\n" + gr if gr else ""      # #5061: once a week, the proposed model grades
+    except Exception as e: text += f"\nMODEL GRADES: unavailable ({e!r})"
+    try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
     try:
         import inspector_notes; text += "\n" + inspector_notes.night_now(now)      # #3357: tagged / untagged notes to the inspector (counts only); more than 5 untagged = ONE alarm
     except Exception as e: text += f"\ninspector notes: unavailable ({e!r})"
+    try:
+        import msg_line; text += "\n" + msg_line.night_line(None, now)      # #3347: messages by kind, replies missing, raw sends, 7-day check (counts only)
+    except Exception as e: text += f"\nMSG: unavailable ({e!r})"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
     if ml: text += "\n" + ml
     try:
@@ -860,4 +946,5 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["retro"]: print(run_once(tell=print))
     elif sys.argv[1:2] == ["post-retro"] and len(sys.argv) == 4:      # #4313: the cloud retro posts its report through this (REST only, already-covered check first)
         print(post_day_comment(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[2], print, rest=True) or "not posted")
+    elif sys.argv[1:2] == ["dirty-prs"]: print(dirty_lines_now() or "DIRTY PRs: GitHub unreadable")      # #4817: the retro's 'no resolve run' count without held-on-purpose PRs
     else: print(__doc__)

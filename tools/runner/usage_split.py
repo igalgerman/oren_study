@@ -23,7 +23,7 @@ def base(entity): return str(entity).split("/")[0]
 
 def kind(entity):
     """pure: 'owner_pc' for an unattributed local session of the owner (entity 'other', 'other/sub:*'), else 'system'."""
-    return "owner_pc" if base(entity) == "other" else "system"
+    return "owner_pc" if base(entity) in ("other", "owner-session") else "system"      # #4829
 
 def units_per_pct(samples, override=None):
     """pure: -> (K or None, days used). samples = {day: [units, burn]}. override > 0 wins (days = None)."""

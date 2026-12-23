@@ -111,9 +111,9 @@ with tempfile.TemporaryDirectory() as t:
     # #1262: a hard upper size forces the refresh at once (not 30 min), busy or owner chat aside; never mid-turn; the refresh saves the handoff (refresh() = recover refresh)
     def hard_env(**k):
         sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
-        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(300000)])
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(300000)])
         e = Env(sess, **k); e.cfg = {}; e.sf = runs / "h1262.json"; return e   # default hard size 250k, own state file
-    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 5 min ago, status only 60 s"
+    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 15 min ago, status only 60 s"
     e = hard_env(state="working"); e.run(NOW); assert not e.refreshed, "hard size: never mid-turn"
     e = hard_env(busy="a background task is running", rc=3); e.sf = runs / "h1262b.json"; e.run(NOW); assert e.refreshed == ["inspector"] and any("failed" in l for l in e.logs), "hard size: handoff not saved -> nothing killed, failure logged, backoff"
     e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as t:
     # #3356: through alerts.py: the orchestrator unreachable (its send fails) -> the inspector gets the alarm (also when the orchestrator is the role that cannot be refreshed)
     import alerts as AL
     for role in ("inspector", "orchestrator"):
-        got = []; e2 = hard_env(rc=3, roles=(role,)); e2.sess = {role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}; write(H.transcript_path(root, cwd[role], "s-" + role), [user("go", NOW - 300), asst(300000)]); e2.sf = runs / f"h3356-{role}.json"
+        got = []; e2 = hard_env(rc=3, roles=(role,)); e2.sess = {role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}; write(H.transcript_path(root, cwd[role], "s-" + role), [user("go", NOW - 900), asst(300000)]); e2.sf = runs / f"h3356-{role}.json"
         e2.orch_alarm = lambda r, t: AL.raise_alarm("HANDOFF", r, t, tell=lambda x: 1, inspector=got.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=runs / f"al-{role}.json")
         e2.run(NOW); e2.run(NOW + 3700); e2.run(NOW + 3700 + 7300)
         assert len(got) == 1 and f"auto refresh of {role} failed 3 times" in got[0] and not e2.told, (role, got, e2.told, e2.refreshed, e2.logs[-3:])
@@ -145,16 +145,16 @@ with tempfile.TemporaryDirectory() as t:
     assert not e.refreshed and any("refreshed lately" in l for l in e.logs), "hard size: a short minimum gap (config) still stops a refresh loop"
     e.cfg["handoff_hard_min_gap_min"] = 3; e.run(NOW + 1); assert e.refreshed == ["inspector"], "the gap comes from config"
     # under the hard size nothing changes: 200k is over the limit but not hard -> still held by handoff_every_h, no HANDOFF NOW sent
-    e = h1383(); write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(200000)])
+    e = h1383(); write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(200000)])
     e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.state = "working"; e.run(NOW); e.state = "done"; e.run(NOW + 1)
     assert not e.refreshed and not any(x[1].startswith("HANDOFF NOW") for x in e.sent), "under the hard size: every_h still holds, no HANDOFF NOW"
     assert len(e.sent) == 1 and e.sent[0][1].startswith("Context notice: 200k"), "#2098: ONE notice line between the limit and the hard cap"
     # busy (turn running) over the hard size: ONE HANDOFF NOW, no refresh mid-turn, refreshed at the turn end
     e = h1383(state="working"); e.run(NOW); e.run(NOW + 60)
     assert not e.refreshed, "#2098: not before the handoff wait (120 s) is over"
-    assert len(e.sent) == 1 and e.sent[0][0] == "addr-inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
+    assert len(e.sent) == 1 and e.sent[0][0] == "inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
     e.run(NOW + 130)
-    assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 5 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
+    assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 15 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
     e = h1383(state="working"); e.cfg["handoff_never_idle"] = False; e.run(NOW); e.run(NOW + 130); assert not e.refreshed, "switch off: never mid-turn"
     e.state = "done"; e.run(NOW + 400)
     assert e.refreshed == ["inspector"] and len(e.sent) == 1, "refreshed at the next safe point (turn end), still one HANDOFF NOW"
@@ -269,15 +269,15 @@ with tempfile.TemporaryDirectory() as t:
     assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
     # ---- #1758: the orchestrator, inspector and executor refresh at ~100k (config.toml, one place); inbox keeps 150k
     _cfg = tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))
-    assert _cfg["handoff_context_tokens_role"] == {r: 120000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353
-    assert H.role_limit(_cfg, "orchestrator") == 120000 and H.role_limit(_cfg, "inbox") == 120000 and H.role_limit({}, "orchestrator") == 150000
+    assert _cfg["handoff_context_tokens_role"] == {r: 90000 for r in ("orchestrator", "inspector", "executor", "inbox")}  # #4353, #4839: 90k
+    assert H.role_limit(_cfg, "orchestrator") == 90000 and H.role_limit(_cfg, "inbox") == 90000 and H.role_limit({}, "orchestrator") == 150000
     def env13(tokens, roles=("inbox",), **k):
         e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{next(SEQ)}.json"; return e
     def run13(e, now, cfg=None):
         dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
     for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
         e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
-    for role, tk, want in (("orchestrator", 119_999, []), ("orchestrator", 120_000, ["orchestrator"]), ("inspector", 120_000, ["inspector"]), ("inbox", 119_999, []), ("inbox", 120_000, ["inbox"])):  # #4353
+    for role, tk, want in (("orchestrator", 89_999, []), ("orchestrator", 90_000, ["orchestrator"]), ("inspector", 90_000, ["inspector"]), ("inbox", 89_999, []), ("inbox", 90_000, ["inbox"])):  # #4353, #4839: 90k
         e = env13(tk, roles=(role,)); run13(e, NOW - 400, _cfg); run13(e, NOW, _cfg); assert e.refreshed == want, (role, tk, e.refreshed)
     e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
     # numbers for the status line / dashboard
@@ -328,7 +328,7 @@ with tempfile.TemporaryDirectory() as t:
     assert e.kw[0] is True and isinstance(e.kw[1], (int, float)), "#1654 review: the real refresh gets mid_turn + the HANDOFF NOW time (it refuses 'working' otherwise)"
     e = never_idle(1)                                    # the owner wrote 1 min ago (never longer ago in this run): not a quiet moment
     for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
-    assert not any(x[1].startswith("HANDOFF NOW") for x in e.sent) and not e.refreshed, (e.sent, e.refreshed)
+    hn = [x for x in e.sent if x[1].startswith("HANDOFF NOW")]; assert len(hn) == 1 and "tell the owner" in hn[0][1] and not e.refreshed, ("#5063: asked to save and tell him, not restarted", e.sent, e.refreshed)
     e = never_idle(25)
     for i in range(0, 240, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)       # only 4 min over the limit: not yet (handoff_never_idle_after_min)
     assert not any(x[1].startswith("HANDOFF NOW") for x in e.sent) and not e.refreshed
@@ -341,6 +341,109 @@ with tempfile.TemporaryDirectory() as t:
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=30, quiet_min=20, never_idle=True) == ""
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=1, quiet_min=2, never_idle=True), "owner active still blocks"
     print("ok #1654 never-idle handoff")
+    # ---- #4810: a skip-save role (the orchestrator) with a fresh handoff file: idle = restarted without notice or HANDOFF NOW (skip_save);
+    # busy = never restarted mid-turn on it (waits for idle); over the hard size and busy = the old HANDOFF NOW ask
+    def skip_env(fresh_s, hard=False, state="done"):
+        e = never_idle(60, state=state); e.ms = 400000; rr = runs / f"r4810-{next(SEQ)}"; (rr / "roles").mkdir(parents=True); e.sf = rr / "handoff.json"; e.kw4810 = []
+        if hard: e.cfg["handoff_hard_tokens"] = 150_000
+        def fresh(role, force=False, **kw): e.refreshed.append(role); e.kw4810.append(kw); e.sess = setup(tokens=1000, owner_min_ago=60, roles=("orchestrator",)); return 0, "ok"
+        e.refresh = fresh; e.live = rr / "roles" / "orchestrator-state.md"; e.live.write_text("x"); e.fresh_s = fresh_s; return e
+    def skip_run(e):
+        for i in range(0, 3000, 60):
+            if e.refreshed: break
+            os.utime(e.live, (NOW - 3000 + i - e.fresh_s,) * 2); e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    for hard in (False, True):
+        e = skip_env(120, hard); skip_run(e)      # fresh + idle: restarted, no notice, no HANDOFF NOW
+        assert e.refreshed == ["orchestrator"] and not e.sent, (hard, e.sent, e.refreshed)
+        assert e.kw4810[0].get("skip_save") is True and "mid_turn" not in e.kw4810[0], e.kw4810
+    e = skip_env(120, state="working"); skip_run(e)      # fresh + working (never idle), under the hard size: no restart, no ask, it waits
+    assert not e.refreshed and not any(x[1].startswith("HANDOFF NOW") for x in e.sent), (e.sent, e.refreshed)
+    e = skip_env(120, hard=True, state="working"); skip_run(e)      # fresh + working over the hard size: the old ask first, never a restart on the old file
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), (e.sent, e.kw4810)
+    assert all(k.get("mid_turn") for k in e.kw4810), "a restart of the busy role only after its HANDOFF NOW (mid_turn + sent_at)"
+    e = skip_env(20 * 60, state="working"); skip_run(e)      # stale + working: the old never-idle ask
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810), e.sent
+    e = skip_env(120, state="working"); e.cfg["handoff_skip_save_roles"] = []; skip_run(e)      # the switch: the old behaviour
+    assert any(x[1].startswith("HANDOFF NOW") for x in e.sent) and all("skip_save" not in k for k in e.kw4810)
+    print("ok #4810 no notice and no save turn for a fresh skip-save role")
+    # ---- #4839: the inspector, inbox and executor are on the one-call path too (same start pack prompt): an idle one with a fresh handoff
+    # is restarted with skip_save and gets no notice; with a stale handoff it keeps the old notice
+    assert H.skip_save_roles({}) == ("orchestrator", "inspector", "inbox", "executor"), H.skip_save_roles({})
+    for r4839 in ("inspector", "inbox", "executor"):
+        for fresh_s in (120, 20 * 60):
+            rr = runs / f"r4839-{next(SEQ)}"; (rr / "roles").mkdir(parents=True)
+            e = Env(setup(tokens=180_000, owner_min_ago=60, roles=(r4839,)), roles=(r4839,)); e.sf = rr / "handoff.json"; kw39 = []
+            def fresh39(role, force=False, **kw): e.refreshed.append(role); kw39.append(kw); return 0, "ok"
+            e.refresh = fresh39; lf = rr / "roles" / f"{r4839}-state.md"; lf.write_text("x")
+            e.state = "working"; os.utime(lf, (NOW - fresh_s,) * 2); e.run(NOW)      # over the limit and busy: the notice only when the file is stale
+            assert bool(e.sent) == (fresh_s > 900), (r4839, fresh_s, e.sent)
+            e.state = "done"
+            for i in range(0, 900, 60):
+                if e.refreshed: break
+                os.utime(lf, (NOW + i - fresh_s,) * 2); e.run(NOW + i)
+            if fresh_s < 900: assert e.refreshed == [r4839] and kw39[0].get("skip_save") is True, (r4839, e.refreshed, kw39, e.logs[-3:])
+            else: assert all("skip_save" not in k for k in kw39), (r4839, kw39)
+    print("ok #4839 one-call restart for the inspector, inbox and executor")
+    # ---- #4839: owner-task workers: ONE progress-file notice per crossing of handoff_owner_task_tokens, never a restart
+    tabs = H.owner_task_tabs([{"name": "owner-task-77", "address": "t:1", "state": "live"}, {"name": "owner-task-78", "address": "t:2", "state": "dead"},
+                              {"name": "inspector", "address": "t:3", "state": "live"}, {"name": "owner-task-x", "address": "t:4", "state": "live"}])
+    assert tabs == {"owner-task-77": "t:1"}, tabs
+    otp = t / "ot" / "s77.jsonl"; ot_sent, ot_logs = [], []
+    def ot_run(tokens, now, owner_ago_s=3600, cfg=None, sf=runs / "h4839.json"):
+        write(otp, [user("go", now - owner_ago_s), asst(tokens)])
+        return H.owner_task_tick(dict(tabs=tabs, cfg=cfg or {}, now=now, find=lambda name: otp if name == "owner-task-77" else None,
+                                      send=lambda a, x: ot_sent.append((a, x)), log=ot_logs.append, state_file=sf))
+    assert ot_run(100_000, NOW) == [] and not ot_sent, "under 120k: nothing"
+    assert ot_run(121_000, NOW, owner_ago_s=30) == [] and not ot_sent, "the owner wrote 30 s ago: wait (he may be typing)"
+    assert ot_run(121_000, NOW + 60) == ["owner-task-77"] and len(ot_sent) == 1, ot_sent
+    a, x = ot_sent[0]
+    assert a == "t:1" and "C:/work/Oren_study/reports/owner-task-77-progress.md" in x and x.startswith("Context notice: 121k") and "restart" in x, x
+    assert H.FACTORY_RE.match(x[:60]), "the notice is never counted as the owner"
+    assert ot_run(150_000, NOW + 120) == [] and len(ot_sent) == 1, "once per crossing"
+    assert ot_run(40_000, NOW + 180) == [] and ot_run(125_000, NOW + 240) == ["owner-task-77"] and len(ot_sent) == 2, "re-armed after the context fell back (compaction)"
+    assert ot_run(200_000, NOW, cfg={"handoff_owner_task_tokens": 0}, sf=runs / "h4839b.json") == [], "0 = off"
+    assert ot_run(90_000, NOW, cfg={"handoff_owner_task_tokens": 80_000}, sf=runs / "h4839c.json") == ["owner-task-77"], "the line comes from config"
+    print("ok #4839 owner-task progress-file notice")
+    # ---- #4964: after the notice, once the progress file is saved and the turn ended (owner quiet, no sub-agent), the tab restarts fresh; never before
+    prog = t / "prog-77.md"; restarts, st77, sf2 = [], {"s": "working"}, runs / "h4964.json"
+    def ot_run2(tokens, now, saved=None, owner_ago_s=3600, cfg=None, mt=None):
+        write(otp, [user("go", now - owner_ago_s), asst(tokens)]); os.utime(otp, (mt if mt is not None else now - 600,) * 2)
+        return H.owner_task_tick(dict(tabs=tabs, cfg=cfg or {}, now=now, find=lambda name: otp if name == "owner-task-77" else None, send=lambda a, x: ot_sent.append((a, x)),
+                                      log=ot_logs.append, state_file=sf2, restart=lambda n, a, i: restarts.append((n, a, i)) or (True, ""), saved=lambda i: saved, status=lambda n: st77["s"]))
+    B = NOW + 10_000; n0 = len(ot_sent)
+    assert ot_run2(130_000, B) == ["owner-task-77"] and len(ot_sent) == n0 + 1 and not restarts, "first the notice, no restart in the same pass"
+    assert ot_run2(130_000, B + 60, saved=B - 5) == [] and not restarts, "the file was saved BEFORE the notice: no restart"
+    assert ot_run2(130_000, B + 90, saved=B + 30) == [] and not restarts, "saved, but the worker is still working: wait"
+    st77["s"] = "idle"
+    assert ot_run2(130_000, B + 120, saved=B + 30, owner_ago_s=30) == [] and not restarts, "the owner wrote 30 s ago: wait"
+    assert ot_run2(130_000, B + 120, saved=B + 30, mt=B + 100) == [] and not restarts, "transcript changed 20 s ago: the turn has not really ended"
+    assert ot_run2(130_000, B + 120, saved=B + 30, cfg={"handoff_owner_task_restart": False}) == [] and not restarts, "switch off: the notice only"
+    assert ot_run2(130_000, B + 120, saved=B + 30) == ["owner-task-77"] and restarts == [("owner-task-77", "t:1", "77")], restarts
+    assert any("restarted fresh" in l for l in ot_logs) and len(ot_sent) == n0 + 1
+    assert ot_run2(130_000, B + 180, saved=B + 30) == [] and len(restarts) == 1, "the old transcript is still seen right after: not restarted again"
+    assert ot_run2(40_000, B + 240) == [] and ot_run2(130_000, B + 300) == ["owner-task-77"] and len(ot_sent) == n0 + 2, "a later crossing: a new notice"
+    assert ot_run2(130_000, B + 300 + 1300, saved=None) == ["owner-task-77"] and len(ot_sent) == n0 + 3 and len(restarts) == 1, "no save in 20 min: the notice goes out again, no restart"
+    print("ok #4964 owner-task restart fresh from the progress file")
+    # ---- #5015: a failed restart is final for that tab (exactly one notice + ONE orchestrator alarm, no repeats in 24 h); a worker that said RESULT: DONE gets no notice
+    fails, al5015, sf3 = [], [], runs / "h5015.json"; st77["s"] = "idle"
+    def ot_run3(tokens, now, saved=None, said="working on it", tabs3=None):
+        write(otp, [user("go", now - 3600), asst(tokens), json.dumps({"type": "assistant", "isSidechain": False, "timestamp": iso(now - 600),
+              "message": {"content": [{"type": "text", "text": said}]}})]); os.utime(otp, (now - 600,) * 2)
+        return H.owner_task_tick(dict(tabs=tabs if tabs3 is None else tabs3, cfg={}, now=now, find=lambda name: otp if name == "owner-task-77" else None,
+                                      send=lambda a, x: ot_sent.append((a, x)), log=ot_logs.append, state_file=sf3, alarm=al5015.append,
+                                      restart=lambda n, a, i: fails.append(n) or (False, "model of the old terminal unknown"), saved=lambda i: saved, status=lambda n: st77["s"]))
+    C = NOW + 50_000; n0 = len(ot_sent)
+    assert ot_run3(130_000, C) == ["owner-task-77"] and len(ot_sent) == n0 + 1
+    assert ot_run3(130_000, C + 120, saved=C + 30) == [] and fails == ["owner-task-77"], fails
+    assert len(al5015) == 1 and "owner-task-77" in al5015[0] and "model of the old terminal unknown" in al5015[0], al5015
+    for k in range(1, 24 * 6):      # every 10 min for 24 h, with fresh saves too: nothing more
+        ot_run3(130_000 + k, C + 120 + k * 600, saved=C + 120 + k * 600 - 60)
+    assert len(ot_sent) == n0 + 1 and len(fails) == 1 and len(al5015) == 1, (len(ot_sent) - n0, fails, al5015)
+    assert ot_run3(130_000, C + 90_000, tabs3={}) == [] and "owner-task-77" not in json.loads(sf3.read_text()).get("_ot_failed", {}), "the tab is gone: the record goes too"
+    sf3.unlink(); n0 = len(ot_sent)
+    assert ot_run3(130_000, C + 100_000, said="All merged.\nRESULT: DONE https://x/pr/1") == [] and len(ot_sent) == n0, "RESULT: DONE: no notice"
+    assert ot_run3(130_000, C + 100_060) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "working again (no DONE): the notice goes out"
+    print("ok #5015 failed restart recorded once; RESULT: DONE gets no notice")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
@@ -382,7 +485,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- #2098: hard cap for a busy control session, context notice, 30-min alarm, read-in line
     def busy160(tokens):
         sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
-        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(tokens)])
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 900), asst(tokens)])
         e = Env(sess, state="working"); e.cfg = {"handoff_hard_tokens": 200000}; e.sf = runs / f"h2098-{next(SEQ)}.json"; return e
     e = busy160(160000)
     for i in range(6): e.run(NOW + i * 60);
@@ -480,5 +583,43 @@ with tempfile.TemporaryDirectory() as t:
     adopted.clear(); e.logs.clear(); e.mem.clear()
     _, dd = tick3431(t / "empty-proj", {"inspector": {"session": "zzz", "cwd": fcwd, "history": []}}, FN)
     assert not adopted and any("no transcript found for inspector" in l for l in e.logs), ("#3431 4", adopted, e.logs)
+    # ---- #5063: the owner is talking to a role: the size rule never restarts it (below handoff_owner_hold_tokens)
+    def talk(owner_min_ago, tokens=171_000, state="done", role="inspector"):
+        lines = [] if owner_min_ago is None else [user("can you check this?", NOW - owner_min_ago * 60)]
+        write(H.transcript_path(root, cwd[role], "s-" + role), lines + [asst(tokens)])
+        e = Env({role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}, state=state, roles=(role,)); e.cfg = {"handoff_hard_tokens": 130_000}; e.sf = runs / f"h5063-{next(SEQ)}.json"; return e
+    e = talk(3)
+    for i in range(3): e.run(NOW + i * 60)
+    assert not e.refreshed, "#5063: owner message 3 min ago + 171k = no restart"
+    assert len(e.sent) == 1 and e.sent[0][1].startswith("HANDOFF NOW") and "tell the owner in one line" in e.sent[0][1] and "waits" in e.sent[0][1], ("#5063: ONE HANDOFF NOW that has the owner told", e.sent)
+    e = talk(None); e.run(NOW - 400); e.run(NOW)
+    assert e.refreshed and set(e.refreshed) == {"inspector"} and not e.sent, ("#5063: no owner message + 171k = restart", e.refreshed, e.sent)
+    e = talk(3); e.run(NOW); e.run(NOW + 8 * 60)
+    assert e.refreshed == ["inspector"], "#5063: 10 min after his last message the restart happens by itself"
+    e = talk(3, tokens=260_000); e.run(NOW); assert e.refreshed == ["inspector"], "#5063: far above (250k) the owner no longer holds it"
+    e = talk(3, state="working")
+    for i in range(3): e.run(NOW + i * 60 * 2)
+    assert not e.refreshed and len(e.sent) == 1, ("#5063: busy while he talks: no mid-turn restart after the handoff wait", e.refreshed, e.sent)
+    e.run(NOW + 20 * 60); assert not e.refreshed, "#5063: the owner-facing role waits for the end of the turn, also after 10 quiet min"
+    e.state = "done"; e.run(NOW + 21 * 60); assert e.refreshed == ["inspector"], "#5063: the turn ended: restarted"
+    e = talk(3, state="working", role="orchestrator"); e.run(NOW); assert not e.refreshed; e.run(NOW + 8 * 60)
+    assert e.refreshed == ["orchestrator"], "#5063: a never-idle role is restarted mid-turn once he is quiet (its turn never ends)"
+    e = talk(3, state="blocked"); e.run(NOW); assert not e.sent and not e.refreshed, "#5063: no text into an open dialog"
+    e = talk(3); d = e.d(NOW); d["pending"] = lambda: {"inspector"}; H.tick(d)
+    assert not e.refreshed, "#5063: a restart already waiting for its handoff is held too when the owner writes"
+    e = talk(3); tp = H.transcript_path(root, cwd["inspector"], "s-inspector")      # much tool output after his message: still held
+    big = json.dumps({"type": "user", "timestamp": iso(NOW - 120), "message": {"content": [{"type": "tool_result", "content": "x" * 50_000}]}})
+    write(tp, [user("can you check this?", NOW - 180)] + [big] * 30 + [asst(171_000, t=NOW - 60)])
+    for i in range(3): e.run(NOW + i * 60)
+    assert tp.stat().st_size > 4 * H.TAIL_BYTES and not e.refreshed and len(e.sent) == 1, ("#5063: owner line before the last 256 KB still holds", e.refreshed, e.sent)
+    assert H.owner_last(tp, NOW - 600) == NOW - 180 and H.owner_last(tp) is None
+    e = talk(3, state="working"); e.roles = ("orchestrator", "inspector"); e.rc = 5      # another role waits for its handoff (rc 5)
+    write(H.transcript_path(root, cwd["orchestrator"], "s-orchestrator"), [asst(171_000)])
+    e.sess["orchestrator"] = {"session": "s-orchestrator", "cwd": cwd["orchestrator"], "started": 1}
+    d_ = e.d(NOW); d_["pending"] = lambda: {"orchestrator"}
+    for i in range(4): H.tick({**d_, "now": NOW + i * 60})
+    held = [x for x in e.sent if x[0] == "inspector"]
+    assert e.refreshed == ["orchestrator"] * 4 and len(held) == 1, ("#5063: rc 5 of another role keeps the hold episode: ONE HANDOFF NOW", e.refreshed, held)
+    print("ok #5063 owner hold")
 
 print("test_handoff_auto: ok")

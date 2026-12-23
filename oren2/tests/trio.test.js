@@ -73,6 +73,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const DS = await p.evaluate(() => { const R = window.TRIO; return typeof R.dayNum === 'function' && R.dayNum() === Date.parse(R.state().day + 'T00:00:00Z') / 864e5; });
   ok('#2707 scene rotation uses the same (local) day as the used-today list', DS);
   await p.evaluate(() => { const R = window.TRIO; R.skip(); R.state().used = []; window.__trioAuto = 0; delete window.__trioAuto; window.OREN.showMap(); });
+  // #5176 the music stays low under the overlay, also between lines (a line ending must not bring it back), and returns after
+  const MU = await p.evaluate(async () => { const R = window.TRIO, O = window.OREN, was = O.save.snd; O.save.snd = 2; O.audio();
+    const g = O.A.musicBus.gain, real = g.setTargetAtTime.bind(g); let v = null; g.setTargetAtTime = (x, ...a) => { v = x; return real(x, ...a); };
+    O.duck(false); const full = v; R.skip(); R._setDue(0); R.state().used = []; window.__trioAuto = 60000; R.visit(() => {}); O.duck(true); O.duck(false); const under = v;
+    R.skip(); const back = v; g.setTargetAtTime = real; O.save.snd = was; delete window.__trioAuto; R.state().used = []; O.showMap(); return { full, under, back }; });
+  ok('#5176 the music stays low while the trio overlay is up and comes back when it closes', MU.full > 0 && MU.under < MU.full * 0.5 && MU.back === MU.full, JSON.stringify(MU));
   // --- visit timing ---
   const T1 = await p.evaluate(() => { const R = window.TRIO; const out = {}; R._setDue(Date.now() + 5 * 60e3); out.early = R.due(); R._setDue(0); out.late = R.due();
     let n = 0; const vis = R.visit(() => n++); out.visited = vis === true && !!document.querySelector('.trio'); out.nextBefore = n; out.due = R.state().due - Date.now(); out.again = R.due(); return out; });

@@ -165,6 +165,26 @@ r, out = go(env, home, answers("y", "n"), get=offline, plat="linux"); assert not
 T, d, home, env = world(items=[]); env["PATH"] = NOBW; (home / "bin").mkdir(); (home / "bin" / "bw").write_text(FAKE); (home / "bin" / "bw").chmod(0o755)
 assert V.find_bw(env, home, "linux") == str(home / "bin" / "bw")
 
+# 8b. #4164: bw only in the private folder: every message that tells him to run it uses the FULL path in a form PowerShell runs; on PATH the short form stays
+def private(status=None):
+    T, d, home, env = world(items=[], status=status); env["PATH"] = NOBW
+    home = T / "ho me's"; (home / "bin").mkdir(parents=True); (home / "bin" / "bw").write_text(FAKE); (home / "bin" / "bw").chmod(0o755)
+    return T, d, home, env
+q = lambda p: "'" + str(p).replace("'", "''") + "'"
+for st, want in (("unauthenticated", "& {p} login"), ("locked", "$env:BW_SESSION = (& {p} unlock --raw)")):
+    T, d, home, env = private(st); full = home / "bin" / "bw"
+    r, out = go(env, home, answers("y", "n"), plat="linux")
+    assert not r["bitwarden"] and want.format(p=q(full)) in out, out
+    assert " bw login" not in out and "(bw unlock" not in out, out
+    no_leak(T, d, out)
+    assert json.loads(log(d, "argv").splitlines()[-1])[0] == "lock"
+T, d, home, env = world(items=[], status="unauthenticated"); r, out = go(env, home, answers("y", "n"))
+assert "run  bw login  then  $env:BW_SESSION = (bw unlock --raw)" in out and "&" not in out, out
+T, d, home, env = world(items=[], status="locked"); r, out = go(env, home, answers("y", "n")); assert "$env:BW_SESSION = (bw unlock --raw)" in out and "&" not in out, out
+T, d, home, env = world(items=[]); env["PATH"] = NOBW; get, asked = releases("linux"); home = T / "ho me's"
+r, out = go(env, home, answers("y", "n"), get=get, plat="linux"); got = home / "bin" / "bw"
+assert "run: & " + q(got) + " login" in out, out
+
 # 9. the module never puts a value or a session on a command line by construction: the only bw arguments are fixed words, the name and an item id
 src = (HERE / "owner_scripts" / "_vault.py").read_text(encoding="utf-8")
 assert "--session" not in src.replace("never as an argument", ""), "BW_SESSION must reach bw through the environment, not --session"

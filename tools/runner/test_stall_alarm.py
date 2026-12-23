@@ -24,23 +24,28 @@ def issue(n, now, labels, age_h):
 def cache(now, prs=(), issues=()): return {"ts": now, "prs": list(prs), "open": list(issues), "closed": []}
 
 class Fake:
-    def __init__(s): s.sent, s.runs = [], tempfile.mkdtemp(prefix="sa-")
-    def go(s, now, prs=(), issues=(), owner_q=(), frozen=False):
-        return S.tick(now, cache(now, prs, issues), s.sent.append, log=lambda m: None, runs=s.runs, owner_prs=owner_q, frozen=frozen)
+    """#5068: the merge-stall part is a LOG line now (the ladder's STUCK-ITEM is the one alarm): it is collected into `sent` like the P0 message, so the checks below keep their shape."""
+    def __init__(s): s.sent, s.runs, s.merge_logs = [], tempfile.mkdtemp(prefix="sa-"), []
+    def go(s, now, prs=(), issues=(), owner_q=(), frozen=False, held=()):
+        got = []
+        def log(m):
+            if m.startswith(S.MERGE_LOG): got.append(m[len(S.MERGE_LOG):]); s.sent.append(m[len(S.MERGE_LOG):]); s.merge_logs.append(m)
+        r = S.tick(now, cache(now, prs, issues), s.sent.append, log=log, runs=s.runs, owner_prs=owner_q, frozen=frozen, held_prs=held)
+        return " ".join(got + ([r] if r else [])) or None
 
 # ---- reasons per PR (pure) ----
 now = T0
 assert S.reason(pr(1, now, labels=["owner-merge"])) == "owner card"
 assert S.reason(pr(2, now), owner_prs=[2]) == "owner card"                      # an open owner question names the PR
 assert S.reason(pr(3, now, armed=True)) == "armed"
-assert S.reason(pr(4, now, merge_state="BEHIND")) == "behind main" and S.reason(pr(5, now, mergeable="CONFLICTING", merge_state="DIRTY")) == "behind main"
+assert S.reason(pr(4, now, merge_state="BEHIND")) == "behind main" and S.reason(pr(5, now, mergeable="CONFLICTING", merge_state="DIRTY")) == "conflict"     # #3991
 assert S.reason(pr(6, now, merge_state="BLOCKED")) == "red check" and S.reason(pr(7, now, merge_state="UNSTABLE")) == "red check"
 assert S.reason(pr(8, now)) == "other"
 # which PRs wait: open, not draft, a PASS / PASS-NOTES verdict for the head, rollup green
 assert [p["number"] for p in S.waiting([pr(1, now), pr(2, now, draft=True), pr(3, now, verdict="VERDICT: FIX x"), pr(4, now, verdict=""), pr(5, now, rollup="FAILURE"),
                                           pr(6, now, state="MERGED", merged_h=1), pr(7, now, verdict="VERDICT: PASS-NOTES fine")])] == [1, 7]
 
-# ---- check 1: no merge for 4 h while a green reviewed PR waits ----
+# ---- check 1: no merge for 4 h while a green reviewed PR waits (a log line only since #5068) ----
 f = Fake()
 waiting = [pr(10, now, labels=["owner-merge"]), pr(11, now, armed=True), pr(12, now, merge_state="BEHIND")]
 assert f.go(T0, waiting + [pr(9, now, state="MERGED", merged_h=1)]) is None               # merged 1 h ago: no alarm
@@ -78,10 +83,33 @@ for ok_labels in (["P0", "ready-for-agent"], ["P0", "core"], ["P0", "pack"], ["P
     assert q.go(T0, issues=[issue(1, T0, ok_labels, 9)]) is None, ok_labels
 assert not q.sent
 two = Fake(); m = two.go(T0, issues=[issue(5, T0, ["P0"], 3), issue(6, T0, ["P0", "bug"], 8)]); assert "#5" in m and "#6" in m and len(two.sent) == 1
+# ---- #3991: held, conflict, script approver ----
+now = T0
+# a conflicting PR is named 'conflict', not 'behind main'; a PR only behind main stays 'behind main'
+assert S.reason(pr(20, now, mergeable="CONFLICTING", merge_state="DIRTY")) == "conflict"
+assert S.reason(pr(21, now, mergeable="CONFLICTING", merge_state="BEHIND")) == "conflict"
+assert S.reason(pr(22, now, merge_state="BEHIND")) == "behind main"
+# a PR that waits for the script approver (approver-first files, read from the cache) is not named 'owner card', even with an owner label
+ap = {**pr(23, now, labels=["owner-merge"]), "files": [{"path": "tools/owner_scripts/x.py", "additions": 1, "deletions": 0}]}
+assert S.reason(ap) == "script approver", S.reason(ap)
+assert S.reason({**pr(24, now), "files": [{"path": "FLOW.md", "additions": 1, "deletions": 0}]}) == "script approver"
+assert S.reason(ap, owner_prs=[23]) == "owner card"                              # a real open owner card (the approver rejected) is an owner card
+assert S.reason({**ap, "files_cut": True}) == "owner card"                         # a cut file list is not read as approver-first
+assert S.reason({**pr(25, now), "files": [{"path": "oren2/talents.js", "additions": 1, "deletions": 0}]}) == "other"
+# a PR the owner held ('not now' for its head) is not listed and does not raise the alarm alone
+hd = Fake(); now = T0 + 5 * H
+merged = pr(9, now, state="MERGED", merged_h=4.5)
+assert hd.go(now, [pr(30, now), merged], held=[30]) is None and not hd.sent
+m = hd.go(now, [pr(30, now), pr(31, now), merged], held=[30])
+assert m and "#31" in m and "#30" not in m and "1 green reviewed" in m, m
+# the message names the three cases right
+cf = Fake(); m = cf.go(now, [pr(40, now, mergeable="CONFLICTING", merge_state="DIRTY"), ap, merged])
+assert "#40 conflict" in m and "#23 script approver" in m and "owner card" not in m and "behind main" not in m, m
+
 # both checks at once = ONE message with both parts
 both = Fake(); now = T0 + 6 * H
 m = both.go(now, [pr(1, now), pr(9, now, state="MERGED", merged_h=5)], issues=[issue(7, now, ["P0"], 3)])
-assert m and "#1" in m and "#7" in m and len(both.sent) == 1
+assert m and "#1" in m and "#7" in m and len(both.sent) == 2      # #5068: the merge part is a log line, the P0 part the one message
 # frozen: no alarm
 fr = Fake(); assert fr.go(T0 + 9 * H, [pr(1, T0)], issues=[issue(7, T0, ["P0"], 30)], frozen=True) is None and not fr.sent
 # the watchdog runs it as a step

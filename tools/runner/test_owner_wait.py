@@ -164,6 +164,8 @@ T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
 assert sent == ["➕ מחכה לך (1)"], sent
 assert [r["key"] for r in fk.waits[-1]] == [held] and fk.waits[-1][0]["on"] and fk.waits[-1][0]["when"] and fk.waits[-1][0]["repo"] == R, fk.waits
 assert list(T.waiting_now()) == [held]
+assert [x["key"] for x in T._st()["later"]] == [held] and T._st()["later"][0]["on"] and T._st()["later"][0]["when"] and T._st()["later_at"] == NOW, "#3954: the tick keeps the folded Later list with what it waits for"
+assert [i["key"] for i in T._st()["open"]] == [free], "...and the open list has only what he can act on"
 sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx, c=conf)
 assert sent == [] and len(fk.waits) == 1, "unchanged list: not sent again, no ping"
 _up = W.update
@@ -184,6 +186,17 @@ CM.http = boom; T._save({**T._st(), "waits_sent": {}})
 assert T.tick(now=NOW + 360, send=sent.append, ctx=ctx, c=conf) is False and T._st()["open_at"] == NOW + 360, "the pass went on and saved"
 CM.http = _http
 
+# ---- #5017 a send the console refuses (e.g. 400 for a list over its cap) leaves a log line with the status, so a lasting refusal is visible ----
+def refuse(method, url, key, body=None):
+    if url.endswith("/api/console/waits"): return 400, {"error": "bad request"}
+    return _http(method, url, key, body)
+_log, logged = T.log, []
+CM.http, T.log = refuse, logged.append; T._save({**T._st(), "waits_sent": {}})
+T.tick(now=NOW + 420, send=sent.append, ctx=ctx, c=conf)
+CM.http, T.log = _http, _log
+assert any("waits not taken" in m and "400" in m for m in logged), logged
+assert "rows" not in (T._st().get("waits_sent") or {}), "a refused list is tried again next tick"
+
 # ---- the CLI: set and clear by the short key; an unknown key changes nothing ----
 _conf = CM.conf; CM.conf = lambda: conf
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -191,6 +204,9 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     assert T.main(["wait", "free", "--on", "Roy"]) == 1, "never a bare wait"
     assert T.main(["wait", "nothing-here", "--issue", "2"]) == 1
     assert T.main(["wait", "free", "--issue", "999"]) == 1, "an unknown number is refused"
+    (runs / "gh_cache.json").write_text(json.dumps({**CACHE, "prs": [{"number": 5059, "state": "OPEN", "title": "p", "statusCheckRollup": [{"state": "FAILURE"}]}]}), encoding="utf-8")
+    assert T.main(["wait", "free", "--issue", "5059"]) == 0 and W._read(runs / W.FILE)[free]["pr"] == 5059, "#5060: the wait command accepts a PR number"
+    assert free not in [i["key"] for i in T._st()["open"]], "#5060: it leaves the saved needs-you list at once"
     T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
     fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}

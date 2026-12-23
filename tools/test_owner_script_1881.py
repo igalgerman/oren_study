@@ -53,7 +53,7 @@ if Path("/proc/self/cmdline").exists():
         assert [c[1] for c in calls] == ["watchdog", "runner", "slack bridge"]
     finally: wd.kill(); by.kill()
 # the real script: unknown flag = exit 2, --check on a fresh dirty temp repo changes nothing
-r = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "1881_restart_all.py"), "--nope"], cwd=t, capture_output=True, text=True); assert r.returncode == 1 and "held" in r.stdout.lower()   # #4113: 1881 is held (registry blocked): it refuses in every mode, flags included
+r = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "1881_restart_all.py"), "--nope"], cwd=t, capture_output=True, text=True); assert r.returncode == 2 and "unknown flag" in r.stdout.lower()   # #4123: unknown flag = exit 2 even when held; #4113: 1881 is held (registry blocked): it refuses in every mode, flags included
 r = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "1881_restart_all.py"), "--check"], cwd=t, capture_output=True, text=True, env={**os.environ, "RUNNER_RUNS": str(runs)})
 assert r.returncode in (0, 1) and ("Nothing changed" in r.stdout or "nothing changed" in r.stdout), r.stdout + r.stderr
 # Windows path (the owner's PC), walked on Linux with fake tools: --check calls NO kill and no taskkill; identify via powershell; stop = taskkill /T; start = detached flags

@@ -70,7 +70,8 @@ NOW = 1_800_000_000
 only3 = [I(3, ["needs-info"], "2026-11-03")]
 assert W.pick_intake(only3, done, now=NOW) is None
 assert W.pick_intake(only3, [], tried={3: NOW - 5 * 60}, now=NOW) is None
-assert W.pick_intake(only3, [], tried={3: NOW - W.INTAKE_COOLDOWN_MIN * 60}, now=NOW)["number"] == 3
+assert W.pick_intake(only3, [], tried={3: NOW - W.INTAKE_COOLDOWN_MIN * 60}, now=NOW) is None      # #4805: needs-info, unchanged: not after the cooldown alone
+assert W.pick_intake(only3, [], tried={3: NOW - 25 * 3600}, now=NOW)["number"] == 3      # but once a day
 # rotation: the first issue was already tried and is still labelled -> the second is picked; then the first again
 assert W.pick_intake(issues, [], tried={3: 100}, now=NOW)["number"] == 4
 assert W.pick_intake(issues, [], tried={3: 100, 4: 200}, now=NOW)["number"] == 5
@@ -106,3 +107,23 @@ W.R.gh = lambda *a, **k: (edits.append(a), (0, '[{"number":7,"title":"t","labels
 runs.clear(); W.check_intake([])
 assert not runs and any(a[:3] == ("issue", "edit", "7") and "needs-triage" in a for a in edits), (runs, edits)
 print("test_intake ok")
+
+# #4805: a needs-info issue already tried is reopened only when it changed (after the window's own 2 h) or once a day; needs-triage and never-tried are unchanged
+H = 3600
+ni = [{**I(3, ["needs-info"], "2026-11-03"), "updatedAt": "2027-01-15T08:00:00Z"}]
+import calendar, time as _t
+t_up = calendar.timegm(_t.strptime("2027-01-15T08:00:00", "%Y-%m-%dT%H:%M:%S"))
+assert W.pick_intake(ni, [], tried={3: t_up - 3 * H}, now=t_up + 20 * H) is not None     # changed 3 h after the try: reopen
+assert W.pick_intake(ni, [], tried={3: t_up - 1 * H}, now=t_up + 3 * H) is None         # only its own window's edit: no reopen
+assert W.pick_intake(ni, [], tried={3: t_up - 1 * H}, now=t_up + 24 * H)["number"] == 3  # once a day
+assert W.pick_intake(ni, [], tried={}, now=t_up)["number"] == 3                          # never tried
+nt = [{**I(4, ["needs-triage"], "2026-11-03"), "updatedAt": "2020-01-01T00:00:00Z"}]
+assert W.pick_intake(nt, [], tried={4: t_up - 2 * H}, now=t_up)["number"] == 4           # needs-triage keeps the 30 min cooldown only
+print("test_intake: ok (#4805)")
+
+# #3988: an issue labelled followup never opens an intake window (and is not reported as stale triage)
+fu = [I(6, ["needs-triage", "followup"], "2026-11-01")]
+assert W.pick_intake(fu, []) is None
+assert W.stale_triage(fu, [], 10 ** 10) == []
+assert W.pick_intake(fu + [I(7, ["needs-triage"], "2026-11-02")], [])["number"] == 7
+print("test_intake: ok (#3988)")

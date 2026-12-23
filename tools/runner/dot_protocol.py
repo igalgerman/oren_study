@@ -102,7 +102,7 @@ def status_text(raw, now=None):
 
 class RoyProtocol:
     def __init__(self, br, status_fn=None):
-        self.br, self.status_fn = br, status_fn
+        self.br, self.status_fn, self.board_fn = br, status_fn, None
         self.st = br.state.setdefault("roy_proto", {"alarm_at": 0, "ids": [], "own": {}, "own_alarm_at": 0, "own_ids": [], "ver_alarm": []})
     def now(self): return self.br.clock()
 
@@ -165,12 +165,15 @@ class RoyProtocol:
 
     # ---- nudge ----
     def nudge(self, ev):
-        """A thread post by Roy's id in a known request's thread with nudge words -> reopen it, True (handled). Anyone else, any other text: False."""
+        """A thread post by Roy's id in a known request's thread with nudge words -> reopen it, True (handled). Anyone else, any other text: False.
+        #5244: a `ROY ACK|NACK <id>` line for another id is that request's ack, whatever its reason says: False (the factory or the DotLink handles it)."""
         br = self.br
         if not (isinstance(ev, dict) and ev.get("type") == "message" and br.roy_id and ev.get("user") == br.roy_id and ev.get("thread_ts") and ev.get("thread_ts") != ev.get("ts")): return False
         if ev.get("edited") or br._effective_subtype(ev) or not isinstance(ev.get("text"), str) or not NUDGE_RE.search(ev["text"]): return False
+        import dot_factory; ack = dot_factory.ACK_RE.fullmatch(ev["text"].strip())
         for rid, r in br.roy.items():
             if r["channel"] == ev.get("channel") and r["ts"] == ev["thread_ts"] and r.get("state"):
+                if ack and ack.group(2) != rid: return False
                 if r.get("nudge_ts") == ev.get("ts"): return True      # a redelivered event
                 r["nudge_ts"], r["nudged"], r["state"], r["state_at"] = ev.get("ts"), True, "received", self.now()
                 if not is_status(r.get("body")) and not r.get("detail"):
@@ -192,11 +195,16 @@ class RoyProtocol:
                 r["answered"], r["posted_n"], r["posted_ts"] = False, 0, []; r["state"], r["state_at"] = "answered", now; self.br._post_answer(rid); continue
             self._eta(rid, r, now)
         ids = [i for i, r in self.br.roy.items() if r.get("state") == "eta-given"]
-        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:
+        if self.st["ids"] and now - self.st["alarm_at"] >= ALARM_GAP_S:      # #4788 no inspector wake: ONE board count line (no model run); the ETA line to the dot already went out
             n = len(ids); self.st["alarm_at"], self.st["ids"] = now, []
-            self.br.send("inspector", f"ROY REQUEST UNANSWERED (#2076): {n} request{'s' if n != 1 else ''} with no substantive answer after {ETA_AFTER_S // 60} min (a receipt alone does not close one): {', '.join(ids[:8])}. "
-                                      "FACTORY ETA lines were posted. Answer with text: python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector (at most one alarm per hour).")
+            self.board_count(n, ids)
         self.own_tick(now)
+    def board_count(self, n, ids):
+        """#4788 open dot requests with no answer text: one count line in the bridge log and, when the glue set `board_fn`, on the board. Never an hc message, never a model wake."""
+        self.st["open_n"] = n; self.br.outlog(f"proto open requests {n}")
+        if self.board_fn:
+            try: self.board_fn(n, ids)
+            except Exception: self.br.flag("proto:board-feed")
     def _eta(self, rid, r, now):
         line = f"FACTORY ETA {rid} no answer text yet (asked {israel_time.fmt(now)[-5:]} Israel time), the inspector has it and will answer with text"
         r["state"], r["state_at"] = "eta-given", now; r["verified"] = self._post(rid, [line]); self.st["ids"].append(rid)

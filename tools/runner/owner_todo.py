@@ -5,7 +5,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   restarted-after-main  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
   slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
-  slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
+  slack-dot-ids (#1899/#5224: the flag dot:ids-missing is gone: dot_id and dot_channel in the private slack folder, and a bot id (file, else auth.test) other than dot_id)
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
@@ -17,6 +17,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
+  drive-connected (#5321: `drive.py connect` turned the daily backup on; only the login file's `daily` flag is used)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
@@ -27,8 +28,12 @@ Every item has a done check or `none` + a `no_check_why` (build refuses anything
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
+     python tools/runner/owner_todo.py notice --issue N --text "<one Hebrew line>"   (#4074 a decision notice for the weekly round; no console = queued in owner_notice_seed.json)
+     python tools/runner/owner_todo.py check   (#4562 dry run: every open card with its check result true / false / could not tell (and why); sends nothing)
+     python tools/runner/owner_todo.py close <key> --status done|dropped --evidence "<what you saw>"   (#4562 an agent closes ONE open card, done_by agent)
+  pages-secret:<NAME> reads the console's own Pages project (config `pages_project`, default sw-factory); pages-secret:<project>/<NAME> another project's secret (the game site).
 #2968: each new open item is also posted once to the dot (one line, no link or path), by the watchdog's todo_tick."""
-import argparse, hashlib, json, os, re, sys, time
+import argparse, datetime, hashlib, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
@@ -39,11 +44,14 @@ import console_mirror as CM
 
 DAY = 86400
 SEED = HERE / "owner_todo_seed.json"
+NOTICE_SEED = HERE / "owner_notice_seed.json"     # #4074: decision notices a cloud session queued (no console there); the tick posts each once
 STATE = CM.R.RUNS / "owner_todo.json"
 KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix")   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
@@ -86,16 +94,27 @@ def make_key(project, repo, slug):
     return f"{project}:{repo.replace('/', '.')}:{slug}"
 
 # ---------- done checks ----------
+def _once(fn):
+    """#4724: fn(path) cached per path for the life of one Ctx (one tick); parallel checks of the same path wait for the one read."""
+    import threading
+    memo, locks, guard = {}, {}, threading.Lock()
+    def get(path):
+        with guard: lk = locks.setdefault(path, threading.Lock())
+        with lk:
+            if path not in memo: memo[path] = fn(path)
+            return memo[path]
+    return get
+
 class Ctx:
     """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
     def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None):
-        self.gh, self.cf, self.now, self.cfg = gh or _gh, cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg
+        self.gh, self.cf, self.now, self.cfg = _once(gh or _gh), cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg   # #4724: one Ctx = one tick: a path is read once, not once per card
         self.main = Path(main or CM.R.MAIN_CHECKOUT)   # #1837: the PC's main checkout (local-config check)
 
 def _gh(path):
     rc, out = CM.R.run(["gh", "api", path], timeout=60)
     try: return rc, json.loads(out)
-    except Exception: return rc, None
+    except Exception: return rc, ({"status": "403"} if rc and "HTTP 403" in (out or "") else None)      # #4562: a 403 is kept as a 403 (gh prints it on stderr when the body is not JSON)
 
 def _cf(path):
     tok, acct = os.environ.get("CLOUDFLARE_API_TOKEN", ""), os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id", "")
@@ -103,7 +122,7 @@ def _cf(path):
     import urllib.request
     req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{acct}/{path}", headers={"Authorization": "Bearer " + tok})
     try:
-        with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
+        with CM.R.ghcache.waiting("http cloudflare api"), urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
     except Exception: return 1, None
 
 def _login_probe(url):
@@ -112,14 +131,25 @@ def _login_probe(url):
     class _No(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k): return None
     try:
-        with urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
+        with CM.R.ghcache.waiting("http login probe"), urllib.request.build_opener(_No).open(urllib.request.Request(url, headers={"user-agent": "owner-todo"}), timeout=10) as r: return r.status, r.headers.get("location", "")
     except urllib.error.HTTPError as e: return e.code, e.headers.get("location", "")
     except Exception: return 0, ""
 
 
+FORBIDDEN = "HTTP 403: this token cannot read it; use the owner login or a read-only token"   # #4562
+_WHY = {}      # (repo, check) -> why the last read of that card's check could not tell (only a 403 so far); read by blind_reason
+
 def run_check(check, repo, ctx):
     """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
     name, _, arg = (check or "").partition(":")
+    k0, orig = (repo, check), ctx; _WHY.pop(k0, None)
+    def gh(path):      # #4562: a read that answers 403 is 'could not tell' (the callers treat any failed read so), and the reason says 403
+        rc, d = orig.gh(path)
+        if rc and isinstance(d, dict) and str(d.get("status")) == "403": _WHY[k0] = FORBIDDEN
+        return rc, d
+    class _C:      # the same context, with the watching read
+        def __getattr__(self, n): return getattr(orig, n)
+    ctx = _C(); ctx.gh = gh
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
@@ -143,7 +173,8 @@ def run_check(check, repo, ctx):
             e = IL.expiry(json.dumps(d)) if d is not None else None
             return None if rc or e is None else e - ctx.now > IL.WARN_DAYS * DAY
         if name == "pages-secret":
-            rc, d = ctx.cf(f"pages/projects/{ctx.cfg.get('pages_project', 'oren-game')}")
+            proj, _, arg = arg.rpartition("/")      # #4562: `pages-secret:<project>/<NAME>` is a secret of another Pages project (the game site); plain `pages-secret:<NAME>` is the console's own
+            rc, d = ctx.cf(f"pages/projects/{proj or ctx.cfg.get('pages_project', 'sw-factory')}")
             if rc or not isinstance(d, dict): return None
             ev = (((d.get("result") or {}).get("deployment_configs") or {}).get("production") or {}).get("env_vars") or {}
             return arg in ev
@@ -164,6 +195,10 @@ def run_check(check, repo, ctx):
             p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
+        if name == "drive-connected":  # #5321: `drive.py connect` turned the daily upload on; a restore's login does not count
+            try: d = json.loads((__import__("scrub").HOME / "drive_token.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            return isinstance(d, dict) and d.get("daily") is True
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
@@ -186,12 +221,20 @@ def run_check(check, repo, ctx):
             if not conf: return None
             have = {c.get("name") for c in SIO.SlackTopicsApi(conf.bot).list()}
             return all(SB.channel_name(t) in have for t in SB.ALLOWED_TOPICS)
-        if name == "slack-dot-ids":  # #1899: the three private files exist and are not empty (names only, never a value)
+        if name == "slack-dot-ids":  # #1899/#5224: the bridge's own rule for the flag dot:ids-missing (values never leave this check); Slack unreadable = stays open
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
-            def has(n):
-                try: return bool((d / n).read_text(encoding="utf-8").strip())
-                except OSError: return False
-            return all(has(n) for n in ("dot_id", "bot_id", "dot_channel"))
+            def val(n):
+                try: return (d / n).read_text(encoding="utf-8").strip()
+                except OSError: return ""
+            if not (val("dot_id") and val("dot_channel")): return False
+            bot = val("bot_id")
+            if not bot:      # as in slack_io.make_bridge: our own user id from auth.test
+                import slack_bridge as SB, slack_io as SIO
+                conf = SB.load_conf()
+                if not conf: return None
+                bot = SIO.api("auth.test", conf.bot).get("user_id") or ""
+            import slack_threads as ST
+            return ST.ids_ok(val("dot_id"), bot)
         if name in ("slack-dot-channels", "slack-owner-channel"):  # (#2084 owner_channel: the id of the private factory-owner channel) # #2010: both ids (factory-to-dot, factory-from-dot) are in the private slack folder; dot_from_channel only exists once the owner script made the two channels (names only, never a value)
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
             def has2(n):
@@ -252,6 +295,7 @@ def run_check(check, repo, ctx):
     return "unknown"
 
 def run_item(it, ctx):
+    if retired(it): return True
     if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
@@ -296,15 +340,16 @@ def push(c, it):
 
 DONE_BY = ("check", "owner", "agent", "retired", "credit_review")   # #3538: retired and credit_review are accepted by the console too; the only words the console accepts (console_part.js todo-done); any other is a 400 and the card never closes
 BLIND_S = 24 * 3600
-def blind_reason(check):
-    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config)."""
+def blind_reason(check, repo=None):
+    """#3538: why a check answers 'could not tell' in this process (confirmed: the Pages secret read needs the Cloudflare token + account id from the environment/config). #4562: a 403 read says so."""
+    if (repo, check) in _WHY: return _WHY[(repo, check)]
     if (check or "").startswith("pages-secret:") and not (os.environ.get("CLOUDFLARE_API_TOKEN") and (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id"))): return "no Cloudflare token/account id in this process"
     return "the check could not be read (no answer)"
 def blind_note(st, it, now):
     """A check that answered 'could not tell' for 24 h raises ONE alarm line naming the card and the reason (the tick's _FAILS -> watchdog alarm)."""
     b = st.setdefault("blind", {}); k = it["key"]; e = b.setdefault(k, {"since": now})
     if now - e["since"] >= BLIND_S and not e.get("alarmed"):
-        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'))}")
+        e["alarmed"] = True; _FAILS.append(f"check unreadable >24h: {k} ({it.get('check')}): {blind_reason(it.get('check'), it.get('repo'))}")
         return True        # the tick must report a failure, else the watchdog never alarms and alarmed=True stops a second try
     return False
 def close(c, it, by, status="done"):
@@ -339,6 +384,8 @@ def relabel(c, items, scripts_dir=None):
 def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
     """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
     reason = " ".join((no_check_why or "").split())[:120]
+    if no_check(check) and not reason: reason = " ".join(check.strip()[len(NONE) + 1:].split())[:120]      # #4431: `none:<reason>` is the written form; the console gets only `none` (its check rule has no spaces), the reason travels apart
+    if (check or "").strip().startswith(NONE + ":") and reason: check = NONE
     if not (check or "").strip() and reason: check = NONE
     if not (check or "").strip() or (no_check(check) and not reason and not check.strip()[len(NONE) + 1:].strip()):
         raise ValueError("a to-do needs a done check, or no_check_why (the reason no automatic check is possible)")
@@ -362,6 +409,7 @@ def same_step(a, b):
     if a.get("project") != b.get("project"): return False
     ca, cb = a.get("check") or "", b.get("check") or ""
     if ca.startswith("script-done:") or cb.startswith("script-done:"): return ca == cb
+    if ca and cb and not no_check(ca) and not no_check(cb) and ca != cb: return False      # #4091: two different real checks = two different steps, even with the same title words
     return bool(_norm_title(a.get("title_he"))) and _norm_title(a.get("title_he")) == _norm_title(b.get("title_he"))
 
 def duplicate_of(it, items):
@@ -369,8 +417,8 @@ def duplicate_of(it, items):
     return next((x for x in items if x.get("status", "open") == "open" and x.get("key") != it.get("key") and same_step(x, it)), None)
 
 def extra_duplicates(items):
-    """#4083 pure: of the open items that ask the same step, the keys of every one but the oldest (the one that stays)."""
-    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (i.get("created_at") or 0, i.get("key") or ""))
+    """#4083 pure: of the open items that ask the same step, the keys of every one but the one that stays (a real check first, then the oldest)."""
+    op = sorted((i for i in items if i.get("status", "open") == "open"), key=lambda i: (no_check(i.get("check")) or not i.get("check"), i.get("created_at") or 0, i.get("key") or ""))      # #4091: an item with a real check stays before an older one without
     keep, extra = [], []
     for i in op:
         (extra if any(same_step(k, i) for k in keep) else keep).append(i)
@@ -403,27 +451,110 @@ def add(c, it, ctx, record_done=False, skip_if="", have=None):
         return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
     return "added" if push(c, it) else "failed"
 
+CLOSED_MAX = 2000
+def closed_record(rows):
+    """#4562 the keys the console has as done / dropped, remembered on the PC (owner_todo.json `closed`) from every full read: a console list that comes back EMPTY (a new or wiped database) must not
+    get them again as open cards. -> the set of closed keys (the record plus this read)."""
+    st = _st(); old = [k for k in (st.get("closed") or []) if isinstance(k, str)]
+    new = [r["key"] for r in rows if r.get("status") in ("done", "dropped") and r.get("key") and r["key"] not in old]
+    if new: st["closed"] = (old + new)[-CLOSED_MAX:]; _save(st)
+    return set(old) | set(new)
+
+def seed_item(s, repo):
+    """#4431 the item a seed entry becomes (ValueError when it has no done check): the same build the seed pushes, so a test can run every entry through the console's rules."""
+    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
+
+def held_script(s):
+    """#4431 pure-ish: True when the seed entry's owner script (`... owner_run.py --only <id>` in a step) is HELD in the registry (status blocked): no card for a step he cannot take yet."""
+    m = next(iter(re.findall(r"owner_run\.py --only (\d+)", " ".join(s.get("steps_he") or []))), None)
+    if not m: return False
+    try:
+        import owner_run as OR
+        return any(e.get("id") == m and OR.held(e) for e in OR.load_registry())
+    except Exception: return False
+
+def expand_steps(steps):
+    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file).
+    #5315: {{PYTHON}} and {{MAIN}} in a step = this machine's python and main checkout, from the settings."""
+    out = []
+    for x in steps:
+        if str(x).startswith("ONE_COMMAND:"):
+            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+        elif "{{" in str(x):
+            import owner_run as OR; x = x.replace("{{PYTHON}}", OR._py.python()).replace("{{MAIN}}", OR._py.main_checkout())
+        out.append(x)
+    return out
+
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist). #3972: an OPEN card whose seed title or steps changed gets the new text."""
-    n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
+    n = {"added": 0, "done": 0, "exists": 0, "failed": 0, "held": 0, "deferred": 0}
     rows = fetch(c, "full")   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     if rows is None: log("seed skipped: the full read failed"); n["failed"] += 1; return n     # #4544: never seed against an empty 'have' (it would push every entry as new)
-    have = by_key(rows)
+    have = by_key(rows); closed = closed_record(rows)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
-        try: it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        try: it = seed_item(s, repo)
+
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
+        if not old and it["key"] in closed: n["exists"] += 1; continue      # #4562: the console had this card closed (it is missing from the list now): never open it again
+        if held_script(s) and not old: n["held"] += 1; continue      # #4431: its owner script is held: no card until the registry releases it
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
+        if it["key"] not in have and n["added"] + n["done"] + n["failed"] >= SEED_CHECKS_PER_RUN: n["deferred"] += 1; continue   # #4724: its check (a GitHub read) waits for the next seed run
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
+
+# ---------- #4074 decision notices (CLAUDE.md 'Owner load': a reversible choice the agents took, listed in the weekly round for override) ----------
+NOTICE_SEED_DAYS = 14     # an older queued entry is never posted (a wiped PC state must not re-post old notices)
+
+def notice_payload(project, repo, issue, text):
+    """The console notice row: ONE Hebrew line + its issue number. ValueError on a bad one."""
+    text = (text or "").strip()
+    if not isinstance(issue, int) or issue <= 0: raise ValueError("needs an issue number")
+    if not text or "\n" in text or "\r" in text or len(text) > 200: raise ValueError("needs ONE line of at most 200 characters")
+    if not re.search(r"[\u05d0-\u05ea]", text): raise ValueError("the notice is in Hebrew")
+    return {"repo": repo, "project": project, "issue": issue, "text_he": f"{text} (#{issue})"}
+
+def _notice_key(e): return hashlib.sha1(f"{e['issue']}|{e['text_he'].strip()}".encode("utf-8")).hexdigest()[:12]
+
+def post_notice(c, payload):
+    code = CM.http("POST", _u(c, "/api/console/notice"), c["push_key"], payload)[0]
+    if code != 200: _note("notice", code)
+    return code == 200
+
+def queue_notice(project, issue, text, today):
+    """No console here (a cloud session): the notice goes into NOTICE_SEED (commit it in the PR). -> 'queued' or 'exists'."""
+    rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8")) if NOTICE_SEED.exists() else []
+    e = {"project": project, "issue": issue, "text_he": text.strip(), "date": today}
+    if any(_notice_key(r) == _notice_key(e) for r in rows): return "exists"
+    NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
+
+def post_notice_seed(c, st, now, cfg=None):
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only (an older one is logged once). -> True when one failed."""
+    try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
+    for e in rows:
+        k = _notice_key(e)
+        if k in sent: continue
+        try:
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS:     # #4870: said once (kept in notice_sent), never posted
+                log(f"notice seed entry #{e['issue']} of {e['date']} skipped: older than {NOTICE_SEED_DAYS} days, not posted"); sent.add(k); continue
+            p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
+        except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
+        if post_notice(c, p): sent.add(k)
+        else: failed = True; break
+    st["notice_sent"] = sorted(sent)[-500:]
+    return failed
 
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
 SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
+SEED_CHECKS_PER_RUN = 8   # #4724: a seed run checks at most this many new entries (each a serial GitHub read in the watchdog step: 49-72 reads per seed pass abandoned todo_tick at 120 s)
+SEED_RETRY_S = 600    # #4431: after a failed seed the next try is 10 min later (not an hour, not every minute)
 def _st():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -440,9 +571,46 @@ def open_snapshot(now):
     if not isinstance(ok, list) or not isinstance(at, (int, float)) or now - at > OPEN_FRESH_S: return None
     return ok
 
+def drop_open(key):
+    """#5060: a to-do closed right now (owner_run after ALL PASSED, the CLI close / done) leaves the saved needs-you list at once: the board's next fast pass does not show it until the next tick."""
+    st = _st()
+    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]
+    st["dropped"] = sorted({*st.get("dropped", []), key})      # a tick that is running now read it as open: its end leaves it out too
+    if isinstance(st.get("merge_steps"), list): st["merge_steps"] = [i for i in st["merge_steps"] if i.get("key") != key]
+    _save(st)
+
+MERGE_EVERY_S = 60
+def merge_pass(now=None, c=None, ctx=None, send=None):
+    """#5060: a merged PR closes its merge-click step (check `main-has:`) within 2 minutes, not at the next slow tick. The watchdog's fast pass starts it in the background; it reads at most once
+    a minute, only the steps the last tick saved. -> number closed."""
+    now = time.time() if now is None else now
+    st = _st()
+    steps = st.get("merge_steps")
+    if not steps or 0 <= now - st.get("merge_at", 0) < MERGE_EVERY_S: return 0
+    c = c or CM.conf()
+    if not c: return 0
+    st["merge_at"] = now; _save(st)
+    ctx, n = ctx or Ctx(now=now), 0
+    for it in steps:
+        try:
+            if run_item(it, ctx) is not True or not close(c, it, "retired" if retired(it) else "check"): continue
+            drop_open(it["key"]); n += 1
+            if retired(it): continue                   # #5255: a removed seed entry closes with no '✓' notice, as in tick
+            if send is None:
+                import owner_push; send = owner_push.send
+            send("✓ " + it["title_he"])
+        except Exception as e: log(f"merge step failed: {type(e).__name__}: {e}")
+    return n
+
+def _later_of(items, waits, now):
+    """#3954: the items that wait (not counted in Needs you), each with its title, what it waits for and when: [{key, title, on, when}], oldest first. A card has no title here: what it waits for stands in."""
+    title = {i["key"]: i.get("title_he") or "" for i in items}
+    return [{"key": k, "title": title.get(k) or w.get("on") or "", "on": w.get("on", ""), "when": w.get("when", "")} for k, w in sorted(waits.items())]
+
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
-    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
 def daily_text(items, now):
     """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
@@ -517,7 +685,7 @@ def merge_ok_cards_now():
     try:
         import owner_q as OQ
         skip = waiting_now()
-        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now
+        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now; #4083: nor a declined head
     except Exception: return []
 
 def merge_ok_batch(now, send, st):
@@ -528,39 +696,6 @@ def merge_ok_batch(now, send, st):
     st["merge_ok_slot"] = sid
     if t: send(t)
     return bool(t)
-
-# ---------- #2968: every new item also reaches the dot ----------
-PATH_RE = re.compile(r"\b[A-Za-z]:[/\x5c]\S*|(?<![\w.:/])~?/[\w.-]+/\S*")      # \x5c = a backslash
-
-def our_projects():
-    """The project names whose item titles may be posted: this factory's registry + the console project. Another project's title never goes to Slack."""
-    try:
-        import projects as P
-        return (set(P.load().get("project", {})) | {CM.R.CFG.get("console_project")}) - {None}
-    except Exception: return set()
-
-def dot_text(it, ours, names=()):
-    """Pure: ONE line for a new item: its title without links, paths or amounts; the title is withheld for another project or when the Slack scan would drop it."""
-    import roy_push, slack_bridge as B
-    head = "FACTORY INFO new item waits for the owner (not an approval, steps are in the to-do list)"
-    title = roy_push._safe(PATH_RE.sub("", it.get("title_he") or ""), 300) if it.get("project") in ours else ""
-    return f"{head}: {title}" if title and not B.scan(title, names) else head + "."
-
-def dot_post(it):
-    """The real post, through the bridge outbox (the same path as the owner-card push). -> True when posted."""
-    import dot_digest, dot_request
-    return dot_digest.slack_post(CM.R.run, dot_text(it, our_projects(), dot_request._names()))
-
-DOT_PER_TICK = 3      # each post waits for its read-back: a long list goes out over several ticks
-
-def push_dot(items, st, post):
-    """Each new open item goes to the dot once. The first pass is the baseline (nothing is sent); a failed post is tried again on the next tick."""
-    done = st.get("dot_sent")
-    if done is None: st["dot_sent"] = sorted(i["key"] for i in items); return
-    for it in [i for i in items if i["key"] not in done][:DOT_PER_TICK]:
-        try:
-            if post(it): done.append(it["key"])
-        except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
 OLD_NO_CHECK = NONE
 
@@ -608,7 +743,9 @@ def waits_pass(c, items, now, st, ctx=None):
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
         if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
-            if CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0] == 200: st["waits_sent"] = {"rows": body, "at": now}   # not taken: tried again next tick
+            code = CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0]
+            if code == 200: st["waits_sent"] = {"rows": body, "at": now}
+            else: log(f"waits not taken: HTTP {code}, {len(body)} rows")   # #5017 tried again next tick; a lasting refusal (a list over the console's 400 cap) shows in the log
     except Exception as e: log(f"waits not sent: {type(e).__name__}")
     return rows
 
@@ -623,15 +760,20 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     try:
         if send is None:
             import owner_push; send = owner_push.send
-            dot = dot or dot_post
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
-        st0["poll_at"] = now; _save(st0)
+        st0["poll_at"] = now; st0.pop("dropped", None); _save(st0)
         seed_failed = False
-        if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
-            try: seed_failed = bool(seed(c, ctx).get("failed")); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+        if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
+            st0["seed_at"], st0["seed_failed"] = now, True; _save(st0)      # #4724: 'tried now' BEFORE the seed: a seed the watchdog abandons waits SEED_RETRY_S, never restarts on the next pass
+            seed_more = False
+            try:
+                r = seed(c, ctx); seed_failed = bool(r.get("failed")); seed_more = bool(r.get("deferred"))      # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below); note of PR #2129: a failed entry sets the tick's failed flag
+                if seed_failed: _FAILS.append(f"seed: {r['failed']} entries failed")
             except Exception as e: log(f"seed failed: {type(e).__name__}: {e}"); seed_failed = True; _FAILS.append(f"seed: {type(e).__name__}")
+            st0 = _st(); st0["seed_at"], st0["seed_failed"] = (now - SEED_EVERY_S + SEED_RETRY_S if seed_more and not seed_failed else now), seed_failed; _save(st0)      # #4724: deferred entries come SEED_RETRY_S later; #4431: the failure is remembered until a seed succeeds, so the next tick is not reported as 'recovered'
+        elif st0.get("seed_failed"): seed_failed = True; _FAILS.append("seed: the last seed failed, not tried again yet")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
@@ -642,16 +784,18 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         todo = [it for it in items if it.get("check") and (not no_check(it["check"]) or it.get("tap_at"))]   # #4083: a `none:` item is looked at only after the owner's 'done' tap
         if len(todo) > CHECKS_PER_TICK:                                # #3632: each check can be a gh/cf call of up to 60 s: a fixed number per pass, the longest unchecked first
             at = st.get("chk_at") if isinstance(st.get("chk_at"), dict) else {}
-            todo = sorted(todo, key=lambda it: (at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
+            fresh = lambda it: (it.get("tap_at") or 0) / 1000 > at.get(it["key"], 0)     # #3897: tapped 'done' after its last check: checked in this pass, not after the rotation
+            todo = sorted(todo, key=lambda it: (not fresh(it), at.get(it["key"], 0), it["key"]))[:CHECKS_PER_TICK]
             st["chk_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in items}}, **{it["key"]: now for it in todo}}
         # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
         # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
         G = CM.R.ghcache; cap, down = G.tick_cap(), bool(getattr(G._TICK, "gh_down", False)); downs = []
+        wt, cnt = getattr(G._TICK, "waits", None), getattr(G._TICK, "count", None)      # #5068: the step's call timing and call count follow the checks into the workers
         def _chk(it):
             try:
                 if not cap: return run_item(it, ctx)
                 with CM.R.tick_mode(cap):
-                    G._TICK.gh_down = down
+                    G._TICK.gh_down = down; G._TICK.waits = wt; G._TICK.count = cnt
                     try: return run_item(it, ctx)
                     finally: downs.append(bool(getattr(G._TICK, "gh_down", False)))
             except Exception as e: log(f"check failed: {type(e).__name__}: {e}"); return None
@@ -659,15 +803,16 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
-                if close(c, it, "retired" if it.get("check") in RETIRED else "owner" if no_check(it.get("check")) else "check"):
-                    if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
+                if close(c, it, "retired" if retired(it) else "owner" if no_check(it.get("check")) else "check"):
+                    if not retired(it) and it["key"] not in _st().get("dropped", []): send("✓ " + it["title_he"])      # #5060: merge_pass told it already
                     it["status"] = "done"
                 else: failed = True
             elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
             elif it.get("tap_at") and r is not None and not it.get("missing"):
                 why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
                 push(c, dict(it, missing=why))
-        _ro = {it["key"] for it, r in zip(todo, results) if r is None}; st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro}   # #3538: readable again -> forgotten
+        _ro, _batch, _open = {it["key"] for it, r in zip(todo, results) if r is None}, {it["key"] for it in todo}, {i["key"] for i in items}
+        st["blind"] = {k: v for k, v in (st.get("blind") or {}).items() if k in _ro or (k in _open and k not in _batch)}   # #3538: readable again -> forgotten; #4570: a card still open that was not in this tick's batch keeps its time (the rotation will reach it), else the 24 h alarm never fires with more than CHECKS_PER_TICK cards
         items = [i for i in items if i.get("status") == "open"]
         for k in extra_duplicates(items):                              # #4083: the same step open twice (an older record): only the oldest stays, the others close at once
             dup = next(i for i in items if i["key"] == k)
@@ -675,17 +820,22 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             else: failed = True
         items = [i for i in items if i.get("status") == "open"]
         waits = waits_pass(c, items, now, st, ctx)
+        st["dropped"] = _st().get("dropped", [])                       # #5060: closed while this tick ran (owner_run, the CLI, merge_pass): never put back
+        items = [i for i in items if i["key"] not in st["dropped"]]
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
-        st["open"], st["open_at"] = _open_of(items, now), now                # #3726: the same list, for the needs-you tile
-        if dot: push_dot(act, st, dot)
+        st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
+        st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
+        st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
         merge_ok_batch(now, send, st)                                  # #2469
+        try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
+        except Exception as e: log(f"notice seed failed: {type(e).__name__}: {e}"); failed = True
         w = israel_now(now)
         week = w.strftime("%G-%V")
         if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
@@ -698,13 +848,15 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             t = weekly_text(act, notices, unseen)
             if t: send(t)
             st["weekly"] = week
+        gone = set(_st().get("dropped", []))
+        st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)
         return failed
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); _FAILS.append(f"tick: {type(e).__name__}"); return True
 
 # ---------- CLI ----------
-def main(argv=None):
+def main(argv=None, conf=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
@@ -714,12 +866,27 @@ def main(argv=None):
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    nt = sub.add_parser("notice", help="#4074 record a decision notice (ONE Hebrew line + issue) for the weekly owner round; no console here = queued in owner_notice_seed.json (commit it)")
+    nt.add_argument("--issue", type=int, required=True); nt.add_argument("--text", required=True); nt.add_argument("--project", default="infra"); nt.add_argument("--repo", default="")
+    sub.add_parser("check", help="#4562 dry run: every open card with its check result (true / false / could not tell); sends nothing")
+    cl = sub.add_parser("close", help="#4562 an agent closes ONE open card that is done or dropped (done_by agent), with the evidence")
+    cl.add_argument("key"); cl.add_argument("--status", default=""); cl.add_argument("--evidence", default="")
     sub.add_parser("done", help="the owner said (chat) that he did it: close the item").add_argument("key")
     w = sub.add_parser("wait", help="#3954: an item (to-do or card key) he cannot act on now: what it waits for and when")
     w.add_argument("key"); w.add_argument("--on", default=""); w.add_argument("--issue", default="", help="N of the main repo, or owner/repo#N (required for a step of another repo)"); w.add_argument("--until", default="", help="YYYY-MM-DD")
     w.add_argument("--unknown", default="", help="why no date is known"); w.add_argument("--clear", action="store_true")
     args = ap.parse_args(argv)
-    c = CM.conf()
+    if args.cmd == "close" and (args.status not in ("done", "dropped") or not args.evidence.strip()):
+        print("close needs --status done|dropped and --evidence <what you saw>; nothing closed", file=sys.stderr); return 2
+    c = CM.conf() if conf is None else conf
+    if args.cmd == "notice":
+        try: p = notice_payload(args.project, args.repo or repo_of(args.project), args.issue, args.text)
+        except (ValueError, KeyError) as e: print(f"not recorded: {e}", file=sys.stderr); return 2
+        if not c:
+            r = queue_notice(args.project, args.issue, args.text, israel_now(time.time()).strftime("%Y-%m-%d"))
+            print(f"{r} in {NOTICE_SEED.name}: commit it in your PR; the watchdog posts it once"); return 0
+        if not post_notice(c, p): print("the console did not take it: " + (fail_reason() or "?"), file=sys.stderr); return 1
+        print("recorded: the next weekly round lists it"); return 0
     if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
     if args.cmd == "list":
         code, d = CM.http("GET", _u(c, "/api/console/todos?state=open"), c.get("read_key") or "")   # #1308: an error is never an empty list
@@ -744,14 +911,31 @@ def main(argv=None):
             print(f"this item belongs to another repo: write --issue owner/repo#{m[2]}; nothing changed", file=sys.stderr); return 1
         try: OW.set_wait(CM.R.RUNS, key, args.on, int(m[2]) if m else None, args.until, args.unknown, "" if other == CM.R.REPO else other, _issue_of(Ctx()))
         except ValueError as e: print(f"{e}; nothing changed", file=sys.stderr); return 1
+        drop_open(key)      # #5060: it leaves the needs-you list now, not at the next tick
         print("waiting " + key + (f"; no date and no issue to check: it ends by itself after {OW.MAX_LIFE // 86400} days and the item counts and pings again" if args.unknown.strip() else "")); return 0
+    if args.cmd == "check":      # #4562 read only: no push, no close, no ping
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; " + (fail_reason() or "no list"), file=sys.stderr); return 1
+        ctx = Ctx()
+        for i in items:
+            r = run_item(i, ctx)
+            word = "true" if r is True else "false" if r is False else "could not tell"
+            print(f"{i['key']}  check={i.get('check') or '-'}  {word}" + (f"  ({blind_reason(i.get('check'), i.get('repo'))})" if word == "could not tell" and not no_check(i.get("check")) else ""))
+        return 0
+    if args.cmd == "close":
+        items = fetch(c, "open")
+        if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
+        hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
+        if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
+        if not close(c, hit[0], "agent", args.status): print("the console did not close it", file=sys.stderr); return 1
+        drop_open(hit[0]["key"]); log(f"closed {hit[0]['key']} as {args.status} by an agent: {' '.join(args.evidence.split())[:200]}"); print(f"closed {hit[0]['key']} ({args.status})"); return 0
     if args.cmd == "done":
         items = fetch(c, "open")
         if items is None: print("the console was not read; nothing closed", file=sys.stderr); return 1
         hit = [i for i in items if args.key in (i["key"], i["key"].split(":")[-1])]
         if len(hit) != 1: print("not exactly one open item with that key (see: list); nothing closed", file=sys.stderr); return 1
         if not close(c, hit[0], "owner"): print("the console did not close it", file=sys.stderr); return 1
-        print("closed " + hit[0]["key"]); return 0
+        drop_open(hit[0]["key"]); print("closed " + hit[0]["key"]); return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)

@@ -115,5 +115,21 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     ok('TTS_CAP is 950000 (owner answer 13 Dec, #3915); never higher without a new owner answer', CAP === 950000, String(CAP));
     setUsed(0); const pj = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [] }) })).json(); ok('pregen reports the cap and the month count', pj.cap === CAP && pj.used === 0, JSON.stringify(pj)); }
 
+  // 9. #4077 pregen stops the batch on the first Google 5xx (or a thrown fetch = 502); a 4xx does not stop it
+  { const P = async texts => (await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts }) })).json());
+    const A = ['פְּרֶגֶן נוֹפֵל אֶחָד', 'פְּרֶגֶן נוֹפֵל שְׁנַיִם', 'פְּרֶגֶן נוֹפֵל שָׁלוֹשׁ'];
+    setUsed(0); googleDown = true; let c0 = calls.length; let j = await P(A); googleDown = false;
+    ok('#4077 3 new texts, Google 500: exactly 1 Google call, the month counter grows by that one text only', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.ok === true && j.res[0] === 'google 500' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0) + ' used ' + used());
+    const B = ['פְּרֶגֶן זוֹרֵק אֶחָד', 'פְּרֶגֶן זוֹרֵק שְׁנַיִם', 'פְּרֶגֶן זוֹרֵק שָׁלוֹשׁ'];
+    setUsed(0); googleDown = 'throw'; c0 = calls.length; j = await P(B); googleDown = false;
+    ok('#4077 a thrown fetch (502) stops the batch the same way', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.res[0] === 'google 502' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0));
+    const C = ['פְּרֶגֶן חֵלֶק אֶחָד', 'פְּרֶגֶן חֵלֶק שְׁנַיִם', 'פְּרֶגֶן חֵלֶק שָׁלוֹשׁ']; setUsed(0); c0 = calls.length;
+    const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
+    j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
+    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'new' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'new' || x === 'hit') && gn === 2, JSON.stringify(j.res));
+    ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
+    const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
+    ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
+
   globalThis.fetch = realFetch; L.finish('tts-cap', res);
 })().catch(e => { ok('crash', false, e.stack); L.finish('tts-cap', res); });

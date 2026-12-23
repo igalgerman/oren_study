@@ -30,7 +30,7 @@ def GATE(): return owner_q.yes_gate(ISSUE)
 def ASK(text):
     """#3737: the whole Hebrew card (title, reco, yes, no) and the exit code is checked: a refused card prints why and returns False (never silent)."""
     r = subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הקבצים האלה מראים משחק אמיתי של הילד ולכן ההעברה לריפו הפרטי דורשת את האישור שלך", "--keep", "privacy",
-                        "--title", "העברת קבצי משחק אמיתי לריפו הפרטי", "--reco", "כן, להעביר", "--yes", "הקבצים עוברים לריפו הפרטי ויוצאים מהריפו הזה", "--no", "שום דבר לא זז והקבצים נשארים במקומם"])
+                        "--title", "העברת קבצי משחק אמיתי לריפו הפרטי", "--reco", "כן, להעביר", "--yes", "הקבצים עוברים לריפו הפרטי ויוצאים מהריפו הזה (אפשר למחוק שורות מהרשימה לפני כן)", "--no", "שום דבר לא זז והקבצים נשארים במקומם"])
     if r.returncode: print(f"owner question refused (exit {r.returncode}): the card is not complete")
     return r.returncode == 0   # #3399
 

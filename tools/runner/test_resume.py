@@ -113,7 +113,8 @@ assert r.resume_of(nov) == ("review", ""), r.resume_of(nov)                     
 review_log.record(3494, "head1", "opus", "medium", "review", "fix", r.RUNS)
 assert r.resume_of(nov)[0] == "review"                                                          # a FIX is not a PASS
 review_log.record(3494, "head1", "opus", "medium", "review", "pass", r.RUNS)
-assert r.resume_of(nov) == ("merge", "VERDICT: PASS"), r.resume_of(nov)                         # same head, already PASS: no new review
+_st, _v = r.resume_of(nov)
+assert _st == "merge" and r.parse_verdict(_v)[0] == "pass" and "review log" in _v, (_st, _v)    # same head, already PASS: no new review (#3902: the verdict names the log)
 assert r.resume_of({**nov, "sha": "head2"})[0] == "review"                                      # a new head (new commit) is still reviewed
 assert r.resume_of({**nov, "pr": 3495})[0] == "review"                                          # another PR's PASS does not count
 assert r.resume_of({**nov, "mergeable": "CONFLICTING"})[0] == "resolve"                         # a conflict still goes to resolve

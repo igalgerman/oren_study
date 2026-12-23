@@ -26,6 +26,29 @@ def track(model_sha, model_red, ran, sha, points):
     """#2901: the (head, points) of the last REAL model review. A pre-check bounce (ran = {}) changes nothing, so its text never becomes the points a later review is narrowed to."""
     return (sha, points) if ran else (model_sha, model_red)
 
+SEED_POINTS = "(earlier Opus review of this PR at the head named above: read its VERDICT comment on the PR; check its points are fixed)"     # #4848
+
+def _model_rows(pr, runs=None):
+    """#4848: the Opus medium+ review rows (review / rereview) of this PR that ran a model: a carried copy (review_log.carry) is no run."""
+    rs = review_log.rows(runs)
+    carried = {r.get("head") for r in rs if r.get("kind") == "carry" and r.get("pr") == int(pr)}
+    return [r for r in rs if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("head") and r.get("head") not in carried
+            and r.get("verdict") in review_log.COVERED + ("fix",) and review_log.qualifies(r.get("model"), r.get("effort"))]
+
+def seed_head(pr, head, runs=None):
+    """#4848: the newest head of PR `pr` (not `head`) with an Opus model review in the log: a later review in a NEW run narrows to the delta since it. '' = none (full review)."""
+    try: return next((r["head"] for r in reversed(_model_rows(pr, runs)) if r["head"] != head), "")
+    except Exception: return ""
+
+def repeat_count(pr, runs=None):
+    """#4848: how many Opus model reviews this PR had (carried copies do not count)."""
+    try: return len(_model_rows(pr, runs))
+    except Exception: return 0
+
+def cap_effort(pr, effort, runs=None, stronger=False):
+    """#4848: the 3rd and later model review of a PR runs at medium (the floor; never lower). The #3675 same-blocker escalation (stronger) keeps its rung."""
+    return "medium" if not stronger and str(effort or "") in ("high", "xhigh", "max") and repeat_count(pr, runs) >= 2 else effort
+
 def git_cwd(wt, fallback):
     """#2950: the folder git runs in. A remote run has no worktree folder (NotADirectoryError), so use the checkout `fallback`."""
     return str(wt) if wt and os.path.isdir(str(wt)) else str(fallback)

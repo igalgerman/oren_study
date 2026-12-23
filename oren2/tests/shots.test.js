@@ -37,7 +37,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     const r = await post({ fam, sid: 'ses00001', tz: 0, ev, sh: [{ i: 1, d: JPG }, { i: 3, d: JPG }, { i: 4, d: 'data:image/png;base64,AAAA' }, { i: 0, d: JPG }, { i: 2, d: 'data:image/jpeg;base64,' + 'A'.repeat(61000) }] });
     const j = await r.json(); const R = rows();
     ok('batch with screenshots: stored in the same row, bad ones dropped (png, too big, no event id)', r.status === 200 && j.sh === 2 && R.length === 1 && R[0].ns === 2 && R[0].si === '1,3' && JSON.parse(R[0].sh).every(s => s.d === JPG), JSON.stringify(j));
-    ok('write budget: a batch with screenshots is still ONE write', D1.log.slice(w0).filter(s => WR.test(s) && !/^\s*DELETE FROM evlog WHERE at</.test(s) && !/UPDATE evlog SET sh=NULL/.test(s)).length === 1, JSON.stringify(D1.log.slice(w0).filter(s => WR.test(s))));
+    ok('write budget: a batch with screenshots is still ONE write', D1.log.slice(w0).filter(s => WR.test(s) && !/^\s*DELETE FROM evlog WHERE at</.test(s) && !/UPDATE evlog SET sh=NULL/.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s) /* #4886 hourly prune slot claim */).length === 1, JSON.stringify(D1.log.slice(w0).filter(s => WR.test(s))));
     const w1 = D1.log.length; await post({ fam, sid: 'ses00001', tz: 0, ev: [{ i: 5, t: now + 3000, k: 'help', h: 'tip' }], sh: [{ i: 5, d: JPG }] });
     ok('write budget: the next batch within the hour = exactly one INSERT', D1.log.slice(w1).filter(s => WR.test(s)).length === 1, JSON.stringify(D1.log.slice(w1).filter(s => WR.test(s))));
     ok('a too big body is refused (413)', (await post('{"x":"' + 'a'.repeat(600001) + '"}')).status === 413);

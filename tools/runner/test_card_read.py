@@ -47,6 +47,7 @@ print("ok #4242 file-list read: ok, failed, cut")
 posted, alarms = [], []
 OQ.post = lambda w, text, gates=(), **kw: posted.append(text) or "url"
 M._alarm = lambda pr, head, text: alarms.append((pr, head, text)) or "told"
+M.FINAL = lambda pr, head: ""          # #4864: the PR is final here (its own test: test_4864_card_final.py)
 reads = []
 def reader(seq):
     def f(pr, log=None):

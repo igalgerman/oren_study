@@ -59,3 +59,16 @@ def drive(br, clk, outbox=(), frames=(), seconds=60, recv_s=B.OUTBOX_POLL_S):
 
 def INS(**k): return {"by": "inspector", **k}
 def ROYEV(rid, text, ts, channel=DOT_CH): return EV(ROY, f"ROY REQUEST {rid} {text}", channel=channel, ts=ts, bot_id="B0ROY", subtype="bot_message")      # the real shape of the dot's post
+
+# ---------- #5270 records saved before it: the factory starts no task, confirm or action any more, the reply handling stays ----------
+def say(br, text):
+    """A FACTORY line already in the dot channel (the old instant post, without the refusal)."""
+    import dot_protocol
+    rs = [br._realtime("dot", part) for part in dot_protocol.split_parts(text)]
+    return next((x for x in rs if x not in ("posted", "queued")), "queued" if "queued" in rs else "posted")
+
+def old_task(br, kind, text, requester, verb="TASK"):
+    """An open dot task and its sent ack, as the removed FactoryTasks.create left them."""
+    f = br.factory; tid = "dt-%06x" % (0xa00000 + len(f.t)); line = f"FACTORY {verb} {tid} {kind} {text}"
+    br.post(br.dot_channel, line); f.watch(line); now = f.clock()
+    f.t[tid] = {"kind": kind, "requester": requester, "at": now, "last": now, "state": "open", "alarmed": False}; br.save(); return tid

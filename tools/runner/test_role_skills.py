@@ -38,7 +38,7 @@ print("OK role skills")
 _t = R.remote_worker_prompt(1, "pack", tools=True); _f = R.remote_worker_prompt(1, "pack")
 assert R.is_tools_task("Fix runner", "edit tools/runner/runner.py") and not R.is_tools_task("x", "tools/a.py and oren2/talents.js")
 assert "three-repos" not in _t and "implement-spec.md" not in _t and "only for the parts your task names" in _t
-assert "three-repos" in _f and "implement-spec.md" in _f and "Read CLAUDE.md and FLOW.md" in _f
+assert "three-repos" in _f and "implement-spec.md" in _f and "worker-sheet.md" in _f   # #4788: the one-page sheet, not FLOW.md whole
 assert "by function" not in _t and "never read them whole" in _t and "never read them whole" in _f
 assert "mp-tdd" in _t and "mp-pr" in _t and "FLOW.md" in _t
 print("OK #4354 prompt")

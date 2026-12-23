@@ -177,6 +177,78 @@ e.tick(NOON); assert e.tick(NOON + 300)["mode"] == "EXPLAINED"
 e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {}, 3: {}}, frozen=True)                   # a worker started meanwhile: still explained, no alert
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts
 
+# ---------- #5151: UNKNOWN alone alerts but never lowers the lane request ----------
+e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+for k in range(2): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "HELD" and len(e.alerts) == 1 and st["request"] is None and G.governor_cap(e.runs, NOON + 300) is None, st
+assert "no lane cap" in e.alerts[0][0].lower(), e.alerts[0][0]
+st = e.tick(NOON + 4 * 3600 + 600); assert len(e.alerts) == 2 and st["request"] is None and "no lane cap" in e.alerts[1][0].lower(), (st, e.alerts)
+assert G.apply_cap({"lanes": 3, "stop": False}, e.runs, NOON + 4 * 3600 + 600)["lanes"] == 3
+# ---------- #5151: lanes just raised and no runner pass finished since: no HELD, and the check's own cap is lifted ----------
+e = Env(); e.world = {**snap(wanted=1, running=1, tasks={}), "pass_at": NOON - 60}
+e.tick(NOON)
+e.world = {**snap(wanted=3, running=1, tasks={1: {}, 2: {}}), "pass_at": NOON - 60}
+for k in (1, 2, 3): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "OK" and not e.alerts and G.governor_cap(e.runs, NOON + 900) is None, (st, e.alerts)
+e.world["pass_at"] = NOON + 1000                                      # a pass finished after the raise: judged again, two checks in a row
+assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
+assert e.tick(NOON + 1500)["mode"] == "HELD" and len(e.alerts) == 1
+e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)       # no pass ever finishes: the wait ends after RAISE_GRACE_S, never silent for ever
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+for k in range(1, 8): e.tick(NOON + 300 * k)
+assert len(e.alerts) == 1 and G.RAISE_GRACE_S == 900, e.alerts
+e = Env(); e.world = snap(wanted=1, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}); e.tick(NOON)   # an EXPLAINED cap never holds down raised lanes
+e.world = snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}})
+e.tick(NOON + 300); assert e.tick(NOON + 600)["mode"] == "OK"
+e.world = {**snap(wanted=2, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
+e.tick(NOON + 900); assert e.tick(NOON + 1200)["mode"] == "EXPLAINED"
+e.world = {**snap(wanted=4, running=1, tasks={1: {"same_file": True}, 2: {"same_file": True}}), "pass_at": NOON + 700}
+assert e.tick(NOON + 1500)["mode"] == "OK" and G.governor_cap(e.runs, NOON + 1500) is None
+
+# ---------- #5165: a free lane that waits for a running or next pass: its own reason WAIT-PASS, never UNKNOWN / HELD, never a cap ----------
+ex = G.explain(snap(tasks={1: {}, 2: {"same_file": True}}, pass_wait=True))
+assert ex["per_task"] == {1: "WAIT-PASS", 2: "SAME-FILE"} and not ex["bad"], ex
+assert G.explain(snap(tasks={1: {}}, pass_wait=True, poller_dead=True))["per_task"][1] == "POLLER-DEAD"      # a real fault still wins
+e = Env(); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {"same_file": True}}, pass_wait=True)
+for k in range(4): st = e.tick(NOON + 300 * k)
+assert st["mode"] == "OK" and "WAIT-PASS" in st["codes"] and not e.alerts and not e.remedies, (st, e.alerts)
+assert st["request"] is None and G.governor_cap(e.runs, NOON + 900) is None                  # a cap would hold back the very pass it waits for
+assert len(e.logs) == 1 and "WAIT-PASS" in e.logs[0], e.logs
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})                                           # the pass is over and nothing explains it: two checks in a row again
+assert e.tick(NOON + 1200)["mode"] == "OK" and not e.alerts
+assert e.tick(NOON + 1500)["mode"] == "HELD" and len(e.alerts) == 1
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}, pass_wait=True)                           # a HELD incident already running stays (no second alarm)
+assert e.tick(NOON + 1800)["mode"] == "HELD"
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}})
+assert e.tick(NOON + 2100)["mode"] == "HELD" and len(e.alerts) == 1, e.alerts
+G.clear(e.runs); e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}, pass_wait=True)
+assert e.tick(NOON + 2400)["mode"] == "OK"                                                   # a manual clear still ends it
+e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)                       # lanes just raised (#5151): the same reason
+e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}); assert e.tick(NOON + 300)["codes"] == ["WAIT-PASS"]
+
+# ---------- #5453: an owner order (override / owner boost rule) is never undercut by the request ----------
+import gov_rules as GR
+def held(request=1):
+    d = Path(tempfile.mkdtemp()); G.save(d, {"mode": "EXPLAINED", "request": request, "at": NOON, "codes": ["SAME-FILE"]}); return d
+ovr = lambda mode, n=None: {"override": {"mode": mode, "n": n}}
+d = held()
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # the 23 Dec case: cap 3, request 1
+assert G.apply_cap({"lanes": 5, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # still lowers to the owner's number, never below
+assert G.apply_cap({"lanes": 2, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 2                  # never raises (core bounds / a brake already in gv)
+for m in ("fast", "save"): assert G.apply_cap({"lanes": 4, "stop": False, **ovr(m)}, d, NOON + 60)["lanes"] == 4, m
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("normal")}, d, NOON + 60)["lanes"] == 1                    # normal = no order
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["gap_uncapped"] == 3
+def rule(d, kind, n, by):
+    st, r, text = GR.add_rule(GR.load(d), kind, n, 3, "ordered", by, NOON, quote="q"); assert r, text
+    GR.save(st, d)
+d = held(); rule(d, "boost", 3, GR.OWNER)
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 3                                     # owner boost rule alone
+assert G.apply_cap({"lanes": 6, "stop": False}, d, NOON + 60)["lanes"] == 3
+G.save(d, {"mode": "EXPLAINED", "request": 1, "at": NOON + 4 * 3600})
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 4 * 3600)["lanes"] == 1                               # the rule ended
+d = held(); rule(d, "boost", 3, GR.GOVERNOR)
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 1                                     # the governor agent's boost is no owner order
+
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
@@ -185,16 +257,50 @@ mk = lambda n, labels, body="x": {"number": n, "labels": [{"name": l} for l in l
 ghcache._save({"ts": now, "prs": [{"number": 90, "state": "OPEN", "headRefName": "lane/11", "body": "Fixes #11", "labels": []}],
                "open": [mk(10, ["ready-for-agent"], "edit tools/runner/aa.py"), mk(11, ["ready-for-agent"]), mk(13, ["ready-for-agent"]), mk(12, ["in-progress"], "edit tools/runner/aa.py")]})
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": False, "gap_uncapped": 6, "at": now}))
-R.FACTORY_MAX = 100      # #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
+_fm = R.FACTORY_MAX; R.FACTORY_MAX = 100      # #4349: restored below; #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
 c = G.collect(R, now, runs)
 assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
 assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
 assert c["global"]["usage_read_failed"] and not c["global"]["gh_read_failed"], c["global"]       # no usage.json in the test runs folder
+# #5453: PACE-BRAKE is a reason only while no owner override has switched the brake off
+(runs / "pace.json").write_text(json.dumps({"level": "far"}))
+brake = lambda: G.collect(R, now, runs)["global"]["pace_brake"]
+assert brake()
+(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now + 3600})); assert not brake()
+(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now - 1})); assert brake()      # expired
+(runs / "override.json").write_text(json.dumps({"mode": "normal", "until": now + 3600})); assert brake()
+(runs / "override.json").unlink(); (runs / "pace.json").unlink()
 assert not c["global"]["poller_dead"]                                                  # #3289: an idle-exited poller with nothing queued is not dead
 import lanes; lanes.queue(runs, {"number": 11})
 c = G.collect(R, now, runs); assert c["global"]["poller_dead"]              # a handed-over pick and no live poller = dead
 ex = G.explain(c); assert ex["per_task"] == {10: "SAME-FILE", 11: "WAIT-REVIEW", 13: "POLLER-DEAD"} and ex["codes"] == ["POLLER-DEAD", "USAGE-READ-FAILED"], ex
 (runs / "usage.json").write_text("{}"); assert not G.collect(R, now, runs)["global"]["usage_read_failed"]
+# #5151: running = the lane count (lane_count.counted): a live fix round counts and is no unstarted task; a finished worker does not count
+assert G.collect(R, now, runs)["pass_at"] == 0
+(runs / "pass.json").write_text(json.dumps({"at": now - 30})); assert G.collect(R, now, runs)["pass_at"] == now - 30; (runs / "pass.json").unlink()
+(runs / "fixlock").mkdir(exist_ok=True); (runs / "fixlock" / "13-nohead.json").write_text(json.dumps({"at": now}))
+ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now, "prs": [{"number": 93, "state": "OPEN", "headRefName": "lane/13", "headRefOid": "abc", "body": "Fixes #13", "labels": []}]})
+c = G.collect(R, now, runs); assert c["running"] == 2 and 13 not in c["tasks"], c
+(runs / "12").mkdir(exist_ok=True); (runs / "12" / "worker1.out").write_text("RESULT: DONE x\n")
+assert G.collect(R, now, runs)["running"] == 1
+(runs / "fixlock" / "13-nohead.json").unlink(); (runs / "12" / "worker1.out").unlink()
+# #5165: pass_wait = a pass is running, the last pass started work, or a run freed its lane after the last pass; each at most RAISE_GRACE_S long
+wait = lambda: G.collect(R, now, runs)["global"]["pass_wait"]
+pj = lambda age, idle="": (runs / "pass.json").write_text(json.dumps({"at": now - age, "idle_cause": idle}))
+assert not wait()                                                  # no pass.json, no lock, nothing freed
+lock = runs / "pass.lock"
+lock.write_text(f"{os.getpid()}\n\n{now - 30}"); assert wait()      # a running pass
+lock.write_text(f"{os.getpid()}\n\n{now - 3600}"); assert not wait()      # a hung pass is no excuse
+lock.write_text(f"999999999\n\n{now - 30}"); assert not wait()      # a dead holder is no pass
+lock.unlink()
+pj(120); assert wait()                                             # the last pass started work: the next one takes the rest
+pj(3600); assert not wait()
+pj(120, "NO-START"); assert not wait()                             # it judged the lanes and started nothing
+(runs / "14").mkdir(exist_ok=True); post = runs / "14" / "post_pass"; post.write_text("")
+os.utime(post, (now - 60, now - 60)); assert wait()                # a lane freed after that pass: the next pass has not seen it
+os.utime(post, (now - 600, now - 600)); assert not wait()          # freed before it
+pj(7200, "NO-START"); os.utime(post, (now - 3600, now - 3600)); assert not wait()      # freed too long ago
+post.unlink(); (runs / "pass.json").unlink()
 (runs / "frozen").write_text("1"); assert G.collect(R, now, runs)["global"]["frozen"]; (runs / "frozen").unlink()
 os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now - 3600})
 assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)
@@ -226,12 +332,20 @@ ev = [{"event": "start", "issue": 7, "ts": NOWT - 120}, {"event": "start", "issu
       {"event": "start", "issue": 9, "ts": NOWT - 60}, {"event": "merged", "issue": 9, "ts": NOWT - 30}]
 assert G.just_started(ev, NOWT) == {7}, G.just_started(ev, NOWT)             # 8 is old, 9 already merged
 open_ = [{"number": 7, "labels": ["ready-for-agent"]}, {"number": 5, "labels": ["in-progress"]}, {"number": 6, "labels": ["in-progress", "manual"]}]
-assert G.count_running(open_, {7}) == 2                                      # 5 (label) + 7 (just started, label not in the cache yet); manual not counted
-assert G.count_running(open_ + [{"number": 7, "labels": ["in-progress"]}], {7}) == 2   # no double count once the label shows
+assert G.running_set(open_, {7}) == {5, 7}                                   # 5 (label) + 7 (just started, label not in the cache yet); manual not counted
+assert G.running_set(open_ + [{"number": 7, "labels": ["in-progress"]}], {7}) == {5, 7}   # no double count once the label shows
 b = G.blocked_fact("Blocked by: #1, #2", [{"number": 1, "labels": []}])
 assert b is True and G.blocked_fact("Blocked by: #3", [{"number": 1, "labels": []}]) is False
 # 3 slots wanted, 1 running + 1 just started (counted), 1 blocked task named: gap 0 or only known reasons -> no HELD, no alert
 e = Env(); e.world = snap(wanted=3, running=2, tasks={1: {"blocked_by": True}})
 e.tick(NOON); e.tick(NOON + 300)
 assert e.tick(NOON + 600)["mode"] != "HELD" and not e.alerts, e.alerts
+# ---------- #3843: wording says max(running, floor), FLOOR comes from config governor_floor ----------
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+assert "max(running, floor 1)" in e.alerts[0][0] and "held at the running count" not in e.alerts[0][0], e.alerts[0][0]
+e.tick(NOON + 4 * 3600 + 1500); assert "max(running, floor 1)" in e.alerts[1][0] and "running count" not in e.alerts[1][0], e.alerts[1][0]
+import localcfg
+assert G.FLOOR == int(localcfg.load(G.HERE).get("governor_floor", 1)), G.FLOOR
+R.FACTORY_MAX = _fm
 print("test_gap_check: ok")

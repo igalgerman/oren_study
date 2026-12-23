@@ -101,7 +101,7 @@ Script file {name} (sha256 {head}):
 It will be run with these arguments: {args}
 ----- script -----
 {src}
------ output of: python {name} --check (exit {code}) -----
+----- output of: python {name} --check (+ the arguments above) (exit {code}) -----
 {chk}
 """
 
@@ -162,13 +162,16 @@ def _owner_run():
     sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR
     return OR
 
+def _script_check(name):
+    import owner_action as OA; return OA.script_check(name)
+
 def _add_card(title, reason, script):
     """One owner_todo add. -> (ok, why). Never raises."""
     try:
         how = "לפתוח PowerShell כמנהל, להדביק וללחוץ Enter: " if ADMIN.search(reason) else "להדביק ב-PowerShell וללחוץ Enter: "
         steps = how + _owner_run().one_command(script)     # #3972: ONE ready command, never manual steps
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
-                            "--steps", steps, "--check", "script-done:" + Path(script).name],   # #4083: the script's own done record (registry / done mark) closes the card
+                            "--steps", steps, "--check", _script_check(Path(script).name)],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
         return (True, "") if p.returncode == 0 else (False, f"owner_todo add exited {p.returncode}")
     except Exception as e: return False, f"owner_todo add failed ({type(e).__name__})"
@@ -207,6 +210,8 @@ def retry_pending(home=None, add=None):
     if n: _save_pending(d, home)
     return n
 
+def check_args(args): return ["--check", *args]   # #4666: the dry run needs the script's required args; --check goes FIRST so no "--" in args can turn it into a real run
+
 def review(script, who, approver=None, home=None, card=None, args=(), claude_md=None):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
     script = Path(script); head = sha(script); card = card or default_card
@@ -216,7 +221,7 @@ def review(script, who, approver=None, home=None, card=None, args=(), claude_md=
         return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
     why = eligible(script, claude_md)
     if why: return no("DENY", ("not eligible: " + why) if not why.startswith("never") else "owner only (" + why + ")")
-    try: code, chk = _exec(script, ["--check"])
+    try: code, chk = _exec(script, check_args(args))
     except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
     if code != 0: return no("DENY", f"--check exited {code}")
     if sha(script) != head: return no("DENY", "the file changed during review")
@@ -242,7 +247,7 @@ def run_reviewed(script, args, rev, home=None, card=None):
         audit(home, rev.get("who", "?"), script, sha(script), "REFUSED", "hash differs from the reviewed one")
         return {"status": "refused", "why": "the script hash changed after review"}
     code, out = _exec(script, list(args))
-    try: _, back = _exec(script, ["--check"])      # read-back: the script's own dry run says what is now done / still to do
+    try: _, back = _exec(script, check_args(args))      # read-back: the script's own dry run says what is now done / still to do
     except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
     audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
     if code == 0 and not args: _mark_done(script)

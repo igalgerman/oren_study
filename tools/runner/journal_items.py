@@ -37,6 +37,10 @@ def mentioned(runs, now):
             if n is not None and e["ts"] >= last.get(n, 0): last[n] = e["ts"]
     return sorted(sorted(last, key=lambda n: (last[n], n))[-MAX_ITEMS:])
 
+def load(runs):
+    """#3862 the cached item info (public: the journal view reads it through this)."""
+    return _load(runs)
+
 def _load(runs):
     try:
         st = json.loads(path(runs).read_text(encoding="utf-8"))
@@ -54,7 +58,7 @@ def _text(t, n):
         import scrub; t = scrub.scrub(str(t))
     except Exception: t = str(t)
     t = " ".join(t.split())[:n]
-    try: J._check_text("item", t, J._names())
+    try: J.check_text("item", t)
     except J.Refused: return None
     return t
 

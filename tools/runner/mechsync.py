@@ -73,19 +73,35 @@ def _own_lines(diff):
     return out
 
 def only_clean_merges(git, old_head, new_head, main_ref):
-    """Pure decision over git(args) -> (rc, stdout) (#3596 review): every commit on the PR's own line (first parent) between old_head and new_head is a two-parent merge of main_ref (its
-    second parent is already in main) whose tree is EXACTLY what git's own
-    merge of its two parents gives (`git merge-tree --write-tree`): nothing was typed into it by hand (no conflict resolution, no edit while merging) and no plain commit is
-    in between (a plain commit can move or reorder a PR line without changing the set of +/- lines). Anything unreadable, an octopus merge, none = False."""
+    """Pure decision over git(args) -> (rc, stdout) (#3596 review): every commit on the PR's own line (first parent) between old_head and new_head is what the mechanical main merge
+    (sync) makes. A two-parent merge of main_ref (its second parent is already in main) whose tree is git's own merge of its two parents (`git merge-tree --write-tree`), or
+    differs from it only in BUILT files and budget.txt, with conflicts only there (#5149): nothing else was typed into it by hand. Or a one-parent commit that changes only those
+    files (#5149: 'Rebuild index.html after merging main'; CI is red when a built file differs from a fresh build). Any other plain commit can move or reorder a PR line without
+    changing the set of +/- lines. Anything unreadable, an octopus merge, none = False."""
     rc, revs = git(["rev-list", "--first-parent", "--parents", f"{old_head}..{new_head}"])
     rows = [r.split() for r in revs.split("\n") if r.strip()]
     if rc or not rows: return False
+    mech = {*BUILT, BUDGET}
     for r in rows:
+        if len(r) == 2:
+            rc1, files = git(["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", r[0]])
+            if rc1 or not files.strip() or not set(files.split("\n")) - {""} <= mech: return False
+            continue
         if len(r) != 3: return False
-        rc1, mt = git(["merge-tree", "--write-tree", r[1], r[2]]); rc2, tree = git(["rev-parse", r[0] + "^{tree}"])
-        if rc1 or rc2 or not mt.strip() or mt.split()[0] != tree.strip(): return False
+        rc1, mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", r[1], r[2]])
+        lines = [x for x in mt.split("\n") if x.strip()]                            # the tree, then the conflicted files
+        if rc1 not in (0, 1) or not lines or not set(lines[1:]) <= mech: return False
+        rc2, changed = git(["diff", "--name-only", "--no-renames", lines[0].strip(), r[0]])
+        if rc2 or not {x for x in changed.split("\n") if x} <= mech: return False
         if git(["merge-base", "--is-ancestor", r[2], main_ref])[0]: return False       # the merged-in side is not main
     return True
+
+def _own_diffs(git, old_head, new_head, main_ref):
+    """(#3596, #4719) The PR's own diff of each head against its merge-base with main_ref: (old_diff, new_diff), None when anything is unreadable."""
+    rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
+    if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return None
+    rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
+    return None if rc1 or rc2 else (a, b)
 
 def pr_diff_unchanged(git, old_head, new_head, main_ref):
     """Pure decision over git(args) -> (rc, stdout) (#3596, the real PR 3558 case): main was merged into the PR branch (old_head -> new_head) and the merge also
@@ -95,12 +111,30 @@ def pr_diff_unchanged(git, old_head, new_head, main_ref):
     if old_head == new_head: return True
     if git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
     if not only_clean_merges(git, old_head, new_head, main_ref): return False
-    rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
-    if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return False
-    rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
-    if rc1 or rc2: return False
+    ab = _own_diffs(git, old_head, new_head, main_ref)
+    if ab is None: return False
+    a, b = ab
     la, lb = _own_lines(a), _own_lines(b)
     return bool(la) and la == lb
+
+def _own_by_file(diff):
+    """Pure (#4719): `_own_lines` grouped by file path: {path: [line, ...]}."""
+    out = {}
+    for hdr, ln in _own_lines(diff):
+        m = re.match(r"diff --git a/(.*) b/(.*)$", hdr); out.setdefault(m[2] if m else hdr, []).append(ln)
+    return out
+
+def harmless_delta(git, old_head, new_head, main_ref, harmless):
+    """Decision over git(args) -> (rc, stdout) (#4719): new_head contains old_head and the PR's OWN diff differs between the two heads ONLY in files for which
+    `harmless(path)` is True (tests, docs; the caller's rule also refuses permission, settings and secret paths). Main merged in between is not a difference
+    (the own diff is measured against each head's merge-base with main_ref). Same diff (nothing differs), a non-ancestor, any other file or anything unreadable = False."""
+    if old_head == new_head or git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
+    ab = _own_diffs(git, old_head, new_head, main_ref)
+    if ab is None: return False
+    a, b = ab
+    fa, fb = _own_by_file(a), _own_by_file(b)
+    changed = [f for f in set(fa) | set(fb) if fa.get(f) != fb.get(f)]
+    return bool(changed) and all(harmless(f) for f in changed)
 
 def _rev(run, wt, ref): return run(["git", "rev-parse", ref], cwd=wt)[1].strip()
 

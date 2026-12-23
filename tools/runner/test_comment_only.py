@@ -52,7 +52,8 @@ for p in cm:
     assert M.owner_reason(F(p), (), cm) == "", p               # the no-card merge rule agrees
 # the game tests' time budget is no money, whatever the change; other 'budget' files still are
 assert A.needs_owner(F("oren2/tests/budget.txt", "oren2/tests/budget.test.sh")) == "" and A.needs_owner(F("oren2/tests/budget.txt"), (), None, narrow=False)
-assert A.needs_owner(F("tools/runner/d1_budget.json")) and A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
+assert A.needs_owner(F("tools/runner/d1_budget.json")) == "" and A.needs_owner(F("tools/runner/d1_budget.json"), (), None, narrow=False) and A.needs_owner(F("tools/runner/d1_budget2.json")), "#4921: only the exact D1 budget file is safe (narrow)"
+assert A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
 # a real code change in the same files still reaches the owner
 code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "tools/runner/api_credit.py": patch("-a = 1", "+a = 2"),
         "tools/runner/slack_io.py": patch("+import os"), "tools/runner/three_repos.py": patch("+x = 1")}
@@ -62,11 +63,15 @@ assert A.approver_first(F("tools/playlog.py"), (), code) == "privacy"
 for st in ("renamed", "removed", "added"):
     f = [{"path": "tools/vapid_secrets.py", "previous": "tools/old.py" if st == "renamed" else "", "status": st}]
     assert A.needs_owner(f, (), cm), st
-assert "approval rules" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/merge_ok.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
+assert "approval rules" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/trust.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
+_mv = [{"path": "tools/x.py", "previous": "tools/runner/merge_ok.py", "status": "renamed"}]
+assert A.needs_owner(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "" and A.approver_first(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "merge-system"      # #4806: the approver
 # the approval rules, CLAUDE.md, hooks, the merge gate, settings and keep-owner are NEVER exempt, comment or not
 cmt = patch("-# a", "+# b")
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/runner.py", "CLAUDE.md", ".claude/hooks/x.py", "tools/runner/config.toml", "tools/split/guards.py"):
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
+for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the merge system: no owner reason (a comment-only change needs no approver either)
+    assert A.needs_owner(F(p), (), {p: cmt}) == "" and A.approver_first(F(p), (), {p: cmt}) == "", p
 for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
     assert M.owner_reason(F(p), (), {p: cmt}), p
 assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == "labelled keep-owner"
@@ -98,17 +103,16 @@ for f in ("tools/a.ini", "tools/a.cfg", "tools/a.txt"):
     assert not c(f, patch("-password = abc  #x", "+password = abc  #yz")), f
     assert c(f, patch("-# a", "+# b")), f                                    # a full-line comment is still fine
 assert c("tools/a.py", patch("-x = 1  # a", "+x = 1  # b")) and c("tools/a.yml", patch("-a: 1  # a", "+a: 1  # b"))
-# (d) runner.py is an approval-rule file again: no function-scope narrowing; edits of effective_labels / tier_of / process_locked reach the owner
+# (d) runner.py: no function-scope narrowing; #4806: edits of effective_labels / tier_of / process_locked go to the Opus approver (kind merge-system), never the review alone
 RUN = "tools/runner/runner.py"
 for head, ch in (("def effective_labels(d, issue_labels, log=None):", ("-    labels = list(d.get(\"labels\") or [])", "+    labels = []")),
                  ("def tier_of(x):", ("-    return 2", "+    return 1")), ("def process_locked(x):", ("-    if kind in ('pass', 'notes'):", "+    if kind in ('pass', 'notes', 'purple'):")),
                  ("def sos_text(x):", ("-    return 1", "+    return 2"))):
     pt = "@@ -10,6 +10,6 @@ " + head + "\n" + "\n".join(ch) + "\n"
-    assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: pt}), head
-    assert "approval rules" in M.owner_reason(F(RUN), (), {RUN: pt}), head
+    assert A.needs_owner(F(RUN), (), {RUN: pt}) == "" and A.approver_first(F(RUN), (), {RUN: pt}) == "merge-system", head
+    assert M.owner_reason(F(RUN), (), {RUN: pt}) == "" and M.approver_first_refusal(F(RUN), (), {RUN: pt}), head
 assert not hasattr(A, "runner_scope_ok")
-assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: cmt})            # even a comment: the file stays owner-only
-assert "approval rules" in A.needs_owner(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {})
+assert A.approver_first(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {}) == "merge-system"      # #4806: unreadable patches: the approver
 
 # ---- owner_cards: one short list, one plain sentence each ----
 rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/runner/api_credit.py"), "patches": {"tools/runner/api_credit.py": cmt}, "labels": []},

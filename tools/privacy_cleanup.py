@@ -27,7 +27,7 @@ GATE = lambda: owner_q.yes_gate(ISSUE)         # #1381: a real yes (same rule as
 def ASK(text):
     """#3737: the whole Hebrew card (title, reco, yes, no) and the exit code is checked: a refused card prints why and returns False (never silent)."""
     r = subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הניקוי מוחק לצמיתות טקסט מ-GitHub ואי אפשר להחזיר אותו", "--keep", "delete",
-                        "--title", "ניקוי פרטיות חד-פעמי ב-GitHub", "--reco", "כן, להריץ", "--yes", "טקסטים נמחקים לצמיתות מ-GitHub ואי אפשר להחזיר אותם", "--no", "שום דבר לא נמחק"])
+                        "--title", "ניקוי פרטיות חד-פעמי ב-GitHub", "--reco", "כן, להריץ", "--yes", "טקסטים וגרסאות עריכה נמחקים לצמיתות מ-GitHub, וכותרת ששונתה נשארת גלויה בציר הזמן", "--no", "שום דבר לא נמחק"])
     if r.returncode: print(f"owner question refused (exit {r.returncode}): the card is not complete")
     return r.returncode == 0   # #3399
 
@@ -129,7 +129,7 @@ def dry_run():
     home = str(Path.home()); shown = str(plan_path()).replace(home, "~")
     print(f"plan: {shown}\n{t} titles, {c} comments, {b} bodies, {h} histories")
     if items:
-        if ASK(f"להריץ ניקוי פרטיות ב-GitHub ({t} כותרות, {c} תגובות, {b} הודעות)? הרשימה בקובץ {shown}. 1. כן, להריץ (מומלץ) 2. לא") is False: return 5      # #3737 a refused card is an error, never "asked"
+        if ASK(f"להריץ ניקוי פרטיות ב-GitHub ({t} כותרות, {c} תגובות, {b} הודעות, {h} גרסאות עריכה)? הרשימה בקובץ {shown}. 1. כן, להריץ (מומלץ) 2. לא") is False: return 5      # #3737 a refused card is an error, never "asked"
     return 0
 
 # ---------- apply ----------

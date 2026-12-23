@@ -183,6 +183,11 @@ const { chromium } = require('playwright');
       await new Promise(r => setTimeout(r, 400)); document.querySelector('#ov').hidden = true; return T.fixedSet(id); };
     return { fixed: await run('fx-t1', true), pooled: await run('fx-t2', false) }; });
   ok(fm.fixed === true && fm.pooled === false, '#1601 a fixed question set is marked by its own round (no review, no "again"); a drawn one is not', JSON.stringify(fm));
+  /* #5206 the save merge keeps the fixed mark from either copy */
+  const mg = await p2.evaluate(() => { const O = window.OREN, T = window.TAL, r = fx => Object.assign({ s: 1, n: 1, b: 1 }, fx ? { fx: 1 } : {});
+    T.S().tl['fx-mine'] = r(true); T.S().tl['fx-theirs'] = r(false); O.mergeIn({ v: 4, t: 1, tl: { 'fx-mine': r(false), 'fx-theirs': r(true), 'fx-new': r(true) } });
+    return ['fx-mine', 'fx-theirs', 'fx-new'].filter(id => !T.fixedSet(id)); });
+  ok(mg.length === 0, '#1601 a save merge keeps the fixed mark from either copy', 'lost: ' + mg.join(', '));
   ok(errs2.length === 0, 'no page errors (#1601 walk)', errs2.join(' | '));
   /* #1618 lesson quizzes: each draws from a bank with seen-item tracking: "again" offers a new round with other questions, also on a later day and on a synced second device; never marked fixed */
   const mk = async () => { const c = await b.newContext(L.VIEWPORT); await c.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__lessons = false; window.__off = 0; const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + window.__off); } static now() { return R.now() + window.__off; } }; });

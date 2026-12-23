@@ -43,7 +43,7 @@ assert JV.build(TMP, NOW, None, None, {})["incident"]["resolution"] == "owner an
 reset()
 JE.incident_open(TMP, "old", "alarm", "alerts", "orchestrator", NOW - 60 * 3600); JE.incident_resolve(TMP, "old", "fixed", NOW - 59 * 3600)
 s = JV.build(TMP, NOW, None, None, {})
-assert s["events"] == [] and s["incident"]["state"] == "ok" and s["incident"]["resolution"] == "fixed", "a historical incident older than the 48 h of events is still shown"
+assert "events" not in s and s["incident"]["state"] == "ok" and s["incident"]["resolution"] == "fixed", "a historical incident older than the 48 h of events is still shown"
 body = json.dumps(JV.payload("o/x", s)["state"])
 assert "incident" in body and len(body.encode()) <= JV.MAX_BYTES
 

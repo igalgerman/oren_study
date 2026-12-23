@@ -9,6 +9,10 @@ from pathlib import Path
 sys.argv.append("--dry-run")
 import runner as R
 import ai_observer as A
+import observer_route as _OR
+_OR.route = lambda fs, io, feed="": io.tell("\n".join(fs))   # #4827: these tests check the relay and repeat filter; the new routing (tracked issue, board, P0 wake) is in test_observer_route.py
+# #4827: the config period is 6 h now; the timing cases below were written for a 3 h period and the logic is the same at any period, so pin 3 h here
+A.PERIOD_H = 3.0; A.LIMIT_H = A.SILENT_H = A.OWNER_SILENT_H = A.FALLBACK_SILENT_H = 4.5; A.FALLBACK_MIN = 180.0
 import owner_q as OQ
 import observer as ob
 
@@ -248,7 +252,7 @@ A.save_state({"proven": True, "trigger_seen": iso(t0 - 260 * 60)}); assert not A
 A.save_state({"proven": True, "trigger_seen": iso(t0 - 280 * 60)}); assert A.fallback(t0, lambda s: None) and len(starts) == 2
 print("ok #857 fallback only after 1.5 x period without an observer line")
 # #1265: 3-hourly task: one normal gap (3 h + 10 min lateness) -> no fallback, no owner note; two missed runs -> fallback; frozen -> none
-assert A.PERIOD_H == 3 and A.LIMIT_H == 4.5 and _toml.loads((R.HERE / "config.toml").read_text(encoding="utf-8"))["ai_observer_period_h"] == 3   # one config value
+assert A.PERIOD_H == 3 and A.LIMIT_H == 4.5 and _toml.loads((R.HERE / "config.toml").read_text(encoding="utf-8"))["ai_observer_period_h"] == 6   # one config value
 n0 = len(starts)
 A.save_state({"trigger_seen": iso(t0 - 190 * 60), "relay_since": t0 - 10**6}); assert not A.fallback(t0, lambda s: None) and not A.owner_note(t0) and len(starts) == n0
 A.save_state({"trigger_seen": iso(t0 - 6 * 3600), "relay_since": t0 - 10**6}); import freeze

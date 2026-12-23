@@ -51,7 +51,7 @@ def generic(ref=""):
     """#3737 the card of a question a running session asked (a free text we cannot split into fields): fixed Hebrew fields about WHAT HAPPENS next, never invented content.
     `ref` = '#12' or a window name for the title. The question text itself is what is asked; why it is his comes from the KEEP kind."""
     r = clean(ref)[:20]
-    return {"title": ("שאלה מהמשימה " + r if r else "שאלה מהמערכת")[:TITLE_MAX], "reco": "לענות לפי ההמלצה שכתובה בשאלה", "yes": "העבודה ממשיכה לפי התשובה שלך", "no": "העבודה נשארת מושהית עד תשובה אחרת"}
+    return {"title": ("שאלה מהמשימה " + r if r else "שאלה מהמערכת")[:TITLE_MAX], "reco": "לבחור באפשרות המומלצת בשאלה", "yes": "העבודה ממשיכה לפי התשובה שלך", "no": "העבודה ממשיכה בלי השינוי"}
 
 def lines_he(card, why="", why_you=""):
     """Pure: the card as the Hebrew lines the owner reads, in the fixed order: title, what is asked, the recommendation and why, yes, no, why it needs him."""

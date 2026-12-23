@@ -35,7 +35,9 @@ def queued(runs):
     return out
 
 def take(runs, n):
-    (_q(runs) / f"{n}.json").unlink(missing_ok=True)
+    """#4798: -> True only for the caller that removed the queued pick; a second poller that saw the same file gets False and must not start it."""
+    try: (_q(runs) / f"{n}.json").unlink(); return True
+    except FileNotFoundError: return False
 
 def _retired(runs, pid): return Path(runs) / f"lanes.{int(pid)}.json"
 
@@ -136,17 +138,8 @@ def restart_asked(runs, pid, alive=None):
     return False
 
 def _alive(pid):
-    """#2982: Windows: tasklist (os.kill(pid, 0) TERMINATES the process there, so the replacement poller killed the retired one and crashed); elsewhere os.kill 0."""
-    if os.name == "nt":
-        import subprocess
-        try: pid = int(pid)
-        except (TypeError, ValueError): return False
-        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=0x08000000).stdout
-        except (OSError, subprocess.SubprocessError): return False
-        return f" {pid} " in out
-    try: os.kill(int(pid), 0); return True
-    except PermissionError: return True
-    except (OSError, ValueError): return False
+    """#2982, #5318: procs.alive (never os.kill on Windows: it TERMINATES the process there, so the replacement poller killed the retired one and crashed)."""
+    return __import__("procs").alive(pid)
 
 def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
@@ -217,7 +210,9 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             with lock:
                 if n in running or n in others: continue    # its earlier run is still ending (a #364 stop): start it after that
                 running.add(n); issues_of[n] = issue
-            take(runs, n)
+            if not take(runs, n):                   # #4798: another poller took this pick first: it runs the lane, we do not
+                with lock: running.discard(n); issues_of.pop(n, None)
+                continue
             clear_stop(runs, n); served += 1
             save()
             start(lambda i=issue: lane(i))

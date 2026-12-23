@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import health_act as HA
+import stats
 
 HOUR, DAY = 3600, 86400
 VERIFY_S, SLOW_VERIFY_S, RETRY_S = 600, 1800, HOUR
@@ -135,8 +136,11 @@ def again_text(check, area):
 def _reopen(gh, repo, n, c, closed):
     """Comment on (and when `closed`, reopen) the game-health issue n; ids only (#786)."""
     if closed:
-        gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
-        gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["ready-for-agent"]})   # #2028: back in the flow, not a regression for Q5
+        cur = gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})      # the PATCH answer is the issue: its labels
+        stats.mark_reopen(n)                                                  # #4213: red again is the filer's own reopen, not a regression for Q5
+        names = {(x.get("name") if isinstance(x, dict) else x) for x in (cur.get("labels") or [])} if isinstance(cur, dict) else set()
+        if "needs-triage" not in names:                                     # #4217: an issue still waiting for triage stays there, no skip to a worker
+            gh(f"repos/{repo}/issues/{n}/labels", "POST", {"labels": ["ready-for-agent"]})   # #2028: back in the flow, not a regression for Q5
     gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": again_text(c["check"], c.get("area_id"))})
     return ("reopened" if closed else "commented"), n
 

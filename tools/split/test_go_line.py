@@ -9,11 +9,13 @@ import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
         path = next(x for x in cmd if x.startswith("repos/")); repo = "/".join(path.split("/")[1:3])
+        if path.endswith("/actions/variables/DEPLOY_ENABLED"): return (var or {}).get(repo) or (0, json.dumps({"value": "1" if repo == "o/i" else "0"}))
+        if path == f"repos/{repo}": return 0, json.dumps({"full_name": repo, "permissions": {"push": (perms or {}).get(repo, True)}})
         if path.endswith("/commits/main"): return 0, json.dumps({"sha": "h1"})
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
         if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
@@ -42,6 +44,38 @@ go, bad, _ = chk(watch=lambda s, n, f: {"canary": ("unknown", "?")}); assert go 
 def boom(*a): raise RuntimeError("x")
 go, bad, _ = chk(watch=boom); assert not go and "cutover watch" in " ".join(bad), bad      # unreadable = NO-GO, never a guess
 go, bad, _ = chk(run=lambda cmd, input=None: (1, "HTTP 502")); assert not go and len(bad) >= 4
+# #5128: the access the flip itself needs: DEPLOY_ENABLED readable and writable in BOTH repos, else NO-GO naming the repo
+F403 = (1, "gh: Resource not accessible by integration (HTTP 403)")
+for r in ("o/i", "o/g"):
+    go, bad, lines = chk(var={r: F403}); assert not go and len(bad) == 1 and "DEPLOY_ENABLED" in bad[0] and r in bad[0] and "403" in bad[0] and lines[-1].startswith("NO-GO"), bad
+    assert not F.is_wait(bad[0]), "a forbidden switch does not clear by itself"
+    go, bad, _ = chk(perms={r: False}); assert not go and len(bad) == 1 and "write" in bad[0] and r in bad[0] and not F.is_wait(bad[0]), bad     # readable, but the login may not write
+go, bad, _ = chk(var={"o/i": F403, "o/g": F403}); assert "o/i" in " ".join(bad) and "o/g" in " ".join(bad), bad
+go, bad, _ = chk(var={"o/g": (1, "HTTP 502")}); assert not go and F.is_wait(bad[0]), bad               # one unreadable read passes by itself
+go, bad, _ = chk(var={"o/g": (1, "API rate limit exceeded (HTTP 403)")}); assert not go and F.is_wait(bad[0]), bad     # a rate limit is not a missing right
+go, bad, _ = chk(var={"o/g": (1, "HTTP 404: Not Found")}); assert go, bad                              # not set yet = off, the flip creates it
+# #5085: a missing or expired owner login (HTTP 401, or gh asking for `gh auth login`) does not clear by itself, like a 403
+for out in ("gh: Bad credentials (HTTP 401)", "To get started with GitHub CLI, please run:  gh auth login"):
+    go, bad, _ = chk(var={"o/g": (1, out)}); assert not go and len(bad) == 1 and "401" in bad[0] and "o/g" in bad[0] and not F.is_wait(bad[0]), bad
+# #5085: the row does not claim "writable": the write right comes from the repo role, not the token's scopes
+assert any("role allows write" in l for l in chk()[2]) and not any("writable" in l for l in chk()[2]), chk()[2]
+# #5085: the flip itself checks the write right before it switches anything off (GAME missing it: INFRA must not be toggled)
+rc, line = F.flip("o/i", "o/g", run=world(perms={"o/g": False}), runs=tmp / "runs")
+assert rc == 1 and line.startswith("refused") and "may not write" in line and "o/g" in line and line.endswith("nothing changed"), line
+assert not writes, writes
+# #5128: the real runner sends the switch's reads and writes as the owner's login, everything else as the App
+import runner as R, ghauth
+sent, _run = [], R.run
+R.run = lambda cmd, env=None, **k: (sent.append((" ".join(cmd), (env or {}).get(ghauth.OWNER) == "1")), (1, "HTTP 404"))[1]
+try:
+    F.read_switch("o/i", F.default_run); F.set_switch("o/i", "1", F.default_run); owner_calls = list(sent); sent.clear()
+    F.switch_access("o/i", F.default_run); access_calls = list(sent); sent.clear()
+    F.tests_green("o/i", F.default_run); F.preview_green("o/g", F.default_run); F.deploy_running("o/g", F.default_run); GL.open_p0("o/i", F.default_run)
+    F.default_run(["gh", "api", "repos/o/i/actions/variables/OTHER"]); F.default_run(["gh", "api", "-X", "POST", "repos/o/i/actions/variables", "-f", "name=OTHER", "-f", "value=1"])
+finally: R.run = _run
+assert len(owner_calls) == 3 and all(o for _, o in owner_calls), owner_calls      # read, PATCH, POST (created when missing)
+assert access_calls and all(o for _, o in access_calls), access_calls             # --check asks as the same login
+assert len(sent) >= 6 and not any(o for _, o in sent), sent
 # several failures at once are all named, in the one NO-GO line
 go, bad, lines = chk(tests=("completed", "failure"), preview="failure", lag0=lambda: False)
 assert not go and lines[-1].startswith("NO-GO: ") and lines[-1].count(";") >= 2, lines[-1]
@@ -65,8 +99,10 @@ assert T.deploy_go_line() in T.main_text(["line"]) if hasattr(T, "main_text") el
 
 # the watchdog step: ONE question after 8 h of GO with >= 3 mirrored merges
 asked = []
-def tick(now, go=True, merged=3, open_q=False):
-    return GL.tick("o/i", "o/g", lambda: go, world(merged=merged), OKW, ask=lambda w, q: asked.append((w, q)) or "url", open_q=lambda: open_q, now=now)
+def tick(now, go=True, merged=3, open_q=False, wait=False, running=False):
+    """go=False = a real failure (red tests); wait=True = a passing state (the mirror PR in flight, #4984)."""
+    return GL.tick("o/i", "o/g", lambda: not wait, world(merged=merged, running=running, tests=("completed", "success" if go else "failure")), OKW,
+                   ask=lambda w, q: asked.append((w, q)) or "url", open_q=lambda: open_q, now=now)
 (tmp / "runs" / GL.STATE).unlink()
 tick(NOW); assert not asked, "just became GO"
 tick(NOW + 7 * H + 3000); assert not asked, "GO for less than 8 h"
@@ -80,4 +116,25 @@ assert q.count("21:00") == 1 and "(מומלץ)" in q or "מומלץ" in q, q
 tick(NOW + 18 * H); tick(NOW + 30 * H); assert len(asked) == 1, "never a second one in the same GO period"
 tick(NOW + 31 * H, go=False); tick(NOW + 32 * H); tick(NOW + 41 * H); assert len(asked) == 2, "a new GO period may ask once more (the first is no longer open)"
 tick(NOW + 42 * H, open_q=True); assert len(asked) == 2
-print("ok go_line (#3364)")
+
+# #4984: passing states (tests running for a new head, a deploy running, a mirror PR in flight) keep the GO clock for up to WAIT_MAX_S in a row
+for why, w in (("tests of o/i are not green for the current main yet", True), ("tests are not green in o/i (in_progress/None)", True),
+               ("a deploy.yml run is active in o/i (in_progress)", True), ("the mirror is not at lag 0 (#854)", True),
+               ("no preview comparison for the current main of o/g", True), ("tests are not green in o/i (completed/failure)", False),
+               ("the preview comparison is not green (failure)", False), ("open P0 issue #7", False), ("cutover watch FAIL: access (x)", False)):
+    assert F.is_wait(why) is w, why
+(tmp / "runs" / GL.STATE).unlink(); asked.clear()
+T0 = NOW + 100 * H
+tick(T0); tick(T0 + 2 * H, wait=True); st = GL.load(); assert st["go"] and st["since"] == T0 and st["wait_since"] == T0 + 2 * H, st
+assert "passing state" in T.deploy_go_line() and T.deploy_go_line().startswith("deploy flip: GO since "), T.deploy_go_line()
+tick(T0 + 3 * H, running=True); assert GL.load()["since"] == T0 and GL.load()["wait_since"] == T0 + 2 * H     # still the same wait episode
+tick(T0 + 4 * H); st = GL.load(); assert st["go"] and st["since"] == T0 and "wait_since" not in st, st             # GO again: the episode ends, clock kept
+tick(T0 + 8 * H, wait=True); assert not asked, "no question while waiting"
+tick(T0 + 9 * H); assert len(asked) == 1, "8 h of GO with passing states in between -> the ONE question"
+asked.clear(); (tmp / "runs" / GL.STATE).unlink()
+tick(T0); tick(T0 + 1 * H, wait=True); tick(T0 + 4 * H + 1, wait=True); st = GL.load()
+assert not st["go"] and st["since"] == T0 + 4 * H + 1, "waiting longer than WAIT_MAX_S in a row is a real NO-GO"
+(tmp / "runs" / GL.STATE).unlink()
+tick(T0); tick(T0 + H, go=False); assert not GL.load()["go"], "a real failure resets at once"
+tick(T0 + 2 * H, wait=True); assert not GL.load()["go"] and "wait_since" not in GL.load(), "a passing state never turns NO-GO into GO"
+print("ok go_line (#3364, #4984)")

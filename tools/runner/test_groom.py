@@ -232,6 +232,12 @@ K.TOLD.clear()
 gh, rec, r, _ = run_with(chain, "", stage="weekly")
 check("the first full run reports how many tasks are not needed", any("first full pass" in t for t in K.TOLD) and any("rule 36" in t for t in K.TOLD), K.TOLD)
 
+# ---- review of 5332: an empty weekly run ends at "nothing in scope": no first-pass message, first_full stays unset ----
+K.TOLD.clear()
+gh, rec, r, seen = run_with([], "", stage="weekly")
+_st = json.loads((Path(r) / "groom_state.json").read_text(encoding="utf-8")) if (Path(r) / "groom_state.json").exists() else {}
+check("empty weekly run: nothing in scope, no message, first_full unset", rec["line"] == "nothing in scope" and not any("first full pass" in t for t in K.TOLD) and not _st.get("first_full") and not seen, (rec["line"], K.TOLD, _st.get("first_full")))
+
 # ---- #3649 folded in: a released polish list that waits for an open issue gives its lane's slot back ----
 pl = lambda n, body, labels: issue(n, title="Polish backlog (pack)", body=body, labels=labels)
 stuck = [pl(41, "Blocked by: #43\n- note a", ("pack", "P3", "ready-for-agent")), pl(42, "- note b\n- note c", ("pack", "later")), issue(43, labels=("creator:agent", "pack", "P2"))]
@@ -464,6 +470,28 @@ gh, rec, r, _ = run_with([issue(2)], ok2, prs=[merged_pr(6, 2)], runs=runsg)
 check("#4715 gate: at 30 checked closes the close is applied", gh.issues[2]["state"] == "CLOSED" and rec["applied"] == 1, rec)
 check("#4715 rule 14 unchanged: still over 1 in 10 of at least 5", G.RULE14_MIN == 5)
 G.CHECKED_MIN = 0
+
+# ---- #5068 (b): a failed run is never silent (groom_health.py; the pure cases are in test_5068_groom_failed.py) ----
+runsf = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.ALARMS.clear(); tries = []; alarms5068 = []
+ghf = FakeGH([issue(1)])
+K.setup(G, ghf, propose=lambda t: (False, "claude exit 1: not logged in", 0), root=ROOT, runs=runsf, world={"flow": {}, "runs": {}})
+G.IO["propose_retry"] = lambda t: (tries.append("retry"), (False, "claude exit 1: not logged in", 0))[1]
+rec = G.run("nightly", NOW, runsf)
+st = G._read(Path(runsf) / G.STATE, {})
+check("#5068 b: a failed proposer keeps its reason in the run record", rec["line"].startswith("proposer failed: claude exit 1: not logged in") and rec.get("failed"), rec)
+check("#5068 b: a failed proposer is not a finished run (the 26 h idle alarm counts real runs)", not st.get("last_finished"), st)
+check("#5068 b: the task the proposer never read is not marked judged", not (st.get("judged") or {}).get("1"), st)
+import groom_health as GH5068; LATER = NOW + GH5068.RETRY_S
+acts = G.health(NOW, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: the first sight of a failure is only noted: the re-run waits RETRY_S (a short outage must not alarm)", acts.get("groom:nightly") == "noted" and not tries and not alarms5068, (tries, alarms5068, acts))
+acts = G.health(LATER, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: ONE re-run on the fallback model, then ONE alarm with the reason", tries == ["retry"] and len(alarms5068) == 1 and "not logged in" in alarms5068[0][1] and acts.get("groom:nightly") == "alarmed", (tries, alarms5068, acts))
+G.health(LATER + 60, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: no second re-run and no second alarm for the same episode", tries == ["retry"] and len(alarms5068) == 1, (tries, alarms5068))
+G.IO["propose"] = lambda t: (True, "", 0)
+G.run("nightly", LATER + 120, runsf)
+acts = G.health(LATER + 120, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
+check("#5068 b: the next good run clears the episode by itself", acts.get("groom:nightly") == "cleared" and len(alarms5068) == 1, (acts, alarms5068))
 
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")

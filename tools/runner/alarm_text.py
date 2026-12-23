@@ -71,7 +71,8 @@ def for_filing(title, open_issues, comment, state, active=None, now=None):
     now = time.time() if now is None else now
     if active is None: active = alarm_active(title, now)
     key = cause_of(title)
-    same = [i for i in open_issues or [] if cause_of(i.get("title")) == key]
+    open_issues = [i for i in open_issues or [] if "creator:alarm" in [(l.get("name") if isinstance(l, dict) else l) for l in i.get("labels") or []]]      # #4655: only alarm-made issues are matched; another creator's issue is never commented or relabelled
+    same = [i for i in open_issues if cause_of(i.get("title")) == key]
     if same:
         n = min(i["number"] for i in same)
         file_alarm(title, "", bool(active), open_issues, lambda *a: None, comment, state, now)

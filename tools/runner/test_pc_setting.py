@@ -110,7 +110,8 @@ buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = OR.give("3765", clip=lambda s: False)
 assert rc == 1 and "script_gate.py" in buf.getvalue() and "not the owner's" in buf.getvalue(), buf.getvalue()
 # a script the gate refused once is shown to the owner as owner-only (the mark goes only when the file content changes, see below)
-hd = T / "ohome"; hd.mkdir(); OR.mark_gate_refused("3765_week_stop_100.py", "old refusal", folder=hd)
+import hashlib
+hd = T / "ohome"; hd.mkdir(); OR.mark_gate_refused("3765_week_stop_100.py", "old refusal", folder=hd, head=hashlib.sha256((SCR / "3765_week_stop_100.py").read_bytes()).hexdigest())
 assert OR.effective([good], {}, OR.read_refused(hd))[0]["kind"] == "owner-only"
 # a DENY stays until the script content changes: an approval or a retry never clears the mark of the same hash
 assert not hasattr(OR, "clear_gate_refused")
@@ -122,6 +123,23 @@ G.review(SCR / "3765_week_stop_100.py", "w", approver=approve, home=T / "home", 
 assert "3765_week_stop_100.py" in OR.read_refused(fh), "an approval or retry must not clear the mark of the same hash"
 OR.mark_gate_refused("3765_week_stop_100.py", "again", folder=fh, head=real_hash); assert "3765_week_stop_100.py" in OR.read_refused(fh)
 hs = fh / "gate_refused_hash.json"; hs.write_text(json.dumps({"3765_week_stop_100.py": "0" * 64})); assert OR.read_refused(fh) == {}       # the content changed: the mark is gone
+# #4196: the hash binding holds for EVERY gate-refused script (kind agent too): a changed script is a new script and gets a fresh approver review
+ag = next(e["file"] for e in REG if e.get("kind", "agent") == "agent" and (SCR / e["file"]).is_file())
+fa = hd / "a"; fa.mkdir(); OR.mark_gate_refused(ag, "DENY y", folder=fa, head=hashlib.sha256((SCR / ag).read_bytes()).hexdigest()); assert ag in OR.read_refused(fa)
+(fa / "gate_refused_hash.json").write_text(json.dumps({ag: "0" * 64})); assert ag not in OR.read_refused(fa)
+# #4196: an old mark with no hash entry (made before #4119) on a pinned pc-setting script is dropped once: its content was re-reviewed and re-marked under #4119;
+# an old hashless mark on any other script stays (fail-safe), and a new refusal of the pinned script is recorded again with its hash
+fo = hd / "old"; fo.mkdir(); (fo / "gate_refused.json").write_text(json.dumps({"1890_recover_task.py": "old DENY", ag: "old DENY"}))
+assert OR.read_refused(fo) == {ag: "old DENY"}, OR.read_refused(fo)
+e1890 = next(x for x in REG if x["id"] == "1890"); assert OR.effective([e1890], {}, OR.read_refused(fo))[0]["kind"] == "pc-setting"
+assert OR.mark_gate_refused("1890_recover_task.py", "new DENY", folder=fo, head="1" * 64) and "1890_recover_task.py" in json.loads((fo / "gate_refused.json").read_text())
+assert json.loads((fo / "gate_refused_hash.json").read_text())["1890_recover_task.py"] == "1" * 64
+fb = hd / "bad"; fb.mkdir(); (fb / "gate_refused.json").write_text(json.dumps({"1890_recover_task.py": "old DENY"})); (fb / "gate_refused_hash.json").write_text("{not json")
+assert OR.read_refused(fb) == {"1890_recover_task.py": "old DENY"}, "a bad hash file keeps every mark (fail-safe)"
+# #4196: permission words in a config key, and a real permissions script (1858 allow rules), stay out of the class
+bad("config_key", config_key="perm_level"); bad("config_key", config_key="allow_list"); bad("config_key", config_key="deny_rules")
+never(SCR / "1858_allow_rules.py", "owner-only")
+never(mk("1858_allow_rules.py", (SCR / "1858_allow_rules.py").read_text(encoding="utf-8"), scope="runner-config", config_key="governor_week_stop"), "reviewed")   # relabelled pc-setting: not pinned
 print("ok #4119 registry")
 
 # 5. the three scripts do not say any more that agents never run them
@@ -134,6 +152,9 @@ import importlib.util
 sp = importlib.util.spec_from_file_location("o4119", SCR / "4119_pc_setting_rule.py"); O = importlib.util.module_from_spec(sp); sp.loader.exec_module(O)
 text = (TOOLS.parent / "CLAUDE.md").read_text(encoding="utf-8")
 assert O.MARK == PC.RULE_MARK
+# #4196: the new wording keeps the real paths (under tools/) and says the class is NONE of the never-list, not an exception to it
+assert "except" not in O.MARK and "none of these" in O.MARK, O.MARK
+assert all("`tools/owner_scripts/" in new_ for _, new_ in O.REPO if "TEMPLATE.py" in new_) and not any("`owner_scripts/" in r for _, r in O.REPO)
 if O.MARK in text: print("CLAUDE.md already holds the #4119 rule")
 else:
     new, err = O.apply(text); assert not err and len(new) <= O.CAP and O.MARK in new and "pc-setting" in new, err

@@ -35,7 +35,7 @@ function fakeD1() {
     const w0 = D1.log.length;
     const r = await post({ fam, sid: 'abcd1234', tz: -120, ev }); const j = await r.json();
     ok('log: a batch is stored', r.status === 200 && j.ok && j.n === ev.length, JSON.stringify(j));
-    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s)).length === 1, String(R.length));
+    const R = rows(); ok('log: one D1 row per batch (one write)', R.length === 1 && R[0].n === ev.length && D1.log.slice(w0).filter(s => /^\s*(INSERT|UPDATE|REPLACE)/i.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s)).length === 1 /* #4886 the hourly prune slot claim is not the batch's write */, String(R.length));
     ok('log: only a short hash of the family id is kept', R[0].fam.length === 6 && !JSON.stringify(R).includes(fam));
     const st = JSON.parse(R[0].ev); ok('log: nested objects dropped, long strings cut', st[10].nest === undefined && st[10].long.length <= 160 && st[10].msg === 'boom', JSON.stringify(st[10]).slice(0, 120));
     const w1 = D1.log.length; await post({ fam, sid: 'abcd1234', tz: -120, ev: [{ i: 13, t: t0 + 16000, k: 'tap', s: 'sPlay', tg: '.key' }] });
@@ -134,6 +134,14 @@ function fakeD1() {
     ok('#641 raw: every event carries its session id', p1.ev[0].sid === 'sessa000' && p2.ev[0].sid === 'sessb000', JSON.stringify(p2.ev[0]));
     const one = await raw(Q + '&n=5000');
     ok('#641 raw: one page of up to 5000, only events inside from..to', one.ev.length === 6 && !one.next, JSON.stringify(one.ev.map(e => e.i)));
+    // #4886 since=<row id>: only rows that arrived after that row (the hourly game-health tick reads only what is new); top = the newest row id read
+    { const s0 = await raw(Q + '&n=5000&since=0'), maxId = D1.db.prepare('SELECT MAX(id) m FROM evlog').get().m;
+      ok('#4886 raw since=0: every event of the window and top = the newest row id read', s0.ev.length === 6 && s0.top === maxId && one.top === undefined, JSON.stringify({ top: s0.top, maxId, n: s0.ev.length }));
+      D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('f', 'sessd000', day + 8000, 0, 1, JSON.stringify([E(7, 'tap')]));
+      const s1 = await raw(Q + '&n=5000&since=' + s0.top), s2 = await raw(Q + '&n=5000&since=' + (s0.top + 1));
+      ok('#4886 raw since=top: only the row that arrived later; nothing new = no events, top stays', s1.ev.map(e => e.i).join() === '7' && s1.top === s0.top + 1 && s2.ev.length === 0 && s2.top === s0.top + 1, JSON.stringify({ s1, s2 }));
+      ok('#4886 raw: a bad since is refused', (await raw(Q + '&since=x')).status === 400);
+      D1.db.prepare("DELETE FROM evlog WHERE sid='sessd000'").run(); }
     ok('#641 raw filters: sid and kind', (await raw(Q + '&sid=sessb000')).ev.map(e => e.i).join() === '4,5,6' && (await raw(Q + '&k=ss')).ev.map(e => e.i).join() === '1,4', '');
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
@@ -148,6 +156,22 @@ function fakeD1() {
       ok('#2623 summary uses the at index', sm.length > 0 && sm.every(x => /evlog_at/.test(plan(x))), JSON.stringify(sm.map(plan)));
       const L2 = D1.log.length; await f('/api/log/summary?days=7', H); await f('/api/log/summary?days=7', H);
       ok('#2623 GET routes do not run the prune delete every call (throttled to hourly)', D1.log.slice(L2).filter(x => /^DELETE FROM evlog/.test(x)).length === 0); }
+    D1.db.exec('DELETE FROM evlog'); }
+  // #5092 rows_read: a page or a since read must seek to its own first row, not walk there from the start of the window. visit() counts every row SQLite really looks at.
+  { const N = 2000, day = t0 - 5 * 864e5, ins = D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)');
+    D1.db.exec('BEGIN'); for (let i = 0; i < N; i++) ins.run('f', 'sess5092', day + i * 1000, 0, 1, JSON.stringify([{ i, t: day + i * 1000, k: 'tap' }])); ins.run('f', 'late5092', t0, 0, 1, JSON.stringify([{ i: N, t: t0, k: 'tap' }]));/* a row past to + 2 days */ D1.db.exec('COMMIT');
+    const lo = D1.db.prepare('SELECT MIN(id) m FROM evlog').get().m, W = 'from=' + day + '&to=' + (day + 864e5);
+    let seen = 0; D1.db.function('visit', { deterministic: false }, v => { seen++; return v; });
+    const DB = { ...D1, prepare: q => D1.prepare(/LIMIT 100/.test(q) ? q.replace(/ WHERE /, ' WHERE visit(at) IS NOT NULL AND ') : q) };
+    const read = async q => { seen = 0; const r = await (await f('/api/log/raw?' + q, H, { ...env, DB })).json(); return { ids: r.ev.map(e => e.i), next: r.next, top: r.top, seen }; };
+    const span = (r, a, b) => r.ids.length === Math.abs(b - a) + 1 && r.ids[0] === a && r.ids[r.ids.length - 1] === b;
+    const say = r => JSON.stringify({ seen: r.seen, n: r.ids.length, first: r.ids[0], last: r.ids[r.ids.length - 1], next: r.next });
+    const p1 = await read(W + '&n=100'); ok('#5092 raw: the first page of 100 looks at no more than 200 rows', span(p1, 0, 99) && p1.seen >= 100 && p1.seen <= 200, say(p1));
+    const late = await read(W + '&n=100&after=' + (lo + 1499) + '.0'); ok('#5092 raw: a late page of 100 looks at no more than 200 rows (not the rows before its cursor)', span(late, 1500, 1599) && late.seen <= 200, say(late));
+    const sn = await read(W + '&n=5000&since=' + (lo + N - 11)); ok('#5092 raw: since= looks only at the rows after it', span(sn, N - 10, N - 1) && sn.top === lo + N - 1 && sn.seen <= 20, say(sn));
+    const both = await read(W + '&n=100&since=' + (lo + 499) + '&after=' + (lo + 1499) + '.0'); ok('#5092 raw: since= with a page cursor starts at the later of the two', span(both, 1500, 1599) && both.seen <= 200, say(both));
+    const whole = await read(W + '&n=5000'); ok('#5092 raw: a whole window read looks at each row about once', span(whole, 0, N - 1) && whole.seen <= 2 * N, say(whole));
+    const back = await read('n=100&to=' + (day + 864e5) + '&before=' + (lo + 500) + '.0'); ok('#5092 raw: a late page of the newest-first read looks at no more than 200 rows', span(back, 499, 400) && back.seen <= 200, say(back));
     D1.db.exec('DELETE FROM evlog'); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
@@ -649,6 +673,16 @@ function fakeD1() {
       const o8 = await fetch(BASE + '/api/log', { method: 'OPTIONS' });
       ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
       await c8.close(); }
+    // #5186 (PR #1611) a file:// copy opened by a person logs to the family site; the same file under automation logs nothing. The person is played by hiding navigator.webdriver (isAuto); every send is answered by the in-test worker
+    for (const person of [true, false]) { const cf = await b.newContext(L.VIEWPORT); await cf.addInitScript(person => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; if (person) Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }); }, person);
+      const seen = []; await cf.route('https://oren-game.pages.dev/**', async r => { const q = r.request(), path = new URL(q.url()).pathname; seen.push(q.method() + ' ' + path);
+        const x = await fetch(BASE + path, { method: q.method(), body: q.method() === 'OPTIONS' ? undefined : q.postData() || undefined, headers: { 'content-type': 'application/json' } }); const h = {}; x.headers.forEach((v, k) => { h[k] = v; }); await r.fulfill({ status: x.status, headers: h, body: Buffer.from(await x.arrayBuffer()) }); });
+      const pf = await cf.newPage(); await pf.goto(L.URL); await pf.waitForFunction(() => window.OREN && window.OREN.evlog().sid, null, { timeout: 20000 });
+      if (person) await pf.waitForFunction(() => window.OREN.evlog().ss === 1, null, { timeout: 20000 }).catch(() => {}); else await sleep(2000);
+      const sid = await pf.evaluate(() => window.OREN.evlog().sid), stored = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=ss&n=10', H)).json()).ev || []).length;
+      if (person) ok('#5186 a file:// copy opened by a person logs its session start to the family site', seen.includes('POST /api/log') && stored === 1, JSON.stringify({ seen: seen.slice(0, 4), stored }));
+      else ok('#5186 an automated file:// page sends no play log at all', !seen.length && !stored, JSON.stringify({ seen: seen.slice(0, 4), stored }));
+      await cf.close(); }
     await c3.close(); }
   // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it)
   { for (let k = 0; k < 50 && (await p.evaluate(() => window.OREN.evlog().busy)); k++) await sleep(100);   // let the sends of the blocks above settle first (a batch put back under load is not tracked by this page)
@@ -884,9 +918,17 @@ function fakeD1() {
     const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
     await p.evaluate(() => { const sw = document.querySelector('#parAdult'); if (sw && !window.OREN.adultOn()) sw.click(); }); /* #3895 the switch is ON in p before pB opens */
     const onP = await p.evaluate(() => window.OREN.adultOn());
-    const pB = await ctx.newPage(); await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
+    const ev4935 = await p.evaluate(() => localStorage.getItem('oren4-ev'));   // #4935 pB plants a fake event in the buffer ctx shares with p: keep the old value, put it back after pB closes
+    const pB = await ctx.newPage();
+    /* #4923 the event buffer is shared by the tabs (localStorage oren4-ev): the new tab loads the first tab's marked events that were not uploaded yet (a loaded runner uploads later; it was the flaky cause).
+       Plant one such event, so this always runs the worst case; the new tab's own events must carry no mark */
+    await pB.addInitScript(() => { try { if (!sessionStorage.getItem('t4923')) { sessionStorage.setItem('t4923', '1'); localStorage.setItem('oren4-ev', JSON.stringify({ sid: 'tabA4923', ev: [{ i: 1, t: Date.now(), k: 'tap', s: 'x', ad: 1 }] })); } } catch (e) {} });
+    await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
     ok('#3895 the switch is on in the first tab', onP === true);
-    ok('#3388 the switch turns itself off in a new tab (tab closed)', await pB.evaluate(() => !window.OREN.adultOn() && !window.OREN.evBuf().some(e => e.ad))); await pA.close(); await cA.close(); await pB.close(); }
+    const offB = await pB.evaluate(() => ({ on: window.OREN.adultOn(), own: window.OREN.evBuf().filter(e => !e.osid && e.ad).length }));   // #4923 events loaded from another tab carry osid (core: the buffer restore) and keep their own mark
+    ok('#3388 the switch turns itself off in a new tab (tab closed)', !offB.on && offB.own === 0, JSON.stringify(offB)); await pA.close(); await cA.close(); await pB.close();
+    await p.evaluate(v => { if (v == null) localStorage.removeItem('oren4-ev'); else localStorage.setItem('oren4-ev', v); }, ev4935);
+    ok('#4935 the planted tabA4923 event does not stay in the shared buffer of ctx after pB closes', await p.evaluate(() => !(localStorage.getItem('oren4-ev') || '').includes('tabA4923'))); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

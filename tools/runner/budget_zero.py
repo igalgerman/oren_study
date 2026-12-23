@@ -98,11 +98,12 @@ def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE,
         if not gv.get("stop") and braked(mem, now):      # #4035 the floor wins over the day limit / week budget: once the 1 h brake is used up, one worker runs to the next Israel midnight on EVERY path (a share back above `on` does not lift it: FLOW.md names no recovery lift); only the week stop keeps its own rule
             return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
-        if gv["rates"].get("source") == "carried": return out      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off
+        carried = gv["rates"].get("source") == "carried"      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
         # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
         f = forecast_at(gv, now, floor)
         if f is None: return out
         share, spare, h = share_of(gv, now, target, floor)
+        if carried and spare > 0: return out
         if spare > 0 and share >= 1.0: return out
         if spare > 0 and (share >= on if prev_zero else share >= off):
             sh = stop_in(gv, now, target, floor, off)

@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory() as t:
     assert not gh.calls, gh.calls
     assert "Secretname" in H.live_path("inbox", Path(t) / "runs").read_text()      # the live file stays the state
     assert not hasattr(H, "push") and not hasattr(H, "STATE_BRANCH")
+    rc2, line2 = H.save("inbox", deps(t, GH())); assert rc2 == 0 and "unchanged" in line2, line2      # #4909: same content = no second save
+    live(t, "inbox", "## Now\nSecretname asked for #6\n"); assert "locally" in H.save("inbox", deps(t, GH()))[1]
     # refuses: missing names list, over-long, play data, no file
     assert H.save("inbox", deps(t, scrub=Scrub(False)))[0] == 2
     live(t, "inbox", "x\n" * 5); assert H.save("inbox", deps(t, max_lines=3))[0] == 2

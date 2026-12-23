@@ -58,11 +58,34 @@ L = last(out, 6); assert L[0].startswith("FAILED - stopped at 2, 2 scripts not r
 tail = "\n".join(L); assert "PASSED (1): 1" in tail and "FAILED (1): 2" in tail and "NOT RUN (2): 3, 4" in tail, tail
 assert "owner_run.py --only 2" in tail and "boom" in tail, tail          # reason + the one command
 
+# ---- #4145: N counts only the scripts never reached; held ones stay under NOT RUN but are not counted ----
+b = R.verdict_block(["1"], [("2", "exit 1: boom", "run X")], [("3", "held"), ("4", "not reached"), ("5", "you answered no"), ("6", "already done"), ("7", "needs 2")])
+assert b.splitlines()[0] == "FAILED - stopped at 2, 1 script not reached", b
+assert "NOT RUN (5): 3, 4, 5, 6, 7" in b, b
+reg = [OWN("1", status="blocked", note="held until X"), E("2"), E("3"), E("4")]
+t, sd, root, home = setup({"1": fake("1"), "2": fake("2", apply_rc=1, apply_out="boom"), "3": fake("3"), "4": fake("4")}, reg)
+rc, asked, ran, out = go(t, sd, root, home, answers=("y",), ready=False)
+assert rc == 2 and last(out, 6)[0].startswith("FAILED - stopped at 2, 2 scripts not reached"), out
+# ---- #4145: --ready names the script whose apply failed, not an earlier failed check ----
+reg = [OWN("1"), OWN("2"), OWN("3")]
+t, sd, root, home = setup({"1": fake("1", check_rc=1, check_out="No token."), "2": fake("2", check_out="CHECK: b", apply_rc=1, apply_out="bad"), "3": fake("3", check_out="CHECK: c")}, reg)
+rc, asked, ran, out = go(t, sd, root, home, answers=("y", "y", "y"))
+assert rc == 2, (rc, out)
+L = last(out, 8); assert L[0] == "FAILED - stopped at 2, 1 script not reached", L
+tail = "\n".join(L); assert "FAILED (2): 1, 2" in tail and "  1: check failed" in tail and "  2: exit 1" in tail and "next:" in tail, tail
+saved = sorted((t / "bak").glob("owner-summary-*.txt"))[-1].read_text(encoding="utf-8")
+assert saved.startswith(L[0]), saved[:200]
+
 # ---- plain run, a failed check ----
 reg = [E("1"), E("2")]
 t, sd, root, home = setup({"1": fake("1"), "2": fake("2", check_rc=1, check_out="No token.")}, reg)
 rc, asked, ran, out = go(t, sd, root, home, ready=False)
 assert rc == 1 and "FAILED" in last(out, 6)[0] and "No token" in out.split("FAILED", 1)[-1], out
+assert last(out, 6)[0] == "FAILED - 1 script failed" and "stopped at" not in out.split("Step 1")[-1] and "not reached" not in out.split("Step 1")[-1], out    # #4145
+reg = [E("1"), E("2")]
+t, sd, root, home = setup({"1": fake("1"), "2": fake("2", check_rc=1, check_out="No token.")}, reg)
+rc, asked, ran, out = go(t, sd, root, home, only="2", ready=False)
+assert last(out, 6)[0] == "FAILED - 1 script failed" and "not reached" not in out.split("Step 1")[-1], out
 
 # ---- only held scripts, plain / --only / --ready ----
 reg = [OWN("1", status="blocked", note="held until X")]

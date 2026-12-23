@@ -111,7 +111,10 @@ def jobs_for(repo, url):
 
 def rerun_failed(repo, url):
     m = re.search(r"/actions/runs/(\d+)", url or "")
-    if m: utf8run.run(["gh", "api", "-X", "POST", f"repos/{repo}/actions/runs/{m.group(1)}/rerun-failed-jobs"], capture_output=True)
+    if m:
+        cmd = ["gh", "api", "-X", "POST", f"repos/{repo}/actions/runs/{m.group(1)}/rerun-failed-jobs"]
+        __import__("testguard").gh_write(cmd)   # #4308: a test never re-runs a real workflow (same guard as runner.run, #3678)
+        utf8run.run(cmd, capture_output=True)
 
 def apply(acts, open_issues, gh, files_of=None, rerun=None, st=None, now=None):
     """Writes the actions in INFRA with gh(*args) -> (rc, out) (R.gh: --repo INFRA, App token, scrubbed). -> lines done.

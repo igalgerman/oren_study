@@ -109,7 +109,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -280,7 +280,8 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += ["PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+            "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
 def _expect(d):
@@ -412,7 +413,16 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     if week is None:                                                # no usage reading: nothing to judge, and the silence clock starts again
         mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem)); return []
     if not mem.get("first_seen"): mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem))
-    s = snap or snapshot(runs, cfg, now)
+    silent = False
+    def silent_alarm():      # #4014: before snapshot(): an error there must not hide this alarm
+        nonlocal silent
+        if silent or not alarm or now - max(mem.get("last_ok") or 0, mem["first_seen"]) <= float(c["silent_h"]) * 3600: return
+        silent = True
+        alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
+              (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
+    try: s = snap or snapshot(runs, cfg, now)
+    except Exception as e:
+        silent_alarm(); log(f"governor agent: snapshot failed ({e!r})"); return []
     since = off_since(mem, s)       # #3994: workers off more than a day while budget remains -> one alarm a day to the orchestrator
     if since != mem.get("off_since") or since is None and "off_alarmed" in mem:
         mem["off_since"] = since
@@ -421,9 +431,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     text = off_alarm(mem, now, c)
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
-    if alarm and now - max(mem.get("last_ok") or 0, mem["first_seen"]) > float(c["silent_h"]) * 3600:
-        alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
-              (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
+    silent_alarm()
     if may_run(mem, now, c): return []
     hits = fired(s, mem, c)
     if not hits: return []
@@ -454,14 +462,14 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
     c = settings(cfg)
     text = page or brief(snapshot(runs, cfg), "the owner", load_decisions(runs))
     _write(runs / BRIEF, text)
-    import runner as R
+    import runner as R, term_adapter as TA
     space = ""
     if run_cmd is None:
         import recover
-        run_cmd = lambda cmd: R.run(cmd, timeout=30)
+        run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
            "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
     rc = run_cmd(cmd)[0]

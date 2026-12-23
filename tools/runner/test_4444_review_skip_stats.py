@@ -1,4 +1,4 @@
-"""#4444: a skipped review is counted (stat event `review_skip`, report line next to the send-back rate), the report says plainly that escapes are not measured,
+"""#4444: a skipped review is counted (stat event `review_skip`, report line next to the send-back rate), the report line carries the 7-day escape rate (#4958, test_4958_escapes.py),
 and a same-head skip needs an OPUS medium+ PASS (the merge gate reads opus_pass: a Sonnet PASS skip would stall it).
 Run: python3 tools/runner/test_4444_review_skip_stats.py"""
 import os, tempfile, sys, json
@@ -35,14 +35,14 @@ for hook in ('skip_model_run(pr, reviewed["sha"], log, git_factory', 'review_cut
     assert "skip_stat(n, lane," in body, f"the hook {hook[:30]} must log a review_skip event"
     assert not re.search(r'stat\(n, lane, "review_pass"[^\n]*skipped', body), "a skip is no review_pass"
 
-# 3. the report line: skip count next to the send-back rate; escapes: plainly not measured
+# 3. the report line: skip count next to the send-back rate; the escape clause only with an esc argument (#4958)
 ev = [{"event": "review_fix", "sent": "reviewer"}, {"event": "review_pass"}, {"event": "review_skip", "cause": "same-head"},
       {"event": "review_skip", "cause": "main-merge"}, {"event": "review_skip", "cause": "main-merge"}]
 sk = CA.skip_split(ev)
 assert sk == {"same-head": 1, "main-merge": 2}, sk
 t = CA.sent_text(1, 2, CA.sent_split(ev), skips=sk)
 assert t.startswith("sent back 1 of 2 (") and "reviews skipped 3 (same head 1, main merge 2)" in t, t
-assert "escapes after a PASS: not measured" in t and "no link" in t, t
+assert "not measured" not in t and "escapes" not in t, "#4958: no escape clause without an esc argument, and no 'not measured' text"
 assert CA.sent_text(11, 14, {"main_red": 2, "own_ci": 3, "reviewer": 4, "conflict": 2}) == "sent back 11 of 14 (main red 2, own CI 3, reviewer points 4, conflict 2)", "no skips argument: the old line"
 assert "reviews skipped 0" in CA.sent_text(0, 0, CA.sent_split([]), skips=CA.skip_split([]))
 print("OK")

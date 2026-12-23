@@ -32,6 +32,10 @@ assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but n
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
 
+# --- #5160: the owner-questions issue is never checked for an Acceptance list, with or without its mailbox label
+res = G.analyze([issue(205, "Questions for the owner", labels=("pack", "P3"), body="x"), issue(206, "Questions for the owner", labels=("standing",), body="x")], [], NOW)
+assert res["fixes"] == [] and res["left"] == [], res
+
 # --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
 res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
 assert not [f for f in res["fixes"] if f["number"] == 90], res
@@ -144,17 +148,7 @@ dup = [issue(40, "Fix the back button", age=5), issue(41, "Fix the back button",
 o5, g5, *_ = run(NOW, dup, runs5); assert o5["fixed"] == {"duplicate": 1}
 o6, g6, *_ = run(NOW + DAY, dup, runs5); assert o6["fixed"] == {} and not [c for c in g6.calls if c[:2] == ("issue", "comment")], o6
 
-# --- the alarm: the daily check did not run (deterministic, from the state file only)
-runs7 = tempfile.mkdtemp(prefix="tg-")
 t = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
-assert G.missed(t("2026-12-08 05:30"), runs7, hour=5) is None, "inside the grace window after the hour"
-assert G.missed(t("2026-12-08 04:00"), runs7, hour=5) is None, "before the hour"
-m = G.missed(t("2026-12-08 09:00"), runs7, hour=5); assert m and "did not run" in m and "2026-12-08" in m, m
-run(NOW, [], runs7)
-assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no alarm"
-m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
-assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
-
 import json as _j, tempfile as _t, time as _tm   # #4314: the state says when a run found nothing
 _r = _t.mkdtemp(); _n = t("2026-12-08 12:00")   # fixed noon: the real clock before 01:00 made tick() skip (too early)
 _o = G.tick(_n, _r, lambda *a: (0, "[]"), lambda *a: (0, ""), lambda *_: None, hour=1, events=[], log=lambda *_: None)
@@ -171,11 +165,17 @@ assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
 # --- #3649: a collecting polish list (lane + later) produces no "incomplete" fix
 res = G.analyze([issue(9, "Polish backlog (pack)", labels=("pack", "later"))], [], NOW)
 assert not [f for f in res["fixes"] if f["kind"] == "incomplete"], res["fixes"]
+# --- #5162: a system item (standing / rolling-list, no_lane.system_item) is never flagged incomplete, whatever its title; an ordinary issue still is
+for _mark in ("standing", "rolling-list"):
+    res = G.analyze([issue(10, "Owner question channel", labels=(_mark, "P2"), body="x")], [], NOW)
+    assert res["fixes"] == [] and res["left"] == [], (_mark, res)
+res = G.analyze([issue(11, labels=("P2",), body="x")], [], NOW)
+assert [f["add"] for f in res["fixes"] if f["kind"] == "incomplete"] == [["needs-triage"]], res["fixes"]
 print("test_ticket_groom: ok")
 
 # --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
 W = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
-assert '("ticket_groom_tick", ticket_groom_tick)' in W and "TICKET-GROOM-MISSED" in W and "TGR.tick(" in W and "TGR.missed(" in W
+assert '("ticket_groom_tick", ticket_groom_tick)' in W and "GROOM-FAILED" in W and "TGR.tick(" in W and "GH.step(" in W   # #5068 (b): missed / failed -> one forced re-run, then ONE GROOM-FAILED (test_5068_groom_failed.py)
 assert "ticket_groom_hour" in (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
 print("ok wiring")
 
@@ -183,3 +183,60 @@ print("ok wiring")
 _r = G.analyze([issue(95, labels=("pack", "P2"))], [], NOW)
 assert not [f for f in _r["fixes"] if f["number"] == 95], _r["fixes"]
 print("ok: #3845 no model/effort check")
+
+# --- #4897: the repo has more issues than one list call returns. A stub with a real `--limit` + `--state`: the newest N of the asked state only.
+class LimitGH:
+    def __init__(self, issues, view=True): self.issues, self.view, self.calls = issues, view, []
+    def __call__(self, *a):
+        self.calls.append(a)
+        if a[:2] == ("issue", "list"):
+            st, lim = a[a.index("--state") + 1], int(a[a.index("--limit") + 1])
+            rows = sorted((i for i in self.issues if st == "all" or i["state"] == st.upper()), key=lambda i: -i["number"])[:lim]
+            return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in rows])
+        if a[:2] == ("issue", "view"):
+            if not self.view: return 1, "boom"
+            i = [x for x in self.issues if str(x["number"]) == str(a[2])]
+            return (0, json.dumps({k: i[0].get(k) for k in ("number", "state", "closedAt")})) if i else (1, "not found")
+        return 0, ""
+# 1200 newer closed issues push the old ones out of any "newest 1000" window
+newer = [{**issue(5000 + k, state="CLOSED"), "closedAt": iso(NOW - 5 * DAY)} for k in range(1200)]
+def tick4897(issues, events, view=True):
+    gh = LimitGH(issues, view); filed = []
+    out = G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), gh, lambda t, b: (filed.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=events, log=lambda *_: None)
+    return out, gh, filed
+# an old open issue is checked: blocked label with no line gets its fix
+old_blocked = issue(100, labels=("blocked", "pack", "model:sonnet", "effort:medium"))
+out, gh, _ = tick4897([old_blocked] + newer, [])
+assert out and out["fixed"].get("blocked-no-line") == 1 and any(c[:3] == ("issue", "edit", "100") for c in gh.calls), (out, gh.calls[:3])
+# the #2051 case: an old OPEN issue with a failed run in the last 24 h files nothing
+out, gh, filed = tick4897([issue(2051)] + newer, [{"ts": NOW - 3600, "issue": 2051, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+# a failed run of an issue whose state cannot be read files nothing (lookup fails / pure analyze with no state)
+out, gh, filed = tick4897([issue(2052, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 2052, "event": "blocked"}], view=False)
+assert filed == [] and out["filed"] == 0, filed
+assert G.analyze([], [{"ts": NOW - 60, "issue": 9999, "event": "blocked"}], NOW)["file"] == [], "unknown state: never filed"
+# the #4894 case: an old issue closed AFTER its failed run (blocked 00:10, closed 00:13) files nothing: the lookup reads closedAt
+out, gh, filed = tick4897([{**issue(3120, state="CLOSED"), "closedAt": iso(NOW - 3600 + 180)}] + newer, [{"ts": NOW - 3600, "issue": 3120, "event": "blocked"}])
+assert filed == [] and out["filed"] == 0, filed
+assert any(c[:3] == ("issue", "view", "3120") and "closedAt" in c[c.index("--json") + 1] for c in gh.calls), gh.calls[-3:]
+# an old issue really closed before its failed run, no open ticket names it: still one ticket (#2821 kept)
+out, gh, filed = tick4897([{**issue(3121, state="CLOSED"), "closedAt": iso(NOW - 2 * DAY)}] + newer, [{"ts": NOW - 3600, "issue": 3121, "event": "blocked"}])
+assert len(filed) == 1 and "#3121" in filed[0][0], filed
+# gh calls stay small: at most 2 list calls + 1 lookup per unknown failed issue (none for a known one)
+lists = [c for c in gh.calls if c[:2] == ("issue", "list")]; views = [c for c in gh.calls if c[:2] == ("issue", "view")]
+assert len(lists) <= 2 and len(views) == 1, (lists, views)
+assert any(c[c.index("--state") + 1] == "open" for c in lists), lists
+out, gh, filed = tick4897([issue(5001 + 1200, state="CLOSED")] + newer, [{"ts": NOW - 3600, "issue": 6100, "event": "blocked"}])
+assert not [c for c in gh.calls if c[:2] == ("issue", "view")], "a failed issue already in the lists: no lookup"
+assert G.analyze([{"number": 7, "state": "OPEN", "title": "", "body": "", "labels": [], "lookup": True}], [{"ts": NOW - 60, "issue": 7, "event": "blocked"}], NOW) == {"fixes": [], "left": [], "file": []}, "a lookup row only gives the state"
+print("ok: #4897 old open issues checked, unknown state never filed")
+# #4870: an open list that comes back exactly OPEN_LIMIT rows long may be cut off: one log line says so (never silent)
+_lim = G.OPEN_LIMIT; G.OPEN_LIMIT = 3; said = []
+try:
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 5)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert any("OPEN_LIMIT" in l and "3" in l for l in said), said
+    said.clear()
+    G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), LimitGH([issue(k) for k in range(1, 3)]), lambda t, b: (0, "u"), lambda t: None, hour=5, events=[], log=said.append)
+    assert not any("OPEN_LIMIT" in l for l in said), said
+finally: G.OPEN_LIMIT = _lim
+print("ok: #4870 a full open list is logged")

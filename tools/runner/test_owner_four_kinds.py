@@ -22,12 +22,14 @@ assert route("tools/runner/paid_limits.py") == "owner" and route("tools/runner/b
 assert route("tools/vapid_secrets.py") == "owner" and route("tools/runner/login_helper.py") == "owner"      # secrets / keys / logins
 assert route("tools/runner/some_token.py") == "owner"
 assert route("tools/x.py", "removed", None) == "owner"                      # an irreversible delete
-assert route("tools/runner/trust.py") == "owner" and route("tools/runner/runner.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # the merge system (identity, the gate itself)
-loosen = patch("-    if not green: return 'red checks'", "+    pass")       # #3596: of merge.py, approver.py, merge_ok.py only a change that LOOSENS a gate is the owner's
-assert all(route(f"tools/runner/{n}.py", pt=loosen) == "owner" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin"))
+assert route("tools/runner/trust.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # who counts as the owner, the GitHub sign-in (logins)
+# #4806 (owner, 19 Dec 2026): the rest of the merge system goes to the Opus approver (kind merge-system), also a change that loosens a gate
+loosen = patch("-    if not green: return 'red checks'", "+    pass")
+assert all(route(f"tools/runner/{n}.py", pt=loosen) == "approver:merge-system" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin", "runner", "console_mirror"))
+assert route("tools/runner/config.toml") == "approver:merge-system" and route("tools/split/guards.py") == "approver:merge-system" and route("tools/console/console_part.js", pt=patch("+  answerQuestion(1)")) == "approver:merge-system"
 added = patch("+    _alarm('merge card is older than 2 h')")
 assert route("tools/runner/merge.py", pt=added) == "approver:approval-tightening" and route("tools/runner/approver.py", pt=added) == "approver:approval-tightening"
-assert route("tools/runner/merge.py") == "owner", "a modified line of the merge system is the owner's (strict floor)"
+assert route("tools/runner/merge.py") == "approver:merge-system", "#4806: a modified line of the merge system: the approver judges it"
 assert route("CLAUDE.md") == "owner" and route(".claude/hooks/x.py") == "owner"
 assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "owner"           # their workflows
 assert route(".github/workflows/merge.yml", pt=patch("+      run: gh pr merge 5")) == "owner"
@@ -105,7 +107,7 @@ R.gh, R.APPROVER_FIRST, R.approver_first_stuck = gh_orig, first_orig, stuck_orig
 # the watchdog's card retirement uses the hook
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_q.py"), encoding="utf-8").read()
 assert "rerouted=MO.approver_working" in src
-print("ok #3295 owner merge OK only for money, keys, deletes and the merge system")
+print("ok #3295 owner merge OK only for money, keys, deletes, settings and CLAUDE.md (#4806: the merge system goes to the approver)")
 # #3615: an open card whose head has no approver run yet is moot too (the sweep starts the approver)
 R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5", "labels": []}))
 R.APPROVER_FIRST = lambda pr, labels: "privacy"

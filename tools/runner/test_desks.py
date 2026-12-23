@@ -21,7 +21,7 @@ a = D.prompt("ask", 777)
 for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "On EVERY new task also check whether a new project or sub-project is needed", "propose it to him",
              "never create a project, sub-project or area:/sub: label yourself before his OK"):     # #3957
     assert need in p, need
-for need in ("effort:", "split", "600 lines"):   # #718: the inbox sets model + effort and splits big tasks
+for need in ("effort:", "split", "200 lines"):   # #718: the inbox sets model + effort and splits big tasks
     assert need in p, need
 assert "#777" in a and "READ-ONLY" in a and "Hebrew" in a and "PING" in a, a
 assert "do not use it for status" in a and "issue and PR lists" in a   # #785: no pinned-body status source
@@ -44,6 +44,7 @@ b = D.issue_body(st, 0)
 assert "https://claude.ai/code/s1" in b and "https://claude.ai/code/s2" in b
 assert D.INBOX_TITLE in b and D.ASK_TITLE in b and "1970-01-01T00:00:00Z" in b and D.MARK in b
 assert "```" not in b and "Live status" not in b
+assert "Label `standing`" in b and "manual" not in b   # #5162
 SECRET = "Fix SECRET-TITLE stuck: SECRET-REASON"
 assert "SECRET" not in D.issue_body(st, 0)
 assert not hasattr(D, "status_text")                   # the dashboard call is gone from desks.py

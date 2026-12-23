@@ -75,4 +75,6 @@ out = JV.payload("o/r", s)["state"]
 if "panel" in sys.argv[2:]:         # #4081 what the PC panel's 24 h strip reads: the board's `history` built from the SAME journal (the test feeds it to the panel's own layout, then removes the key)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr" / "factory-board")); import board as BD
     out["_panel_history"] = BD._strip(Path(TMP), {"at": NOW})["history"]
+_order = {e["id"]: n for n, e in enumerate(J.read(runs=TMP))}      # the store's own order (the batch order of events appended in the same millisecond is by random id)
+out["__diary"] = [{**r, "id": f"{i:05d}-{r['id']}"[:64]} for i, r in enumerate(sorted(JV.events_batch(Path(TMP), NOW, {})[0], key=lambda r: _order.get(r["id"], 0)))]      # #4264 diary rows (what events_tick sends) in write order; the test pushes them to /api/console/events and strips this key from the state; ids follow the write order: events of the SAME second are listed by id
 print(json.dumps(out, ensure_ascii=False))

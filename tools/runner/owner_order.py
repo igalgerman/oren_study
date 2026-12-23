@@ -7,6 +7,7 @@ Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA a
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
 Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
+import no_lane as NL
 import calendar, json, re, time
 
 LABEL = "owner-order"
@@ -18,9 +19,9 @@ def is_order(labels):
     return LABEL in (labels or ())
 
 def lane(labels):
-    """'A' (read-only investigation: label review), 'B' (owner script: label manual), 'C' (repo code)."""
+    """'A' (read-only investigation: label review), 'B' (owner script: label hand, or manual during the change-over, #5068), 'C' (repo code)."""
     l = set(labels or ())
-    return "A" if "review" in l else "B" if "manual" in l else "C"
+    return "A" if "review" in l else "B" if NL.no_lane(l) else "C"
 
 # ---------- lane A: read-only ----------
 LANE_A_MARK = "[OWNER-ORDER LANE-A READ-ONLY]"   # the FIRST line of a lane A task; the repo hook (.claude/hooks/guard.py) then refuses every write
@@ -35,24 +36,96 @@ _WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task")
 # #4493: lane A refuses by default. git and gh pass only on a short read list; everything else that runs code, changes a file or a ref is refused,
 # also behind quotes (r''m), a wrapper, a substitution or another interpreter.
 _GIT_READ = r"(?:log|diff|show|status|blame|grep|ls-files|ls-tree|rev-parse|rev-list|describe|cat-file|shortlog|merge-base|name-rev|show-ref)"
-_GH_READ = r"(?:issue\s+(?:view|list|status|comment)|pr\s+(?:view|list|diff|checks|status))"
+_GH_READ = r"(?:issue\s+(?:view|list|status)|pr\s+(?:view|list|diff|checks|status))"
 _WRITE_CMD = re.compile(r"(?:\bgit\s+(?!(?:(?:-C\s+\S+|--no-pager)\s+)*" + _GIT_READ + r"\b)|"
                         r"\bgh\s+(?!(?:(?:-R|--repo)\s+\S+\s+)?" + _GH_READ + r"\b)|"
                         r"--output\b|\$\(|`|<\(|\bfind\b.*\s-(?:delete|exec|execdir|ok)\b|\bsed\b(?:\s+\S+)*?\s(?:-[a-zA-Z]*i|--in-place)|"
                         r"\b(?:python[\d.]*|node|npx|npm|perl|ruby|php|awk|gawk|bash|sh|zsh|dash|ksh|pwsh|powershell|eval|exec|source|xargs|env|command|nohup|timeout|nice|time|sudo|"
                         r"rm|mv|cp|mkdir|touch|tee|chmod|chown|ln|dd|install|truncate|patch|ed|vi|vim|nano|unzip|tar|rsync|curl|wget|make|pytest|pip|pip3|cargo|go|kill|pkill)\b|>)")
 
-def refuses_write(call):
+# #5134: the two things lane A may do besides reading, checked word by word on ONE simple command: the report comment and a REST read of an issue.
+def _words(cmd):
+    """One simple bash command as its words; None = the shell would do more than run it (a second command, a redirect, a substitution,
+    an expansion, a glob, an open quote). Quoted text is just text, except `$` and backticks inside double quotes, which the shell runs."""
+    words, word, quote, i = [], None, "", 0
+    while i < len(cmd):
+        c, nxt = cmd[i], cmd[i + 1:i + 2]
+        if quote == "'":
+            if c == "'": quote = ""
+            else: word += c
+        elif c == "\\":
+            if not nxt: return None
+            if nxt != "\n": word = (word or "") + ("\\" if quote and nxt not in '$`"\\' else "") + nxt
+            i += 1
+        elif quote:
+            if c == '"': quote = ""
+            elif c == "`" or (c == "$" and re.match(r"[A-Za-z0-9_{(\[@*#?!$-]", nxt)): return None
+            else: word += c
+        elif c in "\"'": quote, word = c, word or ""
+        elif c in " \t":
+            if word is not None: words.append(word)
+            word = None
+        elif c in ";&|<>()`$\n\r*?[]{}~#": return None
+        else: word = (word or "") + c
+        i += 1
+    if quote: return None
+    return words if word is None else words + [word]
+
+def _args(words, valued, bare=()):
+    """-> (positionals, {flag: [values]}); None = a flag that is not listed, or one without its value."""
+    pos, flags, it = [], {}, iter(words)
+    for w in it:
+        if not w.startswith("-"): pos.append(w); continue
+        name, eq, value = w.partition("=") if w.startswith("--") else (w, "", "")
+        if name in bare and not eq: continue
+        if name not in valued: return None
+        if not eq:
+            value = next(it, None)
+            if value is None: return None
+        flags.setdefault(valued[name], []).append(value)
+    return pos, flags
+
+def _is_comment(words):
+    """`gh issue comment <n>` with the text inline: no --body-file, --edit-last or --delete-last."""
+    a = _args(words[1:], {"--body": "body", "-b": "body", "--repo": "repo", "-R": "repo"})
+    return words[:1] == ["gh"] and a is not None and len(a[0]) == 3 and a[0][:2] == ["issue", "comment"]
+
+def _is_api(words, own):
+    """`gh api` of this repo (own = (repo, issue) of the order): a GET of an issue or its comments, or a new comment on the order's own issue."""
+    a = _args(words[2:], {"-X": "method", "--method": "method", "-f": "field", "--raw-field": "field", "-q": "jq", "--jq": "jq"}, ("--paginate", "--silent"))
+    if words[:2] != ["gh", "api"] or not own or a is None or len(a[0]) != 1: return False
+    repo, n = own
+    path, flags = a[0][0].removeprefix("/"), a[1]
+    methods, fields = {m.upper() for m in flags.get("method", [])}, flags.get("field", [])
+    if fields:       # a write: -f/--raw-field takes its text as it is (never a file); a leading @ is refused all the same
+        return methods <= {"POST"} and len(fields) == 1 and fields[0].startswith("body=") and not fields[0].startswith("body=@") and path == f"repos/{repo}/issues/{n}/comments"
+    page = r"(?:per_page|page)=\d+"
+    return methods <= {"GET"} and bool(re.fullmatch(rf"repos/{re.escape(repo)}/issues/\d+(?:/comments)?(?:\?{page}(?:&{page})*)?", path))
+
+def refuses_write(call, own=None, shell="Bash"):
     """True when lane A must refuse this tool call: a write tool, a git/gh command that changes something, a script, a redirect.
-    A call is `Tool` or `Bash(<command>)`. Reads (Read, Grep, git log/diff/show/status, gh issue view/list/comment, gh pr view/list/diff) are allowed."""
+    A call is `Tool` or `Bash(<command>)`. Reads (Read, Grep, git log/diff/show/status, gh issue view/list, gh pr view/list/diff,
+    with own = (repo, issue): a `gh api` GET of an issue) and the report comment are allowed."""
     call = (call or "").strip()
     if call in _WRITE_TOOLS: return True
     m = re.match(r"Bash\((.*)\)$", call, re.S)
     if not m: return False
     cmd = m.group(1).strip()
-    if re.match(r"gh\s+issue\s+comment\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False    # the report: the one write the lane has
+    words = _words(cmd)
+    if shell != "Bash" and re.search(r"[;&|<>`$\n\r\u2018-\u201f]", cmd): words = None     # PowerShell quotes differently: no such character at all
+    if words and (_is_comment(words) or (shell == "Bash" and _is_api(words, own))): return False
     if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
     return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
+
+def own_order(prompt):
+    """(repo, issue) of a lane A task, from the lane_a_prompt sentence behind the mark; None for another read-only task (groom)."""
+    m = re.search(r"OWNER ORDER, lane A \(read-only investigation\) for issue #(\d+) in ([\w.-]+/[\w.-]+):", prompt[prompt.find(LANE_A_MARK):])
+    return (m.group(2), int(m.group(1))) if m else None
+
+def rest_comment(own=None):
+    """The REST command of the report comment (`gh issue comment` needs GraphQL, which cloud sessions refuse)."""
+    repo, n = own or ("<repo>", "<n>")
+    return f"gh api repos/{repo}/issues/{n}/comments -f body='<text>'"
 
 MARK_HEAD = 800    # the runner's own prefixes (gitid e-mail line, sibling line) stay well under this; a review quoting the mark comes much later
 
@@ -61,18 +134,22 @@ def is_lane_a_task(prompt):
     a quote of the mark deeper in a text (a review, a fix round) does not count."""
     return isinstance(prompt, str) and LANE_A_MARK in prompt[:MARK_HEAD]
 
-def hook_refuses(tool_name, tool_input):
+def hook_refuses(tool_name, tool_input, own=None):
     """The PreToolUse check of a lane A session: True = block this call (refuses_write on `Tool` or `Bash(<command>)`)."""
-    if tool_name in ("Bash", "PowerShell"): return refuses_write(f"Bash({(tool_input or {}).get('command') or ''})")
+    if tool_name in ("Bash", "PowerShell"): return refuses_write(f"Bash({(tool_input or {}).get('command') or ''})", own, tool_name)
     return refuses_write(tool_name)
 
 def lane_a_prompt(n, repo, cloud=False):
-    return (f"This is an OWNER ORDER, lane A (read-only investigation) for issue #{n} in {repo}: change NO files, make no commits, push nothing, open no PR; "
-            f"any write is refused. You have no editor and no scripts, only reading. Post your findings as ONE issue comment with "
-            f"`gh issue comment {n} --repo {repo} --body \"<text>\"` (the text inline with --body, no file). Be quick: the owner is waiting. "
-            "Privacy: no play data and never the kid's name. "
-            + (f"Then post `gh issue comment {n} --repo {repo} --body \"RESULT: DONE\"` (or `RESULT: STUCK <why>`) as its own comment; no branch, no PR." if cloud
-               else "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`."))
+    head = (f"This is an OWNER ORDER, lane A (read-only investigation) for issue #{n} in {repo}: change NO files, make no commits, push nothing, open no PR; "
+            "any write is refused. You have no editor and no scripts, only reading. Post your findings as ONE issue comment with ")
+    tail = "Be quick: the owner is waiting. Privacy: no play data and never the kid's name. "
+    if not cloud:
+        return (head + f"`gh issue comment {n} --repo {repo} --body \"<text>\"` (the text inline with --body, no file). " + tail
+                + "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
+    api = rest_comment((repo, n))
+    return (head + f"`{api}` (the text inline in single quotes, with no apostrophe inside; no file). " + tail
+            + f"Read the issue's comments with `gh api repos/{repo}/issues/{n}/comments`. "
+            f"Then post `{api.replace('<text>', 'RESULT: DONE')}` (or `RESULT: STUCK <why>`) as its own comment; no branch, no PR.")
 
 # ---------- lane B: owner script ----------
 def lane_b_task(n):
@@ -155,8 +232,16 @@ def is_tracker(i):
     """An issue that stays open by design: 'tracker' / 'epic' as a whole word anywhere in the title (e.g. #3175 'Quest mapping tracker: ...'), or a label `tracker` / `epic`."""
     return bool(_TRACKER.search(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
 
-def _state(cache, i, now, after_s):
-    """-> (state word, quiet): quiet = a normal wait, no alarm."""
+def _head(byn, i):
+    """#4361: the first issue of a Blocked-by chain that is not itself blocked by an open issue (cycle-safe)."""
+    seen = {i["number"]}
+    while True:
+        nxt = [b for b in _blockers(i.get("body")) if b in byn and b not in seen]
+        if not nxt: return i
+        seen.add(nxt[0]); i = byn[nxt[0]]
+
+def _state(cache, i, now, after_s, allowed=None):
+    """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
@@ -164,10 +249,12 @@ def _state(cache, i, now, after_s):
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
-    if ch: return f"chained behind #{ch[0]}", any(_moving(cache, byn[b], now, after_s) for b in ch)
+    if ch:
+        hd = _head(byn, i)       # #4361: a planned serial chain waits behind its HEAD; only the head can alarm (its own state), the tail is a normal wait
+        return f"chained behind #{ch[0]}", (allowed == 0 or any(_moving(cache, byn[b], now, after_s) for b in ch) or _moving(cache, hd, now, after_s) or is_order(_names(hd)))
     if _moving(cache, i, now, after_s): return ("running" if "in-progress" in L else "in review"), True
-    if any(p.get("state") == "OPEN" for p in prs): return "in review", False
-    return "stuck", False
+    if any(p.get("state") == "OPEN" for p in prs): return "in review", allowed == 0
+    return "stuck", allowed == 0
 
 def _open(cache):
     return [i for i in cache.get("open") or [] if is_order(_names(i)) and i.get("number") is not None and _iso(i.get("createdAt"))]
@@ -176,12 +263,12 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S):
-    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait."""
+def reportable(cache, now, after_s=ALARM_S, allowed=None):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before."""
     out = {}
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
-        w, quiet = _state(cache, i, now, after_s)
+        w, quiet = _state(cache, i, now, after_s, allowed)
         if not quiet: out[i["number"]] = w
     return out
 

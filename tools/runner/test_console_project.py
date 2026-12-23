@@ -61,7 +61,7 @@ assert b["done_by_project"] == {"alpha": 1, "beta": 1} and sum(b["done_by_projec
 # ---- the console payload: the rows carry the project, and the per-project numbers sum to the numbers of "all"
 s = CN.payload("o/x", b, "gov", False, "")["state"]
 assert s["projects"] == ["alpha", "beta"], s["projects"]
-assert "prs" not in s, "only the per-project count of PRs is sent, never the rows"
+assert s["prs"] is not None and all(x["project"] in NAMES for x in s["prs"]), "#3735: the PR rows (the Projects screen) say their project; the per-project count of PRs below is still the number that adds up"
 for key in ("running", "blocked", "tasks"): assert s[key] and all(x["project"] in NAMES for x in s[key]), (key, s[key][:1])
 bp, cn = s["by_project"], s["counts"]
 assert set(bp) == NAMES
@@ -108,7 +108,7 @@ for k, v in (("working", "working"), ("can_start", "can_start"), ("waits_for_you
     assert pw[k]["n"] == sum(bm[p][v] for p in NAMES), (k, pw[k], bm)
 # no snapshot at all: no projects, no per-project numbers
 e = CN.payload("o/x", {}, "", False, "")["state"]
-assert e["projects"] == [] and e["by_project"] is None and "prs" not in e, (e["projects"], e["by_project"])
+assert e["projects"] == [] and e["by_project"] is None and e["prs"] is None, (e["projects"], e["by_project"], e["prs"])      # #3735: no snapshot = the PR list is unknown (None)
 # a big backlog still fits, and the lists are cut before the per-project numbers
 big = Path(tempfile.mkdtemp(prefix="cp-big-")); g = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
 g["open"] = [{"number": 1000 + i, "title": "t" * 90, "body": "", "labels": [{"name": "ready-for-agent"}] + ([{"name": "core"}] if i % 2 else [])} for i in range(300)]
@@ -124,12 +124,10 @@ J.append(runs=TMP, source="runner", event="work_started", severity="info", ts=NO
 import shutil
 for f in ("gh_cache.json",): shutil.copy(d / f, Path(TMP) / f)
 jb = JV.build(TMP, NOW, {"rows": [{"n": 6, "title": "six", "state": "ready", "prio": "P1", "blockers": []}, {"n": 7, "title": "seven", "state": "ready", "prio": "P1", "blockers": []}], "plan": {}}, NOW, {})
-ep = {e["k"] if "k" in e else e["e"]: e["p"] for e in jb["events"]}
-assert all(e["p"] in NAMES for e in jb["events"]), jb["events"]
-assert ep[6] == "beta" and ep[7] == "alpha" and ep["restarted"] == "alpha" and ep[99999] == "alpha", ep
+assert "events" not in jb, "#4264 no events in the snapshot: the project of an event is on its diary row (test_journal_events_push.py)"
 assert {i["n"]: i["j"] for i in jb["forecast"]["items"]} == {6: "beta", 7: "alpha"}, jb["forecast"]["items"]
 jp = JV.payload("o/x", jb)["state"]
-assert all("p" in e for e in jp["events"]), "the cut keeps the field"
+assert "events" not in jp
 
 # ---- a question carries the project of its issue (the 200 questions of 12 Dec all said the one console name); other console projects keep their own name
 import console_mirror as CM, runner as R

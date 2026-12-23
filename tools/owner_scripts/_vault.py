@@ -31,10 +31,20 @@ def find_bw(env=None, home=None, plat=None):
     mine = home_dir(home) / "bin" / bin_name(plat)
     return str(mine) if mine.is_file() else None
 
+def ps_quote(path):
+    """#4164: a path as one PowerShell single-quoted string (an apostrophe is doubled), so a space or apostrophe in the folder name still runs."""
+    return "'" + str(path).replace("'", "''") + "'"
+
+def bw_words(path, env=None):
+    """#4164: (login command, unlock command) the owner types. bw on PATH: the short `bw ...`; bw only in the private folder: its full path, called with & in PowerShell."""
+    env = os.environ if env is None else env
+    if path is None or shutil.which("bw", path=env.get("PATH", "")): return LOGIN, UNLOCK
+    return f"& {ps_quote(path)} login", f"$env:BW_SESSION = (& {ps_quote(path)} unlock --raw)"
+
 def fetch(url):
     with urllib.request.urlopen(url, timeout=120) as r: return r.read()
 
-def install(home=None, get=fetch, out=print, plat=None, version=BW_VERSION):
+def install(home=None, get=fetch, out=print, plat=None, version=BW_VERSION, env=None):
     """Install the pinned Bitwarden CLI from its official GitHub release into <home>/bin (no admin). The zip is checked against the SHA-256 file of the SAME release before anything is
     extracted; a mismatch installs nothing. Creating the account and logging in stay the owner's. -> path of bw or None (a reason is printed)."""
     plat_n = platform_name(plat); base = RELEASE.format(v=version)
@@ -53,7 +63,7 @@ def install(home=None, get=fetch, out=print, plat=None, version=BW_VERSION):
         if plat_n != "windows": target.chmod(0o755)
     except Exception as e:
         out(f"Could not install bw ({type(e).__name__}). Install it by hand: https://bitwarden.com/help/cli/ . Carrying on without saving."); return None
-    out(f"Installed bw {version}. Now create your Bitwarden account (if you have none) and run: {LOGIN}"); return str(target)
+    out(f"Installed bw {version}. Now create your Bitwarden account (if you have none) and run: {bw_words(str(target), env)[0]}"); return str(target)
 
 class Bw:
     """Thin wrapper: every call is bw + fixed words, the environment carries BW_SESSION, the secret travels only on stdin."""
@@ -95,14 +105,14 @@ def yes(ask, q):
     except (EOFError, KeyboardInterrupt): return False
 
 def to_bitwarden(name, value, ask, out, env, home, run, get, plat):
-    path = find_bw(env, home, plat) or install(home, get, out, plat)
+    path = find_bw(env, home, plat) or install(home, get, out, plat, env=env)
     if not path: return False
-    bw = Bw(path, dict(env), run)
+    bw = Bw(path, dict(env), run); login, unlock = bw_words(path, env)
     try:
         st = bw.status()
-        if st == "unauthenticated": out(f"Bitwarden is not logged in, so '{name}' is NOT saved there. Fix: run  {LOGIN}  then  {UNLOCK}  in your own PowerShell window and run this script again. Carrying on."); return False
+        if st == "unauthenticated": out(f"Bitwarden is not logged in, so '{name}' is NOT saved there. Fix: run  {login}  then  {unlock}  in your own PowerShell window and run this script again. Carrying on."); return False
         if st != "unlocked":
-            out(f"Bitwarden is locked (or no BW_SESSION here), so '{name}' is NOT saved there. Fix: in your own PowerShell window run  {UNLOCK}  and start this script from that same window. Carrying on."); return False
+            out(f"Bitwarden is locked (or no BW_SESSION here), so '{name}' is NOT saved there. Fix: in your own PowerShell window run  {unlock}  and start this script from that same window. Carrying on."); return False
         found = bw.find(name)
         if len(found) > 1: out(f"Bitwarden has {len(found)} items named '{name}': not touching any. Keep one and run again. Carrying on."); return False
         ok, verb = bw.save(name, value, found[0] if found else None)

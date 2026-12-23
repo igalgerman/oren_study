@@ -15,11 +15,13 @@ def http(method, url, key, body=None):
 CM.http = http
 C = {"url": "https://x.test", "push_key": "p", "read_key": "r"}
 calls = []
+LIST_MISS = set()   # issue numbers the list read does not return (a fallback single read)
 OWN = {"login": "igalgerman"}
 def gh_for(prs, issues):
     def gh(path):
         calls.append(path)
         if path.startswith("search/issues"): return 0, {"items": prs}
+        if path.startswith("repos/o/g/issues?"): return 0, [dict(v, number=k) for k, v in issues.items() if k not in LIST_MISS]   # #4724: the one list read per scan
         m = re.fullmatch(r"repos/o/g/issues/(\d+)(/comments.*)?", path)
         if m: return (0, issues[int(m.group(1))].get("comments", [])) if m.group(2) else (0, issues[int(m.group(1))])
         return 1, None
@@ -69,4 +71,21 @@ assert sum(c.startswith("search/issues") for c in calls) == len(A.OT.projects())
 n1 = sum(c.startswith("search/issues") for c in calls)
 A.tick(C, send=sent.append, now=NOW + A.EVERY + 1)
 assert sum(c.startswith("search/issues") for c in calls) == 2 * n1, calls
+# #4019: a merged PR whose OWNER-SCRIPT already has a seed card adds no second card; one with no seed card still adds one (above: x.py)
+rows.clear(); sent.clear()
+issues[30] = {"title": "dot", "body": "OWNER-ACTION: להפעיל DO\nOWNER-SCRIPT: tools/owner_scripts/3321_dot_powers.py", "labels": [], "user": OWN, "updated_at": "u1"}
+assert A.scan(C, "o/g", "game", gh_for([pr(300, "Fixes #30")], issues), send=sent.append, now=NOW) == {"added": 0, "exists": 1, "none": 0} and not rows and not sent, "seed card exists: no oa- card"
+assert A.scan(C, "o/g", "game", gh_for([pr(301, "Fixes #10")], issues), send=sent.append, now=NOW)["added"] == 1 and len(rows) == 1, "no seed card: still added"
+# #4724: one scan reads the linked issues with ONE list read, never one read per merged PR (40-50 merged PRs a day abandoned todo_tick at 120 s)
+many = {500 + k: {"title": "t", "body": "nothing", "labels": [], "user": OWN, "updated_at": "u1"} for k in range(30)}
+calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(600 + k, f"Fixes #{500 + k}") for k in range(30)], many), send=sent.append, now=NOW)
+per_issue = [c for c in calls if re.fullmatch(r"repos/o/g/issues/\d+", c)]
+assert per_issue == [] and r["none"] == 30, ("a read per card", per_issue[:3], len(per_issue))
+assert sum(c.startswith("repos/o/g/issues?") for c in calls) == 1, calls[:5]
+assert all("sort=updated&direction=desc" in c for c in calls if c.startswith("repos/o/g/issues?")), ("#4870: the page cap keeps the most recently updated", calls[:5])
+# an issue the list does not return (older than the window) is still read on its own: the marker is not lost
+LIST_MISS.add(10); rows.clear(); sent.clear()
+calls.clear(); r = A.scan(C, "o/g", "game", gh_for([pr(100, "Fixes #10")], issues), send=sent.append, now=NOW)
+assert r["added"] == 1 and "repos/o/g/issues/10" in calls, (r, calls)
+LIST_MISS.clear()
 print("ok")

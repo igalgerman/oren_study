@@ -33,7 +33,7 @@ function fakeD1() {
 
   // ---------- the push: append only, deduped by id ----------
   ok('push: no key, the read key, the journal key and a wrong key are refused (403), nothing stored', (await post({ events: [ev()] }, '')).status === 403 && (await post({ events: [ev()] }, 'rk')).status === 403 && (await post({ events: [ev()] }, 'jr')).status === 403 && (await post({ events: [ev()] }, 'ja')).status === 403 && count() === 0);
-  ok('push: GET is 405 for the push door, a body that is not a batch is 400', (await fetch(BASE + '/api/console/events', { method: 'PUT', headers: { 'x-console-key': 'pk' }, body: '{}' })).status === 405 && (await post({ events: 'x' })).status === 400 && (await post([])).status === 400 && (await post({})).status === 400);
+  ok('push: a PUT is 405 for the push door, a body that is not a batch is 400', (await fetch(BASE + '/api/console/events', { method: 'PUT', headers: { 'x-console-key': 'pk' }, body: '{}' })).status === 405 && (await post({ events: 'x' })).status === 400 && (await post([])).status === 400 && (await post({})).status === 400);
   { const batch = [ev({ e: 'work_started', k: 4242, ti: 'Fix the map', p: 'game' }), ev({ e: 'review_done', k: 4242, p: 'game' }), ev({ e: 'work_merged', k: 4242, ti: 'Fix the map', p: 'game', d: 'pr=4300' }), ev({ e: 'pc_down', s: 'watchdog', d: 'minutes=7', p: 'infra' })];
     const r1 = await (await post({ events: batch })).json();
     ok('push: a batch is stored, the answer counts added / duplicate / skipped', r1.ok === true && r1.added === 4 && r1.dup === 0 && r1.skipped === 0 && count() === 4, JSON.stringify(r1));
@@ -96,7 +96,7 @@ function fakeD1() {
     for (let i = 0; i < 260; i += 200) await post({ events: rows.slice(i, i + 200) }); }
   ok('read: 260 stored', count() === 260);
   ok('read auth: no key / the push key / a wrong key = 403; the journal read key and the console read key = 200', (await get('', '')).status === 403 && (await get('', 'pk')).status === 403 && (await get('', 'nope')).status === 403 && (await get('', 'ja')).status === 403 && (await get('', 'jr')).status === 200 && (await get('', 'rk')).status === 200);
-  ok('read auth: with the secret removed the old key is refused at once; POST is 405', (await m.default.fetch(new Request(BASE + '/api/console/events', { headers: { 'x-console-key': 'jr' } }), { ...env, JOURNAL_READ_KEY: undefined })).status === 403);
+  ok('read auth: with the secret removed the old key is refused at once; a DELETE is 405', (await m.default.fetch(new Request(BASE + '/api/console/events', { headers: { 'x-console-key': 'jr' } }), { ...env, JOURNAL_READ_KEY: undefined })).status === 403 && (await fetch(BASE + '/api/console/events', { method: 'DELETE', headers: { 'x-console-key': 'jr' } })).status === 405);
   { const all = []; let cur = null, pages = 0, sizes = [];
     do { const j = await rd('limit=100' + (cur ? '&cursor=' + encodeURIComponent(cur) : '')); pages++; sizes.push(j.events.length); all.push(...j.events); cur = j.next; } while (cur && pages < 10);
     ok('paging: 260 rows come in pages of at most 100 (' + sizes + '), newest first, no row twice, none missing', pages === 3 && sizes.join() === '100,100,60' && new Set(all.map(r => r.id)).size === 260 && all.every((r, i) => i === 0 || r.t <= all[i - 1].t) && cur === null); }
@@ -137,6 +137,9 @@ function fakeD1() {
     ok('indexes: events(kind,ts) and events(project,ts) are in the migration and in CON_SQL', has(mig, 'events_kind_ts', 'kind,ts') && has(mig, 'events_project_ts', 'project,ts') && has(part, 'events_kind_ts', 'kind,ts') && has(part, 'events_project_ts', 'project,ts'));
     const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
     const pk = plan("SELECT id FROM events WHERE kind='merge' ORDER BY ts DESC,id DESC LIMIT 101"), pp = plan("SELECT id FROM events WHERE project='game' AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 101");
+    ok('indexes: events(severity,ts) (the warn+ read of the factory API and the severity pages) is in the migration and in CON_SQL', has(mig, 'events_sev_ts', 'severity,ts') && has(part, 'events_sev_ts', 'severity,ts'));
+    const psv = plan("SELECT id FROM events WHERE severity IN ('warn','error') AND ts>=1 ORDER BY ts DESC,id DESC LIMIT 120");
+    ok('indexes: a warn+ read uses the severity index, not a walk of all events', /events_sev_ts/.test(psv), psv);
     ok('indexes: a chip filter and a project filter are answered from their index, not a scan of the table', /events_kind_ts/.test(pk) && /events_project_ts/.test(pp), pk + ' / ' + pp); }
   // the D1 budget: constants in the worker are the ones d1_budget.json states
   { const part = fs.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'), bud = JSON.parse(fs.readFileSync(path.join(L.CON, '..', 'runner', 'd1_budget.json'), 'utf8')).events || {};
@@ -153,7 +156,7 @@ function fakeD1() {
     rows.push(ev({ t: hrS(2) + 9, e: 'incident_open', s: 'sos', v: 'error', p: 'infra', d: 'reason=stuck' }), ev({ t: hrS(2) + 20, e: 'pc_down', s: 'watchdog', d: 'minutes=7', p: 'infra' }), ev({ t: hrS(30), e: 'work_merged', k: 3000, ti: 'Old merge', p: 'infra' }));
     for (let i = 0; i < rows.length; i += 200) await post({ events: rows.slice(i, i + 200) }); }
   const b = await chromium.launch();
-  for (const dev of [false]) {
+  {
     const ctx = await b.newContext({ ...L.VIEWPORT, locale: 'he-IL', timezoneId: 'Asia/Jerusalem' }); const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
     D1.db.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(SESSH, Date.now(), Date.now() + 30 * 864e5);
     await ctx.addCookies([{ name: 'con_sess', value: SESS, url: BASE, httpOnly: true, secure: false, sameSite: 'Strict' }]);
@@ -193,10 +196,13 @@ function fakeD1() {
       const rq = reqs.filter(r => r.has('from') && r.has('to')).pop();
       ok('diary: the date range sends from (start of the first day) and to (end of the last day) and shows that day', rq && Number(rq.get('to')) - Number(rq.get('from')) === 86400 && /Old merge/.test(await txt()), rq && rq.toString());
       await pg.fill('#dfrom', ''); await pg.fill('#dto', ''); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length > 5); }
+    // #3862.9 a title with markup is shown as text, never as an element
+    await post({ events: [ev({ e: 'work_started', k: 5151, ti: '<img id="inj" src=x> קוד', p: 'game', c: 'esc-1' })] });
+    await pg.fill('#dq', '5151'); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length === 1);
+    ok('diary: a title with markup is escaped (the text shows, no element is made)', (await pg.locator('#drows .tx').innerText()).includes('<img id="inj"') && (await pg.locator('#drows #inj, #drows img').count()) === 0, await pg.locator('#drows').innerHTML());
     // nothing found
     await pg.fill('#dq', 'zzzz'); await pg.waitForSelector('#dempty');
     ok('diary: nothing found says "אין אירועים שמתאימים למסנן"', /אין אירועים שמתאימים למסנן/.test(await pg.locator('#dempty').innerText()) && await rowsN() === 0);
-    // the page escapes: a title with markup is shown as text
     await pg.fill('#dq', '');
     ok('diary: no page error', errs.length === 0, errs.join('|'));
     // the journal screen has ONE way in
@@ -216,7 +222,7 @@ function fakeD1() {
       await pg.locator('#drows details.row summary').first().click();
       ok('diary: the details of an event with no task say "משימה: לא ידועה"', /משימה: לא ידועה/.test(await pg.locator('#drows details.row .more').first().innerText())); }
     // the sentences: the server's sentence for every template is the sentence the page's own table (evInfo, #3408) writes, not only the same chip
-    { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
+    { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'provider_moved', 'provider_stuck', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
       const src = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8'), tbl = src.slice(src.indexOf('const EVT={'), src.indexOf('const EVP=')), keys = [...tbl.matchAll(/^ (\w+):\['/gm)].map(x => x[1]);
       ok('sentences: the fixture covers every template of the page table', keys.every(k => names.includes(k)), keys.filter(k => !names.includes(k)).join());
       const variants = []; for (const n of names) for (const k of [null, 7]) variants.push({ e: n, k });
@@ -224,6 +230,7 @@ function fakeD1() {
       for (const d of ['result=green', 'result=red']) variants.push({ e: 'ci_result', k: 7, d });
       for (const d of ['what=control name=orch rc=0', 'what=control rc=2', 'what=watchdog rc=0', 'what=watchdog rc=1', 'what=poller rc=0', 'rc=1', 'what=other']) variants.push({ e: 'restarted', d });
       for (const d of ['minutes=7', 'x=1']) variants.push({ e: 'pc_down', d });
+      for (const d of ['from=codex to=claude why=limit', 'from=claude to=codex', 'to=x why=odd']) variants.push({ e: 'provider_moved', k: 7, d });
       for (const d of ['role=reviewer', 'role=fix', 'role=odd']) variants.push({ e: 'run_usage', k: 7, d });
       for (const sv of ['warn', 'error']) variants.push({ e: 'brand_new_event', k: 7, v: sv });
       clear(); const fx = variants.map(o => ev(o)); for (let i = 0; i < fx.length; i += 100) await post({ events: fx.slice(i, i + 100) });

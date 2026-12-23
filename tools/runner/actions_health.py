@@ -47,6 +47,15 @@ def new_heads(no_suite, heads, told):
     told.update((n, heads.get(str(n))) for n in no_suite)
     return new
 
+def load_told(runs_dir):
+    """#4349: the (PR, head) pairs already alarmed, read back after a watchdog restart ({} on any problem)."""
+    try: return {(int(n), h) for n, h in json.loads((runs_dir / "actions_told.json").read_text(encoding="utf-8"))}
+    except Exception: return set()
+
+def save_told(told, runs_dir):
+    try: (runs_dir / "actions_told.json").write_text(json.dumps(sorted(told, key=str)[-200:]), encoding="utf-8")
+    except OSError: pass
+
 def alarm_text(no_suite, startup, others_ok=False, started=False, heads=None):
     if not no_suite and not startup: return ""
     if no_suite and not startup and started: return head_text(no_suite, heads)   # #4232: only some heads lack a suite, Actions runs elsewhere: not "nothing can merge"

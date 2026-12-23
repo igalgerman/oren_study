@@ -111,6 +111,11 @@ opts = dict(A.options(snap()))
 assert opts[0] < opts[2] < opts[8] and abs(opts[2] - F.project(40, 80, 0.25, 0.125, 2)) < 1e-9, opts
 assert A.options(snap(r=None)) == []
 
+# #4949: the page tells the agent the longest time of an action (its 20 Dec change was refused: "hours must be above 0 and at most 48")
+pg = A.brief({**snap(), "rule_max_h": 12.0}, "t", [])
+assert "hours above 0 and at most 48" in pg and "hours above 0 and at most 12" in pg, pg
+assert A.snapshot(RUNS, {"governor_cap_max_h": 12}, T)["rule_max_h"] == 12.0
+
 # actions: only these five; bounds hold; there is no action for a model, an effort, settings, parking or stopping
 cfg = {"governor_floor": 1, "governor_ceiling": 24}
 acts = [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}, {"type": "set_model", "model": "haiku"}, {"type": "note", "text": "control sessions burn most"},
@@ -170,6 +175,17 @@ assert A.tick(T + 60 * H, RUNS, {}, alarm, spawn=started.append, snap={**snap(),
 A.tick(T + 61 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 61 * H))
 assert len(alarms) == n, "the silence clock started again when the reading came back"
 A._spawn("x")                                                     # under a test nothing is started
+
+# #4014: an error in snapshot() inside the tick does not hide the GOVERNOR-AGENT-SILENT alarm
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:
+    _r = Path(_d); (_r / "governor.json").write_text(json.dumps({"week_pct": 40.0}), encoding="utf-8")
+    (_r / A.STATE).write_text(json.dumps({"first_seen": T}), encoding="utf-8")
+    _real = A.snapshot; A.snapshot = lambda *a, **k: 1 / 0
+    try:
+        _al = []; A.tick(T + 25 * H, _r, {}, lambda *a: _al.append(a), spawn=started.append)
+    finally: A.snapshot = _real
+    assert _al and _al[0][0] == "GOVERNOR-AGENT-SILENT", _al
 
 # the owner wakes it to talk: their words are needed; an Opus session with the page
 ran = []

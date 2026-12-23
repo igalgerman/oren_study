@@ -71,6 +71,10 @@ carried = {**RATES, "source": "carried"}
 assert "budget_zero" not in B.apply({**gv(85.0, 100), "rates": carried}, NOW, TARGET, False), "carried rate: no zero"
 assert B.apply({**gv(85.0, 100), "rates": {**RATES, "cost": 1.75, "source": "carried"}}, NOW, TARGET, False).get("lanes") == 3
 assert B.apply(gv(85.0, 100), NOW, TARGET, False)["lanes"] == 0, "measured: still the same decision"
+# 2c2. #4012 a carried cost with no spare at all (week truly spent): the weekly-reset zero still applies; the floor-of-1 rule (#4035) still wins after the brake
+cz = B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False)
+assert cz["lanes"] == 0 and cz["budget_zero"]["until"] == RESET and cz["budget_zero"]["enough"] is False, cz
+assert B.apply({**gv(95.0, 100), "rates": carried}, NOW, TARGET, False, mem={"since": NOW - B.BRAKE_S - 1})["lanes"] == 1, "brake used up: the floor worker runs, carried or not"
 # 2d. #3993 the restart time counts the base burn while waiting: week meter moving by the base burn only reaches the on share exactly at `until`
 u, _ = B.restart(gv(85.0, 100), NOW, TARGET)
 w_u = 85.0 + 0.1 * (u - NOW) / H

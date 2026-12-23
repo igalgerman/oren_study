@@ -21,7 +21,7 @@ SECRET = "please fix the lane secret-text-123"
 r = M.send("executor", "orchestrator", "ASK", SECRET, runs=RUNS, hc=hc, now=1000.0)
 assert r["rc"] == 0 and r["id"], r
 assert len(sent) == 1 and sent[0][:2] == ("send", "orchestrator"), sent
-assert sent[0][2] == f"[executor>orchestrator ASK {r['id']}] {SECRET}", sent[0][2]
+assert sent[0][2] == f"[executor>orchestrator ASK {r['id']} 1970-01-01 02:16 IL] {SECRET}", sent[0][2]      # #4825: the header carries the Israel time (now=1000.0)
 # 2 journal: from, to, kind, id, rc; never the text
 ev = journal(); assert len(ev) == 1, ev
 d = ev[0].get("detail") or {}
@@ -161,3 +161,57 @@ M.send("inspector", "executor", "ANSWER", "x", runs=RUNS4, hc=hc, now=9100.0)
 assert M.tick(RUNS4, alarm3, now=9000.0 + 31 * 60) == [q2["id"]]
 assert f"--re {q2['id']}" in al3[0][2] and q2["id"] in al3[0][2] and "msg.py send executor ANSWER" in al3[0][2], al3[0][2]
 print("ok test_msg")
+
+# 11 #4825: the header carries the Israel time (israel_time.fmt, no hand-rolled tz math); 2026-12-19 10:00 UTC = 12:00 IL (winter, +2)
+import israel_time as IT
+T = 1797674400.0
+stamp = IT.fmt(T)
+assert stamp.startswith("2026-12-19") and stamp.endswith("12:00"), stamp
+assert M.header("a", "b", "ASK", "m1", now=T) == f"[a>b ASK m1 {stamp} IL]"
+assert M.header("a", "b", "RESULT", "m2", "m1", now=T) == f"[a>b RESULT m2 re=m1 {stamp} IL]"
+sent11 = []
+M.send("executor", "orchestrator", "TASK", "x", runs=RUNS, hc=lambda *a, **k: (sent11.append(a) or (0, "")), now=T)
+assert sent11[0][2].startswith(f"[executor>orchestrator TASK m") and f" {stamp} IL] x" in sent11[0][2], sent11
+import spam_gate
+assert spam_gate.KIND_HEAD.match(sent11[0][2]), "spam_gate still reads the stamped header"
+import alerts as AL
+assert AL.stamped("WATCHDOG: x").endswith(" IL WATCHDOG: x") and AL.stamped("x")[:4] == IT.fmt()[:4], AL.stamped("x")      # the alert default send adds the same stamp
+print("msg israel time ok")
+
+# #4909 (4788 A): ASK/TASK/ALARM to the inspector only when it waits on the owner or is P0
+assert M.inspector_refused("orchestrator", "inspector", "ASK", "please look at X")
+assert M.inspector_refused("executor", "inspector", "TASK", "do Y")
+assert not M.inspector_refused("orchestrator", "inspector", "ASK", "NEEDS OWNER: money")
+assert not M.inspector_refused("inbox", "inspector", "ALARM", "p0 down")
+assert not M.inspector_refused("orchestrator", "inspector", "RESULT", "done")      # a reply is never refused
+assert not M.inspector_refused("orchestrator", "executor", "TASK", "do Y")
+assert not M.inspector_refused("inspector", "orchestrator", "TASK", "do Z")
+# #5286 one overdue batch = ONE alarm to the sender, naming every id
+RUNS5 = Path(tempfile.mkdtemp()); al5 = []
+ids = [M.send("inspector", "executor", "ASK", "q", runs=RUNS5, hc=hc, now=1000.0)["id"] for _ in range(3)]
+assert sorted(M.tick(RUNS5, lambda *a: al5.append(a), now=1000.0 + 31 * 60)) == sorted(ids) and len(al5) == 1 and all(i in al5[0][2] for i in ids), al5
+print("ok #4909")
+
+# #5203: "watchdog" is a script, not a window: a reply to it closes the ask and sends nothing, so a task it started never needs the inspector
+W = tempfile.mkdtemp(prefix="runs-wd-"); calls = []
+ok_hc = lambda *a, **k: (calls.append(a) or (0, ""))
+t = M.send("watchdog", "executor", "TASK", "report x", runs=W, hc=ok_hc, now=T)
+r = M.send("executor", "watchdog", "RESULT", "done", re=t["id"], runs=W, hc=lambda *a, **k: (1, "no such window"), now=T + 60)
+assert r["rc"] == 0 and t["id"] not in M.load(W)["open"] and len(calls) == 1, (r, M.load(W), calls)
+print("ok #5203 reply to watchdog")
+
+# #5411: the real hc rewrites any Git Bash drive in extra_path (not only /c/) before it starts herdr
+import localcfg, term_adapter as TA, testguard
+envs = []
+keep = (localcfg.load, TA.Herdr, TA.gated, TA.raw, testguard.run, M.utf8run.run)
+try:
+    localcfg.load = lambda *a: {"extra_path": "/d/tools/bin"}
+    TA.Herdr = lambda hc, run: run; TA.gated = lambda a, fn, runs, timeout=None: fn(*a)
+    TA.raw = lambda a, back, runs, timeout=None: back(["hc", *a], timeout=timeout)
+    testguard.run = lambda *a: None
+    M.utf8run.run = lambda argv, env=None, **k: (envs.append(env), subprocess.CompletedProcess(argv, 0, "", ""))[1]
+    assert M._real_hc("send", "x", "y") == (0, "")
+finally:
+    localcfg.load, TA.Herdr, TA.gated, TA.raw, testguard.run, M.utf8run.run = keep
+assert envs[0]["PATH"].startswith("D:/tools/bin" + os.pathsep), envs[0]["PATH"].split(os.pathsep)[:2]
+print("ok #5411 drive path")

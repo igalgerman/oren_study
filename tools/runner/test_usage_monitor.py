@@ -242,4 +242,28 @@ bad = good + [rl(T0 - 3600 * 5, "reviewer", False)] + [rl(T0 - 3600 * 6, "worker
 t = M.coverage_target(bad, T0); assert "reviewer 50%/100% NOT met" in t and "worker 100%/100% met" in t and "local runs carry a total only" in t, t
 assert "no runs" in M.coverage_target([], T0)
 assert "Token coverage target" in M.report([], [], now=T0, events=bad)
+# #2051: a run that made no model call (`via`) is not a miss
+t = M.coverage_target(good + [dict(rl(T0 - 3600 * 5, "reviewer", False), via=v) for v in ("credit", "script", "none")], T0); assert "reviewer 100%/100% met" in t, t
+# #2051: a role under target says why in the same line; a met role gives no reason
+t = M.coverage_target(good + [dict(rl(T0 - 3600 * 5, "reviewer", False), issue=12)], T0)
+assert "reviewer 50%/100% NOT met (1 run without tokens: #12 review_pass)" in t and "worker 100%/100% met," in t and "\n" not in t, t
+t = M.coverage_target(good + [dict(rl(T0 - 3600 * h, "reviewer", False), issue=20 + h) for h in (5, 6, 7, 32, 33)], T0)
+assert "NOT met (5 runs without tokens: #" in t and t.count(" review_pass") == 3, t
+t = M.coverage_target([rl(T0 - 3600, "worker", True, "local")], T0); assert "worker -/- NOT met (no cloud runs)" in t, t
+
+# #4829: a 0-token short resume (zero row) is no cloud record; parent-folder sessions become inspector / owner-session records
+Z = [ev(8, "start", T0), dict(ev(8, "worker_done", T0 + 30), input=0, output=0, cache_read=0)]
+import usage_entities as UE4829
+assert [r for r in UE4829.cloud_rows(Z, T0 - 1) if r.get("zero")], "fixture must produce a zero row"
+assert M.cloud_records(Z, T0 - 1) == [], M.cloud_records(Z, T0 - 1)
+UE4829.PARENT_NAME = "oren_study"; rt = __import__("time").time(); pf = Path(tempfile.mkdtemp(prefix="parent-4829-"))
+def asst(t, mid, out): return json.dumps({"type": "assistant", "timestamp": t, "cwd": "C:/work/Oren_study", "message": {"id": mid, "model": "opus", "usage": {"input_tokens": 10, "output_tokens": out}}}) + "\n"
+def user(txt): return json.dumps({"type": "user", "cwd": "C:/work/Oren_study", "message": {"content": txt}}) + "\n"
+(pf / "insp.jsonl").write_text(user("hand typed restart text") + asst(rt - 60, "a", 100) + asst(rt - 30, "b", 200), encoding="utf-8")
+(pf / "control_sessions.json").write_text(json.dumps({"inspector": {"session": "insp", "history": []}}), encoding="utf-8")
+(pf / "chat.jsonl").write_text(user("hello, a hand typed chat") + asst(rt - 20, "c", 50), encoding="utf-8")
+PR = {r["session"]: r for r in M.parent_records(rt - 86400, pf, runs=pf)}
+assert PR["insp"]["role"] == "inspector" and PR["insp"]["tokens"] == 320 and PR["chat"]["role"] == "owner-session" and PR["chat"]["tokens"] == 60, PR
+assert M.parent_records(0, pf / "nope") == [] and M.totals(PR.values()) == {"inspector": 320, "owner-session": 60}
+print("usage_monitor 4829 ok")
 print("ok")

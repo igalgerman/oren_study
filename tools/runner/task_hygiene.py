@@ -14,7 +14,7 @@ Stage 2 (`prestart`, `refuse` = the hook of hygiene_hooks.refuse at a pick):
   `prepare` = "stage 2 also updates the task text": the card's lines are refreshed just before the worker starts (only a changed line writes).
 Rule 37 the card: `<!-- card -->` ... `<!-- /card -->` at the end of the body, five short lines (Wrong, Done when, Related, Files, Tried), CARD_MAX characters in all.
 Switches: `intake-rules` and `prestart-rules` (off | log | on), both land `log`: nothing is refused, held or written; the would-be is reported. Off = exactly as before."""
-import difflib, hashlib, json, re, sys, time
+import difflib, hashlib, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -43,8 +43,8 @@ def mode_prestart(): return HF.state("prestart-rules")
 def _names(labels): return sorted({(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l})
 def _runs():
     if IO.get("runs"): return Path(IO["runs"])
-    import runner as R
-    return R.RUNS
+    R = sys.modules.get("runner")      # #5283: never import the runner just to find the run folder
+    return R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
 def _read(p, default):
     try: return json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default
@@ -96,6 +96,25 @@ def fix_text(title, body):
     b = "\n".join(l.rstrip() for l in str(body or "").replace("\r\n", "\n").split("\n"))
     b = re.sub(r"\n{3,}", "\n\n", b).strip()
     return t, (b + "\n") if b else ""
+
+MEASURED = re.compile(r"^[ \t>]*(?:[-*][ \t]+)?(?:\*\*)?(?:measured|evidence)(?:\*\*)?[ \t]*:(?:\*\*)?[^\n]*\d", re.I | re.M)
+GOAL_CHILD = re.compile(r"^Goal: #\d+\s*\nRole: ", re.M)   # a child of an owner goal (goal.py split_plan writes these two lines; the goal itself is the owner's)
+MEASURED_FREE = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "P0", "main-red", "followup", "goal", "needs-triage"}   # goal: the split of an owner goal (goal.py)
+MEASURED_WHY = ("refused, nothing filed: an agent files a factory issue only with a measured problem (owner, #4788): add a line "
+                "`Measured: <a rate, a count, a failing run, or a #issue / PR / run reference>` (#4916; switch: hygiene flag `measured`)")
+
+def measured_refusal(labels, creator, body, title=""):
+    """#4916: '' = may be filed; else the one-line refusal. Only creator `agent` in area:factory is checked; owner / P0 / main-red / followup / goal (and a goal child: `Goal: #n` + `Role:` lines) /
+    needs-triage (the Dot's add_task: the inbox triages it) labels, every machine creator (alarm, health, canary, ...), the owner's and hands-off tasks
+    always pass. Flag `measured` off = always ''. A fault in the check itself passes, with a line on stderr."""
+    try:
+        if creator != "agent" or not HF.on("measured"): return ""
+        names = set(_names(labels))
+        if "area:factory" not in names or names & MEASURED_FREE or MEASURED.search(strip_card(body)) or GOAL_CHILD.search(body or ""): return ""
+        if TC.classify({"title": title, "body": body, "labels": sorted(names)}) in ("hands-off", "owner"): return ""
+        return MEASURED_WHY
+    except Exception as e:
+        print(f"measured check failed ({e!r}): filed without it (#4916)", file=sys.stderr); return ""
 
 # ---------- the card (rule 37) ----------
 def build_card(body, pool=()):
