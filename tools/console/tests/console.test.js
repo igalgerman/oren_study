@@ -798,7 +798,7 @@ function fakeD1() {
     const UNK = FULL.map((t, i) => ({ key: t.key, value: null, why: i % 2 ? 'לא ידוע מאז 13:20: אין נתון עדכני מהקובץ' : 'לא ידוע: עוד אין נתון מהקובץ', unknown: true, at: i % 2 ? nowS - 3600 : null }));
     const mkT = (st, from, n, pre, p, w) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w }));
     const PW = { working: [2, 'סוכן עובד עליה'], can_start: [7, 'מוכנה, מחכה לנתיב פנוי'], waits_for_you: [3, 'מחכה להחלטה שלך'], blocked: [5, 'מחכה למשימה אחרת שתסתיים'], parked: [4, 'עוד לא מוכנה (צריכה מיון או מידע)'] };
-    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'לא בשבילך: הבדיקה של הליבה נכשלה בענף הראשי; משימת תיקון #3412 (בעבודה)', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
+    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'לא בשבילך: הבדיקה של הליבה נכשלה בענף הראשי; משימת תיקון #3412 (רצה)', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
       { key: 'this_pc', label: 'המחשב הזה', state: 'ok', text: 'המחשב הזה פעיל, השומר דופק', since_local: '09:00' }, { key: 'game_site', label: 'אתר המשחק', state: 'ok', text: 'האתר באוויר תואם לפריסה האחרונה', since_local: '09:00' },
       { key: 'usage', label: 'קריאת השימוש', state: 'unknown', text: 'אין קריאת שימוש עדכנית', since_local: '11:30' }];
     const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
@@ -891,7 +891,7 @@ function fakeD1() {
     // 7. #3410 the three screens behind the tiles (screens 4, 5 and 7 of docs/console/mock.html): work, health, done today. All from the ONE snapshot; Hebrew, right to left; issue numbers only in the details.
     const vis = () => np.locator('#app').innerText(), noEn = t => !/[A-Za-z]{3,}/.test(t), fits = () => np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     await screen(np, 'work'); let wt = await vis();
-    ok('#3410 work: the headline "2 מתוך 3 עובדים", one sentence why not more, the worker rows with plain title, minutes and state', (await np.locator('#h').innerText()) === '2 מתוך 3 עובדים' && /אין עוד: כל הנתיבים המותרים תפוסים/.test(wt) && (await np.locator('.wrow').count()) === 2
+    ok('#3410 work: the headline "2 עובדים, מתוך 3 מומלצים", one sentence why not more, the worker rows with plain title, minutes and state', (await np.locator('#h').innerText()) === '2 עובדים, מתוך 3 מומלצים' && /למה לא יותר: כל הנתיבים המותרים תפוסים/.test(wt) && (await np.locator('.wrow').count()) === 2
       && /משימה שרצה/.test(wt) && /12 דק׳/.test(wt) && /בבנייה/.test(wt) && /משימה שנייה/.test(wt) && /4 דק׳/.test(wt) && /בבדיקה/.test(wt), wt);
     const names = await np.$$eval('.pv bdi, .pvr b', e => e.map(x => x.innerText).sort((a, b) => b.length - a.length));      // #5061 a provider and its model are proper names: only the text of these elements may be English
     ok('#3410 work: no issue number anywhere on the page (only in the details of a row), no raw English line (lanes, governor, Dot sync), all Hebrew, right to left, fits the width, no tab bar',
@@ -919,7 +919,8 @@ function fakeD1() {
     // #5278 a row that only waits uses no worker: it sits under its own heading, and the working rows are as many as the workers number says
     { const idle = { n: 14, t: 'בקשה שממתינה לבדיקות', step: 'CI רץ', min: null, waits: true };
       await pushNow({ ...nowRow, running: [...nowRow.running, idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
-      const head = async () => Number(((await np.locator('#h').innerText()).match(/(\d+) מתוך \d+ עובדים/) || [])[1]);
+      const runNum = t => /^עובד אחד/.test(t) ? 1 : Number((t.match(/^≈?(\d+) עובדים/) || [])[1]);      /* #5124 headline */
+      const head = async () => runNum(await np.locator('#h').innerText());
       const n = await head(), rows = await np.locator('.wrow').count();
       ok('#5278 work: the workers number and the working rows agree', n === 2 && rows === n, 'number ' + n + ', working rows ' + rows);
       const w = await np.locator('#widle').count() ? await np.locator('#widle').innerText() : '';
@@ -930,7 +931,7 @@ function fakeD1() {
       const one = { working: 1, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 1, done_today: 0, needs_you: 0 };
       await pushNow({ ...nowRow, running: [{ ...nowRow.running[0], project: 'alpha' }, { ...idle, project: 'alpha' }], projects: ['alpha'], by_project: { alpha: one }, tiles: FULL }); freshAt();
       await np.goto(BASE + '/console?p=alpha#/work'); await np.waitForSelector('#widle');
-      const pn = Number(((await np.locator('#h').innerText()).match(/(\d+) עובדים/) || [])[1]);
+      const pn = await head();
       ok('#5278 work: one project: its number is its working rows; the bar part counts the waiting one too', pn === 1 && (await np.locator('.wrow').count()) === 1 && (await np.locator('#widle .iwrow').count()) === 1 && (await np.locator('.bar5 button').first().innerText()).trim() === '2', 'number ' + pn);
       await np.goto(BASE + '/console#/work'); await np.waitForSelector('#app[data-screen=work]');
       await pushNow({ ...nowRow, running: [idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
@@ -950,12 +951,12 @@ function fakeD1() {
     ok('#3410 health: the headline names the problem ("בעיה אחת"), the five fixed checks in order, each with a mark, its sentence, since, and a pill נכשל / תקין / אין נתון', (await np.locator('#h').innerText()) === 'בעיה אחת, לא בשבילך' && JSON.stringify(await np.$$eval('.hr', e => e.map(r => r.dataset.k))) === '["main_tests","deploy","this_pc","game_site","usage"]'
       && JSON.stringify(await np.$$eval('.hr .pill', e => e.map(r => r.innerText.trim()))) === '["נכשל","תקין","תקין","תקין","אין נתון"]' && (await np.locator('.hr svg use').count()) === 5
       && /הבדיקה של הליבה נכשלה בענף הראשי/.test(ht) && /מאז 13:20/.test(ht) && /מאז 11:30/.test(ht) && /אין קריאת שימוש עדכנית/.test(ht), ht);
-    ok('#3842 health: a sentence with an issue number prints without it (the number only in details)', (await np.locator('.hr[data-k=main_tests]').innerText()).includes('משימת תיקון (בעבודה)') && !/#\d/.test(await np.locator('.hr').first().innerText()));
+    ok('#3842 health: a sentence with an issue number prints without it (the number only in details)', (await np.locator('.hr[data-k=main_tests]').innerText()).includes('משימת תיקון (רצה)') && !/#\d/.test(await np.locator('.hr').first().innerText()));
     ok('#3410 health: the week budget row with its bar ("62%", "בקצב")', /תקציב שבועי/.test(ht) && /62%/.test(ht) && /בקצב/.test(ht) && (await np.locator('#wkbar').getAttribute('aria-valuenow')) === '62');
     ok('#5061 health: the budget row opens the same provider rows as the work screen (same words, same numbers); closed until tapped', (await np.locator('#provb').count()) === 1 && (await np.locator('#provb[open]').count()) === 0 && (await np.locator('#provb .pvr').count()) === 2 && /Claude[\s\S]*28%/.test(await np.locator('#provb').textContent()) && /שבוע לא ידוע/.test(await np.locator('#provb').textContent()));
     ok('#3410 health: "לא בשבילך": the folded agent alarms, one row with their number and "הסוכנים מטפלים"', /לא בשבילך[\s\S]*4 התראות של סוכנים/.test(ht) && /הסוכנים מטפלים/.test(ht) && (await np.locator('#agal').count()) === 1);
     ok('#3410 health: the owner-facing updates and the weekly report row are on the same screen; no tab bar; all Hebrew; no raw English; fits the width', /עדכונים[\s\S]*הודעה שלא שאלה/.test(ht) && (await np.locator('#wkr summary').count()) === 1 && /הדוח השבועי/.test(ht)
-      && (await np.locator('nav').count()) === 0 && noEn(ht) && !/lanes|governor|Dot|sync/.test(ht) && await fits() && (await np.locator('#app > button.back').count()) === 1, ht);
+      && (await np.locator('nav').count()) === 0 && noEn(ht.replace(/API/g, '')) && !/lanes|governor|Dot|sync/.test(ht) && await fits() && (await np.locator('#app > button.back').count()) === 1, ht);
     await snapN('health');
     await pushNow({ ...nowRow, tiles: FULL, health: HL.map(r => ({ ...r, state: 'ok' })), agent_alarms: 0 }); freshAt(); await reopen(); await screen(np, 'health'); ht = await vis();
     ok('#3410 health: all five fine = "הכול תקין", no agent-alarm row (nothing to fold)', (await np.locator('#h').innerText()) === 'הכול תקין' && (await np.locator('#agal').count()) === 0);
@@ -973,6 +974,7 @@ function fakeD1() {
       await screen(np, 'today'); await np.waitForSelector('.mrow');
       const tt = await vis(), mr = await np.$$eval('.mrow', e => e.map(x => x.querySelector('summary').innerText.replace(/\s+/g, ' ').trim()));
       ok('#3410 today: the headline "9 משימות הסתיימו היום" (the tile), yesterday\'s count, the merged tasks as plain titles newest first with the time and "באוויר" or not, 7 rows then "עוד 2"', (await np.locator('#h').innerText()) === '9 משימות הסתיימו היום' && /אתמול: 11/.test(tt) && mr.length === 7 && /Pack task seventy seven/.test(mr[0]) && /Merge task 91/.test(mr[1]) && /Merge task 96/.test(mr[6]) && mr.every(r => /\d\d:\d\d/.test(r) && /באוויר/.test(r)) && /עוד לא באוויר/.test(mr[0]) && !/עוד לא באוויר/.test(mr[1]) && /עוד 2/.test(tt) && !/#\d/.test(tt) && noEn(tt.replace(/Merge task \d+|Pack task seventy seven/g, '')), mr.join(' | ') + ' // ' + tt);
+      ok('#5124 today: each row is the title, and under it the time and live or not', await np.$$eval('.mrow summary', e => e.length > 0 && e.every(x => { const a = x.querySelector('.tx').getBoundingClientRect(), b = x.querySelector('.sm').getBoundingClientRect(); return b.top >= a.bottom - 1; })));
       await np.click('#tmore');
       ok('#3410 today: "עוד 2" shows all 9 and goes away; the details of a row hold its number', (await np.locator('.mrow').count()) === 9 && (await np.locator('#tmore').count()) === 0 && (await np.locator('.mrow summary').last().click(), /#98\b/.test(await np.locator('.mrow').last().innerText())));
       await snapN('today');
@@ -1021,12 +1023,12 @@ function fakeD1() {
       ok('#3735 usage: 5 hours 41% with its reset time, the week 63% with its reset day in Hebrew, and how old the reading is', /41%/.test(ut) && /14:30/.test(ut) && /63%/.test(ut) && /שני 09:00/.test(ut) && !/Mon/.test(ut) && /3 דק׳/.test(ut) && (await np.locator('#usage [role=progressbar]').count()) === 2
         && (await np.locator('#usage [role=progressbar]').first().getAttribute('aria-valuenow')) === '41', ut);
       const ct = await np.locator('#credit').innerText();
-      ok('#3735 credit: the pace line with what is left, the spend of the last 24 hours, what is needed per day and the pace word, and the second line (when it runs out)', /נשארו \$123/.test(ct) && /\$4\.50/.test(ct) && /\$6\.25/.test(ct) && /בפיגור/.test(ct) && /נגמר בעוד כ-12\.5 ימים/.test(ct), ct);
+      ok('#3735 credit: the pace line with what is left, the spend of the last 24 hours, what is needed per day and the pace word, and the second line (when it runs out)', /123 דולר/.test(ct) && /4\.50 דולר/.test(ct) && /6\.25 דולר/.test(ct) && /בפיגור/.test(ct) && /ייגמר בעוד כ-12\.5 ימים/.test(ct), ct);
       const tp = await rowsOf('.tprow');
       ok('#3735 the owner\'s topics: one row each with its status, "דורש אותך" on the one that needs him, "ישן" on the stale one', tp.length === 3 && /נושא א.*הכול בסדר/.test(tp[0]) && /דורש אותך/.test(tp[1]) && /ישן/.test(tp[2]) && !/דורש אותך/.test(tp[0]), JSON.stringify(tp));
       const ages = await np.$$eval('#app .age', e => e.map(x => x.innerText.trim()));
       ok('#3735 every section says how old its data is ("נתונים מ-HH:MM")', ages.length === 5 && ages.every(a => /נתונים/.test(a)) && ages.some(a => /3 דק׳/.test(a)), JSON.stringify(ages));
-      ok('#3735 no money amount outside the credit section and no key anywhere on the page', !/\$\d/.test(pt.replace(ct, '')) && !/sk-ant|Bearer|api[_-]?key/i.test(await np.content()));
+      ok('#3735 no money amount outside the credit section and no key anywhere on the page', !/\$\d|דולר/.test(pt.replace(ct, '')) && !/sk-ant|Bearer|api[_-]?key/i.test(await np.content()));
       await snapN('projects');
       // GitHub is amber only past the 20 minutes the board itself accepts (board.py LOOP_STALE_S)
       for (const [min, old] of [[15, false], [25, true]]) { await pushNow({ ...PJS, gh_at: Math.floor((Date.now() - skew) / 1000) - min * 60 }); freshAt(); await reopen(); await screen(np, 'projects');
@@ -1333,6 +1335,47 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     await mp.unroute('**/api/console/todos*'); await screen(mp, ''); await mp.evaluate(() => load()); await mp.waitForSelector('.bars');
     age(45 * 6e4); await mp.reload(); await mp.waitForSelector('.tile');
     ok('#5123 home: old data greys every tile, keeps the last number and says since when', await mp.$$eval('.tile', e => e.every(x => x.className === 'tile grey' && /^אין נתונים מאז \d{1,2}:\d\d\. זה הערך האחרון$/.test(x.querySelector('.sub').innerText.trim()))) && (await mp.locator('.tile[data-k=can_start] .num').innerText()).trim() === '7' && /הנתונים האחרונים הגיעו ב-\d/.test(await mp.locator('p.old').innerText()));
+    // #5124 the approved mockup, part 2: work, health, done today and projects (made-up numbers only)
+    { const RSN = 'הנתיבים פנויים והריצה לא התחילה עבודה: מאז 14:05', WK = (v, why) => NOW.tiles.map(t => t.key === 'workers' ? tl('workers', v, why) : t);
+      const parts = { working: { n: 1, reasons: [{ w: 'סוכן עובד עליה', n: 1 }] }, can_start: { n: 7, reasons: [{ w: 'מוכנה', n: 7 }] }, waits_for_you: { n: 0, reasons: [] }, blocked: { n: 5, reasons: [{ w: 'מחכה למשימה אחרת', n: 5 }] },
+        parked: { n: 12, reasons: [{ w: 'עבודה ידנית', n: 5 }, { w: 'עוד לא מוכנה', n: 4 }] } };
+      const hr = (key, label, state, text, since_local) => ({ key, label, state, text, since_local });
+      const HL = [hr('main_tests', 'בדיקות הענף הראשי', 'failing', 'לא בשבילך: בדיקה נכשלה בענף הראשי; משימת תיקון #3412 (רצה)', '13:20'), hr('deploy', 'הפריסה האחרונה', 'ok', 'הפריסה האחרונה הצליחה', '14:05'), hr('this_pc', 'המחשב הזה', 'unknown', 'בשבילך: אין דופק עדכני', '11:30'),
+        hr('game_site', 'אתר המשחק', 'failing', 'לא בשבילך: בדיקת האתר לא רצה מאז 12:00; השומר של המחשב הזה אחראי להריץ אותה והמתאם בודק', '12:00'), hr('usage', 'קריאת השימוש', 'failing', 'לא בשבילך: מספרי השימוש נקראו לאחרונה לפני שעה', '')];
+      const CR = { status: 'behind', left: 123, per_day: 4.5, need_per_day: 6.25, days: 20, ends: '2027-01-04', unused: null, runs_out_days: 12.5 };
+      const N2 = { ...NOW, tiles: WK('1 מתוך 3', '1 עובדים, 3 מותרים, נקבע ב־13:00 (לפי תקציב השבוע). אין עוד: ' + RSN + '.'), health: HL, credit: CR, agent_alarms: 2, deploy: { at: nowS, ok: true },
+        running: [{ n: 7, t: 'משימה שרצה', step: 'בבנייה', min: 12, who: { p: 'codex', m: 'local', d: 'sol', e: 'low' } }], providers: [{ name: 'claude', mode: 'online', week: 28, state: 'working' }],
+        blocked: [], tasks: Array.from({ length: 4 }, (_, k) => ({ n: 40 + k, t: 'משימה ממתינה ' + k, s: 'waiting', p: 'P3', w: 'עבודה ידנית', project: 'alpha' })), work: { total: 25, parts },
+        projects: ['alpha', 'beta'], by_project: Object.fromEntries(['alpha', 'beta'].map(k => [k, { working: 0, can_start: 1, waits_for_you: 0, blocked: k === 'alpha' ? 2 : 0, parked: 6, prs: 1, done_today: 1, needs_you: 1 }])), prs: [{ n: 300, t: 'בקשה', w: 'בבדיקה', project: 'alpha' }], open_prs: 1,
+        topics: [{ title: 'נושא', status: 'מחכה לך', tone: 'need', stale: false, needs_owner: true }] };
+      const at5 = async (st, id) => { const r = await say('state', { project: 'now', repo: 'o/r', state: st }); if (r.status !== 200) throw Error('push ' + r.status); age(0); await mp.goto(BASE + '/console#/' + id); await mp.reload(); await mp.waitForSelector('#app[data-screen="' + id + '"]'); };
+      const T5 = async q => (await mp.locator(q).allInnerTexts()).join(' / ').replace(/\s+/g, ' ');
+      const kids = () => mp.$$eval('#app > *', e => e.map(x => x.id || x.className.split(' ')[0]).join());
+      await at5(N2, 'work');
+      ok('#5124 work: the order of the mockup: squares, why, the workers, the missing one, then the providers and the bar', await kids() === 'back,hero,wwhy,wrow,wmiss,provsec,worksec' && (await mp.locator('#h').innerText()) === 'עובד אחד, מתוך 3 מומלצים', await kids());
+      ok('#5124 work: fewer than recommended: one full square, two missing ones, the pill, and why in the same place', (await mp.locator('.hero .sq.run').count()) === 1 && (await mp.locator('.hero .sq.miss').count()) === 2 && /רץ אחד, מתוך 3 מומלצים חסרים 2 עובדים/.test(await T5('.hero')) && (await T5('#wwhy')) === 'למה לא יותר: ' + RSN + '. למה 3 מומלצים: לפי תקציב השבוע.', await T5('.hero') + ' // ' + await T5('#wwhy'));
+      ok('#5124 work: the missing row has the reason and since when, and says the handler is not recorded', /חסרים 2 עובדים\. הנתיבים פנויים והריצה לא התחילה עבודה\. ?מטפל: לא רשום מאז 14:05/.test(await T5('#wmiss')), await T5('#wmiss'));
+      await mp.click('.bar5 [data-k=parked]');
+      ok('#5124 work: "parked" is called "אחר כך", with every reason and its count; what the push did not carry is counted too', /אחר כך \(12\)/.test(await T5('#wreason')) && (await mp.locator('#wreason .chip').allInnerTexts()).join('|') === 'עבודה ידנית 5|עוד לא מוכנה 4|לא פורט כאן 3' && /אחר כך/.test(await T5('#worksec .legend')) && !/בצד/.test(await T5('#app')), await T5('#wreason'));
+      ok('#5124 work: the rows start at the same edge as the title of the part', await mp.evaluate(() => { const R = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }, t = R(document.querySelector('#wreason b')); return [...document.querySelectorAll('#wrows .trow .tx, #wrows .trow summary .sm')].every(e => Math.abs(R(e) - t) < 3); }));
+      await mp.click('.bar5 [data-k=waits_for_you]'); ok('#5124 work: an empty part says so', /אין משימות כאן/.test(await T5('#wreason')));
+      for (const [v, why, pill, w, n] of [['3 מתוך 3', '3 עובדים, 3 מותרים, נקבע ב־13:00 (לפי תקציב השבוע). אין עוד: כל הנתיבים המותרים תפוסים.', 'כמו המומלץ', 'למה לא יותר: כל הנתיבים המותרים תפוסים. למה 3 מומלצים: לפי תקציב השבוע.', '3 עובדים, מתוך 3 מומלצים'],
+        ['3 מתוך 2', '3 עובדים, 2 מותרים. אין עוד: כל הנתיבים המותרים תפוסים.', 'עובד אחד מעל המומלץ', 'למה יותר: הסיבה לא רשומה. למה 2 מומלצים: הסיבה לא רשומה.', '3 עובדים, מתוך 2 מומלצים'],
+        ['0 מתוך 1', '0 עובדים, 1 מותרים (קצב). למה אין עוד: הסיבה עדיין לא ידועה.', 'חסר עובד אחד', 'למה לא יותר: הסיבה עדיין לא ידועה. למה מומלץ אחד: קצב.', 'אף עובד, מתוך מומלץ אחד'],
+        ['0 מתוך 0', '0 עובדים, 0 מותרים (המווסת עצר עבודה חדשה). אין עוד: כל הנתיבים המותרים תפוסים.', 'כמו המומלץ', 'למה לא מומלץ אף עובד: המווסת עצר עבודה חדשה.', 'אף עובד, כמו המומלץ']]) {
+        await at5({ ...N2, tiles: WK(v, why) }, 'work'); ok('#5124 work: "' + v + '": the headline, the pill and the reason agree', (await mp.locator('#h').innerText()) === n && (await T5('.hero .pill')) === pill && (await T5('#wwhy')) === w && (await mp.locator('#wmiss').count()) === (pill[0] === 'ח' ? 1 : 0), [await mp.locator('#h').innerText(), await T5('.hero .pill'), await T5('#wwhy')].join(' // ')); }
+      await at5({ ...N2, tiles: WK('≈2 מתוך 3 ועוד 1 מח…', '2 עובדים (ספירה לפי הנעילות) ועוד 1 מחוץ לנתיבים, 3 מותרים, נקבע ב־13:00 (קצב). אין עוד: אין משימה מוכנה.') }, 'work');
+      ok('#5124 work: an estimate keeps its mark and its note, workers outside the lanes are said, and the reason is the rule (not the note)', (await mp.locator('#h').innerText()) === '≈2 עובדים, מתוך 3 מומלצים' && /ועוד 1 מחוץ לנתיבים/.test(await T5('.hero')) && /ספירה לפי/.test(await T5('#west')) && (await T5('#wwhy')) === 'למה לא יותר: אין משימה מוכנה. למה 3 מומלצים: קצב.', await T5('.hero') + ' // ' + await T5('#wwhy'));
+      await at5(N2, 'health');
+      ok('#5124 health: the order of the mockup: checks, weekly budget, API credit, "לא בשבילך", updates, weekly report', /^back,checks,week,credit,agal,upd,wkr0?$/.test(await kids()), await kids());
+      const who = k => T5('.hr[data-k=' + k + '] .chips');
+      ok('#5124 health: a failed or missing row says who handles it and since when; what is not recorded says so', (await who('main_tests')) === 'מטפל: משימת תיקון, רצה מאז 13:20' && (await who('this_pc')) === 'מטפל: אתה מאז 11:30' && (await who('game_site')) === 'מטפל: השומר של המחשב מאז 12:00' && (await who('usage')) === 'מטפל: לא רשום מאז: לא רשום' && (await mp.locator('.hr[data-k=deploy] .chip').count()) === 0 && /תקין מאז 14:05/.test(await T5('.hr[data-k=deploy]')), [await who('main_tests'), await who('this_pc'), await who('game_site'), await who('usage')].join(' // '));
+      ok('#5124 health: the API credit in the mockup\'s words', /קרדיט API 123 דולר ב-24 השעות האחרונות הוצאו 4\.50 דולר\. הקרדיט מתחדש ב-4\.1\. כדי שיספיק עד החידוש אפשר להוציא עד 6\.25 דולר ליום\. בקצב של היום הוא ייגמר בעוד כ-12\.5 ימים\. זו הערכה\./.test(await T5('#credit')), await T5('#credit'));
+      const creditH = await T5('#credit .cr'); await mp.goto(BASE + '/console#/projects'); await mp.waitForSelector('#app[data-screen=projects]');
+      ok('#5124 projects: the same credit words as the health screen', creditH.length > 20 && (await T5('#credit .cr')) === creditH, await T5('#credit'));
+      for (const [txt, want] of [['לא בשבילך: בדיקה נכשלה; אין משימת תיקון פתוחה', 'אף אחד לא מטפל: אין משימת תיקון'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (מחכה למשימה אחרת)', 'אף אחד לא מטפל כרגע: משימת התיקון מחכה למשימה אחרת'], ['לא בשבילך: בדיקה נכשלה; לא ידוע אם יש משימת תיקון פתוחה', 'מטפל: לא רשום'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (מצב לא ידוע)', 'מטפל: לא רשום']]) {
+        await at5({ ...N2, health: [{ ...HL[0], text: txt }] }, 'health'); ok('#5124 health: "' + want + '"', (await who('main_tests')) === want + ' מאז 13:20', await who('main_tests')); }
+      await at5(N2, 'work'); }      // the walk below runs with this fuller state: a missing worker, failed checks, credit, a topic
     age(0);
     // the shared look on EVERY screen, dark and light: the frame, no sideways scroll, tap size, readable text (WCAG 4.5:1)
     { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)

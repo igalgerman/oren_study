@@ -9,6 +9,7 @@
       stops after 400 new sentences a day (Cloudflare KV free tier: 1000 writes/day, shared with family saves and the
       site's own queue of up to 300 a day) and hands the rest to the site's queue (/api/tts/queue).
       Resumable: state in ~/.cache/oren-pregen/ (done texts + today's count). Run it again tomorrow to continue.
+   #5350 ends at once (no collect, no calls) when this build's sentences are all done, or the voice cap stopped a run today.
    Usage:  node oren2/cf/tools/pregen.js              collect + upload to https://oren-game.pages.dev
            node oren2/cf/tools/pregen.js --collect    collect only (prints count)      --upload  upload last list only
            SITE=https://... node oren2/cf/tools/pregen.js                                                           */
@@ -165,7 +166,7 @@ async function collect() {
    later runs the same month print no annotation (one alarm per month). The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
    'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
 const capAlarm = (st, save, used, cap, why = 'cap') => {
-  const month = new Date().toISOString().slice(0, 7); if (st.capMonth === month) { save(); return; }
+  st.capDay = new Date().toISOString().slice(0, 10); const month = st.capDay.slice(0, 7); if (st.capMonth === month) { save(); return; }
   st.capMonth = month; save();
   const msg = why === '403' ? 'Google text-to-speech answered 403 (the API is switched off, e.g. by the 1 USD budget block, #3990): new sentences have NO sound until it is switched on again'
     : `monthly voice cap reached (${used}/${cap}): new sentences have NO sound until the cap is raised (TTS_CAP, #3870) or the month turns`;
@@ -175,9 +176,17 @@ const capAlarm = (st, save, used, cap, why = 'cap') => {
 
 /* #815 an empty cache (the first run in a new repo: Actions caches do not move between repos) checks every sentence with the
    site; a sentence already stored there answers 'hit' = done, no recording, no daily count, no wait */
-async function upload(L) {
+/* #5350 the early end. key = the built page + this script: the same key = the same sentence list, so a run that finished it has nothing missing.
+   A cap stop ends the runs of the same day only: the next day asks the site again (the cap may be raised, the API switched on). */
+const buildKey = () => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'index.html'))).update(fs.readFileSync(__filename)).digest('hex');
+const earlyEnd = (st, key, now = new Date()) => { const day = now.toISOString().slice(0, 10);
+  if (st.capMonth === day.slice(0, 7) && st.capDay === day) return 'the voice cap stopped a run today';
+  return key && st.complete === key ? 'no sentence is missing (same build as the last complete run)' : ''; };
+const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) { return {}; } };
+
+async function upload(L, key) {
   fs.mkdirSync(DIR, { recursive: true });
-  let st = {}; try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) {}
+  const st = readState();
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const todo = L.filter(x => !st.done[idOf(x)]); let made = 0, chars = 0, hits = 0, used = '?';
@@ -200,13 +209,16 @@ async function upload(L) {
       capAlarm(st, save, used, j.cap); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
+  if (key && L.every(x => st.done[idOf(x)])) { st.complete = key; save(); }
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
-module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE };
+module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
+  const key = arg('--collect') || arg('--upload') ? '' : buildKey();   // a stale or unsent list never marks a build complete
+  const end = key && earlyEnd(readState(), key); if (end) { console.log('pregen: nothing to do: ' + end); return; }
   const L = arg('--upload') ? JSON.parse(fs.readFileSync(LIST, 'utf8')) : await collect();
-  if (!arg('--collect')) await upload(L);
+  if (!arg('--collect')) await upload(L, key);
 })().catch(e => { console.error(e); process.exit(1); });

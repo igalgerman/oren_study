@@ -254,8 +254,9 @@ def owner_q_ref(q):
     import owner_q
     return owner_q.issue_ref(q.get("window") or q.get("source"))
 
-def fetch(gh):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+def fetch(gh, state="all"):
+    """-> (issues, open PRs) or None. #4587: state "open" when closed issues do not matter (the gh cache answers it: no live read)."""
+    rc, out = gh("issue", "list", "--state", state, "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
     rc2, out2 = gh("pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName")
     if rc or rc2: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
@@ -273,7 +274,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": _polish_at(st, disk)}))   # #4343 row 11: the per-lane promotion times live in the same file; #4495: read them first, a restart must not erase them
     except OSError: pass
 
 def _id(out, pat):

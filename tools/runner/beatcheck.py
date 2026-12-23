@@ -114,6 +114,14 @@ def main():
         fl = LU.flags(sys.argv); rc = install(R, **fl)
         done = f"removed: '{TASK}'" if fl["remove"] else f"written, not switched on: '{TASK}'" if fl["write_only"] else f"installed: '{TASK}' every 5 min"
         print(done if rc == 0 else f"{'remove' if fl['remove'] else 'install'} failed (rc {rc})"); return rc
+    import freeze
+    if freeze.moved(R.RUNS):      # #5326: a stopped watchdog is right
+        print(freeze.why_off(R.RUNS))
+        try:      # #5327: the board here keeps showing the other machine, also after a restart of this one
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")); import away_view
+            away_view.ensure(R.RUNS, R.CFG)
+        except Exception as e: print(f"the board's mirror did not start: {e!r}")
+        return 0
     stf = R.RUNS / "watchdog.step"
     def step():
         try: return parse_step(stf.read_text(encoding="utf-8"))

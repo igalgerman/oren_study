@@ -114,7 +114,7 @@ def refuses_write(call, own=None, shell="Bash"):
     words = _words(cmd)
     if shell != "Bash" and re.search(r"[;&|<>`$\n\r\u2018-\u201f]", cmd): words = None     # PowerShell quotes differently: no such character at all
     if words and (_is_comment(words) or (shell == "Bash" and _is_api(words, own))): return False
-    if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
+    if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$\n\r]", cmd): return False
     return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
 
 def own_order(prompt):
