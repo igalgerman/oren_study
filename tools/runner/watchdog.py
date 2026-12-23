@@ -2654,7 +2654,7 @@ def orphan_alarm(ws, terms, runs, alarm_fn):
     for t in texts: alarm_fn("OWNER-WORKER-ORPHAN", "#" + t.split("#", 1)[1].split(" ", 1)[0], t)
     if seen2 != seen: of.write_text(json.dumps(seen2), encoding="utf-8")
 
-_otask = {"last": 0.0, "idle": {}}
+_otask = {"last": 0.0}
 def owner_task_tick():
     """#2654 every minute: owner workers (#2649): state line / panel rows / alarms (parked, stale, idle) into .runs/owner_task.json, the tracker's real tokens + week % into
     .runs/owner_task.log, the governor warning (once per crossing, alarm OWNER-WORKER-BURN). Only warns; no lane is changed."""
@@ -2663,12 +2663,13 @@ def owner_task_tick():
     _otask["last"] = now
     import owner_task as OT, usage_monitor, usage_entities; importlib.reload(OT)
     ts = windows()
-    live = {t.get("name"): t for t in ts if t.get("state") == "live"}
-    idle = _otask["idle"]
-    for n, t in live.items():
-        if t.get("status") in ("idle", "done"): idle.setdefault(n, now)
-        else: idle.pop(n, None)
-    for n in [k for k in idle if k not in live]: idle.pop(n)
+    live = {t["name"]: t for t in ts if t.get("state") == "live" and t.get("name")}
+    idf = R.RUNS / "owner_task_idle.json"      # #5200: {tab: idle since}, on disk so a watchdog restart does not start the clock again
+    try: saved = json.loads(idf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): saved = {}
+    if not isinstance(saved, dict): saved = {}
+    idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")} if ts else saved      # herdr unreadable: keep it
+    if idle != saved: idf.write_text(json.dumps(idle), encoding="utf-8")
     terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     before = OT._load(R.RUNS).get("workers") or []
@@ -2682,7 +2683,11 @@ def owner_task_tick():
     al = OT.reconcile(ws, terms, now) if gh else []
     ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
-        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"))
+        def window(n):      # #5200: the worker's transcript: the owner talking, RESULT: DONE
+            import handoff, usage_entities as UE
+            tp = handoff.find_transcript(OT.term_name(n), {}, UE.projects_root(), R.CFG.get("main_checkout", str(R.ROOT)), now, UE.known_prompts(), UE.classify, window_s=86400)
+            return handoff.owner_window(tp, now, OT.KEEP_S)
+        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"), window=window)
         except Exception as e: log(f"owner_task close: {e!r}")
         try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
