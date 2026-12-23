@@ -129,6 +129,9 @@ const HOURS = (at) => {
 const STEPQ = Array.from({ length: 5 }, (_, i) => ({ text: `צעד מספר ${i + 1}`, en: '', window: '', url: '', title: '', merge: false, todo: true, old: false, since: now - 3600 }))   // the to-do rows of the one list (#5060: the number is the rows)
 const PROV = { rows: [{ name: 'claude', title: 'Claude', mode: 'online', week: 34, state: 'working', stop: 97, limit: null }, { name: 'codex', title: 'Codex', mode: 'local', week: null, state: 'no new tasks', stop: 50, limit: 60 }], move: null, stuck: null }
 const rdBoard = () => ({ ...full, redesign: RD(now, HOURS(now)), owner_q: 7, owner_qs: [QD[0], QD[1], ...STEPQ] })
+t('5177: a to-do step has no "how long" line (nothing records it, so no line that always says not recorded)', () => {
+  assert.doesNotMatch(flat(L(rdBoard()).panel), /כמה זמן (זה )?(לוקח|ייקח)/)
+})
 t('4104: the hour sentence names only the short stretches, not first-to-last; a partly measured hour keeps its red and its hatched minutes', () => {
   const hrs = HOURS(now)
   hrs[0] = { ...hrs[0], run: 0, high: 2, sug: 1, short_min: 15, run_min: 30, gap_min: 0, events: [{ ...hrs[0].events[0], from: '20:00', to: '20:10', spans: [['20:00', '20:10'], ['20:30', '20:35']] }, ...hrs[0].events.slice(1)] }

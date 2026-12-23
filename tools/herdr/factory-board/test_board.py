@@ -2088,6 +2088,20 @@ class Redesign3954(unittest.TestCase):
         o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
         self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
 
+    def test_5177_two_express_over_reads_in_the_plural(self):
+        import board_day as D
+        w = D.workers([], {"counts": {"working": 4, "allowed": 2, "can_start": 1}, "running": [{"labels": ["express"]}, {"labels": ["express"]}]}, "rule", NOW)
+        self.assertIn("הן לא נספרות", w["why_over"]); self.assertNotIn("היא לא נספרת", w["why_over"])
+
+    def test_5177_board_day_shares_the_helpers_of_board(self):
+        import board_day as D, lane_count
+        for name in ("_hhmm", "_names", "_blockers", "_deploys", "_raw"):
+            self.assertIs(getattr(D, name), getattr(B, name), name)
+        self.assertIs(D.EXPRESS, lane_count.EXPRESS_LABELS)
+        gh = {"deploys": {"o/r": [{"oid": "a" * 40, "ctx": {"deploy": {"state": "SUCCESS", "at": "2027-01-10T10:00:00Z"}}},
+                                  {"oid": "b" * 40, "ctx": {"deploy": {"state": "FAILURE", "at": "2027-01-10T11:00:00Z"}}}]}}
+        self.assertEqual(list(D._deploy_times(gh)), [B._epoch("2027-01-10T10:00:00Z")])
+
     def test_4105_owner_row_title_falls_back_to_the_issue(self):
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": None, "state": "running"}]},
                 "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})
