@@ -94,6 +94,20 @@ def approve(home=None, gate_open=False):
     if not gate_open: return False
     (_dir(home) / "approved.json").write_text(json.dumps({"digest": list_digest(), "at": __import__("time").time()})); return True
 
+def self_managed(home=None):
+    """#5487: the owner's self-managed rules are on: he ran tools/owner_scripts/5487_self_managed.py (the class list approved AND its mark). A test never reads the real folder."""
+    if home is None and __import__("os").environ.get("OREN_TEST") == "1": return False
+    try: return (Path(home or __import__("playlog").HOME) / "owner_auto" / "self_managed.json").is_file() and approved(home)   # reading creates no folder
+    except Exception: return False
+
+def turn_on(home=None):
+    """The owner's script only (running it is his word)."""
+    approve(home, gate_open=True)
+    (_dir(home) / "self_managed.json").write_text(json.dumps({"at": __import__("time").time()}))
+
+def turn_off(home=None):
+    for name in ("self_managed.json", "approved.json"): (_dir(home) / name).unlink(missing_ok=True)
+
 def gate_open():
     try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
     except (OSError, subprocess.SubprocessError): return False

@@ -182,6 +182,8 @@ KIND_RULES = {
                       "refuses unknown flags with exit 2, backs up first and says how to undo, and nothing makes a script agent-run that was owner-only, or touches money, secrets, privacy, "
                       "irreversible deletes, force pushes, CLAUDE.md or settings. If unsure, REJECT."),
 }
+KIND_RULES["reversible-delete"] = ("KIND reversible-delete: this PR removes tracked files. The owner's self-managed rules (#5487) let you decide it: git history restores them, so it is NOT the 'deletes' case that stays his. "
+                                   "Approve ONLY if nothing still uses the removed files, and none holds data, a backup, a key or a record that is nowhere else. If unsure, REJECT with `OWNER-ONLY: yes`.")
 KIND_RULES["approval-tightening"] = ("KIND approval-tightening: this PR changes the merge system (merge guard, merge-OK, approver, owner questions, answer recording, console mirror) or its tests. The owner allowed you to approve ONLY if it "
                                     "does not LOOSEN a gate: every refusal, check, review / CI / test requirement, owner-answer requirement, head binding and trust check still holds in every case (also through helper functions, "
                                     "defaults and exceptions), no new way merges without the owner's recorded OK or the approver's APPROVE of the exact head, and nothing writes an answer or approval on the owner's behalf. "
@@ -288,6 +290,16 @@ def moved_kinds(files, patches=None):
             if kind: out[_p(f["path"])] = kind; break
     return out
 
+def _deletes(f):
+    """A removed file that is no doc and no test (a rename is no delete)."""
+    p = _p(f.get("path")) if isinstance(f, dict) else ""
+    return bool(p) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/")
+
+def _self_managed():
+    """#5487: the owner's self-managed rules: a delete that git history restores is reversible, so the approver decides it."""
+    try: import owner_auto; return owner_auto.self_managed()
+    except Exception: return False
+
 def relaxed_kinds(files, patches=None):
     """Pure (#3049): {path: kind} for the files of a PR that belong to one of the three approver-first kinds. Only the file's own rule is relaxed:
     the keyword (secrets / money / privacy) path rule, deletes, renames, workflows and keep-owner still apply in needs_owner. Nothing readable -> {}."""
@@ -304,6 +316,9 @@ def relaxed_kinds(files, patches=None):
 def approver_kinds(files, labels=(), patches=None):
     """Pure (#3049): the list of kinds (in file order, no repeats) when the PR is NOT an owner card only because of relaxed kinds, else []."""
     kinds = {**moved_kinds(files, patches), **relaxed_kinds(files, patches)}       # #3295: the stricter per-file floor of a relaxed kind wins over the generic path kind
+    if _self_managed():
+        for x in files or []:
+            if _deletes(x): kinds.setdefault(_p(x["path"]), "reversible-delete")
     if not kinds or needs_owner(files, labels, patches): return []
     return list(dict.fromkeys(kinds.values()))
 
@@ -327,7 +342,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if not q: continue
             if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening"): return f"changes the approval rules ({q})"
             if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, keys, logins or money ({q})"
-        if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
+        if _deletes(f) and not _self_managed():
             return f"deletes a file ({p})"
         if p.startswith(".github/workflows/") and workflow_sensitive(patches.get(p)): return f"changes a workflow's secrets, permissions or merge gate ({p})"
     import merge_rules

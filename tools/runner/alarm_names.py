@@ -25,6 +25,7 @@ RULE_HE = {
     "API-CREDIT": "קרדיט ה-API", "GRAPHQL-CALLS": "קריאות GraphQL", "STARTUP-OVER-CAP": "קובץ הפתיחה גדול מדי", "CONTEXT-OVER": "ההקשר מלא", "PANEL-VIEW-OLD": "תצוגת הלוח ישנה",
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
+    "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה",
     "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",

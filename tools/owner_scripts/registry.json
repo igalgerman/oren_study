@@ -620,6 +620,15 @@
    "reason": "settings",
    "added": "2026-12-21T16:15:00Z",
    "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
+  },
+  {
+   "id": "5487",
+   "file": "5487_self_managed.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T18:00:00Z",
+   "note": "#5487: turns the self-managed rules on (changes who decides: a permission of the agents); backup, --check, --undo; only the private data folder is written"
   }
  ]
 }
