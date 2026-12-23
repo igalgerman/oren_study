@@ -1,8 +1,9 @@
 # #5281: list files stop colliding. python3 tools/runner/test_list_files.py
-import json, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent)); sys.path.insert(0, str(HERE.parent / "owner_scripts"))
 import _registry, mechsync, owner_run
 

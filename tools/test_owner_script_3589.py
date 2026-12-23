@@ -106,5 +106,6 @@ for bad in (["--nope"], ["--check", "--nope"], ["--revoke=1x"]):
     r = subprocess.run([sys.executable, str(SCRIPT)] + bad, capture_output=True, text=True, env=env); assert r.returncode == 2, (bad, r)
     assert not list(Path(env["OREN_HOME"]).rglob("*")), "nothing written on a bad flag"
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env); assert r.returncode == 1 and "Nothing changed" in r.stdout, r
-reg = json.loads((HERE / "owner_scripts" / "registry.json").read_text()); assert "3589_console_answer_key" in json.dumps(reg)
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {"scripts": _load_registry(HERE / "owner_scripts" / "registry")}; assert "3589_console_answer_key" in json.dumps(reg)
 print("ok #3589 owner script (console answer key)")
