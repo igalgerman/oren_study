@@ -8,8 +8,8 @@
   tokens = input + output of the run lines in stats.jsonl (#2051; cache reads are not counted). The refusal text names the group, its sample count and the limit.
 - tighten(gv, ...): the governor lowers the cap and the ceiling while over pace (pace_far / budget zero); starts.limit() reads it from governor.json.
 - on_cap(n, why, ...): the at-cap flow. First time: blocked label + park flag, ONE diagnosis issue, ONE planner run (re-spec or split); when the
-  planner frees the task the watchdog calls release() and the counter starts at 0. A second failure after that: parked for good (blocked + parked-final), no alarm,
-  no new issue; it only shows in the daily summary line (summary_line: rounds per task + downgrade rate).
+  planner frees the task the watchdog calls release() and the counter starts at 0. A second failure after that: held (blocked + parked-final), no new issue;
+  the orchestrator decides within 60 minutes (#5280, hold_rules.third_hit); it shows in the daily summary line (summary_line: rounds per task + downgrade rate).
 - watchdog_tick: parks a task over the cap or with no state change in stall_park_hours (6 h); repairs a park flag whose blocked label was never added (#3388).
 - #4411: on_cap saves cap_pending {why, at} before its label write and clears it only when the flow is done (diagnosis, planner, comment, stage); a run killed
   in between leaves a hold that cap_hold reads as the cap's own (never a hand `manual`), and the next watchdog_tick finishes it. Each step saves its result
@@ -20,7 +20,7 @@ Run: python3 tools/runner/test_run_cap.py"""
 import no_lane as NL
 import json, os, time
 from pathlib import Path
-import starts, localcfg
+import starts, localcfg, hold_rules
 
 HERE = Path(__file__).resolve().parent
 RUNS = starts.RUNS
@@ -155,7 +155,10 @@ def token_block(n, d=None, runs=None):
     limit, label, k = ceiling_info(ev, NOW(), m, key=key, scale=scale)
     if not limit: return ""
     used = task_tokens(ev, n, int(d.get("tok_since") or 0))
-    return f"token ceiling reached ({used} of {limit}; group {label}, {k} tasks)" if used >= limit else ""
+    hard = hold_rules.token_limit(d, limit)          # #5280: 2x for an owner order (below it: a warning), 1.5x after the second chance
+    if used >= hard: return f"token ceiling reached ({used} of {hard}; group {label}, {k} tasks)"
+    if used >= limit and d.get("owner_order"): hold_rules.warn_ceiling(n, d, used, limit, runs)
+    return ""
 
 # ---------- the dispatcher check
 def cap_hold(n, runs=None, d=None):
@@ -183,11 +186,16 @@ def refused(n, labels, runs=None, lim=None):
     a task with an open PR (its merge, review, resolve and test steps); a worker or fix start inside it is still refused by starts.take."""
     if "blocked" in (labels or ()): return "blocked"
     d = starts._read(n, runs)
+    hold_rules.note_labels(n, labels, d, runs)
     if d.get("rereview_out") and not NL.no_lane(labels): return ""   # out of a limit hold for a PR step
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
     lim = starts.limit() if lim is None else lim
     if d.get("parked"): return f"at the cap ({d.get('count')} runs, cap {lim})" if lim > 0 and int(d.get("count", 0) or 0) >= lim else "parked at the cap"
-    why = f"at the cap ({d.get('count')} runs, cap {lim})" if lim > 0 and int(d.get("count", 0) or 0) >= lim else token_block(n, d, runs)
+    def why_of(d):
+        cap = hold_rules.starts_limit(d, lim)
+        return f"at the cap ({d.get('count')} runs, cap {cap})" if cap > 0 and int(d.get("count", 0) or 0) >= cap else token_block(n, d, runs)
+    why = why_of(d)
+    if why and hold_rules.can_extend(n, d): why = why_of({**d, "ext_on": True, "ceiling_warned": True})   # #5280: take() gives the second chance
     return "" if why and _has_pr(n) else why
 
 # ---------- #4032: a fix round that pushed no commit does not repeat
@@ -227,8 +235,7 @@ def _prompt(n, diag, why):
     where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
     held = " and ".join(sorted({"blocked"} | NL.NO_LANE))                                  # #5173: every label the hold adds, from no_lane, never a second list
     return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
-            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) rewrite its Acceptance list smaller and clearer, or "
-            f"(b) split it into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment. "
+            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) split what is left into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment, or (b) rewrite its Acceptance list smaller and clearer. "
             f"If you re-spec, remove the labels {held} from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
@@ -260,12 +267,14 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"])
         d.update(stage="parked-final", stage_at=int(now), parked=d.get("parked") or int(now), rounds=int(d.get("rounds", 0) or 0) + count, why=why[:200])
         starts._write(n, d, runs)
-        comment(n, f"Runner (#3674): second failure after the re-spec ({why}); parked for good (blocked + parked-final). It shows only in the daily summary.")
+        comment(n, f"Runner (#3674): second failure after the re-spec ({why}); held (blocked + parked-final). The orchestrator decides within 60 minutes (#5280).")
+        hold_rules.third_hit(n, d, why, now, runs)
         return "parked-final"
     if d.get("diag_done"):                                                                  # #4311: the one diagnosis was given before (the state was reset by hand): parked for good, no comment, no planner run
         set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"])
         d.update(stage="parked-final", stage_at=int(now), parked=d.get("parked") or int(now), rounds=int(d.get("rounds", 0) or 0) + count, why=why[:200])
         starts._write(n, d, runs)
+        hold_rules.third_hit(n, d, why, now, runs)
         return "parked-final"
     state, pr = "open", None                                                                # #4311: still-true check, read live (an unreadable answer = open, no PR: the diagnosis goes on)
     try: state = (task_state(n) if task_state else "open") or "open"
@@ -335,7 +344,7 @@ def release(n, runs=None, now=None):
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     d.update(rounds=int(d.get("rounds", 0) or 0) + int(d.get("count", 0) or 0), count=0, released=int(now), tok_since=int(now), stage_at=int(now))
-    d.pop("parked", None)
+    for k in ("parked", *hold_rules.FRESH): d.pop(k, None)     # #5280: `extended` stays: the second chance is once
     starts._write(n, d, runs)
 
 # ---------- the watchdog
@@ -343,7 +352,7 @@ def release_token(n, d, runs=None, lim=None):
     """#3753: task n was held only because of the token ceiling and is under the (changed) ceiling now: clear the hold flags in its state
     (the token base and the run counter stay: the ceiling still counts from the last re-spec). True = freed; the caller fixes the labels."""
     lim = starts.base_limit() if lim is None else lim
-    if int(d.get("count", 0) or 0) >= lim > 0 or token_block(n, d, runs) or not load_events(runs): return False
+    if int(d.get("count", 0) or 0) >= hold_rules.starts_limit(d, lim) > 0 or token_block(n, d, runs) or not load_events(runs): return False
     for k in ("stage", "parked", "why", "limit_why", "seen_blocked", "rereview_out", "released"): d.pop(k, None)
     starts._write(n, d, runs)
     return True
@@ -359,6 +368,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
     for i in issues:
         n, labels = i["number"], set(i.get("labels") or [])
         d = starts._read(n, runs)
+        hold_rules.note_labels(n, labels, d, runs)
         stage = d.get("stage", "")
         if d.get("cap_pending"):                                                           # #4411: an on_cap killed mid-flow: finish it now (never left as a silent hold)
             on_cap(n, "", set_labels=set_labels, file_issue=file_issue, start_planner=start_planner, comment=comment, runs=runs, now=now, task_state=task_state, pr_status=pr_status, labels=labels)
@@ -376,13 +386,14 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
             continue
         if stage == "parked-final":
+            if "blocked" in labels and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d, d.get("why", ""), now, runs, late=True)
             if "blocked" not in labels and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
         if "blocked" in labels or labels & SKIP: continue
         if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"
-        elif lim > 0 and int(d.get("count", 0) or 0) >= lim and not _has_pr(n): why = f"{d.get('count')} model starts (cap {lim})"
+        elif lim > 0 and int(d.get("count", 0) or 0) >= hold_rules.starts_limit(d, lim) and not _has_pr(n) and not hold_rules.extend(n, d, runs, now): why = f"{d.get('count')} model starts (cap {lim})"
         elif "in-progress" in labels:
             last = max(_iso(i.get("updatedAt")), int(d.get("stage_at") or 0), max([int(x.get("ts", 0)) for x in d.get("log", [])] or [0]))
             if last and now - last >= stall_h * 3600: why = f"no state change for {int((now - last) // 3600)} h"

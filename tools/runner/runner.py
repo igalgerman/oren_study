@@ -10,7 +10,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -5773,7 +5773,8 @@ def step_head(n, what):
     except SystemExit: return ""
     return head_oid(pr) if pr else ""
 starts.HEAD_OF = step_head
-run_cap.HAS_PR = lambda n: bool(find_pr(n))      # #5279: the run cap and the token ceiling never stop a run of a task with an open PR
+run_cap.HAS_PR = lambda n: bool(find_pr(n))
+hold_rules.STOP, hold_rules.TELL, hold_rules.LOG = lambda n, why: run_cap.on_cap(n, why, **cap_adapters()), tell_orchestrator, lambda t: log_line(t)      # #5280; #5279: the run cap and the token ceiling never stop a run of a task with an open PR
 
 def step_park(n, step, head, first):
     """#5279 (starts.ON_STEP): a PR step was asked a third time on one head: blocked, ONE line to the orchestrator."""
@@ -6681,6 +6682,7 @@ def process_locked(issue, where="local"):
         w_msg = requeue_on_limit(n, lane, res, requeue_limit_hit())
         if w_msg: __import__("provider_run").limit_hit(sys.modules[__name__]); return w_msg
         if (hr := __import__("hygiene_hooks").worker_result(issue, res, lane)): return hr      # #4344: RESULT: NOT-NEEDED (evidence checked by script) / NEEDS-UPDATE
+        if not step and lane != "review" and not res.startswith("QUESTION:"): hold_rules.worker_ran(sys.modules[__name__], n)     # #5280: no new commit twice = stop
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
@@ -6852,7 +6854,7 @@ def process_locked(issue, where="local"):
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
-            clear_pass(n)                          # #1219: a fix is worker time again
+            clear_pass(n); hold_rules.reviewed(n, rv, text)      # #5280; #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
             _pbr = run_branch(n, pr)   # #4033: the head branch of THIS run's PR, read by PR number
@@ -6893,7 +6895,7 @@ def process_locked(issue, where="local"):
             relay_report(n, res)                         # #784
             if (_np := follow_open_pr(n, pr, log)) != pr:      # #4686: the PR was closed and redone during the fix round: that is no "pushed no new commit"; the new PR is reviewed
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
-            _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or "")      # #4180: no state read before = the head alone, as #4032
+            _sb, _sa = (state_before, pr_state_live(pr)) if state_before else (reviewed["sha"], head_oid_live(pr) or ""); hold_rules.ran(n, moved=not _sb or _sb != _sa)      # #5280; #4180: no state read before = the head alone, as #4032
             if not run_cap.fix_pushed(n, _sb, _sa): raise Blocked(fix_no_push_msg(pr, _pbr, reviewed["sha"]))
             stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)      # #3349: fix_session = fresh | resumed (+ the run's tokens)
             if _narrow: __import__("narrow_fix").check_guard(RUNS)      # #4338: the quality guard: a second-FIX share up > 5 points over 30 rounds switches narrow rounds off

@@ -1,0 +1,126 @@
+"""#5280: hold a task because it makes no progress, not only because it had many runs. The weekly plan still caps the total; no money or plan limit is here.
+- ran / worker_ran / reviewed: two worker or fix runs in a row with no new commit, or a review point still open after two runs = the at-cap flow (STOP), even below the limits.
+- extend: once per task, a task that made progress and reaches the starts limit or the token ceiling gets 50% more, one log line.
+- owner-order tasks: the token ceiling only warns up to 2x its value (token_limit).
+- Hits: 1 = the 50%, 2 = the planner splits what is left (run_cap.on_cap), 3 = third_hit: the orchestrator decides within 60 minutes. No step asks the owner.
+- board_lines: one line per held task for the board (which limit, since when, what happens next).
+State: the same .runs/<n>/model_starts.json as starts.py: np_head, np_moved, np_still, np_points, np_worked, extended (once), ext_on, owner_order, decide_by.
+Run: python3 tools/runner/test_hold_rules.py"""
+import math, time
+import starts
+
+EXTRA = 1.5            # the second chance: 50% more
+OWNER_CEILING = 2      # owner-order: the token ceiling only warns below this multiple
+DECIDE_S = 3600        # third hit: the orchestrator's time to decide
+STOP = None            # runner.py sets it: stop(n, why) = run_cap.on_cap -> its stage
+TELL = None            # runner.py sets it: one line to the orchestrator
+LOG = print            # runner.py sets it
+FRESH = ("np_still", "np_points", "np_worked", "np_moved", "ext_on", "decide_by")   # a planner release starts these again
+
+def _say(fn, text):
+    try:
+        if fn: fn(text)
+    except Exception: pass
+
+# ---------- progress
+def _stop(n, why):
+    _say(LOG, f"[hold] #{n}: {why}")
+    stage = STOP(n, why) if STOP else ""
+    if stage != "skip": raise starts.LimitHit(f"#{n}: {why}")      # skip: closed, or its PR is green and reviewed (#4311)
+
+def ran(n, head=None, moved=None, runs=None):
+    """A worker or fix run ended. moved = it made a new commit; else it is read from `head` (the branch head now; '' = no branch; None = unreadable, not counted)."""
+    if moved is None:
+        if head is None: return
+        moved = bool(head) and head != starts._read(n, runs).get("np_head")
+    d = starts._read(n, runs)
+    if head: d["np_head"] = head
+    d.update(np_moved=bool(moved), np_worked=True, np_still=0 if moved else int(d.get("np_still", 0) or 0) + 1)
+    starts._write(n, d, runs)
+    if d["np_still"] >= 2: _stop(n, "no progress: two worker or fix runs in a row with no new commit")
+
+def worker_ran(R, n):
+    """The worker run of n ended: the head of its PR, else of its pushed branch."""
+    try:
+        pr = R.find_pr(n)
+        if pr: head = R.head_oid_live(pr) or None
+        else:
+            rc, out = R.run(["git", "ls-remote", "--heads", R.REMOTE, R.branch_of(n)], cwd=R.ROOT)
+            head = None if rc else (out.split() or [""])[0]
+    except (Exception, SystemExit): return
+    ran(n, head=head)
+
+def reviewed(n, review, verdict="", runs=None):
+    """A review asks for a fix: its open points (the blocking findings; none written = the verdict line). Counted once per work run.
+    A point that is in the last three reviews stayed open through two runs in a row."""
+    d = starts._read(n, runs)
+    if not d.get("np_worked"): return
+    import severity
+    points = [f["fp"] for f in severity.blockers(severity.parse_findings(review or ""))] or [" ".join((verdict or "").lower().split())[:200]]
+    d["np_points"] = (d.get("np_points", []) + [[p for p in points if p]])[-3:]
+    d["np_worked"] = False
+    starts._write(n, d, runs)
+    if len(d["np_points"]) == 3 and set.intersection(*map(set, d["np_points"])):
+        _stop(n, "no progress: the same review point is still open after two runs")
+
+def progressed(n, d):
+    """The last work run made a commit; no record (a task from before #5280): it has an open PR."""
+    if d.get("np_moved") is not None: return bool(d["np_moved"])
+    import run_cap
+    return run_cap._has_pr(n)
+
+# ---------- the limits
+def starts_limit(d, lim): return math.ceil(lim * EXTRA) if d.get("ext_on") and lim > 0 else lim
+
+def token_limit(d, limit): return int(limit * max(OWNER_CEILING if d.get("owner_order") else 1, EXTRA if d.get("ext_on") else 1))
+
+def can_extend(n, d): return not d.get("extended") and not d.get("parked") and not d.get("stage") == "parked-final" and progressed(n, d)
+
+def extend(n, d, runs=None, now=None):
+    """The one second chance. True = given now (d is updated and written)."""
+    if not can_extend(n, d): return False
+    d.update(extended=int(time.time() if now is None else now), ext_on=True)
+    starts._write(n, d, runs)
+    _say(LOG, f"[hold] #{n}: made progress and reached a limit: 50% more, once (#5280)")
+    return True
+
+def note_labels(n, labels, d, runs=None):
+    owner = "owner-order" in (labels or ())
+    if owner != bool(d.get("owner_order")):
+        d["owner_order"] = owner; starts._write(n, d, runs)
+
+def warn_ceiling(n, d, used, limit, runs=None):
+    if d.get("ceiling_warned"): return
+    d["ceiling_warned"] = True; starts._write(n, d, runs)
+    _say(LOG, f"[hold] #{n}: owner order over the token ceiling ({used} of {limit}): warning only, holds at {OWNER_CEILING}x (#5280)")
+
+# ---------- the third hit
+def third_hit(n, d, why, now, runs=None, late=False):
+    d["decide_by"] = int(now) + DECIDE_S
+    starts._write(n, d, runs)
+    _say(TELL, f"LIMIT #{n}{' OVERDUE' if late else ''}: held after the planner's split ({why}). Decide within 60 minutes: "
+               f"`python3 tools/runner/starts.py reset {n}` and remove blocked + parked-final, split it, or close it.")
+
+# ---------- the board
+def _limit_he(why):
+    for key, he in (("no progress", "אין התקדמות"), ("token ceiling", "תקרת טוקנים"), ("model starts", "מספר הרצות"), ("at the cap", "מספר הרצות"), ("no state change", "אין שינוי מצב")):
+        if key in why: return he
+    return "מגבלת הרצות"
+
+def _hhmm(t): return time.strftime("%d.%m %H:%M", time.localtime(t))
+
+def board_lines(runs, issues):
+    """One line per open, blocked task that a limit holds. issues = [{number, labels}]."""
+    out = []
+    for i in sorted(issues or [], key=lambda i: i.get("number") or 0):
+        labels = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
+        if "blocked" not in labels: continue
+        n = i.get("number"); d = starts._read(n, runs); stage = d.get("stage")
+        if stage == "replanned" and not d.get("released"): nxt = "המתכנן מפצל את מה שנשאר"
+        elif stage == "parked-final": nxt = "המתזמר מחליט" + (f" עד {_hhmm(d['decide_by'])}" if d.get("decide_by") else "")
+        elif d.get("day_hold"): nxt = "המתזמר מאפס את הספירה היומית"
+        else: continue
+        limit = "מגבלה יומית" if d.get("day_hold") and not stage else _limit_he(str(d.get("why") or d.get("limit_why") or ""))
+        since = d.get("stage_at") or d.get("parked")
+        out.append(f"#{n} · מגבלה: {limit} · מאז {_hhmm(since) if since else 'לא ידוע'} · הבא: {nxt}")
+    return out

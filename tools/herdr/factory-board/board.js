@@ -454,7 +454,8 @@ function tasksFold(b) {
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
   const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
-  return { summary: [{ t: `${W.total} פתוחות · ${ready} מוכנות להתחיל`, tone: 'mute' }],
+  const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
+  return { held, summary: [{ t: `${W.total} פתוחות · ${ready} מוכנות להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],
     bar: Object.keys(BAR_TONE).map(k => ({ n: P[k].n, tone: BAR_TONE[k] })).filter(x => x.n > 0), legend: Object.keys(BAR_TONE).map(k => ({ sq: BAR_TONE[k], t: `${BAR_LABEL[k]} ${P[k].n}` })),
     next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
     reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} חסומות` : `למה ${P[k].n} לא בתור כרגע`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }

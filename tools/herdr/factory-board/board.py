@@ -665,6 +665,11 @@ def _later(runs, now, waiting=None, by=None, base=None):
         if k: urls[k] = r.get("console") or r.get("url") or ""
     return [{"text": str(r.get("title") or "")[:120], "on": str(r.get("on") or ""), "when": str(r.get("when") or ""), "url": urls.get(r.get("key"), "")} for r in rows if isinstance(r, dict)]
 
+def _held(runs, gh):
+    """#5280: one line per task a limit holds (which limit, since when, what happens next). [] = none or unknown."""
+    try: _il(); import hold_rules; return hold_rules.board_lines(runs, (gh or {}).get("open") or [])
+    except Exception: return []
+
 def _epoch(iso):
     try: return calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
     except Exception: return None
@@ -1469,7 +1474,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "owner_q_by_project": _owner_q_by_project(ny, gh, reg, oq),   # #3734 the same items per project (they add up to owner_q)
             "owner_later": _later(runs, now, not_yet, _by_number(gh), _console_base()), "providers": _providers(runs, now),   # #3954 folded, not counted (main's data: owner_todo's last tick); #5061
             "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
-            "health": health, "agent_alarms": agent_alarms, "split_check": split,
+            "health": health, "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
