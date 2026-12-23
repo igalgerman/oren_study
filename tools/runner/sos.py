@@ -9,7 +9,7 @@ Case 1 is fixed here without the owner (ONE log line): an idle poller (no runnin
 exit once its running lanes finish (lanes.request_restart; it takes no new pick meanwhile, for lanes.DRAIN_MAX_S at most: #2878 then a poller on the new code takes the queue), so a restart never cuts a live run.
 A restart-asked poller that holds a queued pick for DRAIN_ALARM_S (an older poller without the bound) is ONE SOS naming the drain as the holder (drain_holder).
 State (.runs/sos.json) survives a watchdog reload. Zero model tokens. The tick reads the world through an `io` object (tests give a fake one)."""
-import json, os, re, subprocess, time
+import json, os, re, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -277,19 +277,9 @@ def code_mtime(root=HERE):
         except OSError: pass
     return best
 
-def _nw():
-    """#1861: pythonw parent -> no console window for a child (same flag as every runner subprocess)."""
-    return __import__("runner").no_window()
-
 def proc_start(pid):
     """Epoch the process started (None when unknown)."""
-    try:
-        if os.name == "nt":
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"[DateTimeOffset]::new((Get-Process -Id {int(pid)}).StartTime).ToUnixTimeSeconds()"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=_nw())
-            return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
-        r = subprocess.run(["ps", "-o", "etimes=", "-p", str(int(pid))], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, creationflags=_nw())
-        return time.time() - float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
-    except Exception: return None
+    return __import__("procs").started(pid)
 
 def poller_info(runs, alive):
     """-> (pid, started epoch, running lanes) of the live lanes poller, or None. Its own `started` field (lanes.py) first, else the process start time (an old poller has none)."""
@@ -300,9 +290,7 @@ def poller_info(runs, alive):
     t = d.get("started") or proc_start(pid)
     return (int(pid), float(t), len(d.get("issues") or [])) if t else None
 
-def kill(pid):
-    if os.name == "nt": subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], capture_output=True, timeout=30, creationflags=_nw())
-    else: os.kill(int(pid), 15)
+def kill(pid): __import__("procs").stop(pid)
 
 class World:
     """What the watchdog hands tick(): lanes = running run-<n> rows, ready = the issues the pass would start now."""

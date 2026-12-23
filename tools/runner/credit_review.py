@@ -277,7 +277,7 @@ async def _sdk_query(prompt, options):
     async for m in query(prompt=prompt, options=options): yield m
 
 def read_deny(path):
-    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows C:\\x\\y -> //c/x/y). Covers Grep/Glob too."""
+    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows drive C -> //c/x). Covers Grep/Glob too."""
     s = str(path).replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
     elif not s.startswith("/"): s = Path(path).absolute().as_posix()

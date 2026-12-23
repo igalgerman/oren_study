@@ -7,7 +7,7 @@ lane="${1:?lane branch}"; into="${2:-main}"; remote="${REMOTE:-origin}"
 root="$(git rev-parse --show-toplevel)"
 case "$root" in */wt-integrate) root="$(git -C "$root" worktree list --porcelain | sed -n '1s/^worktree //p')";; esac
 wt="$(dirname "$root")/wt-integrate"
-export PATH=/c/work/Oren_study/bin:$PATH
+export PATH="$(cd "$root/.." && pwd)/bin:$PATH"   # the python3 shim next to the checkouts (#5315); the runner also puts config `extra_path` first
 git -C "$root" fetch -q "$remote" || exit 1
 if [ ! -e "$wt/.git" ]; then
   git -C "$root" worktree prune

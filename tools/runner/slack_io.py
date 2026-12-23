@@ -343,14 +343,11 @@ def start():
     except OSError: return 1
 
 def stop(beat):
-    """Stop the process named in the heartbeat (if it is alive and not us). Windows: taskkill (os.kill would terminate with any signal)."""
+    """Stop the process named in the heartbeat (if it is alive and not us)."""
     import runner as R
     for pid in {(beat or {}).get("pid"), lock_pid()}:      # #3369 also the pid in the lock file: a second copy is stopped too
         if not pid or int(pid) == os.getpid() or not R.pid_alive(int(pid)): continue
-        if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(int(pid))], timeout=30)
-        else:
-            try: os.kill(int(pid), 15)
-            except OSError: pass
+        __import__("procs").stop(pid, tree=True)      # #5318
 
 def read_beat():
     try: return json.loads(BEAT.read_text(encoding="utf-8"))

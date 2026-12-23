@@ -192,7 +192,9 @@ others = {1: {"ppid": 2, "ctime": 900}, 2: {"ppid": 3, "ctime": 880, "alive": Fa
 assert 20 in pids(others) and 10 not in pids(others) and not ok_i(pids(others), [INS, other])
 assert len(QW.walk_chain(1, lambda p: {"ppid": p + 1, "ctime": 10 ** 6 - p})) == 32   # at most 32 steps
 assert QW.walk_chain(1, lambda p: {"ppid": p + 1, "ctime": 10 ** 6 - p}, limit=3)[-1][0] == 3
-if os.name != "nt": assert QW.chain_pids() == [] and QW._chain_info() == []
+if sys.platform.startswith("linux"): assert QW.chain_pids()[0] == os.getpid() and QW._chain_info()[0][1]["ppid"] == os.getppid()      # #5318: the real chain from /proc
+assert len(QW.walk_chain(1, {1: {"ppid": 10, "ctime": 900}, 10: {"ppid": 0, "ctime": 900}}.get, same_tick=True)) == 2      # Linux: same clock tick
+assert len(QW.walk_chain(1, {1: {"ppid": 10, "ctime": 900}, 10: {"ppid": 0, "ctime": 901}}.get, same_tick=True)) == 1      # a later parent still ends it
 # live_terminals: hc ls --json, then hc get per live terminal
 _calls = []
 def _fh(*a, **kw):
