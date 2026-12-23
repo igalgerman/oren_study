@@ -74,7 +74,7 @@ def check(d):
     text = (f"WATCHDOG STALE (#365, beatcheck): {what}. Send ONE PushNotification to the owner now: "
             f"'שומר המערכת (watchdog) נתקע {mins} דקות; " + ("הופעל מחדש.'" if rc == 0 else "ההפעלה מחדש נכשלה, צריך לבדוק.'")
             + " Then check that watchdog.beat moves again.")
-    orch_live = any(t.get("name") == "orchestrator" and t.get("state") == "live" for t in terms)
+    orch_live = d.get("orch_away") or any(t.get("name") == "orchestrator" and t.get("state") == "live" for t in terms)
     if d["tell"](text) != 0 or not orch_live:   # #2033: the push needs a live orchestrator: no live one = the owner issue comment too, not only when `hc send` fails
         d["comment"](f"ALARM (beatcheck #365): {what}. The orchestrator could not be told.")
     return acts
@@ -114,7 +114,7 @@ def main():
         fl = LU.flags(sys.argv); rc = install(R, **fl)
         done = f"removed: '{TASK}'" if fl["remove"] else f"written, not switched on: '{TASK}'" if fl["write_only"] else f"installed: '{TASK}' every 5 min"
         print(done if rc == 0 else f"{'remove' if fl['remove'] else 'install'} failed (rc {rc})"); return rc
-    import freeze
+    import freeze, msg, placement
     if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: a stopped watchdog is right
     stf = R.RUNS / "watchdog.step"
     def step():
@@ -130,12 +130,13 @@ def main():
         except (OSError, ValueError): return None
     def log(m):
         with open(R.RUNS / "beatcheck.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n")
+    place = placement.status("control")[0]; away = place == "away"      # #5323: the orchestrator and the health job are on another machine, not gone
     with R.tick_mode():                               # bounded calls: a hung herdr/gh never holds this check either
-        check(dict(step=step, beat=beat, health_beat=health_beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
+        check(dict(step=step, beat=beat, health_beat=health_beat if place == "here" else (lambda: None), now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
                    kill=lambda a: R.hc("kill", a, timeout=30), rm=lambda a: R.hc("rm", a, timeout=30),
                    lock_pid=lambda: (R.FileLock("watchdog").info() or (None,))[0], stop_pid=lambda p: stop_pid(R, p),
-                   start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0],
-                   comment=lambda t: R.gh("issue", "comment", str(R.CFG.get("owner_questions_issue", 205)), "--body", t), log=log))
+                   start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: msg.send("watchdog", "orchestrator", "ALARM", t)["rc"] if away else R.hc("send", "orchestrator", t, timeout=30)[0],
+                   orch_away=away, comment=lambda t: R.gh("issue", "comment", str(R.CFG.get("owner_questions_issue", 205)), "--body", t), log=log))
     try: sf.write_text(json.dumps(state), encoding="utf-8")
     except OSError: pass
     return 0

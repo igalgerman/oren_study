@@ -501,10 +501,15 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
     except OSError: return None
     return p.resolve().as_posix()
 
+def not_here(R):
+    """#5323: '' = this machine holds the control block, else why not."""
+    import placement; return placement.why_not("control", R.RUNS)
+
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
     import freeze
     if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
+    if name in CONTROL and (why := not_here(R)): start_control.last_out = why; print(name, why); return 1      # #5323 (the watchdog runs on every machine: without the control block it only carries messages)
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
@@ -830,6 +835,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'.
     #4810 skip_save: the watchdog's restart of a role in handoff_skip_save_roles whose handoff is fresh: no HANDOFF NOW (the manual refresh never passes it)."""
     import handoff
+    if why := not_here(R): return 4, f"refresh {role}: {why}; nothing killed"      # #5323: its session and log are on the machine that holds it
     mid_turn = bool(mid_turn) and sent_at is not None and (bool(hard) or role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",))))      # #2098 hard: over the hard cap any role
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
@@ -921,6 +927,16 @@ def main():
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
             if herdr_up(): return
+    away = not_here(R)
+    for _ in range(0 if "--open" in sys.argv else 9):      # at logon the network may come up late (as in issues() below)
+        if not away or __import__("placement").status("control")[0] != "unknown": break
+        time.sleep(30); away = not_here(R)
+    if away:      # #5323: no role, no task, no merge here; the watchdog carries the messages and takes over by itself when this machine holds the control block
+        import beatcheck
+        if not herdr_up(): start_herdr()
+        stale_locks(R.RUNS, R.pid_alive, boot_time()); beatcheck.install(R); lines = []
+        start_watchdog(dict(start=lambda name, sid: start_control(R, name, sid)), {t.get("name") for t in terminals() if t.get("state") == "live"}, lines)
+        print("\n".join([away, *lines])); return 0
     clear = lambda a: clear_tab(lambda *x: R.hc(*x, timeout=30), a)
     ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd

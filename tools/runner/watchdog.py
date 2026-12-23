@@ -649,7 +649,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     just started counts as present for 10 min. Nothing starts while recover runs, while frozen, or when `hc ls` gave no rows (stale view)."""
     import recover, freeze
     now = now or time.time()
-    if not ts or freeze.is_frozen(R.RUNS): return
+    if not ts or freeze.is_frozen(R.RUNS) or not _here("control"): return      # #5323: a role that another machine holds is not missing here
     try:
         if R.FileLock("recover").held_by_other(): return
     except Exception: pass
@@ -740,6 +740,8 @@ _handoff_mem = {}
 def handoff_tick(ts):
     """#924: refresh a control session whose context is long (transcript tokens), only when idle and the owner is quiet. One role per tick."""
     import handoff, recover, usage_entities as UE, freeze
+    if not _here("control"): ts = [t for t in ts if not recover.control_role(t)]      # #5323: no restart is decided for a session whose log is on the machine that holds it
+    if any(handoff.owner_task_tabs(ts)) and not _here("owner_tasks"): ts = [t for t in ts if not str(t.get("name")).startswith("owner-task-")]
     live = {}
     for t in ts:
         r = recover.control_role(t) if t.get("state") == "live" else None
@@ -1524,7 +1526,7 @@ def loop(once):
                 if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
                 if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
                 st = now                      # only after a clean reload: a failed one is retried next tick
-            W.tick()
+            W.turn()
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
             if repr(e) not in seen: seen.add(repr(e)); log(f"error: {e!r}")
@@ -1667,7 +1669,9 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
-    for name, fn in globals()["FAST_STEPS"]: step(name, fn)
+    if "here" not in _place: _place["here"] = _here("control")
+    for name, fn in globals()["FAST_STEPS"]:
+        if _place["here"] or name == "jobq_kick": step(name, fn)      # #5323: without the control block only the messages
 
 def _fast_module():
     """#3747: the module whose code the fast pass runs. The watchdog boots as __main__; reload_self loads a separate 'watchdog' module, so once it exists it is the newer code."""
@@ -1745,6 +1749,22 @@ def _step_failed(name, e, now):
         import crash_issue; crash_issue.record(name, e, now, log=log)
     except Exception: pass
     return None
+
+def _here(group):
+    """#5323: does this machine hold the role group (placement.py)? With one machine always."""
+    import placement; return not placement.why_not(group, R.RUNS)
+
+_place = globals().get("_place") or {}      # {"here": this machine holds the control block}; kept across a reload
+def turn():
+    """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass) and starts its Codex fixes, if it holds Codex."""
+    here = _here("control")
+    if _place.get("here") is not here:
+        if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
+        elif "here" in _place: log("this machine holds the control block again: full ticks")
+        _place["here"] = here
+    if here: return tick()
+    _beat_write("")
+    step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())
 
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).
@@ -2597,7 +2617,7 @@ def owner_task_tick():
         if t.get("status") in ("idle", "done"): idle.setdefault(n, now)
         else: idle.pop(n, None)
     for n in [k for k in idle if k not in live]: idle.pop(n)
-    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
+    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts and _here("owner_tasks") else None      # #5323: held by another machine: their tabs are not here, so nothing is said about them
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     before = OT._load(R.RUNS).get("workers") or []
     ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before

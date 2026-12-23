@@ -1,0 +1,224 @@
+"""#5323 One machine holds each role group: the settings and one shared record must agree, else this machine starts and merges nothing for that group.
+Two and three named machines as settings and run folders; the shared record is a fake (no GitHub, no second machine). Run: python3 tools/runner/test_placement_5323.py"""
+import base64, contextlib, io, json, os, subprocess, sys, tempfile, types
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"
+if "--drive" not in sys.argv: os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5323-")
+os.environ.pop("OREN_ROLE", None)
+HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
+import placement as P
+
+ALL = {"control": "pc", "owner_tasks": "pc", "codex": "pc"}
+def cfg(me, groups=ALL, names=("pc", "server"), sessions=None):
+    return {"this_machine": me, "machines": {n: {"sessions": (sessions or {}).get(n, [])} for n in names}, "groups": dict(groups)}
+def rec(**groups): return lambda: json.dumps({"groups": {**ALL, **groups}})
+def none(): raise AssertionError("the record was read")
+def state(group, c, read): return P.status(group, c, read)[0]
+
+def drive(prog, args):
+    """In a child: the real main() of one start point on the machine PLACED names; every outside command is faked and logged."""
+    import time, urllib.request
+    c, record = json.loads(os.environ["PLACED"])
+    def fake(cmd, **kw):
+        a = list(map(str, cmd))
+        with open(Path(os.environ["RUNNER_RUNS"]).parent / "calls", "a", encoding="utf-8") as f: f.write(" ".join(a)[:300] + "\n")
+        return subprocess.CompletedProcess(a, 0, '{"terminals": []}' if "ls" in a else "[]", "")
+    def no_net(*a, **k): raise OSError("no network in this test")
+    class Started:
+        def __init__(self, cmd, **kw): fake(cmd)
+    subprocess.run, subprocess.Popen, urllib.request.urlopen = fake, Started, no_net
+    time.sleep = lambda s: None
+    def read():
+        if record is None: raise OSError("GitHub does not answer")
+        return json.dumps(record)
+    P.load_cfg, P.read_record = (lambda: c), read
+    m = __import__(prog); sys.argv = [f"{prog}.py", *args]
+    if prog == "watchdog": m.start_fast = lambda: None; m.tick = lambda: fake(["TICK"])
+    return m.main()
+
+if "--drive" in sys.argv:
+    k = sys.argv.index("--drive"); sys.exit(drive(sys.argv[k + 1], sys.argv[k + 2:]))
+
+def start(prog, *args, c, record):
+    """-> (output, [outside commands], run folder) of one start point in a new process."""
+    t = Path(tempfile.mkdtemp(prefix="placed-")); (t / "runs").mkdir()
+    env = {**os.environ, "RUNNER_RUNS": str(t / "runs"), "HOME": str(t), "OREN_HOME": str(t / "private"), "PLACED": json.dumps([c, record])}
+    p = subprocess.run([sys.executable, __file__, "--drive", prog, *args], env=env, capture_output=True, text=True, timeout=120)
+    assert p.returncode == (4 if "refresh" in args else 0), (prog, args, p.returncode, (p.stdout + p.stderr)[-900:])
+    return p.stdout + p.stderr, (t / "calls").read_text(encoding="utf-8").splitlines() if (t / "calls").exists() else [], t / "runs"
+
+# 1. the settings name the groups and their machine; the control block moves only as a whole
+assert set(P.GROUPS) == {"control", "owner_tasks", "codex"}
+import localcfg
+assert set(localcfg.load(HERE)["groups"]) == set(P.GROUPS), "config.toml names every group"
+assert state("control", cfg("pc"), rec()) == "here" and state("control", cfg("server"), rec()) == "away"
+split = {**ALL, "owner_tasks": "server"}
+assert [state(g, cfg("server", split), rec(owner_tasks="server")) for g in ("control", "owner_tasks", "codex")] == ["away", "here", "away"]
+for bad, word in (({**ALL, "inbox": "server"}, "inbox"), ({"control": "pc", "owner_tasks": "pc"}, "codex"), ({**ALL, "control": "vps"}, "vps")):
+    st, why = P.status("control", cfg("pc", bad), rec()); assert st == "unknown" and word in why, (bad, st, why)
+st, why = P.status("control", cfg("pc", sessions={"server": ["executor"]}), rec())
+assert st == "unknown" and "executor" in why, "one role of the control block cannot live elsewhere"
+assert state("control", cfg("pc", sessions={"server": ["owner-task-*"], "pc": ["executor"]}), rec()) == "here"
+assert state("control", cfg("laptop"), rec()) == "unknown", "a machine that is not in the list holds nothing"
+
+# 2. two instances with conflicting settings: at no moment do both hold the group, and each one raises one alarm
+server_cfg = {**ALL, "control": "server"}
+for r in (rec(), rec(control="server")):
+    got = [state("control", cfg("pc"), r), state("control", cfg("server", server_cfg), r)]
+    assert got.count("here") == 1 and got.count("unknown") == 1, got
+def broken(): raise OSError("no answer")
+for r in (broken, lambda: "{torn", lambda: "[]", lambda: '{"groups": {}}', lambda: '{"groups": []}'):
+    assert state("control", cfg("pc"), r) == "unknown" == state("control", cfg("server"), r)
+assert state("codex", cfg("pc"), rec(control="server")) == "here", "only the group that disagrees stops"
+for me, c in (("pc", cfg("pc")), ("server", cfg("server", server_cfg))):
+    runs, said = Path(tempfile.mkdtemp()), []
+    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append((g, t)) or True)
+    assert ask(broken) and ask(broken) and ask(broken) and len(said) == 1 and said[0][0] == "control", said
+    good = rec(control=c["groups"]["control"])
+    assert not ask(good) and len(said) == 1
+    assert ask(broken) and len(said) == 2, "a new fault after a good read is a new alarm"
+runs, said = Path(tempfile.mkdtemp()), []
+P.why_not("control", runs, cfg("pc"), broken, lambda g, t: said.append(t) and False); P.why_not("control", runs, cfg("pc"), broken, lambda g, t: said.append(t) or True)
+assert len(said) == 2, "an alarm that did not go out is tried again"
+assert P.why_not("control", runs, cfg("server"), rec(), lambda g, t: said.append(t)) and len(said) == 2, "held by the other machine is no fault"
+# the record: written from the settings, with the group and machine names only; a name that could carry more is refused
+class GitHub:
+    """The contents and git calls placement.py makes."""
+    def __init__(self): self.text, self.sha, self.calls = None, 0, []
+    def __call__(self, *a, body=None):
+        self.calls.append(a); path = next(x for x in a if x.startswith("repos/"))
+        if "/contents/" in path and "PUT" not in a:
+            return (0, json.dumps({"content": base64.b64encode(self.text.encode()).decode(), "sha": str(self.sha)})) if self.text is not None else (1, "gh: Not Found (HTTP 404)")
+        if "/contents/" in path:
+            if body["sha"] != str(self.sha): return 1, "gh: HTTP 409"
+            self.text = base64.b64decode(body["content"]).decode()
+        elif path.endswith("/git/trees"): self.new = body["tree"][0]["content"]
+        elif path.endswith("/git/refs"): self.text = self.new
+        self.sha += 1
+        return 0, json.dumps({"sha": "x"})
+g = GitHub(); full = {**cfg("pc"), "machines": {"pc": {"open": ["ssh", "secret-host"], "sessions": ["inbox"]}, "server": {}}, "slack_token": "secret"}
+assert P.write_record(full, g) == "" and json.loads(g.text) == {"groups": ALL}, "group and machine names, nothing else"
+assert P.read_record(g) == g.text and P.write_record(cfg("pc", split), g) == "" and json.loads(g.text)["groups"] == split
+assert "machine name" in P.write_record(cfg("pc", {**ALL, "codex": "me@10.0.0.1"}, names=("pc", "me@10.0.0.1")), g) and json.loads(g.text)["groups"] == split
+assert P.write_record({"this_machine": "pc", "machines": {"pc": {}}}, g) and json.loads(g.text)["groups"] == split, "nothing to write with one machine"
+
+# 6. one machine, or no holder named: as before; the record is never read
+for c in ({"this_machine": "pc", "machines": {"pc": {}}, "groups": ALL}, {}, cfg("pc", {}), cfg("server", {k: "" for k in ALL})):
+    assert all(P.status(g, c, none) == ("here", "") for g in P.GROUPS), c
+assert P.why_not("control", runs) == "", "the settings of this repo: one machine"
+# ... but settings that broke after a split are no way back to 'one machine'
+runs = Path(tempfile.mkdtemp()); P.why_not("control", runs, cfg("server"), rec())
+P.local_error = lambda: "config.local.toml ignored (torn)"
+assert "torn" in P.why_not("control", runs, {"this_machine": "pc", "machines": {"pc": {}}}, none, lambda g, t: True)
+assert P.why_not("control", Path(tempfile.mkdtemp()), {"this_machine": "pc", "machines": {"pc": {}}}, none) == ""
+P.local_error = lambda: ""
+
+# 7. three machines: each group can go to any of them and back, and only the holder has it
+names = ("pc", "server", "vps")
+for group in P.GROUPS:
+    for holder in ("server", "vps", "pc"):
+        groups = {**ALL, group: holder}; r = lambda: json.dumps({"groups": groups})
+        assert [n for n in names if state(group, cfg(n, groups, names), r) == "here"] == [holder]
+        assert [n for n in names if state(group, cfg(n, groups, names), r) == "away"] == [n for n in names if n != holder]
+
+# 3. runner pass, single run, poller, watchdog and recover on a machine that does not hold the control block (the other one has it / the record is not readable)
+def started(calls): return [x for x in calls if x.split()[0] in ("gh", "claude", "TICK") or any(w in x for w in ("runner.py", "run-pass", "claude"))]
+for record, say in (({"groups": ALL}, "pc"), (None, "record")):
+    for prog, args in (("runner", ()), ("runner", ("42",)), ("runner", ("--lanes",)), ("runner", ("7", "--resolve-pr")), ("watchdog", ("--once",)), ("recover", ("--open",)), ("recover", ("refresh", "inbox"))):
+        out, calls, runs = start(prog, *args, c=cfg("server"), record=record)
+        assert not started(calls), (prog, args, record, calls)
+        if prog != "watchdog": assert say in out, (prog, args, out[-500:])
+    out, calls, runs = start("recover", c=cfg("server"), record=record)
+    assert not [x for x in started(calls) if "watchdog.py" not in x] and any("watchdog.py" in x for x in calls), ("recover starts only the watchdog, which carries the messages", calls)
+# the same starts by the holder do reach GitHub, the terminal tool or the tick, also after a move to the third machine
+moved = {**ALL, "control": "vps"}
+for c, record in ((cfg("pc"), {"groups": ALL}), (cfg("vps", moved, names), {"groups": moved})):
+    for prog, args in (("runner", ()), ("watchdog", ("--once",)), ("recover", ())):
+        assert started(start(prog, *args, c=c, record=record)[1]), (prog, c["this_machine"])
+
+# in this process: the machine `me` with a shared record, or without a connection to it
+import freeze, recover as RC, runner as R, watchdog as W, owner_task as OT, handoff as H, codex_task as CT, beatcheck as BC, providers as PV, alerts, msg
+def on(me, groups=ALL, record=None, names=("pc", "server"), down=False):
+    R.RUNS = OT.RUNS = Path(tempfile.mkdtemp(prefix="runs-on-")); P.load_cfg = lambda: cfg(me, groups, names); W._place.clear()
+    def read():
+        if down: raise OSError("GitHub does not answer")
+        return json.dumps({"groups": record or groups})
+    P.read_record = read
+alarms = []; alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject)) or "told"
+W.log = lambda m: None
+
+# 3 + 4. the watchdog's restarts and recover: a role of the other machine is not missing, also with the link and GitHub down
+starts = []; real_start = RC.start_control; hc_calls = []
+R.hc = lambda *a, **k: (hc_calls.append(a), (0, '{"terminals": []}'))[1]
+rows = [{"name": "shell", "state": "live", "address": "a1"}]
+def check(): starts.clear(); W.check_control(rows, now=1000.0, sleep=lambda s: None, reread=lambda: rows); return list(starts)
+RC.start_control = lambda R_, name, sid=None: starts.append(name) or 0
+R.CFG = {**R.CFG, "control_health": False}
+for kw in (dict(me="server"), dict(me="server", down=True)): on(**kw); assert check() == [] and check() == []
+on("pc"); assert set(check()) == set(RC.CONTROL), "the holder does start a missing role"
+RC.start_control = real_start
+for kw in (dict(me="server"), dict(me="server", down=True)):
+    on(**kw); hc_calls.clear()
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert all(RC.start_control(R, r) for r in RC.CONTROL) and RC.refresh_role(R, "inbox")[0] == 4
+    assert not hc_calls, "nothing is asked, killed or started"
+# owner workers of another machine: no tab here is no news (never stale, never gone)
+seen = []; real = OT.reconcile; W.importlib = types.SimpleNamespace(reload=lambda m: m)
+OT.reconcile = lambda ws, terms, now: seen.append(terms) or []; OT.governor_tick = lambda *a, **k: None
+import startup; startup._cache = lambda *a: {"open": [], "closed": [], "prs": []}
+W.windows = lambda: rows; W.OQ = types.SimpleNamespace(open_list=lambda: [])
+for me, known in (("pc", False), ("server", True)):
+    on(me, split); W._otask["last"] = 0; W.owner_task_tick(); assert (seen.pop() is not None) == known, me
+worker = [{"issue": 5, "where": "local", "state": "running"}]
+assert real(worker, None, 0) == [] and real(worker, {}, 0)
+# the tick itself: without the control block only the messages, with it all steps; the change needs no restart
+ticks, steps = [], []; W.tick = lambda: ticks.append(1); W.step = lambda name, fn, *a, **k: steps.append(name)
+on("server"); W.turn(); W.fast_pass(); assert not ticks and steps == ["codex_fix_tick", "jobq_kick"], steps
+moved = {**ALL, "control": "server"}; steps.clear()
+P.load_cfg, P.read_record = (lambda: cfg("server", moved)), (lambda: json.dumps({"groups": moved}))
+W.turn(); W.fast_pass(); assert ticks and "board_tick" in steps
+# the heartbeat check: the orchestrator of the other machine is not gone, a hung watchdog is still restarted
+said = []
+def beat(**kw):
+    said.clear()
+    BC.check({**dict(beat=lambda: 1000, now=lambda: 5000, state={"seen": 1000}, terminals=lambda: [], lock_pid=lambda: None, start=lambda: said.append("start") or 0,
+                     tell=lambda t: 0, comment=lambda t: said.append("comment"), log=lambda m: None), **kw}); return list(said)
+BC.PD.load = lambda *a: []; BC.PD.up_age = lambda t, now, g: now - t
+assert beat(orch_away=True) == ["start"] and beat() == ["start", "comment"]
+
+# 5. no context restart is decided for a session whose log is on the other machine
+decided = []; H.tick = lambda d: decided.append(sorted(d["live"])); H.owner_task_tick = lambda d: decided.append(sorted(d["tabs"]))
+both = [{"name": "inbox", "state": "live", "address": "a", "labels": {"role": "inbox"}}, {"name": "owner-task-9", "state": "live", "address": "b", "status": "idle"}]
+assert RC.control_role(both[0]) == "inbox"
+for me, groups, want in (("pc", ALL, [["inbox"], ["owner-task-9"]]), ("server", ALL, [[], []]), ("pc", split, [["inbox"], []]), ("server", split, [[], ["owner-task-9"]])):
+    decided.clear(); on(me, groups); W.handoff_tick(both); assert decided == want, (me, groups, decided)
+ran = []
+on("pc", split); ok, why = OT.restart_tab("hc", 9, {}, lambda c: ran.append(c) or 0); assert not ok and "server" in why and not ran
+with contextlib.redirect_stdout(io.StringIO()) as out: assert OT.main(["start", "--quote", "q", "a task"]) == 2
+assert "refused" in out.getvalue() and "server" in out.getvalue()
+
+# Codex: neither a run nor the router's pick on a machine that does not hold it
+away = {**ALL, "codex": "server"}; codex = {"providers": {"codex": {"enabled": True}}}
+on("pc", away); assert "server" in PV.gated(codex, R.RUNS)["codex"] and PV.refusal(codex, {}, "codex", 0, R.RUNS) == ""
+import codex_launch as L; L.load_settings = lambda s: {}; L.one_at_a_time = lambda s: contextlib.nullcontext(); CT.run_task = lambda *a, **k: ran.append("codex") or 0
+env = types.SimpleNamespace(system=None, said=[]); env.say = env.said.append
+assert CT.main(["run", "5", "--model", "m", "--effort", "low"], env=env) == 1 and "server" in env.said[-1] and not ran
+on("server", away); assert CT.main(["run", "5", "--model", "m", "--effort", "low"], env=env) == 0 and ran == ["codex"]
+
+# the alarm: once, over the link to the orchestrator's machine; with no such machine by the normal alarm route
+sent = []; msg.send = lambda frm, to, kind, text, **k: sent.append((to, kind)) or {"rc": 0}
+on("server"); P.load_cfg = lambda: cfg("server", sessions={"pc": ["orchestrator"]}); P.read_record = broken; alarms.clear()
+assert P.why_not("control", R.RUNS) and P.why_not("control", R.RUNS) and sent == [("orchestrator", "ALARM")] and not alarms
+on("pc", down=True); assert P.why_not("control", R.RUNS) and P.why_not("control", R.RUNS) and alarms == [("PLACEMENT", "control")]
+
+# #5326's move of the whole factory is refused while it is split (the target would start nothing)
+sys.path.insert(0, str(HERE.parent / "move")); import switch as S
+here = types.SimpleNamespace(name="pc", runs=Path(tempfile.mkdtemp())); lines = []
+assert S.problems(here, "server", cfg("pc"), None) == [S.SPLIT]
+freeze.set_moved(here.runs, "server"); assert S.back(here, cfg("pc"), None, say=lines.append) == 1 and S.SPLIT in lines[0]
+
+# 6. with one machine: no read, no file, no alarm, full ticks
+on("pc"); P.load_cfg = lambda: {"this_machine": "pc", "machines": {"pc": {}}, "groups": {}}; P.read_record = none; alarms.clear(); ticks.clear()
+assert not R.not_here() and not RC.not_here(R) and not OT.not_here() and not alarms
+W.turn(); assert ticks and not list(R.RUNS.glob("placement*"))
+print("test_placement_5323: all ok")

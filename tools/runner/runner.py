@@ -614,7 +614,7 @@ GATE_APPROVED = _gate_approved          # tests swap in a fake
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR"))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
+    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR", __import__("placement").REFUSED))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
@@ -939,7 +939,9 @@ def owner_question_open_or_answered(issues):
     then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
     return any(GATE(n) != "none" for n in issues)
 
+def not_here(): return __import__("placement").refused(RUNS)      # #5323: '' = this machine holds the control block (passes and merges), else why not
 def merge_block(pr, log=None, repo=None, sha=""):
+    if why := not_here(): return why      # #5323: like an unreadable gate: wait, never BLOCKED
     with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
 
 def _merge_block(pr, log=None, repo=None, sha=""):
@@ -6043,6 +6045,7 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
+    if why := not_here(): raise GateUnreadable(why)              # #5323: before anything of the PR is touched (its auto-merge may be the holder's)
     try: pr, br, prrepo = remote.pr_where(n, run=run)            # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
     except remote.ReadRefused as e: raise GateUnreadable(str(e))   # #2075: 3 refused reads = retry next pass, not 'no open PR', not BLOCKED
     if not pr:
@@ -7083,6 +7086,7 @@ def main():
     if "--freeze" in sys.argv or "--unfreeze" in sys.argv: return do_freeze()
     import freeze
     if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
+    if not DRY and (why := not_here()): print(why); return 0      # #5323: another machine holds the runner
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)

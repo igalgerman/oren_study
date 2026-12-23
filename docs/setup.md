@@ -43,3 +43,15 @@ Run it from a plain terminal on the machine that runs the factory now. The machi
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
 - Copied: the allow list in `tools/move/switch.py`. Play data, secrets and transcripts stay, and so do uncommitted changes in work folders and private role notes. What a copy replaced is kept once, in `.runs/before_move`.
+
+## Split the factory over machines (#5323)
+
+The role groups are the control block (the four roles, runner, merges, watchdog), the owner-task workers and Codex. Each has one machine; only that one starts, restarts and merges its work.
+
+1. Stop the group's work on the machine that has it.
+2. In `config.local.toml` of every machine, the same names under `[groups]` (all three; see `tools/runner/config.toml`), and each machine's own `this_machine`. From here on nobody starts the group.
+3. On the new holder: `python3 tools/runner/placement.py record` writes the shared record (branch `factory-placement`: group and machine names only).
+4. `python3 tools/runner/placement.py` on each machine shows what it holds, and why not.
+
+- If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
+- `switch.py` moves a factory that is not split: empty the three names first.

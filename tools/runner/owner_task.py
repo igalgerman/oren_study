@@ -468,9 +468,14 @@ def resume_cmd(hc, issue, row, cwd):
     return spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
                     "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
 
+def not_here():
+    """#5323: '' = this machine holds the owner-task workers, else why not. A cloud worker is on no machine."""
+    import placement; return placement.why_not("owner_tasks", RUNS)
+
 def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     """#4964: close the worker's tab and start the fresh one under the same name (run(cmd)->rc). -> (ok, why). Not started when the new command cannot be built
     (the old window stays). The log line says `restarted`."""
+    if why := not_here(): return False, why      # #5323: before the old tab is closed
     cmd = resume_cmd(hc, issue, row, cwd or HERE.parent.parent)
     if not cmd: return False, "model of the old terminal unknown"
     for c in close_cmds(hc, issue): run(c)
@@ -620,6 +625,7 @@ def main(argv=None):
         for k in ("from-owner", "unsure", "confirmed", "no-tab", "relay-switch"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
+        if o.where == "local" and (why := not_here()): print(f"refused: {why}"); return 2      # #5323: before the issue is made
         import runner as R, fast_path as F
         def mk(title, body, labels):
             rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner", "--wait",
