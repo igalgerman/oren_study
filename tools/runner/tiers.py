@@ -156,9 +156,9 @@ def split_dot_state(h=None):
     old.write_text(json.dumps({k: v for k, v in d.items() if k not in mine}), encoding="utf-8")
 
 class DotTasks:
-    """Tasks for the dot: a GitHub issue labelled for-dot = one thread in factory-to-dot (#2010). Replies must carry the issue number; its results are untrusted data."""
-    def __init__(self, tiers, post, send, alarm, state=None):
-        self.t, self.post, self.send, self.alarm = tiers, post, send, alarm
+    """Task threads opened before #5270 (none is opened now): one per for-dot issue. Replies must carry the issue number; its results are untrusted data."""
+    def __init__(self, tiers, send, alarm, state=None):
+        self.t, self.send, self.alarm = tiers, send, alarm
         self.path = home(tiers.h) / "dot_tasks.json" if state is None else Path(state)
         if state is None: split_dot_state(tiers.h)
         self.s = self.load(self.path)
@@ -170,13 +170,6 @@ class DotTasks:
         return {k: v for k, v in d.items() if isinstance(v, dict) and "state" in v} if isinstance(d, dict) else {}
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True); self.path.write_text(json.dumps(self.s), encoding="utf-8")
-    def open_task(self, number, labels, title="task"):
-        """-> thread ts. One thread per issue, only for the label for-dot. The public text says 'the dot', never a handle or a name."""
-        if "for-dot" not in labels: return None
-        k = str(int(number))
-        if k in self.s: return self.s[k]["thread"]
-        ts = self.post(self.t.r["dot_task_channel"], f"Task #{k} for the dot: {RL.B.clean(title)[:120]}")
-        self.s[k] = {"thread": ts, "at": self.t.clock(), "last": self.t.clock(), "state": "open"}; self._save(); return ts
     def names_task(self, text):
         """#2010 the dot channels carry every kind of dot line, so only a line naming a known open issue (#N) is a task reply."""
         m = re.search(r"#(\d{1,6})", text or ""); return bool(m and m.group(1) in self.s)

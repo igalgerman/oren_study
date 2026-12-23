@@ -27,6 +27,12 @@ A limit, error, outage, login problem or timeout blocks the provider for a while
 
 While Claude itself may start nothing (week used, governor stop, cloud paused), the extra slot goes on: one ready task at a time runs on another provider. A failure of the task itself (nothing changed, a refused check) moves only that task and blocks nobody.
 
+## The PC gate and a refused Codex (#5346)
+- A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU, chrome and claude-count causes refuse as before; the refusal names the cause.
+- One Codex run at a time (its lock, and one extra run at a time).
+- While the gate refuses, no try is made and nothing is blocked; the next pass after it clears tries Codex. A live Claude fix round takes no lane from the extra slot.
+- A refused Codex (gate or block) shows on the board as blocked with its reason; over 30 minutes with ready work: one alarm to the orchestrator.
+
 ## Permissions: no provider may stop on a question
 `permissions` names the unattended setup of each mode; `providers.PERMISSIONS` is what the launchers really pass (a test compares them). A mode that is on without the right setup is not used, with one alarm.
 

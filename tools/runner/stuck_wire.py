@@ -38,6 +38,12 @@ def idle_for(mem, terms, now):
     for n in [k for k in mem if k not in live]: mem.pop(n)
     return {n: now - v for n, v in mem.items()}
 
+def gate_text(why, n, since):
+    """review of 5082: the merge-gap text of PR n (mergegap_why.json {"pr-<n>": {text, at}}) only when it was written at or after `since` (the PR's head / verdict): never an older head's gate.
+    An old plain-text entry has no time: not shown. Pure."""
+    v = (why or {}).get(f"pr-{n}")
+    return str(v.get("text") or "") if isinstance(v, dict) and float(v.get("at") or 0) >= float(since or 0) else ""
+
 def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
     import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap
@@ -69,9 +75,9 @@ def pr_rows(W, gh, now, mem=None, terms=None):
         except Exception: v = False
         mem["appr"][n] = (h, now, v); return v
     for p in SA.waiting(gh.get("prs")):
-        n = p["number"]; ap = approved(p)
-        rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": last(p), "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
-                     "approved": ap, "card": card(p), "gate": " ".join(str(why.get(f"pr-{n}") or snap.get(str(n)) or "").split())[:240]})
+        n = p["number"]; ap = approved(p); since = last(p)
+        rows.append({"n": n, "kind": "green", "reason": SA.reason(p, owner_prs), "since": since, "labels": labels(p), "issue": conflicts.issue_of(p), "head": p.get("headRefOid"), "owner_no": n in held,
+                     "approved": ap, "card": card(p), "gate": " ".join(str(gate_text(why, n, since) or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
         seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
@@ -156,6 +162,9 @@ def sources(W, now, mem):
             "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
             "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}
 
+TREE_RETRY_S = 3600      # the second repair of one issue only after an hour
+_TRIED = {}      # used only when the caller keeps no memory (W.mem): a test, or a hand run
+
 def acts(W, now):
     """rung name -> fn(finding) -> (ok, one line). ok None = could not act safely."""
     R = W.R; hc = R.HC
@@ -197,7 +206,7 @@ def acts(W, now):
         if f.get("prkind") == "refused":      # the review start was refused or failed: clear the head's review-gap mark; review_gap_tick starts the review again through its own start (claim, cap, skip rules stay)
             p = R.RUNS / "review_gap.json"
             try:
-                d = json.loads(p.read_text(encoding="utf-8")); had = d.pop(str(f["pr"]), None); p.write_text(json.dumps(d), encoding="utf-8")
+                d = json.loads(p.read_text(encoding="utf-8")); had = d.pop(str(f["pr"]), None); p.write_text(json.dumps(d), encoding="utf-8")      # review_gap_tick re-reads the file before it saves (review of 5082): this clear is kept
             except (OSError, ValueError): return False, "review_gap.json not readable"
             return had is not None, "cleared its review-gap mark: the existing review start runs again on its next pass" if had else "no review-gap mark to clear"
         import red_stale
@@ -234,7 +243,18 @@ def acts(W, now):
     def tree_fix(f):
         """The automatic part of the tree rule: a closed / missing blocker number off its line (blocker_hygiene.clean, its live read of every number), a missing lane or model label (the filing rule's defaults), `needs-triage` on an issue with no state."""
         import blocker_hygiene as BH, tree_check as TC
-        fix, fault = f.get("fix") or [], f.get("fault")
+        fault = f.get("fault")
+        tried = (getattr(W, "mem", None) if isinstance(getattr(W, "mem", None), dict) else _TRIED).setdefault("tree_tried", {})      # review of 5089: {"fault:n": [tries, last]}: at most 2 per issue, 1 h apart
+        for k in [k for k, t in tried.items() if now - (t[1] if isinstance(t, list) and len(t) > 1 else 0) > 86400]: tried.pop(k)      # review of 5332: a fault back after a day gets its repairs again
+        def may(e):
+            t = tried.get(f"{fault}:{e['n']}") or [0, 0]
+            return t[0] < 2 and (not t[0] or now - t[1] >= TREE_RETRY_S)
+        fix = [e for e in f.get("fix") or [] if may(e)][:5]
+        if not fix:
+            if any((tried.get(f"{fault}:{e['n']}") or [0])[0] < 2 for e in f.get("fix") or []): return None, "every issue left was just tried: its second repair waits for its hour", "wait"      # review of 5332: no try of the item
+            return None, "every issue of this fault had its repairs (2 each): nothing left to try"
+        for e in fix: t = tried.setdefault(f"{fault}:{e['n']}", [0, 0]); t[0] += 1; t[1] = now
+        def progress(res): return (*res, "progress") if res[0] else res      # a repair that changed something is no try of the class item: the rest of the class gets its turn
         def read(n):
             rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
             try: return json.loads(out) if rc == 0 else None
@@ -245,10 +265,13 @@ def acts(W, now):
             gone = {b for e in fix for b in e.get("blockers") or []} if fault == "blocker-missing" else set()
             def read2(n): return {"state": "CLOSED", "body": "", "labels": []} if n in gone else read(n)      # a number a live read already found missing counts as gone
             def write(n, body):
-                p = Path(tempfile.mkdtemp(prefix="tree-")) / "body.md"; p.write_text(body, encoding="utf-8", newline="\n")
-                return R.gh("issue", "edit", str(n), "--body-file", str(p))[0] == 0
-            done = BH.clean({e["n"]: e.get("blockers") or [] for e in fix}, read2, write, lambda n, t: say(n, t), W.log)
-            return bool(done), f"cleaned the 'Blocked by' line of {', '.join(f'#{n}' for n in done)}" if done else "nothing was cleaned (the live read says not closed, the issue is `blocked` (ticket_groom owns it), or the edit failed)"
+                with tempfile.TemporaryDirectory(prefix="tree-") as d:      # review of 5093: the folder goes with the edit
+                    p = Path(d) / "body.md"; p.write_text(body, encoding="utf-8", newline="\n")
+                    return R.gh("issue", "edit", str(n), "--body-file", str(p))[0] == 0
+            def note(n, t):      # review of 5089: a number GitHub does not know is "no such issue", never "closed"
+                say(n, t.replace(" closed, so removed", " is no such issue (GitHub: not found or deleted), so removed") if fault == "blocker-missing" else t)
+            done = BH.clean({e["n"]: e.get("blockers") or [] for e in fix}, read2, write, note, W.log)
+            return progress((bool(done), f"cleaned the 'Blocked by' line of {', '.join(f'#{n}' for n in done)}" if done else "nothing was cleaned (the live read says not closed, the issue is `blocked` (ticket_groom owns it), or the edit failed)"))
         add = {}
         for e in fix:
             if fault == "no-state": add[e["n"]] = [TC.TRIAGE]
@@ -262,7 +285,7 @@ def acts(W, now):
         done = []
         for n, labs in sorted(add.items())[:5]:
             if R.gh("issue", "edit", str(n), "--add-label", ",".join(labs))[0] == 0: say(n, f"added {', '.join(labs)} (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong)."); done.append(n)
-        return bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"
+        return progress((bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"))
     return {"tree_fix": tree_fix, "continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 
 def note_on_item(W):

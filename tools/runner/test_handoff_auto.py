@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as t:
     # busy (turn running) over the hard size: ONE HANDOFF NOW, no refresh mid-turn, refreshed at the turn end
     e = h1383(state="working"); e.run(NOW); e.run(NOW + 60)
     assert not e.refreshed, "#2098: not before the handoff wait (120 s) is over"
-    assert len(e.sent) == 1 and e.sent[0][0] == "addr-inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
+    assert len(e.sent) == 1 and e.sent[0][0] == "inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
     e.run(NOW + 130)
     assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 15 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
     e = h1383(state="working"); e.cfg["handoff_never_idle"] = False; e.run(NOW); e.run(NOW + 130); assert not e.refreshed, "switch off: never mid-turn"
@@ -618,7 +618,7 @@ with tempfile.TemporaryDirectory() as t:
     e.sess["orchestrator"] = {"session": "s-orchestrator", "cwd": cwd["orchestrator"], "started": 1}
     d_ = e.d(NOW); d_["pending"] = lambda: {"orchestrator"}
     for i in range(4): H.tick({**d_, "now": NOW + i * 60})
-    held = [x for x in e.sent if x[0] == "addr-inspector"]
+    held = [x for x in e.sent if x[0] == "inspector"]
     assert e.refreshed == ["orchestrator"] * 4 and len(held) == 1, ("#5063: rc 5 of another role keeps the hold episode: ONE HANDOFF NOW", e.refreshed, held)
     print("ok #5063 owner hold")
 

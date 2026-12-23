@@ -68,6 +68,52 @@ const { WINDOWS, ZOOMS, ZOOM_BASE, MIN, MEASURE, windowRule, zoomRule } = requir
     await q.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); }); await L.sleep(300);
     ok('a phone (even sideways) is never scaled', await q.evaluate(() => !document.documentElement.classList.contains('fitshort') && ![...document.querySelectorAll('.screen')].some(e => e.style.zoom)));
     await pc.close(); }
+  // #5271 a desktop browser zoomed out (Ctrl -): the game scales itself back up. A zoomed browser shows the page base/z CSS px while outerWidth stays base,
+  // so the test sets exactly that. The SAME elements are measured at 100% and zoomed: physical size = layout size x the CSS zoom on it x z.
+  const zoomCtx = async (vp, o = {}) => { const ctx = await b.newContext({ viewport: { width: vp[0], height: vp[1] }, serviceWorkers: 'block', ...o });
+    await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
+      Object.defineProperty(window, 'outerWidth', { configurable: true, get: () => window.__ow || innerWidth }); });
+    const p = await ctx.newPage(); p.errs = []; p.on('pageerror', e => p.errs.push(e.message)); p.on('dialog', d => d.dismiss());
+    await p.goto(L.URL); await L.noCoach(p);
+    await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); }); await L.sleep(200);
+    return { ctx, p }; };
+  const setZoom = async (p, base, z) => { await p.evaluate(ow => { window.__ow = ow; }, base[0]);
+    await p.setViewportSize({ width: Math.round(base[0] / z), height: Math.round(base[1] / z) }); await L.sleep(300); };
+  const BASE = [1366, 768];
+  const CSS = () => [...document.styleSheets].map(s => { try { return [...s.cssRules].map(r => r.cssText).join(''); } catch (e) { return ''; } }).join('');
+  const SIZES = z => { if (!window.__m) window.__m = [...document.querySelectorAll('#screens > .screen:not([hidden]) *, #hud *')].filter(e => e.offsetWidth && (e.matches('button,[role=button]') || [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
+    return window.__m.filter(e => e.isConnected && e.offsetWidth).map(e => { const k = e.currentCSSZoom * z; return { i: window.__m.indexOf(e), id: (e.id || e.getAttribute('class') || e.tagName).split(' ')[0], btn: e.matches('button,[role=button]'), w: e.offsetWidth * k, h: e.offsetHeight * k, f: parseFloat(getComputedStyle(e).fontSize) * k }; }); };
+  for (const z of [0.67, 0.8, 0.9]) {
+    const { ctx, p } = await zoomCtx(BASE);
+    let base;
+    const css0 = await p.evaluate(CSS);
+    const w = await W.walkScreens(IDS, async id => { await setZoom(p, BASE, 1); const f = S.SCREENS_OPEN[id]; if (!f) throw new Error('no way to open it'); await f(p); await L.sleep(300);
+      await p.evaluate(() => { window.__m = null; }); base = await p.evaluate(SIZES, 1); await setZoom(p, BASE, z); },
+      async () => { const now = new Map((await p.evaluate(SIZES, z)).map(x => [x.i, x])), off = (a, c) => Math.abs(a - c) > Math.max(2, c * 0.03);
+        const bad = base.filter(x => { const y = now.get(x.i); return y && (off(y.f, x.f) || (x.btn && (off(y.w, x.w) || off(y.h, x.h)))); })
+          .map(x => { const y = now.get(x.i); return x.id + ' ' + [x.w, x.h, x.f].map(Math.round) + ' -> ' + [y.w, y.h, y.f].map(Math.round); });
+        if (!base.length || now.size < base.length / 2) return 'nothing measured';
+        return bad.length ? bad.slice(0, 3).join(' | ') : true; });
+    res.push(W.walkLine('fit desktop zoomed to ' + Math.round(z * 100) + '% draws the 100% sizes', w));
+    // overlays placed from element rects land on their target under the scale too
+    await setZoom(p, BASE, z); await p.evaluate(() => { window.OREN.showMap(); }); await L.sleep(200);
+    const c = await p.evaluate(async () => { const t = document.querySelector('#sHome .door, #sHome .bigbtn'); window.TAL.S().coach = {}; window.TAL.coach(t, 'x', 'z5271', 9); await new Promise(r => setTimeout(r, 450));
+      const a = t.getBoundingClientRect(), h = document.querySelector('.chand'); if (!h) return null; const r = h.getBoundingClientRect(); return { dx: r.left - a.left - a.width / 2, dy: r.top - a.bottom, up: h.classList.contains('up'), k: h.currentCSSZoom }; });
+    ok('zoom ' + Math.round(z * 100) + '%: the pointing hand stays on its button', !!c && Math.abs(c.dx / c.k + 22) < 6 && (c.up || Math.abs(c.dy / c.k + 8) < 14), JSON.stringify(c));
+    ok('zoom ' + Math.round(z * 100) + '%: no script error', p.errs.length === 0, p.errs.join('|'));
+    const app = await p.evaluate(() => { const r = document.querySelector('#app').getBoundingClientRect(); return { w: r.width - innerWidth, h: r.height - innerHeight }; });
+    ok('zoom ' + Math.round(z * 100) + '%: the game still fills the window exactly', Math.abs(app.w) < 2 && Math.abs(app.h) < 2, JSON.stringify(app));
+    await setZoom(p, BASE, 1);
+    ok('back to 100% after ' + Math.round(z * 100) + '% leaves the game as designed', await p.evaluate(() => !document.documentElement.style.zoom) && await p.evaluate(CSS) === css0);
+    await ctx.close();
+  }
+  // nothing changes at 100% and above, with Windows display scaling, and on phones and tablets
+  for (const [name, vp, o, ow] of [['100%', BASE, {}, 1366], ['a windowed browser at 100% (window borders)', [1350, 700], {}, 1366], ['zoomed in 125%', [1093, 614], {}, 1366], ['zoomed in 150%', [911, 512], {}, 1366],
+    ['Windows display scaling 125%', [1093, 614], { deviceScaleFactor: 1.25 }, 1093], ['Windows display scaling 150%', [911, 512], { deviceScaleFactor: 1.5 }, 911],
+    ['a phone', [980, 1700], { isMobile: true, hasTouch: true }, 390], ['a tablet', [1180, 820], { isMobile: true, hasTouch: true }, 820], ['a minimized window', BASE, {}, 160]]) {
+    const { ctx, p } = await zoomCtx(vp, o); await p.evaluate(ow => { window.__ow = ow; dispatchEvent(new Event('resize')); }, ow); await L.sleep(200);
+    const r = await p.evaluate(() => document.documentElement.style.zoom);
+    ok('no scaling: ' + name, r === '', r); await ctx.close(); }
   await b.close();
   L.finish('fit', res);
 })();

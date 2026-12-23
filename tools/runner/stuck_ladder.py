@@ -23,7 +23,7 @@ owner said 'not now' to: those get ONE line (never an action, never an alarm); `
 gives no claim and no action (and the item stays: it is not 'resolved' by a blind spot); frozen = nothing; `act = false` only records what it would do; at most `max_actions` actions per pass.
 A real permission dialog of the harness is never answered: only reported, for a role tab and for a worker tab (stuck_wire.safe_tab reads the tab again before every send or restart). Pure: candidates(), findings(), ask_of(), tick() with every effect passed in.
 State .runs/stuck_ladder.json {items: {key: {first, tries, last, alarmed, told, dry}}}: a missing or bad file starts the clocks again."""
-import hashlib, json, re, time
+import json, re, time
 from pathlib import Path
 import tree_check as TC
 
@@ -142,18 +142,21 @@ def candidates(facts, rules, now):
     lab = f.get("labels") or {}
     if "labels" in ok:
         for why, k in (("`manual` with no open owner card", "manual_no_card"), ("`later` for over 7 days", "later_old")):
-            for x in lab.get(k) or []:
-                n, since = (x.get("n"), x.get("since")) if isinstance(x, dict) else (x, None)
-                out.append(_item("labels", f"#{n}", why, since, x.get("labels") if isinstance(x, dict) else (), n, issue=n))
+            xs = [(x.get("n"), x.get("since"), x.get("labels") or ()) if isinstance(x, dict) else (x, None, ()) for x in lab.get(k) or []]
+            for n, since, labs in xs:      # a guarded issue keeps its own item (its ONE line, never an alarm)
+                if guard_of(labs, n): out.append(_item("labels", f"#{n}", why, since, labs, n, issue=n))
+            rest = [(n, since) for n, since, labs in xs if not guard_of(labs, n)]
+            if rest:      # review of 5082: ONE item per kind that lists the issues, never one line and one alarm per issue
+                known = [s for _, s in rest if s is not None]
+                out.append(_item("labels", k, f"{len(rest)} issue(s) {why}: " + ", ".join(f"#{n}" for n, _ in rest[:12]) + (" ..." if len(rest) > 12 else ""), min(known) if len(known) == len(rest) else None, (), None, issues=[n for n, _ in rest]))
     if "tree" in ok:
         for fault, ents in ((f.get("tree") or {}).get("faults") or {}).items():
             if fault in TC.COUNT_ONLY or fault not in TC.LADDER: continue
             ents = [e for e in ents if not tree_skip(e)]      # guarded, running or owner-order issues are only counted by the tree: never an action, never in the alarm
             if not ents: continue
             nums = [e["n"] for e in ents]
-            key = f"tree:{fault}:" + hashlib.sha1(",".join(map(str, sorted(nums))).encode()).hexdigest()[:8]      # review of 5089: tries go with the issues; after a repair the rest is a new item with its own tries, a set nothing changes ends in ONE alarm
             out.append(_item("tree", fault, f"{len(ents)} open issue(s) where the tree says: {TC.TEXT[fault]}: " + ", ".join(f"#{n}" for n in nums[:8]) + (f" (+{len(nums) - 8} more)" if len(nums) > 8 else ""), None, (), None,
-                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault], key=key))
+                             fault=fault, issues=nums, fix=[e for e in ents if not HARD_STOP.search(str(e.get("title") or ""))], ladder=TC.LADDER[fault], next=TC.NEXT[fault]))      # one item per fault class (a stable key: ONE alarm); the repair keeps its tries per issue (stuck_wire.tree_fix)
     if "question" in ok:
         for r in f.get("roles") or []:
             kind, text = ask_of(r.get("tail"))
@@ -199,6 +202,16 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         _save(p, st); return out
     ok = readable(facts); cand = candidates(facts, rules, now); live = {c["key"] for c in cand}
     for c in cand: items.get(c["key"], {}).pop("gone", None); items.setdefault(c["key"], {"first": now, "tries": 0, "last": 0, "alarmed": False, "told": False, "log": []})
+    for c in cand:      # review of 5093: a list item (labels) starts its tries again when an issue JOINS it, so a later issue still gets its line and, if nothing helps, the ONE alarm; one that leaves changes nothing
+        if c["rule"] not in ("labels", "tree") or "issues" not in c: continue
+        e, now_s = items[c["key"]], {n for n in c["issues"]}; was = e.get("issues")
+        if c["rule"] == "tree":      # review of 5332: a tree class keeps its tries and its ONE alarm; an issue that joins after its repair was tried gets that repair (below), no second alarm
+            if was is not None and now_s - set(was) and e["tries"]: e["rejoin"] = sorted(set(e.get("rejoin") or ()) | (now_s - set(was)))
+            e["issues"] = sorted(now_s); continue
+        if was is not None and now_s - set(was) and (e["tries"] or e["alarmed"]):
+            if e["alarmed"]: resolve(c["key"]); out["resolved"].append(c["key"])
+            e.update(tries=0, last=0, alarmed=False); e.pop("dry", None); log(f"stuck: {c['key']} has new issue(s) {sorted(now_s - set(was))}: its tries start again")
+        e["issues"] = sorted(now_s)
     for k in [k for k in items if k not in live and k.split(":", 1)[0] in ok]:         # resolved (its source was read and the condition is gone): forget it, clear its alarm
         e = items[k]
         if e.get("tries") and not e.get("alarmed") and now - e["last"] < float(e.get("keep_s") or 0):
@@ -210,6 +223,17 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
     todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(0, int(rules.get("tries", DEFAULTS["tries"]))), 0
     for f in todo:
         e = items[f["key"]]; rule = f["rule"]; lim = 0.0 if f.get("immediate") else limit_s(rule, rules)
+        lad, rj = f.get("ladder") or LADDER.get(rule, ()), e.pop("rejoin", None)
+        if rj and not f["guard"] and "tree_fix" in lad and e["tries"] > list(lad).index("tree_fix") and rules.get("act", True) and acts.get("tree_fix"):      # review of 5332: the joined issues get the repair the class already had
+            g = {**f, "fix": [x for x in f.get("fix") or [] if x.get("n") in set(rj)]}
+            if g["fix"]:
+                try: res = acts["tree_fix"](g)
+                except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
+                if not (len(res) > 2 and res[2] == "wait"):
+                    spent += 1; line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder tree_fix {f['item']} (joined: {', '.join(f'#{n}' for n in rj)}): {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
+                    e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], "tree_fix", line)); log(line)
+                    try: note(f, line)
+                    except Exception: pass
         if f["guard"]:                                                  # SAFETY: only ONE line, never an action, never an alarm
             if not e.get("told"): e["told"] = True; tell(f, f"{f['item']} ({rule}) stuck {_m(now - f['since'])}: {f['why']}. No automatic action ({f['guard']}). Next: {f['next']}"); out["told"].append(f["key"])
             continue
@@ -225,7 +249,9 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
-            spent += 1; e["tries"] += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
+            if len(res) > 2 and res[2] == "wait": e["last"] = now; continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again on a later pass
+            spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
+            if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
             e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], rung, line)); log(line)
             try: note(f, line)
@@ -287,8 +313,7 @@ def build_facts(src, now):
         pr = [p for p in gh.get("prs") or [] if mine(p.get("headRefName"))]
         last = max([mt or 0] + [_iso(v) for b, v in (gh.get("lanes") or {}).items() if mine(b)] + [_iso(p.get("createdAt")) for p in pr] + [_iso(c.get("committedDate")) for p in pr for c in p.get("commits") or []])
         f["workers"].append({"issue": n, "tab": t.get("name"), "status": t.get("status"), "idle_s": t.get("idle_s"), "state": "running", "where": "local", "labels": sorted(BH.names(own[n])) if n in own else ["owner-worker"],      # the issue's real labels: keep-owner and the like guard a worker too
-                            
-                             "pr": bool(wk.get("pr")), "asked": n in (src.get("asked") or ()), "open_items": bool(open_items(text)) if text is not None else False, "last_change": last or None})
+                             "pr": bool(wk.get("pr") or pr), "asked": n in (src.get("asked") or ()), "open_items": bool(open_items(text)) if text is not None else False, "last_change": last or None})
     if w is not None and gh is not None:
         by = {i["number"]: i for i in gh.get("open") or []}
         f["lanes"] = {"allowed": int(src.get("allowed") or 0), "working": int(w.get("n") or 0), "ready": int(w.get("ready") or 0), "held": w.get("held") or {}, "waiting": src.get("waiting") or ""}
@@ -296,7 +321,7 @@ def build_facts(src, now):
         r = BH.review(list(by.values()), w.get("held"), named - set(by) if gh.get("open_complete") else ())
         def root(x):
             L, i = BH.names(by[x["n"]]), by[x["n"]]
-            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not L & ({"later", "ready-for-human", "needs-info", "needs-orchestrator"} | NL.NO_LANE), "triage": "needs-triage" in L}
+            return {**x, "labels": sorted(L), "bare": "blocked" in L and not BH.has_reason(i) and not i.get("comments_cut") and not L & ({"later", "ready-for-human", "needs-info", "needs-orchestrator"} | NL.NO_LANE), "triage": "needs-triage" in L}
         f["roots"] = [root(x) for x in r["roots"]]
         f["chains"] = _chains(by, set(w.get("ready_nums") or ()))
         f["stale"] = sum(len(v) for v in r["stale"].values())

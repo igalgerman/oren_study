@@ -150,6 +150,10 @@ def load_state(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
+def slack_post(run, text):
+    """The owner-approval card to the Dot channel (not a report, #5270). Exit 3 = NOT VERIFIED: it may still arrive, so it counts as posted."""
+    return run([sys.executable, str(Path(__file__).resolve().parent / "slack_io.py"), "post", "--topic", "dot", "--as", "inspector", "--text", text], timeout=30)[0] in (0, 3)
+
 def tick(now=None):
     """Every watchdog tick: read the open owner cards and push the new ones. Never raises. -> number of cards seen, -1 when GitHub is unreadable
     (transient: the next tick reads again), or -2 when the tick itself failed (logged in roy_push.log)."""
@@ -165,7 +169,7 @@ def tick(now=None):
             tx = owner_q._state().get("texts", {})      # #3553 the real text is only in the private local store (#877); GitHub holds the console pointer
         cards = [] if not DA.CARDS_TO_DOT else [{**q, **({"text": tx[q["key"]].get("text") or q["text"], "en": tx[q["key"]].get("en") or ""} if isinstance(tx.get(q["key"]), dict) else {})} for q in owner_q.open_questions(cs)]
         import dot_request
-        post = lambda t: __import__("dot_digest").slack_post(R.run, t)
+        post = lambda t: slack_post(R.run, t)
         def alarm(k, m):
             import alerts; alerts.raise_alarm("owner-card-not-pushed", k, m)
         def close(pid): slack_io.queue_as({"op": "approval_close", "key": pid[:40]}, "inspector")

@@ -17,14 +17,16 @@ def _skills_evidence(comments):
     return any("SKILLS-USED" in str(b) for b in comments or []) or bool(_R().usage_monitor.parse_tokens(comments or []))
 
 def token_grace(st, get_status, sleep, clock, grace_s=None, poll_s=30):
-    """#4884: a worker ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
-    TOKENS line before its worker_done line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec).
-    -> st, with the newer comments when a TOKENS or SKILLS-USED line came (#4870); unchanged when none came, when the run is not a by-PR end, or when the status cannot be read."""
+    """#4884: a run ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
+    TOKENS line before its run line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec).
+    #2051: 'ended' too (closed / merged under it).
+    -> st, with the newer comments when a TOKENS or SKILLS-USED line came (#4870); unchanged when none came, when the run ended neither way, or when the status cannot be read."""
     R = _R()
     grace_s = min(R.TOKEN_GRACE_S if grace_s is None else grace_s, R.TOKEN_GRACE_CAP_S)    # #4976: capped
-    if grace_s <= 0 or R.remote.BY_PR not in str(st.get("line") or "") or R.usage_monitor.parse_tokens(st.get("comments") or []): return st
+    if grace_s <= 0 or (st.get("state") != "ended" and R.remote.BY_PR not in str(st.get("line") or "")) or R.usage_monitor.parse_tokens(st.get("comments") or []): return st
     end = clock() + grace_s
-    while clock() < end:
+    for _ in range(-int(-grace_s // poll_s)):                    # bounded by polls: a frozen clock cannot hang it
+        if clock() >= end: break
         sleep(max(1, min(poll_s, end - clock())))                # #4976: the last sleep ends at the cap, not up to poll_s past it
         try: new = get_status()
         except Exception: continue

@@ -431,7 +431,7 @@ def incidents_view(runs, now=None):
     except Exception: return {"open": []}
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
-SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
+SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "express", "owner")   # #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
 
 WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero", "pc load", "disk", "dead sessions", "pass stale")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
@@ -546,7 +546,7 @@ def status_lines(runs=None, now=None):
     now = time.time() if now is None else now
     b, bad = _snapshot(runs, now)
     if b is None: return [bad]
-    c = b.get("counts") or {}; w = b.get("work") or {}
+    c = b.get("counts") or {}; w = (b.get("work") or {}).get("parts") or {}      # #5313: the parts; work.blocked itself is a plain count
     out = [f"factory at {_clock(b['at'])} (snapshot)",
            f"working {_n(c.get('working'))} / allowed {_n(c.get('allowed'))} / can start {_n(c.get('can_start'))}"]
     for t in b.get("tiles") or []:

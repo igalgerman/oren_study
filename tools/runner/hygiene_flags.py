@@ -28,6 +28,7 @@ FLAGS = {   # name -> default state
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
     "unblock-priority": "on",     # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
     "split-blocked": "off",       # #5068 (g): the groomer splits a blocked task whose files differ from the blocker's (split_blocked.py; proposals take the groomer's two keys): off | on (lands off; the groomer's own mode still decides shadow or apply)
+    "guess-files": "log",         # #5068 (g4): the groomer adds ONE `Files (groomer-guessed): a, b` line to a blocked task or a blocker that names no file (guess_files.py; the script first, the proposer for the rest; two keys, undo): off | log | on (log: the would-be lines go to .runs/guess_files_would.json, nothing is written on GitHub)
     "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
 }
 

@@ -8,12 +8,16 @@ def _R(): return sys.modules["runner"]
 __all__ = ['pr_resume_info', 'carried_test', 'carried_verdict']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
+_FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
+MAIN_FRESH_S = 60
 
 def _head_carries(body, created, new):
     """True when head `new` is the head the VERDICT / TEST comment (`body`, made at `created`) judged plus merges of main only, by the test the review and the owner's
     yes are carried by (mechsync.pr_diff_unchanged). The judged head comes from git (the cached PR list has no commit ids): the newest commit of the branch's
     own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a shallow one, as in merge.yml, is completed first).
-    Anything unreadable = False (a new review / test). Never raises."""
+    Anything unreadable = False (a new review / test). Never raises.
+    #5284: main is fetched at most once per MAIN_FRESH_S and a commit that is here is never fetched again. An older main can only say False, never a
+    wrong True; the merge step fetches main itself."""
     if (new, created) in _CARRIED: return True
     try:
         R = _R()
@@ -22,7 +26,10 @@ def _head_carries(body, created, new):
         main = f"{R.REMOTE}/{R.BRANCH}"
         git = lambda a: R.run(["git", *a], cwd=str(root))[:2]
         if git(["rev-parse", "--is-shallow-repository"])[1].strip() == "true": git(["fetch", "-q", "--unshallow", R.REMOTE])
-        git(["fetch", "-q", R.REMOTE, R.BRANCH, new])
+        want = [] if R.time.monotonic() - _FETCHED.get(str(root), -MAIN_FRESH_S) < MAIN_FRESH_S else [R.BRANCH]
+        if want: _FETCHED[str(root)] = R.time.monotonic()
+        if git(["cat-file", "-e", new + "^{commit}"])[0]: want.append(new)
+        if want: git(["fetch", "-q", R.REMOTE, *want])
         rc, out = git(["log", "--first-parent", "--format=%H %ct", new, f"^{main}"])
         rows = [] if rc else [r.split() for r in out.split("\n") if r.strip()]
         old = next((h for h, t in rows if R._on_head(body, created, datetime.fromtimestamp(int(t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), h)), "")
