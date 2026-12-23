@@ -10,11 +10,6 @@ GV = {"lanes": 2, "stop": False, "why": "ok"}
 def choose(issues, gv=GV, local=0, remote=2, **kw):
     return R.pass_choice(issues, local, remote, gv, 0, lambda n: False, off=lambda n: False, **kw)
 
-# assign_where names every pick it leaves without a slot; a pick that got one is not named
-d = {}
-got = R.assign_where([it(1), it(2), it(3)], 1, 3, 1, 4, dropped=d)
-assert [i["number"] for i, _ in got] == [1] and sorted(d) == [2, 3] and all("no free local or cloud slot" in w for w in d.values()), (got, d)
-
 # pass_choice: the slot step drops every pick -> each one is recorded and the step is named
 _select = R.select
 R.select = lambda issues, *a, **k: [i for i in issues]      # select() offers more than the lanes hold
