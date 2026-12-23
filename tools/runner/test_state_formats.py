@@ -326,7 +326,7 @@ OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
 OTHER["label_first_seen.json"] = "#5068: {\"<issue>|<label>\": first epoch} (label_rules.first_seen); a missing or bad file starts the 7-day clock of `later` again"
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
-OTHER["stuck_ladder.json"] = "#5068: {at (the last pass), items: {key: {first, tries, last, alarmed, told, dry, log, issues}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
+OTHER["stuck_ladder.json"] = "#5068: {at (the last pass), items: {key: {first, tries, last, alarmed, told, dry, log, issues, cut}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
 OTHER["tree_state.json"] = "#5068 h: {at, total, outside, counts, faults, unconfirmed, live} or {at, unknown, why}: written by tree_check.tick, read field by field by the board and the stuck ladder (a file older than 10 min or unknown = no claim); a missing or bad file starts again (one more live read of a blocker number)"
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"

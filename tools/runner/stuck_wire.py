@@ -288,9 +288,15 @@ def acts(W, now):
         return progress((bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"))
     def tree_fix_cut(f):      # review of 5351 round 2 (live 23 Dec 02:20): a repair cut with the watchdog step (its commands skipped) is no try of any issue
         store = (getattr(W, "mem", None) if isinstance(getattr(W, "mem", None), dict) else _TRIED).setdefault("tree_tried", {}); before = {k: list(v) for k, v in store.items()}
-        res = tree_fix(f)
+        res = tree_fix(f); after = {k: list(v) for k, v in store.items()}
+        tried_now = [k for k, v in after.items() if not k.startswith("cut|") and before.get(k) != v]
         if not res[0] and getattr(R, "step_cancelled", lambda: False)():
-            store.clear(); store.update(before); return None, "the watchdog step was cut while it ran: no try, it runs again on the next pass", "wait"
+            store.clear(); store.update(before)
+            for k in tried_now:      # review of 5351 round 3: the first cut is no try of the issue; cut again in a row, that try stays (an issue always cut still runs out of tries)
+                if "cut|" + k in before: store[k] = after[k]; store.pop("cut|" + k, None)
+                else: store["cut|" + k] = [1, now]
+            return None, "the watchdog step was cut while it ran: no try, it runs again on the next pass", "wait"
+        for k in tried_now: store.pop("cut|" + k, None)
         return res
     return {"tree_fix": tree_fix_cut, "continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 

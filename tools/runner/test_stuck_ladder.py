@@ -192,6 +192,17 @@ def act_skip(f):
     n.append(f["key"]); cut2["on"] = True; return (False, "skipped: this watchdog step was abandoned (#3669)")
 S.tick(T0 + 4000, runs, many9(0), RULES, {"fix_round": act_skip}, lambda k, x: None, stop=lambda: cut2["on"])
 check("5351 round 2: the action running when the step was cut is no try (its commands were skipped)", len(n) == 1 and not any(v["tries"] for v in S._load(runs)["items"].values()), (n, S._load(runs)))
+# review of 5351 round 3: an action cut on every pass: the other items go first, and from the second cut in a row it counts as a try, so it still ends in the ONE alarm
+runs = {}; seen3, al3, flag3 = [], [], {"on": False}
+two = lambda now: base(prs=[{"n": 6200, "kind": "red", "since": T0, "labels": [], "head": "a"}, {"n": 6201, "kind": "red", "since": T0 + 1, "labels": [], "head": "b"}])
+def act3(f):
+    seen3.append(f["key"])
+    if f["key"].endswith("6200"): flag3["on"] = True; return (False, "skipped")
+    return (True, "x")
+for k3 in range(12):
+    flag3["on"] = False; S.tick(T0 + 4000 + k3 * 3600, runs, two(0), RULES, {"fix_round": act3}, lambda k, x: al3.append(k), stop=lambda: flag3["on"])
+check("5351 round 3: after a cut the other item goes first", seen3[:2] == ["pr_red:PR 6200", "pr_red:PR 6201"], seen3[:4])
+check("5351 round 3: an action cut on every pass still ends in ONE alarm", al3.count("pr_red:PR 6200") == 1, (al3, S._load(runs)["items"].get("pr_red:PR 6200")))
 runs = {}; n = []
 def act_die(f):
     n.append(f["key"])

@@ -232,6 +232,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
         items.pop(k)
         if not e.get("gone"): log(f"stuck: {k} resolved")
     todo, tries_max, spent = findings(facts, rules, now, {k: v["first"] for k, v in items.items()}), max(0, int(rules.get("tries", DEFAULTS["tries"]))), 0
+    todo.sort(key=lambda f: bool(items[f["key"]].get("cut")))      # review of 5351 round 3: an item whose action was cut last pass goes after the others (stable: oldest first otherwise)
     t0 = time.monotonic()
     for f in todo:
         if stop() or time.monotonic() - t0 > budget_s: log("stuck: the pass ends early (step time limit); the rest waits for the next pass"); break      # review of 5351: never a try spent on a skipped command
@@ -242,7 +243,11 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             if g["fix"]:
                 try: res = acts["tree_fix"](g)
                 except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
-                if not res[0] and stop(): e["rejoin"] = rj; log(f"stuck: tree_fix for {f['key']} was cut with the step: no line, it runs again next pass"); break      # review of 5351 round 2
+                if not res[0] and stop():      # review of 5351 round 2/3: the first cut is no try; cut again in a row = the joined issues had their repair
+                    if not e.get("cut"): e["rejoin"] = rj; e["cut"] = 1
+                    else: e.pop("cut", None)
+                    log(f"stuck: tree_fix for {f['key']} was cut with the step"); break
+                e.pop("cut", None)
                 if not (len(res) > 2 and res[2] == "wait"):
                     spent += 1; line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder tree_fix {f['item']} (joined: {', '.join(f'#{n}' for n in rj)}): {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
                     e.setdefault("log", []).append(line); e["log"] = e["log"][-4:]; out["actions"].append((f["key"], "tree_fix", line)); log(line)
@@ -264,8 +269,13 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             fn = acts.get(rung)
             try: res = fn(f) if fn else (None, f"no action '{rung}' is wired")
             except Exception as ex: res = (False, f"{type(ex).__name__}: {str(ex)[:120]}")
-            if not res[0] and stop(): log(f"stuck: {rung} for {f['key']} was cut with the step (its commands were skipped): no try, it runs again next pass"); break      # review of 5351 round 2 (live 23 Dec 02:09, 02:20)
-            if len(res) > 2 and res[2] == "wait": e["last"] = now; continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again on a later pass
+            cut = not res[0] and stop()      # review of 5351 round 2 (live 23 Dec 02:09, 02:20): the action's commands were skipped
+            if cut and not e.get("cut"): e["cut"] = 1; log(f"stuck: {rung} for {f['key']} was cut with the step: no try, it runs again after the other items"); break
+            e.pop("cut", None)      # review of 5351 round 3: cut twice in a row counts as a try, so an action that is always cut still ends in the ONE alarm
+            if len(res) > 2 and res[2] == "wait":      # review of 5332
+                e["last"] = now
+                if cut: break
+                continue      # review of 5332: nothing may be done yet (every issue waits for its next repair): no try, no line; asked again on a later pass
             spent += 1; e["last"] = now; e["keep_s"] = f.get("keep_s") or 0
             if not (len(res) > 2 and res[2] == "progress"): e["tries"] += 1      # review of 5089: an action that repaired something (it keeps its own per-issue tries) is no try of the item
             line = f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))} stuck ladder {rung} {f['item']}: {str(res[1])[:200]} ({'done' if res[0] else 'failed' if res[0] is False else 'not safe / not available'})"
@@ -273,6 +283,7 @@ def tick(now, runs, facts, rules, acts, alarm, resolve=lambda key: None, note=la
             try: note(f, line)
             except Exception: pass
             _save(p, st)      # review of 5351: a pass cut after this point does not repeat this action
+            if cut: break
         elif rule not in NO_ALARM and not e["alarmed"] and now - e["last"] >= min(lim, float(rules.get("retry_min") or 60) * 60):
             e["alarmed"] = True; txt = alarm_text(f, now, e); alarm(f["key"], txt); out["alarms"].append((f["key"], txt))
     _save(p, st)
