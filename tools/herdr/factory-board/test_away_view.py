@@ -49,7 +49,7 @@ assert view("gh_cache.json") == '{"ts": 1}' and view("governor.json") == '{"text
 assert len(view("stats.jsonl").splitlines()) == A.TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
 assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("questions.json")) == 1
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
-assert view("config.toml") == "local_lanes = 4\n" and view("config.local.toml") == "max_core = 2\n", "only the lane numbers travel"
+assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
 
 # 2. the link drops: the last data stays with its own time and is marked, never as current
 assert A.pull(pc, CFG, down) == "down"

@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 for _d in ("backup", "move", "", "runner"): sys.path.insert(0, str(TOOLS / _d))
-import backup, freeze as F, handoff, link, recover, scrub
+import backup, freeze as F, handoff, link, localcfg, recover, scrub
 
 CALL_S = 600             # one call of the other side (the setup check asks GitHub and Claude; a copy can be large)
 POLL_S = 10
@@ -249,9 +249,10 @@ class Side:
         if stats is not None: files["stats.jsonl"] = "".join(stats.splitlines(keepends=True)[-VIEW_TAIL:])
         try: files["owner_q.json"] = json.dumps({"issue": json.loads(text(self.runs / "owner_q.json") or "")["issue"]})      # the number only, not the questions
         except (ValueError, KeyError, TypeError): pass
-        for name in ("config.toml", "config.local.toml"):      # the lane numbers only: the rest of the settings stays on its machine
-            keep = re.findall(r"(?m)^[ \t]*(?:max_core|local_lanes|remote_lanes|express_lanes|governor_target)[ \t]*=.*$", text(Path(self.io.conf_dir) / name) or "")
-            files[name] = "".join(l.rstrip() + "\n" for l in keep)
+        try:      # the lane numbers only: the rest of the settings stays on its machine
+            cfg = localcfg.load(self.io.conf_dir)
+            files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
+        except (OSError, ValueError): pass
         files["cloud.json"] = self.io.cli("remote.py", "cloud")
         asked = self.io.cli("owner_q.py", "open")
         if asked is not None: files["questions.json"] = str(len(re.findall(r"(?m)^[0-9a-f]{12}\s", asked)))

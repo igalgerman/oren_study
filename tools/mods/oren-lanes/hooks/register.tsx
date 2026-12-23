@@ -147,7 +147,7 @@ export const register: Register = on => {
             gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
             canary: [parseGov(await readText(`${DIR}/progress_alarm.json`))?.text, parseGov(await readText(`${DIR}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
             control: parseGov(await readText(`${DIR}/control_health.json`))?.text ?? '',   // #890
-            cfg: parseConfig(await readText(away ? `${DIR}/config.toml` : CONFIG!), await readText(away ? `${DIR}/config.local.toml` : CONFIG_LOCAL!)),
+            cfg: parseConfig(await readText(away ? `${DIR}/lanes.toml` : CONFIG!), away ? '' : await readText(CONFIG_LOCAL!)),
           }),
           errors, updatedAt: away ? away.at : now, away: away?.to,
         }
