@@ -66,7 +66,7 @@ const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
   if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep','🔊');rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
-    const e=ov.querySelector('.tch.'+c);if(e){const br=b.getBoundingClientRect(),er=e.getBoundingClientRect();b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
+    const e=ov.querySelector('.tch.'+c);if(e){const br=window.__zr(b),er=window.__zr(e);b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
 /* ---------- the overlay ---------- */
 function build(cast){close(true);O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
