@@ -251,6 +251,9 @@ refused(["gh api repos/a/b/issues/5", f"gh api repos/{OWN}/pulls/5", f"gh api re
 # the lists above (#1860, #4493) stay refused in a session that knows its own issue
 for tool, inp in WRITES: assert pre("laneA-2", tool, inp)[0] == 2, (tool, inp)
 refused(MORE_WRITES)
+# #5290: a command on a new line does not ride on the view.py read
+refused(["python3 tools/runner/view.py issue 5\nrm f", "python3 tools/runner/view.py issue 5\r\nrm f", "python3 tools/runner/view.py issue 5 \nls"])
+passes(["python3 tools/runner/view.py issue 5", "python3 tools/runner/view.py issue 5\n"])
 # a session whose task names no issue (groom) has no REST write and no REST read
 assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "laneA-3", "prompt": O.LANE_A_MARK + "\ngroom the backlog"})[0] == 0
 refused([f"gh api {API} -f body='x'", f"gh api repos/{OWN}/issues/5"], session="laneA-3")
