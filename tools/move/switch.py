@@ -9,7 +9,7 @@ Settings (config.local.toml): the machines as in tools/runner/link.py, on both m
       switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]
 The rule: one side is started only after the other one said that it is stopped. `back` is the same move the other way round. The mark .runs/moved_away.json
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
-it stopped, nothing is started here. Copied: ALLOW, and the private places of PRIVATE_HOME / _areas (#5489: private notes, Claude memory, work-folder notes and
+it stopped, nothing is started here. Copied: ALLOW, and the private places of Side._private (#5489: private notes, Claude memory, work-folder notes and
 reports), and of all that nothing with play data, a secret or a session transcript; keys and logins are never copied. The private places are only added to: a newer file
 replaces an older one, nothing is deleted there.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
