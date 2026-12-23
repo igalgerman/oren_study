@@ -14,6 +14,7 @@ NOT_TASK = "not-a-task"    # #5344: the ONE label of an issue that is not a task
 SYSTEM = frozenset((LIST, MAILBOX, NOT_TASK))
 NOT_TASK_LABELS = SYSTEM | {"retro", "epic", "tracker", "ai-observer"}
 NOT_TASK_TITLE = re.compile(r"^(Polish backlog \(|Follow-up \(|Epic\b|Daily retro( \d{4}-\d\d-\d\d)?$)")
+OWNER_Q_TITLE = "Questions for the owner"   # #5160: the owner-questions mailbox by title, also when its label is missing
 NO_LANE = frozenset((OWNER_STEP, HAND))      # labels that keep a lane away from an issue (a set: `labels & NO_LANE`, or `{...} | NO_LANE` for a bigger skip set)
 
 def _set(labels): return {l.get("name") if isinstance(l, dict) else l for l in labels or ()}

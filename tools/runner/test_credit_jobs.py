@@ -87,7 +87,7 @@ finally: os.kill = _kill
 
 # 3b2. #2227: the Windows branch (tasklist) says live for a listed pid and dead for an unlisted one, never raises, never calls os.kill
 import types
-import runner as _R                                  # #4263: the one pid_alive lives in runner
+import procs as _R                                   # #4263, #5318: the one copy is procs.alive (runner.pid_alive asks it)
 _jos, _jrun = _R.os, _R.subprocess.run
 class _NoKill:
     name = "nt"

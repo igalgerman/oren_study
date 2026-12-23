@@ -66,6 +66,7 @@ main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate a
 shots_dir = "C:/work/Oren_study/shots"       # #5315: screenshots of the workers, one folder per issue
 reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owner workers
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
+this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
@@ -227,6 +228,14 @@ health_control_roles = 4
 health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
+
+# #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml):
+#   [machines.server]
+#   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
+#   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
+#   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
+[machines.pc]
+sessions = []
 
 # #5336 the PC asks each factory server if it reports and its logins work (tools/move/alive.py). Machines: one line each under [alive.machines],
 # in the PC's config.local.toml (CHECKOUT = its folder there): server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]; none = off.
