@@ -805,7 +805,12 @@ def answer_alarm(rule, subject, text, raise_alarm=None):
 def jobq_kick():
     """#5283: from the fast pass (every 20 s): the queue's beat (file.py and msg.py queue only while it is fresh) and one drain in its own thread."""
     import jobq
-    jobq.beat(R.RUNS); fast_bg("jobq_tick", jobq_tick)
+    jobq.beat(R.RUNS); fast_bg("link_tick", link_tick); fast_bg("jobq_tick", jobq_tick)
+
+def link_tick():
+    """#5322: messages to and from the other machines of the settings (link.py); with one machine nothing happens."""
+    import link
+    for l in link.tick(R.RUNS): log("link: " + l)
 
 def jobq_tick():
     """#5283: post the queued writes in order; a job that fails twice (or was interrupted) is one ALARM to the orchestrator, sent at once."""
