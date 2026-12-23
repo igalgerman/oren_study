@@ -10,7 +10,8 @@ substitution or subshell, an inline script (python -c, node -e, a heredoc), a `g
 #1860 lane A (owner order, read-only): on UserPromptSubmit a task with the lane A mark (tools/runner/owner_order.LANE_A_MARK)
 marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
-read from the task and kept with the mark. The mark lives in a temp folder per session id."""
+read from the task and kept with the mark. The mark lives in a temp folder per session id.
+#5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most."""
 import json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -254,6 +255,27 @@ def lane_a(d):
     if not oo.hook_refuses(tool, d.get("tool_input") or {}, own): return ""
     return f"{tool} writes, and an owner order in lane A is read-only. Only read, and report with `{oo.rest_comment(own)}`"
 
+# ---------- #5345: the inspector stays free to talk ----------
+QUICK_MS = 15000          # the longest a foreground command of the inspector may wait
+FILING = re.compile(r"\bfile\.py['\"]?\s+(?:issue|pr|question)\b|\bgh\s+(?:issue|pr)\s+create\b")
+
+def inspector_slow(d):
+    """The reason to send this inspector call to the background ('' = let it run). Not a final refusal. Inside a sub-agent (agent_id) and for every other role nothing is held; errors fail open."""
+    if d.get("hook_event_name") != "PreToolUse" or d.get("agent_id"): return ""
+    tool, inp = d.get("tool_name") or "", d.get("tool_input") or {}
+    if inp.get("run_in_background") is True: return ""
+    if tool in ("Agent", "Task"): why = "a sub-agent in the foreground holds the chat"
+    elif tool not in ("Bash", "PowerShell"): return ""
+    elif FILING.search(inp.get("command") or ""): why = "filing is slow (a timeout would leave it half done)"
+    elif not isinstance(inp.get("timeout"), (int, float)) or inp["timeout"] > QUICK_MS:
+        why = f"a foreground command may wait {QUICK_MS // 1000} s at most (a short look-up: add timeout={QUICK_MS})"
+    else: return ""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import ask_gate
+        if ask_gate.role_of(d) != "inspector": return ""
+    except Exception: return ""
+    return why
+
 FINAL = ("This block is final (#4493): do not look for another way (a wrapper, alias, variable, script, other flag or tool). "
          "Stop this step, post `RESULT: STUCK <why>` (or a `QUESTION:`) on the issue and carry on with other work.")
 
@@ -268,6 +290,11 @@ def main():
     why = check(cmd)
     if why:
         print(f"BLOCKED by the guard (#800): {why}. Ask the orchestrator/owner instead (FLOW.md: never merge, never force, never push to main). {FINAL}", file=sys.stderr)
+        return 2
+    why = inspector_slow(d)
+    if why:
+        print(f"HELD so the inspector stays free to talk (#5345): {why}. Not a refusal: make the same call with run_in_background: true "
+              "(or give the work to a background sub-agent), say so in one line and keep answering.", file=sys.stderr)
         return 2
     return 0
 
