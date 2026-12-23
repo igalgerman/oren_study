@@ -886,6 +886,12 @@ def login_probe_tick():
     import login_watch; importlib.reload(login_watch)
     login_watch.tick()
 
+def alive_tick():
+    """#5336: ask each server of [alive.machines] (PC settings) if it reports and its logins work; ONE alarm per change. No machine = nothing."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "move"))
+    import alive; importlib.reload(alive)
+    alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -1491,7 +1497,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
 SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
@@ -1501,7 +1507,7 @@ _abandon_n = {}
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick", "alive_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _gh_counts = {}   # #3949: step name -> {'gh': real gh calls, 'memo': memo hits} of its last run
@@ -1721,6 +1727,7 @@ def tick():
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
+        bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
