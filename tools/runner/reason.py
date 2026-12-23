@@ -28,7 +28,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     def out(code, text): return {"code": code, "text": text, "issues": iss}
     sp = start_path(picked, dropped, results, step)
     if disk: return out("DISK", disk)
-    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused or time limit)" for s in skipped) + (f": {sp}" if dropped else ""))
+    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
