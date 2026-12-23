@@ -845,6 +845,17 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
     return r
 
+def post_not_gate(window, question, reason, gh=None, **kw):
+    """#5056: ask a question whose answer must never open a gate (a yes is no approval of a merge or a held step). The NOTGATE record of its key goes out BEFORE the card,
+    so the card is never a gate, not even for a minute; no record = no card (None: the caller tries again). -> like post()."""
+    key = key_of(window, question)
+    if key not in _state().get("never_gate", []):
+        with ghcache.quick(LONG_S):
+            n = find_issue(gh)
+            if not n or not post_app(n, notgate_body(key, reason), gh): return None
+        s = _state(); s["never_gate"] = (s.get("never_gate", []) + [key])[-500:]; _save(s)
+    return post(window, question, gh=gh, **kw)
+
 def _auto_apply(window, question, tail, keep, card, auto):
     """#4598: a card of an approved class (owner_auto.decide) is NOT asked: run its recommended answer and log it for the daily digest. -> True when applied.
     auto = {cls, evidence, paths, apply(reco), undo, home}. Off until the owner approves the class list; any error means: ask as today."""
