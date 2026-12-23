@@ -1725,8 +1725,8 @@ def slowest_elsewhere(n=3):
     return slowest(n, {k: v for k, v in _times.items() if k not in _main_times and time.time() - _times_at.get(k, 0) < 600})   # recent runs only
 
 def loop_alarm(seconds):
-    """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps."""
-    if seconds <= LOOP_LIMIT_S: return None
+    """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps. #4587: EVERY pass writes one 'loop took' line, so the share of passes under the limit can be read from watchdog.log."""
+    if seconds <= LOOP_LIMIT_S: return log(f"loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s)")
     top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
     ob = ", ".join(f"{n} {v:.0f} s (budget {budget_of(n)} s)" for n, v in over_budget()[:3])
     other = ", ".join(f"{n} {v:.0f} s" for n, v in slowest_elsewhere(3))   # #3949: tail / bg / fast steps, apart
@@ -3161,7 +3161,18 @@ def main_idle_tick():
     if r == "alarmed": log("main_idle_tick: alarmed")
 
 _sos = {"last": 0}
-_sos_dates = {}; _sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+_sos_dates = globals().get("_sos_dates") or {}   # #4587: a commit date never changes: kept across reload_self (a reload used to read every head's date again)
+_sos_git = {"at": 0.0, "heads": None}; _SOS_GIT_TTL = 300   # #3632: the branch heads of the stall alarm, refreshed every 5 min
+
+def _sos_read_dates(shas):
+    """#4587: the commit dates of `shas` into _sos_dates with ONE `git log` (commits not in the local repo are left out). -> the shas still unknown."""
+    want = sorted({s for s in shas if s not in _sos_dates})
+    if not want: return []
+    rc, out = R.remote.git_run(["log", "--no-walk", "--ignore-missing", "--format=%H%x09%cI", *want], timeout=20)
+    for line in out.splitlines() if rc == 0 else []:
+        sha, _, d = line.partition("\t")
+        if d.strip(): _sos_dates[sha] = d.strip()
+    return [s for s in want if s not in _sos_dates]
 def _snap_repo(rp):
     """#3153, #4587: the loop's ONE open-PR snapshot of repo rp (one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), then one plain gh call).
     The conflict check (conflicts_tick, main loop, GAME PRs) reads it first; the stall alarm (sos_tick, a tail thread after `_in_tick` is off) takes that one."""
@@ -3213,14 +3224,10 @@ def _bulk_refuse(issues):
         try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("", git=lambda a: R.remote.git_run(a, timeout=20))]
         except OSError: heads, ok = [], False
         mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
-        if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
+        if _sos_read_dates(mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"], timeout=20)    # one fetch per refresh, never per issue
         if ok: _sos_git.update(at=now, heads=heads)
-    def date(sha):
-        if sha in _sos_dates: return _sos_dates[sha]      # #4172: a commit date never changes: kept across ticks
-        rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha], timeout=20)
-        if rc_ != 0: return ""
-        _sos_dates[sha] = d.strip(); return _sos_dates[sha]
-    return R.stall_refuse_bulk(issues, prs, heads, date)
+    _sos_read_dates(sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-")))      # #4587: one call for all heads (cached heads and a fetched one included)
+    return R.stall_refuse_bulk(issues, prs, heads, lambda sha: _sos_dates.get(sha, ""))
 
 def ghcache_load():
     import ghcache; return ghcache.load()
