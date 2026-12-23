@@ -195,7 +195,7 @@ def ready_issues(issues, open_nums=None, due=None):
     the fix / resolve run of an existing PR must not wait for the blocker's merge."""
     open_nums = pending_nums(issues) if open_nums is None else open_nums
     return [i for i in issues if "ready-for-agent" in i["labels"]
-            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and "later" not in i["labels"]
+            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
 def open_blockers(body, issues):

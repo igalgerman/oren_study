@@ -185,7 +185,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,isDraft")
         try: prs = json.loads(out) if rc == 0 else None
         except ValueError: prs = None
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,labels")
         try: iss = json.loads(out) if rc == 0 else None
         except ValueError: iss = None
     if prs is None: L.append("open PRs: unknown")
@@ -193,6 +193,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         L.append(f"open PRs: {len(prs)}" + "".join(f"\n  #{p['number']} {'draft ' if p.get('isDraft') else ''}{p['title'][:70]}" for p in prs[:15]))
     if iss is None: L.append("open issues: unknown")
     else:
+        import no_lane as NL; iss = [i for i in iss if NL.is_task(i)]      # #5344: tasks only, the board's number
         by = {}
         for i in iss:
             for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1

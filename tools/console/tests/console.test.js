@@ -365,7 +365,7 @@ function fakeD1() {
       ok('#3407 timeline: the journal screen opens on it: five bands on one axis, in Hebrew, above the event list and the forecast', await tl.count() === 1 && await p.evaluate(() => { const a = document.querySelector('#tl').getBoundingClientRect(), b = document.querySelector('#jcount').getBoundingClientRect(); return a.bottom <= b.top && [...document.querySelector('#app').children].find(x => !x.matches('button.back')).id === 'tl'; })
         && /ציר הזמן/.test(await tl.locator('h2').innerText()));
       const svgText = await tl.locator('svg text.bl').allTextContents();
-      ok('#3407 timeline: the five band names are on the axis', svgText.join('|') === 'עובדים|אפשר להתחיל|חסומות|מוזגו|בעיות', svgText.join('|'));
+      ok('#3407 timeline: the five band names are on the axis', svgText.join('|') === 'עובדים|אפשר להתחיל|מחכות למשימה|מוזגו|בעיות', svgText.join('|'));
       ok('#3407 timeline: range chips 6 שעות / 24 שעות / 7 ימים, 24 hours pressed, 96 quarter-hour slots', (await tl.locator('.chips button').allInnerTexts()).join('|') === '6 שעות|24 שעות|7 ימים' && await tl.locator('.chips button[aria-pressed=true]').innerText() === '24 שעות' && await tl.locator('rect.hit').count() === 96);
       const reqN = reqs.length;      // everything the page asked for while it opened; from here on a tap, a hover and a range change must ask for nothing
       ok('#3407 timeline: inline SVG only: no chart library (no external script, no other file), the SVG is in the page', await p.evaluate(() => [...document.scripts].every(x => !x.src) && !document.querySelector('link[rel=stylesheet], img') && document.querySelector('#tl svg') !== null));
@@ -377,7 +377,7 @@ function fakeD1() {
       await slot(1).hover();
       let c = await card.innerText();
       ok('#3407 card: a tap shows the time, the sentence "2 מתוך 3 עובדים: מקום אחד פנוי" and the numbers (workers of allowed, can start, blocked, merged, problems, waits for you)', c.includes(hm(B0 - 900)) && /2 מתוך 3 עובדים: מקום אחד פנוי/.test(c)
-        && /עובדים מתוך מותרים\s*2\/3/.test(c) && /אפשר להתחיל\s*4/.test(c) && /חסומות\s*3/.test(c) && /מוזגו ברבע שעה\s*2/.test(c) && /בעיות פתוחות\s*אין/.test(c) && /מחכות לך\s*2/.test(c), c);
+        && /עובדים מתוך מותרים\s*2\/3/.test(c) && /אפשר להתחיל\s*4/.test(c) && /מחכות למשימה אחרת\s*3/.test(c) && /מוזגו ברבע שעה\s*2/.test(c) && /בעיות פתוחות\s*אין/.test(c) && /מחכות לך\s*2/.test(c), c);
       ok('#3407 timeline: the tapped time is outlined (the outline sits on that slot)', await p.evaluate(t => { const r = document.querySelector('#tl rect.sel'), h = document.querySelector('#tl rect.hit[data-s="' + t + '"]'); return !!r && r.getAttribute('x') === h.getAttribute('x'); }, B0 - 900));
       await slot(2).hover(); c = await card.innerText();
       ok('#3407 card: a quarter hour with no worker says WHY in words (nothing ready), not a bare 0', /אף עובד לא עובד/.test(c) && /אין משימות מוכנות להתחלה/.test(c), c);
@@ -898,18 +898,19 @@ function fakeD1() {
       !/#\d/.test(wt) && !/lanes|governor|Dot|sync/.test(wt) && noEn(names.reduce((t, n) => t.split(n).join(''), wt)) && await np.evaluate(() => document.documentElement.dir === 'rtl') && await fits() && (await np.locator('nav').count()) === 0 && (await np.locator('#app > button.back').count()) === 1, wt);
     await np.locator('.wrow summary').first().click();
     ok('#3410 work: the details of a row hold the issue number', /#7\b/.test(await np.locator('.wrow').first().innerText()));
-    ok('#3410 work: "כל המשימות הפתוחות (21)" with the five-part bar in order (בעבודה 2, אפשר להתחיל 7, מחכות לך 3, חסומות 5, בצד 4), wider for more tasks', /כל המשימות הפתוחות \(21\)/.test(wt) && JSON.stringify(await np.$$eval('.bar5 button', e => e.map(b => b.innerText.trim()))) === '["2","7","3","5","4"]'
-      && JSON.stringify(await np.$$eval('.legend span', e => e.map(b => b.innerText.trim()))) === '["בעבודה","אפשר להתחיל","מחכות לך","חסומות","בצד"]'
+    ok('#3410 work: "כל המשימות הפתוחות (21)" with the five-part bar in order (רצות 2, אפשר להתחיל 7, מחכות לך 3, מחכות למשימה אחרת 5, אחר כך 4), wider for more tasks', /כל המשימות הפתוחות \(21\)/.test(wt) && JSON.stringify(await np.$$eval('.bar5 button', e => e.map(b => b.innerText.trim()))) === '["2","7","3","5","4"]'
+      && JSON.stringify(await np.$$eval('.legend span', e => e.map(b => b.innerText.trim()))) === '["רצות","אפשר להתחיל","מחכות לך","מחכות למשימה אחרת","אחר כך"]'
       && await np.evaluate(() => { const w = [...document.querySelectorAll('.bar5 button')].map(b => b.getBoundingClientRect().width); return w[1] > w[0] && w[1] > w[2] && w[3] > w[2]; }));
+    ok('#3410 work: every part of the bar is a tap target, at least 44 px wide', await np.$$eval('.bar5 button', e => e.every(b => b.getBoundingClientRect().width >= 43.5)), JSON.stringify(await np.$$eval('.bar5 button', e => e.map(b => Math.round(b.getBoundingClientRect().width)))));
     const part = async k => { await np.click('.bar5 button:nth-child(' + k + ')'); return { why: await np.locator('#wreason').innerText(), rows: await np.locator('#wrows .trow').count(), t: await np.locator('#wrows').innerText(), pr: await np.locator('.bar5 button:nth-child(' + k + ')').getAttribute('aria-pressed') }; };
     let g = await part(2);
     ok('#3410 work: a tap on "אפשר להתחיל" shows its reason, at most 5 rows each with its own reason, then "עוד 2"; no issue number', g.pr === 'true' && /אפשר להתחיל \(7\)/.test(g.why) && /מוכנה, מחכה לנתיב פנוי/.test(g.why) && g.rows === 5 && /משימה מוכנה 1/.test(g.t) && !/משימה מוכנה 6/.test(g.t) && (g.t.match(/מוכנה, מחכה לנתיב פנוי/g) || []).length === 5 && /עוד 2/.test(g.t) && !/#\d/.test(g.t), g.t);
     await np.click('#wmore');
     ok('#3410 work: "עוד 2" shows the other two rows and goes away', (await np.locator('#wrows .trow').count()) === 7 && (await np.locator('#wmore').count()) === 0 && /משימה מוכנה 7/.test(await np.locator('#wrows').innerText()));
     g = await part(4);
-    ok('#3410 work: "חסומות" shows its reason and each row says what it waits for in words ("מחכה ל…"); a row\'s details hold its number', /חסומות \(5\)/.test(g.why) && /מחכה למשימה אחרת שתסתיים/.test(g.why) && g.rows === 5 && (g.t.match(/מחכה ל-/g) || []).length >= 5 && !/#\d/.test(g.t) && !/עוד/.test(g.t) && (await np.locator('#wrows .trow summary').first().click(), /#50\b/.test(await np.locator('#wrows .trow').first().innerText())), g.t);
-    g = await part(1); ok('#3410 work: "בעבודה" lists the running tasks as rows', g.rows === 2 && /משימה שרצה/.test(g.t) && /סוכן עובד עליה/.test(g.why), g.t);
-    g = await part(3); ok('#3410 work: "מחכות לך" and "בצד" have their reason and rows', g.rows === 3 && /מחכה להחלטה שלך/.test(g.t) && (await part(5)).rows === 4);
+    ok('#3410 work: "מחכות למשימה אחרת" shows its reason and each row says what it waits for in words ("מחכה ל…"); a row\'s details hold its number', /מחכות למשימה אחרת \(5\)/.test(g.why) && /מחכה למשימה אחרת שתסתיים/.test(g.why) && g.rows === 5 && (g.t.match(/מחכה ל-/g) || []).length >= 5 && !/#\d/.test(g.t) && !/עוד/.test(g.t) && (await np.locator('#wrows .trow summary').first().click(), /#50\b/.test(await np.locator('#wrows .trow').first().innerText())), g.t);
+    g = await part(1); ok('#3410 work: "רצות" lists the running tasks as rows', g.rows === 2 && /משימה שרצה/.test(g.t) && /סוכן עובד עליה/.test(g.why), g.t);
+    g = await part(3); ok('#3410 work: "מחכות לך" and "אחר כך" have their reason and rows', g.rows === 3 && /מחכה להחלטה שלך/.test(g.t) && (await part(5)).rows === 4);
     await snapN('work');
     // #5061 the provider rows: one per enabled provider with its mode, week % and a state word; an unknown week says so (never 0); a row says provider + model + effort only when the task has a record
     await np.locator('#provs').waitFor(); const pvT = await np.locator('#provs').innerText();
@@ -1267,6 +1268,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     ok('#5123 needs-you: the headline number = the rows of the two groups = their two counts; what waits is not in it', grp.join('|') === 'להחליט 3|לעשות עכשיו 2' && (await mp.locator('.q').count()) === 5 && (await mp.locator('#h').innerText()) === '5 דברים מחכים לך' && (await mp.title()) === '(5) מחכה לך', grp.join('|'));
     ok('#5123 needs-you: the order of the mockup: back, the switch, the groups, "אחר כך", "נענו לאחרונה"', await mp.$$eval('#app > *', e => e.map(x => x.matches('.back') ? 'back' : x.matches('.seg') ? 'seg' : x.matches('.grp') ? 'g' + x.dataset.g : x.matches('.q') ? '' : x.id === 'laterlist' ? 'later' : x.matches('.dn') ? 'done' : x.className).filter(Boolean).join()) === 'back,seg,g0,g1,later,done');
     ok('#5123 needs-you: "אחר כך" is folded, with its count and "לא נספר"', (await mp.locator('#laterlist').getAttribute('open')) === null && /אחר כך\s+4\s+לא נספר/.test(await mp.locator('#laterhead').innerText()));
+    ok('#4443 the "אחר כך" header does not promise a return by itself: a card with no date returns only by "החזר"', !/לבד/.test(await mp.locator('#laterhead').innerText()));
     await mp.locator('#laterhead').click(); const lt = k => mp.locator('#laterlist [data-k=' + k + ']').innerText();
     ok('#5123 every item of "אחר כך" says what it waits for and when, or why no date is known', /מחכה ל: המיזוג של משימה אחרת · עד מחר/.test(await lt('l1')) && /מחכה ל: בניית גרסה · לא ידוע מתי: אין מי שמטפל/.test(await lt('l2')) && /דחית אותו · בלי תאריך/.test(await lt('l3')) && /דחית אותו · חוזר \d/.test(await lt('l4')), [await lt('l1'), await lt('l2'), await lt('l3'), await lt('l4')].join(' / '));
     await mp.evaluate(() => load()); await mp.waitForTimeout(300);
@@ -1289,6 +1291,26 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     await push('d4', {}); await mp.evaluate(() => load()); await mp.waitForTimeout(300);
     ok('#5123 home: when the snapshot number and the cards here differ, the tile does not claim a split', (await mp.locator('.tile[data-k=needs_you] .num').innerText()).trim() === '5' && !/להחליט/.test(await mp.locator('.tile[data-k=needs_you] .sub').innerText()));
     D1.db.exec("DELETE FROM questions WHERE key='d4'");
+    // workers outside the lanes: the tile shows the panel's short number, never the sentence (DESIGN.md rule 1); the value is as console_now.py sends it, cut to 20 characters
+    await say('state', { project: 'now', repo: 'o/r', state: { ...NOW, tiles: NOW.tiles.map(x => x.key === 'workers' ? { ...x, value: '2 מתוך 3 ועוד 1 מחוץ' } : x) } }); age(0); await mp.evaluate(() => load()); await mp.waitForTimeout(300);
+    ok('#5123 home: workers outside the lanes: the tile says 2/3+1, as the panel', (await mp.locator('.tile[data-k=workers] .num').innerText()).trim() === '2/3+1' && (await mp.locator('.tile[data-k=workers] .sq.run').count()) === 2, await mp.locator('.tile[data-k=workers] .num').innerText());
+    // an unknown number is not a real 0 in "היום עד עכשיו" (rule 5)
+    await say('state', { project: 'now', repo: 'o/r', state: { ...NOW, tiles: NOW.tiles.map(x => x.key === 'done_today' ? { ...x, value: null, unknown: true } : x) } }); age(0); await mp.evaluate(() => load()); await mp.waitForTimeout(300);
+    { const u = (await mp.locator('.daysum').innerText()).replace(/\s+/g, ' ');
+      ok('#5123 home: "היום עד עכשיו" marks an unknown number with "?" (a real 0 has no line)', /\? ?משימות הסתיימו/.test(u) && !/(^| )0 /.test(u), u); }
+    await say('state', { project: 'now', repo: 'o/r', state: NOW }); age(0);
+    // the steps cannot be read: their group says unknown, never 0 / "no open steps"
+    await mp.route('**/api/console/todos*', r => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await screen(mp, 'open'); await mp.evaluate(() => load()); await mp.waitForSelector('#terr');
+    { const g = (await mp.locator('.grp[data-g="1"]').innerText()).replace(/\s+/g, ' ');
+      ok('#3405 needs-you: steps unread: "לעשות עכשיו" shows "?" and "לא ידוע", not 0 / "אין צעדים פתוחים"', g === 'לעשות עכשיו ? לא ידוע', g);
+      const u = (await (async () => { await screen(mp, ''); return mp.locator('.daysum').innerText(); })()).replace(/\s+/g, ' ');
+      ok('#5123 home: unread steps: the answers and the new cards of today are "?", not left out', /\? ?תשובות שלך/.test(u) && /\? ?נוספו היום/.test(u), u);
+      D1.db.exec("UPDATE questions SET answered_at=" + Date.now() + ", answer='x' WHERE answered_at IS NULL");
+      await screen(mp, 'open'); await mp.evaluate(() => load()); await mp.waitForTimeout(300);
+      ok('#3405 needs-you: steps unread and no question open: never "אין מה לעשות" / "הכול בסדר"', (await mp.locator('#terr').count()) === 1 && !/אין מה לעשות/.test(await mp.locator('#app').innerText()) && (await mp.locator('#h').innerText()) === 'מחכה לך', await mp.locator('#app').innerText());
+      D1.db.exec("UPDATE questions SET answered_at=NULL, answer=NULL WHERE key IN ('d1','d3')"); }
+    await mp.unroute('**/api/console/todos*'); await screen(mp, ''); await mp.evaluate(() => load()); await mp.waitForSelector('.bars');
     age(45 * 6e4); await mp.reload(); await mp.waitForSelector('.tile');
     ok('#5123 home: old data greys every tile, keeps the last number and says since when', await mp.$$eval('.tile', e => e.every(x => x.className === 'tile grey' && /^אין נתונים מאז \d{1,2}:\d\d\. זה הערך האחרון$/.test(x.querySelector('.sub').innerText.trim()))) && (await mp.locator('.tile[data-k=can_start] .num').innerText()).trim() === '7' && /הנתונים האחרונים הגיעו ב-\d/.test(await mp.locator('p.old').innerText()));
     age(0);
@@ -1304,7 +1326,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
         if (!con) return ['no console frame'];
         if (document.documentElement.scrollWidth > w + 1) bad.push('sideways scroll');
         const see = e => e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) && e.getBoundingClientRect().height > 0;
-        for (const e of con.querySelectorAll('button,a.o,a.act,select,input,textarea,summary')) if (see(e) && e.getBoundingClientRect().height < 43) bad.push('small ' + (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().height));
+        for (const e of con.querySelectorAll('button,a.o,a.act,select,input,textarea,summary')) if (see(e) && (e.getBoundingClientRect().height < 43 || (e.closest('.bar5') && e.getBoundingClientRect().width < 43))) bad.push('small ' + (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height));
         const tw = document.createTreeWalker(con, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode, e = n.parentElement; if (!n.nodeValue.trim() || e.closest('svg,[disabled],option') || !see(e)) continue;
           const r = e.getBoundingClientRect(); if (!e.closest('.seg') && (r.right > w + 1 || r.left < -1)) bad.push('off screen: ' + n.nodeValue.trim().slice(0, 20));
           const bg = bgOf(e), a = lum(over(rgba(getComputedStyle(e).color), bg)), b = lum(bg), c = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (c < 4.5) bad.push('contrast ' + c.toFixed(1) + ': ' + n.nodeValue.trim().slice(0, 20)); }
