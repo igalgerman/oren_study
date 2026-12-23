@@ -43,3 +43,4 @@ Run it from a plain terminal on the machine that runs the factory now. The machi
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
 - Copied: the allow list in `tools/move/switch.py`. Play data, secrets and transcripts stay, and so do uncommitted changes in work folders and private role notes. What a copy replaced is kept once, in `.runs/before_move`.
+- While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.
