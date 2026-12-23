@@ -1374,12 +1374,21 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
         finally: memo_drop_for(cmd)      # #4587: only what this write can change
-    if not (tick_cap() or getattr(_TICK, "memo", False)) or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
-    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+    if not memo_on() or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    return memoed((tuple(map(str, cmd)), who), lambda: _call(cmd, raw, now, sleep, alt, who), now)
+
+def memo_on():
+    """True inside a watchdog tick or a runner pass (this thread), unless the step reads live (_TICK.nomemo)."""
+    return bool(tick_cap() or getattr(_TICK, "memo", False)) and not getattr(_TICK, "nomemo", False)
+
+def memoed(key, read, now=None):
+    """read() -> (rc, out), answered from the memo for MEMO_S s where memo_on(). key = (argv, identity); also for a non-gh read (#5417: git ls-remote)."""
+    if not memo_on(): return read()
+    t = time.time() if now is None else now
     with _MEMO_LOCK: hit = _MEMO.get(key)
     if hit and t - hit[0] < MEMO_S and t >= hit[0]:
         _tick_count("memo"); return hit[1]
-    res = _call(cmd, raw, now, sleep, alt, who)
+    res = read()
     if res[0] == 0:
         with _MEMO_LOCK:
             if len(_MEMO) > 500:                 # #4587: prune answers too old to use; a full clear only past MEMO_MAX
