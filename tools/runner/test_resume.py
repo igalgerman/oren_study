@@ -87,6 +87,46 @@ log, kw = fakes(look.get)
 assert r.auto_resume([I(185, B)], **kw) == [] and not log["comments"] and not log["told"]   # said once, not every pass
 print("ok auto_resume cap 2")
 
+# ---- #5459: a task whose 'Blocked by' issue is open is left alone at review / merge ----
+def BL(n, by): return {**I(n, B), "body": f"## Acceptance\n- x\n\nBlocked by: #{by}"}
+rev_ = {"pr": 4627, "mergeable": "MERGEABLE", "verdict": "", "sha": "s1"}
+mrg_ = {**rev_, "verdict": "VERDICT: PASS"}
+_sv = (r.blocker_open, r.stack_refusal)
+open_ = {4882}
+r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
+try:
+    for n, info in ((3913, rev_), (3914, mrg_)):
+        for _ in range(3):                                       # more passes than AUTO_RESUMES: nothing is counted
+            iss = [BL(n, 4882)]
+            log, kw = fakes({n: info}.get)
+            assert r.auto_resume(iss, **kw) == [] and log == {"labels": [], "comments": [], "told": []}, (n, log)
+            assert iss[0]["labels"] == B and r.take_resume(n) == "", iss
+    print("ok #5459 open blocker: review / merge stays blocked, nothing changed or counted")
+    # the same rule as every start: a blocker that waits for the owner's merge OK, or that the task is stacked on, does not hold it
+    held = {"pr": 1, "sha": "a"}
+    for n, d, name, val in ((3915, 4882, "merge_ok_hold", held), (3916, 3916, "stacked_on", {"4882": held})):    # the run files of those two states
+        (r.RUNS / str(d)).mkdir(parents=True, exist_ok=True); r._resume_file(d, name).write_text(json.dumps(val))
+        log, kw = fakes({n: mrg_}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, "merge")], (name, log)
+        r._resume_file(d, name).unlink(); r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 covered blocker does not hold")
+    # the blocker closed: the next pass resumes at the same step, as attempt 1
+    open_.clear()
+    for n, info, step in ((3913, rev_, "review"), (3914, mrg_, "merge")):
+        log, kw = fakes({n: info}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, step)] and "auto-resume 1/2" in log["comments"][0][1], log
+        r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 blocker closed: resumed at the same step")
+    # a fix or resolve run, and a red PR (#3492), still go although the blocker is open
+    open_.add(4882)
+    for n, info, step in ((3917, {**rev_, "verdict": "VERDICT: FIX add test"}, "fix"), (3918, {**mrg_, "mergeable": "CONFLICTING"}, "resolve"),
+                          (3919, {**mrg_, "ci_red": ["tools"]}, "merge")):
+        log, kw = fakes({n: info}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, step)], (n, log)
+        r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 fix / resolve / red PR resume with an open blocker")
+finally: r.blocker_open, r.stack_refusal = _sv
+
 # lookup from gh JSON (pure part)
 pj = {"number": 251, "mergeable": "CONFLICTING", "headRefOid": "abc",
       "commits": [{"committedDate": "2026-11-26T10:00:00Z"}, {"committedDate": "2026-11-26T11:00:00Z"}],
