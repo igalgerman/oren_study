@@ -4117,7 +4117,10 @@ def precheck_text(n, pr, log=None):
                 try: gh("pr", "comment", str(pr), "--body", f"Flaky check quarantined (#3676): {', '.join(res['flaky'])} failed, then passed on a rerun of the same head. No fix round; health counts it (Q6).", log=log)
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
-        gate, text = precheck.gate_logged(d, n, CFG, precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log)), lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282
+        info = precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log))
+        if (body := precheck.refs_rewrite(d, n, info, precheck.cfg_max_lines(CFG), CFG.get("precheck_new", "log"))) and write_refs(n, pr, body, log):
+            d = {**d, "body": body}                                        # #5349: the one finding is fixed by the script: the review starts
+        gate, text = precheck.gate_logged(d, n, CFG, info, lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282
         if gate == "wait": raise Blocked(f"PR #{pr}: {text}: no review is started (#3906)")     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
         text = text or None
         if text:
@@ -4129,6 +4132,21 @@ def precheck_text(n, pr, log=None):
     except Blocked: raise
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
+
+def write_refs(n, pr, body, log=None):
+    """#5349: put `body` (the closing word of issue n turned into `Refs`) on PR `pr` -> True only when GitHub no longer lists the issue in the PR's
+    closingIssuesReferences; still listed, not written or unreadable -> False (the PR goes back to the worker as before)."""
+    rc, out = gh("pr", "edit", str(pr), "--body", body, log=log)
+    if rc: log_to(log, f"[runner] #5349 #{pr}: body not rewritten: {out.strip()[:200]}"); return False
+    rc, out = gh("pr", "view", str(pr), "--json", "closingIssuesReferences", log=log)
+    try:
+        if rc: raise ValueError(out.strip()[:200])
+        refs = json.loads(out)["closingIssuesReferences"]
+        listed = any(r.get("number") == n and (not r.get("url") or r["url"].lower().endswith(f"/{REPO}/issues/{n}".lower())) for r in refs)
+    except (ValueError, KeyError, TypeError, AttributeError) as e: log_to(log, f"[runner] #5349 #{pr}: closingIssuesReferences not read: {e!r}"); return False
+    if listed: log_to(log, f"[runner] #5349 #{pr}: rewritten to Refs, but the PR still closes #{n}"); return False
+    log_to(log, f"[runner] #5349 #{pr}: closing word for #{n} rewritten to Refs by the script, no fix round")
+    return True
 
 def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
     """#3676 cheap gates first: no reviewer starts while a test check of the head is pending. -> the pre-check FIX text (a red check or a failed rule: back to the worker, no
@@ -5863,10 +5881,24 @@ def follow_open_pr(n, pr, log=None):
         return new
     return pr
 
-def groom_comments(n):
-    """#4314: the comment texts of a groom issue (the still-check reads them); [] when unreadable (then the close is refused)."""
-    try: return [c.get("body", "") for c in json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])]
-    except Exception: return []
+def groom_comments(n, tries=3):
+    """#4314: the comment texts of a groom issue (the still-check reads them); None when unreadable after `tries`.
+    #5182: read LIVE by REST, never the shared cache or the pass memo (up to 180 s old: the worker's list, posted a minute before, was not in it)."""
+    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
+    try:
+        for k in range(tries):
+            if k: poll_sleep(10)
+            try: return [c.get("body") or "" for c in pr_rest._pages(lambda c: gh(*c[1:]), f"repos/{REPO}/issues/{n}/comments")]
+            except (OSError, ValueError, TypeError, AttributeError): pass
+        return None
+    finally: ghcache._TICK.nomemo = prev
+
+def groom_close_why(n):
+    """#4314/#5182: why a finished groom task may not close yet; "" = it closes."""
+    comments = groom_comments(n)
+    if comments is None: return "#5182: the comments of this groom issue could not be read (3 tries), so the close was not judged; resume to read them again"
+    if __import__("findwork").groom_close_ok(comments): return ""
+    return "#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE"
 
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
@@ -6644,7 +6676,7 @@ def process_locked(issue, where="local"):
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr and __import__("findwork").is_groom_title(issue.get("title")):    # #2734: a grooming task changes labels and comments only: DONE with no PR and no pushed lane branch is its normal end (ensure_pr_ready found no branch)
-                if not __import__("findwork").groom_close_ok(groom_comments(n)): raise Blocked("#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE")   # still-check
+                if why := groom_close_why(n): raise Blocked(why)   # #4314 still-check
                 gh("issue", "close", str(n), "--comment", "Grooming done, no code and no PR (runner).")
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE grooming, no PR"
             if not pr and __import__("findwork").is_health_regression_with_finding(issue.get("title"), res):   # #2738: a health regression shown as expected needs no PR: the orchestrator checks and closes it (never the runner), no STUCK
