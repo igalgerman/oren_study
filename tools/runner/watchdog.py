@@ -1724,6 +1724,7 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
+    start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
     for name, fn in globals()["FAST_STEPS"]: step(name, fn)
 
 def _fast_module():
@@ -1748,6 +1749,21 @@ def stop_fast(timeout=5):
     _fast["stop"].set()
     t = _fast["thread"]
     if t is not None: t.join(timeout)
+
+# #5374: pass_lock_tick was one step of a tail group and ran 11-29 min apart behind slow steps. It has its own thread, so no other step can delay it.
+PASS_LOCK_THREAD = f"{FAST_THREAD}-pass-lock"   # FAST_THREAD prefix: its step never moves the loop's beat
+PASS_LOCK_EVERY_S = 30
+
+def _pass_lock_loop():
+    while True:
+        try: m = _fast_module(); m.step("pass_lock_tick", m.pass_lock_tick)      # the newest loaded code
+        except Exception as e: log(f"pass lock check error: {e!r}")
+        time.sleep(PASS_LOCK_EVERY_S)
+
+def start_pass_lock():
+    """#5374: start the pass-lock thread. Found by its name, not a module global: __main__ and the reloaded 'watchdog' module must not start one each."""
+    if any(t.name == PASS_LOCK_THREAD for t in threading.enumerate()): return
+    threading.Thread(target=_pass_lock_loop, name=PASS_LOCK_THREAD, daemon=True).start()
 
 def _bg_alive(name):
     t = _bg.get(name)
@@ -2552,16 +2568,21 @@ def _kill_pid(pid):
 def pass_lock_tick(now=None, kill=None, say=None):
     """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
     the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
-    now = now or time.time()
-    lk = R.FileLock("pass"); info = lk.info()
-    d = pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, float(R.CFG.get("pass_lock_max_min", 10)))
-    if d == "ok": return "ok"
-    if d == "clear": lk.path.unlink(missing_ok=True); log("pass lock held by a dead process: removed"); return "cleared"
-    mins = int((now - info[2]) / 60)
-    try: (kill or _kill_pid)(info[0])
-    except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
-    lk.path.unlink(missing_ok=True)
-    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {mins} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    now, limit = now or time.time(), float(R.CFG.get("pass_lock_max_min", 10))
+    lk = R.FileLock("pass")
+    def look(): info = lk.info(); return info, pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, limit)
+    if look()[1] == "ok": return "ok"
+    try:
+        with R.FileLock("pass_end", note="pass_lock_tick"):      # #5374: one check ends a pass; a parallel one leaves it alone
+            info, d = look()                                     # again: the other check may have just ended it
+            if d == "ok": return "ok"
+            if d == "end":
+                try: (kill or _kill_pid)(info[0])
+                except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
+            if lk.info() == info: lk.path.unlink(missing_ok=True)      # not the lock of a new pass that already took over
+    except R.Blocked: return "ok"
+    if d == "clear": log("pass lock held by a dead process: removed"); return "cleared"
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
     log(msg); (say or alarm)("PASS-LOCK", "", msg)
     return "ended"
 
@@ -3687,7 +3708,7 @@ def _tail_steps():
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
-                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
+                         ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
 def _split_tail():
