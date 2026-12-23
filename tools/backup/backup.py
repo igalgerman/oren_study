@@ -184,8 +184,9 @@ def by_content(data, mark, names):
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
-def collect(pack, mark=b""):
-    """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list."""
+def collect(pack, mark=b"", stats=None):
+    """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list.
+    stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since)."""
     names = scrub.names()
     if not names: raise Refused("the names list (private_names.txt in the private folder) is empty: files about the child cannot be told apart, nothing was packed")
     files, left = [], []
@@ -196,10 +197,12 @@ def collect(pack, mark=b""):
             rel = "" if f == top else f.relative_to(top).as_posix()
             why, data = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real), b""
             if not why and path_names_child(less_claude_folder(f, rel or f.name), names): why = ABOUT_CHILD
-            if not why:
-                try: data = f.read_bytes(); why = by_content(data, mark, names)
-                except OSError as e: why = f"could not be read ({e.strerror})"
             arc = f"{name}/{rel}" if rel else name
+            if not why:
+                try:
+                    if stats is not None: stats[arc] = f.stat()
+                    data = f.read_bytes(); why = by_content(data, mark, names)
+                except OSError as e: why = f"could not be read ({e.strerror})"
             if why: left.append((why, arc))
             else: files.append((arc, f, data))
     return files, left
@@ -221,11 +224,11 @@ def report(files, left):
 
 def make(out, pack, public):
     if out.exists(): raise Refused(f"{out} is already there: choose a new file name")
-    buf = io.BytesIO(); files, left = collect(pack, private_mark(public))
+    buf = io.BytesIO(); stats = {}; files, left = collect(pack, private_mark(public), stats)
     if not files: raise Refused("every file of the list is left out, so there is nothing to pack: `size` shows why")
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
-        for arc, f, data in files:
-            st = f.stat(); i = tarfile.TarInfo(arc); i.size, i.mtime, i.mode = len(data), int(st.st_mtime), st.st_mode & 0o777
+        for arc, _, data in files:
+            st = stats[arc]; i = tarfile.TarInfo(arc); i.size, i.mtime, i.mode = len(data), int(st.st_mtime), st.st_mode & 0o777
             t.addfile(i, io.BytesIO(data))
     blob = seal(public, buf.getvalue()); tmp = atomic_io.tmp_name(out)
     try: tmp.write_bytes(blob); atomic_io.replace(tmp, out)
