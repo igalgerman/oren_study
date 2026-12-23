@@ -1,6 +1,6 @@
 """#5318: the runner and watchdog on Linux: process checks and stops, locks, PC load, popups and sounds, the worker window, Codex off.
 Real processes and /proc where the machine is Linux; the Windows branch with a fake command runner. Run: python3 tools/runner/test_linux_5318.py"""
-import json, os, shutil, stat, subprocess, sys, tempfile, time, types
+import json, os, stat, subprocess, sys, tempfile, time, types
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5318-")
 os.environ.setdefault("OREN_HOME", tempfile.mkdtemp(prefix="home-5318-"))
@@ -91,7 +91,7 @@ if LINUX:
     pcload.tick([], lambda m: None, lambda m: None, runs=d, st={}, sample=s); assert pcload.load(d)["text"].startswith("PC: CPU ")
     # Linux cuts a process name to 15 letters: the full name comes from the command line
     exe = Path(tempfile.mkdtemp(prefix="chrome-5318-")) / "chrome-headless-shell"
-    shutil.copy(shutil.which("sleep"), exe); c = subprocess.Popen([str(exe), "60"])
+    exe.symlink_to(sys.executable); c = subprocess.Popen([str(exe), "-c", "import time; time.sleep(60)"])      # not a copy of `sleep`: on newer Ubuntu that is one program for all coreutils and refuses another name
     assert until(lambda: pcload.counts(procs.table())["chrome-headless-shell"] >= 1); c.kill(); c.wait()
 
     # ---- 5. the inspector check walks the real parent chain
