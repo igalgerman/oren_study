@@ -31,7 +31,7 @@ def progress_note(issue):
             "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 KEEP_GOING = (" Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate (review PASS, CI green, card_now.py run). "
-              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue) or RESULT: DONE.")      # #5069
+              "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue), RESULT: DONE, or the fresh restart at a context notice (update the progress file, then end the turn).")      # #5069; review of 5116: the ~120k restart needs the turn to end (handoff.py)
 
 def first_line(task):
     """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
@@ -294,7 +294,7 @@ def workers_of(gh, runs=None):
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
-                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})
+                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm

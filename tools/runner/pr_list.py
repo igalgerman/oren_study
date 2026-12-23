@@ -87,7 +87,7 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
     for p in prs:
         if own_clock: now = time.time()
         k = (repo, p["number"]); sig = tuple(p.get(f) for f in SIGN)   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
-        old = _heavy.get(k)
+        old = _heavy.get(k); old = old if hasattr(old, "at") else None      # #5068: a step still running the code from before a reload can leave an entry in the old form: read again, never fail on it
         same = old and all(a == b for f, a, b in zip(SIGN, old, sig) if f != "mergeStateStatus" or b is not None)      # a list read without the merge state (REST) compares the other two
         if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < reuse_s and all(f in old.data for f in heavy):
             p.update({f: old.data[f] for f in heavy}); continue

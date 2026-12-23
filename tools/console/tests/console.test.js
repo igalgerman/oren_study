@@ -79,6 +79,8 @@ function fakeD1() {
   // #3406 "עוד" on a folded card opens that card in the one-by-one view (the page then shows ONLY that card): expand() goes back to the list first, listMode() goes back to the list after
   const listMode = async () => { if (await p.locator('[data-mode=all][aria-pressed=false]').count()) await p.locator('[data-mode=all]').click(); await p.waitForSelector('.q'); };
   const expand = async k => { await listMode(); await p.locator('.q[data-k=' + k + '] [data-fold]').click(); await p.waitForSelector('.q[data-k=' + k + '] .box'); };
+  // #5123 'אחר כך' is folded (the approved mockup): inLater() waits for the item in it and opens the fold
+  const inLater = async k => { await p.waitForSelector('#laterlist [data-k=' + k + ']', { state: 'attached' }); if (await p.locator('#laterlist:not([open])').count()) await p.locator('#laterhead').click(); await p.waitForSelector('#laterlist [data-k=' + k + ']'); };
   const g = p.locator('.q[data-k=gated]'), o = p.locator('.q[data-k=old]');
   ok('#3405 a gate card says אישור מיזוג and how long it waits; a plain question says שאלה', /אישור מיזוג/.test(await g.locator('.kd').innerText()) && /מחכה 2 שע/.test(await g.locator('.kd').innerText()) && (await o.locator('.kw').innerText()) === 'שאלה' && (await p.locator('.q[data-k=new] .gate').count()) === 0);
   ok('#3405 a folded card: kind icon, plain title, ONE button (the recommended one, ⭐) and "עוד"; no boxes, no other options', (await o.locator('.kd svg use').count()) === 1 && (await o.locator('.tx').innerText()) === 'שאלה old' && (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא' && (await o.locator('[data-fold]').innerText()) === 'עוד' && (await o.locator('.box').count()) === 0 && (await o.locator('[data-a="כן"]').count()) === 0);
@@ -94,7 +96,7 @@ function fakeD1() {
   ok('#4081 a snapshot with ask_ai true that is not a boolean is refused', (await (await pushAsk('yes')).status) === 400);
   await pushAsk(true); await p.evaluate(() => load()); await expand('old');
   ok('#4081 ask_ai true: the entry is there', (await p.locator('.q[data-k=old] [data-ask]').count()) === 1);
-  ok('#3405 the open card: the recommendation (green), then למה, למה זה צריך אותך (ולא אושר אוטומטית), מה זה חוסם, in this order', JSON.stringify(await o.locator('.box b').allInnerTexts()) === JSON.stringify(['ההמלצה', 'למה', 'למה זה צריך אותך (ולא אושר אוטומטית)', 'מה זה חוסם']) && (await o.locator('.box.g').innerText()).includes('לא') && (await o.locator('.box.a').count()) === 1);
+  ok('#3405 the open card: the recommendation (green), then למה, למה זה אצלך (לא מאושר אוטומטית), מה זה חוסם, in this order', JSON.stringify(await o.locator('.box b').allInnerTexts()) === JSON.stringify(['ההמלצה', 'למה', 'למה זה אצלך (לא מאושר אוטומטית)', 'מה זה חוסם']) && (await o.locator('.box.g').innerText()).includes('לא') && (await o.locator('.box.a').count()) === 1);
   ok('#3405 an old card with no why record says "אין סיבה רשומה" in all three boxes (nothing invented)', (await o.locator('.box:not(.g)').allInnerTexts()).every(t => /אין סיבה רשומה/.test(t)));
   ok('#3405 the open card: the recommended option first and marked ⭐, the others after it, then "תשובה אחרת…", "לא עכשיו" and "שאל את ה-AI" (free answer + not now + ask)', (await o.locator('.bt button.o').allInnerTexts()).join('|') === '⭐ לא|כן' && (await o.locator('.links button').allInnerTexts()).join('|') === 'תשובה אחרת…|לא עכשיו|שאל את ה-AI');
   ok('#3405 "פרטים" is folded: full text + issue link only inside; the head has no bare issue number', (await o.locator('details').getAttribute('open')) === null && /פרטים ארוכים כאן/.test(await o.locator('details').innerHTML()) && (await o.locator('details a').getAttribute('href')) === 'https://github.com/test-owner/test-repo/issues/7' && !/#\d/.test(await o.locator('.kd').innerText() + await o.locator('.tx').innerText()) && !/פרטים ארוכים/.test(await o.locator('.tx').innerText()));
@@ -139,27 +141,27 @@ function fakeD1() {
     await expand('wyc'); const bx = await p.locator('.q[data-k=wyc] .box').allInnerTexts();
     ok('#3405 the boxes show the recorded why, why it needs you and what it blocks (count + titles), and the recommendation', bx.length === 4 && /ההמלצה\s+כן/.test(bx[0]) && /כי המפתח עולה כסף/.test(bx[1]) && /כסף או מגבלת תשלום/.test(bx[2]) && /2 משימות מחכות לזה: משימה א; משימה ב/.test(bx[3]), bx.join(' | '));
     const before = await p.title(); await p.locator('.q[data-k=wyc] [data-snooze]').click();
-    await p.waitForSelector('#laterlist [data-k=wyc]'); await listMode();
+    await inLater('wyc'); await listMode();
     // #4443 "לא עכשיו" is kept on the server: the card leaves the waiting list and the count, is in the "אחר כך" list, survives a reload, "החזר" brings it back, nothing is answered
-    await p.waitForFunction(b => document.title !== b && /אחר כך \(1\)/.test((document.querySelector('#laterhead') || {}).innerText || ''), before);   // #4470: wait for the page to finish the move (server-kept) before the several reads below
-    ok('#4443 "לא עכשיו": the card leaves the waiting list and the count, shows in the "אחר כך" list, nothing is answered', await keys() === 'gated,sz1' && (await p.title()) !== before && /אחר כך \(1\)/.test(await p.locator('#laterhead').innerText()) && (await p.locator('#laterlist [data-k=wyc]').count()) === 1 && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
-    await p.reload(); await p.waitForSelector('#laterlist [data-k=wyc]');
+    await p.waitForFunction(b => document.title !== b && /אחר כך\s+1\s/.test((document.querySelector('#laterhead') || {}).innerText || ''), before);   // #4470: wait for the page to finish the move (server-kept) before the several reads below
+    ok('#4443 "לא עכשיו": the card leaves the waiting list and the count, shows in the "אחר כך" list, nothing is answered', await keys() === 'gated,sz1' && (await p.title()) !== before && /אחר כך\s+1\s/.test(await p.locator('#laterhead').innerText()) && (await p.locator('#laterlist [data-k=wyc]').count()) === 1 && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('wyc','sz1') AND answered_at IS NOT NULL").get().n === 0, await keys());
+    await p.reload(); await inLater('wyc');
     ok('#4443 the later list survives a reload (kept on the server, not in this browser)', await keys() === 'gated,sz1' && D1.db.prepare("SELECT COUNT(*) n FROM con_later WHERE key='wyc'").get().n === 1);
     await p.locator('#laterlist [data-back]').click(); await p.waitForSelector('.q[data-k=wyc]');
     ok('#4443 one tap on "החזר" brings it back and counts again', (await keys()).split(',').includes('wyc') && (await p.title()) === before && (await p.locator('#laterlist').count()) === 0 && D1.db.prepare("SELECT COUNT(*) n FROM con_later").get().n === 0, await keys());
     // #4443 a to-do step moved to later stays out of the list and the count after a reload (todoQ must carry the later flag)
     await fetch(BASE + '/api/console/todo', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ key: 'ltd1', project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד לאחר כך', steps_he: ['א'], check: '' }) });
     await p.evaluate(() => load()); await p.waitForSelector('.q[data-k=ltd1]'); const tb = await p.title();
-    await expand('ltd1'); await p.locator('.q[data-k=ltd1] [data-snooze]').click(); await p.waitForSelector('#laterlist [data-k=ltd1]'); await p.reload(); await p.waitForSelector('#laterlist [data-k=ltd1]');
+    await expand('ltd1'); await p.locator('.q[data-k=ltd1] [data-snooze]').click(); await inLater('ltd1'); await p.reload(); await inLater('ltd1');
     ok('#4443 a to-do step moved to later stays out of the waiting list and count after a reload, is in the later list, and stays open', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== tb && D1.db.prepare("SELECT status s FROM todos WHERE key='ltd1'").get().s === 'open', await keys());
-    // #3954 the needs-you split: two groups, both counted ("להחלטה": merge approvals, questions; "לעשות עכשיו": the steps only he can do); what waits on other work is folded under "אחר כך" with what it waits for, not counted
+    // #3954 the needs-you split: two groups, both counted ("להחליט": merge approvals, questions; "לעשות עכשיו": the steps only he can do); what waits on other work is folded under "אחר כך" with what it waits for, not counted
     D1.db.exec('DELETE FROM con_later'); await p.reload(); await p.waitForSelector('.q'); await listMode(); await p.waitForSelector('.q[data-k=ltd1]');
-    { const seq = await p.$$eval('.q, .grp', e => e.map(x => x.classList.contains('grp') ? 'G' + x.dataset.g + ':' + x.innerText.trim() : x.dataset.k)), nq = (await keys()).split(',').length - 1;
-      ok('#3954 the open list has two headed groups with their numbers; the step is last, under "לעשות עכשיו (1)"', seq[0] === 'G0:להחלטה (' + nq + ')' && seq[seq.length - 2] === 'G1:לעשות עכשיו (1)' && seq[seq.length - 1] === 'ltd1', seq.join()); }
+    { const seq = await p.$$eval('.q, .grp', e => e.map(x => x.classList.contains('grp') ? 'G' + x.dataset.g + ':' + x.querySelector('h3').innerText + ' ' + x.querySelector('.n').innerText : x.dataset.k)), nq = (await keys()).split(',').length - 1;
+      ok('#3954 the open list has two headed groups with their numbers; the step is last, under "לעשות עכשיו" 1', seq[0] === 'G0:להחליט ' + nq && seq[seq.length - 2] === 'G1:לעשות עכשיו 1' && seq[seq.length - 1] === 'ltd1', seq.join()); }
     const wt0 = await p.title();
     await fetch(BASE + '/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ waits: [{ repo: 'test-owner/test-repo', key: 'ltd1', on: 'המיזוג של משימה אחרת', when: 'עד מחר' }] }) });
-    await p.reload(); await p.waitForSelector('#laterlist [data-k=ltd1]');
-    ok('#3954 a step that waits on other work is folded under "אחר כך", not counted, says what it waits for, and has no "החזר"', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== wt0 && /מחכה ל: המיזוג של משימה אחרת · עד מחר/.test(await p.locator('#laterlist [data-k=ltd1]').innerText()) && (await p.locator('#laterlist [data-k=ltd1] [data-back]').count()) === 0 && (await p.locator('.grp[data-g="1"]').count()) === 0, await keys());
+    await p.reload(); await inLater('ltd1');
+    ok('#3954 a step that waits on other work is folded under "אחר כך", not counted, says what it waits for, and has no "החזר"', !(await keys()).split(',').includes('ltd1') && (await p.title()) !== wt0 && /מחכה ל: המיזוג של משימה אחרת · עד מחר/.test(await p.locator('#laterlist [data-k=ltd1]').innerText()) && (await p.locator('#laterlist [data-k=ltd1] [data-back]').count()) === 0 && (await p.locator('.grp[data-g="1"] .n').innerText()) === '0', await keys());
     await fetch(BASE + '/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ waits: [] }) });
     D1.db.exec("DELETE FROM todos WHERE key='ltd1'"); D1.db.exec('DELETE FROM con_later'); await listMode();
     D1.db.exec("DELETE FROM questions WHERE key IN ('wyc','sz1')"); D1.db.exec("DELETE FROM question_why WHERE key IN ('wyc','sz1')"); await p.evaluate(() => { localStorage.removeItem('conSnooze'); return load(); }); }
@@ -207,7 +209,7 @@ function fakeD1() {
   await p.reload(); await p.waitForSelector('#app[data-screen]');
   await screen(p, 'done'); await p.waitForSelector('.row');
   const t = await p.locator('#app').innerText();
-  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך console/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך phone/.test(t), t.replace(/\n/g, ' | '));
+  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך הקונסולה/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך phone/.test(t), t.replace(/\n/g, ' | '));
   ok('נענו: the fake question just answered is listed under נענו', (await p.locator('.row').count()) === 3);
   await snap('answered');
   await p.selectOption('select', '7');
@@ -649,7 +651,7 @@ function fakeD1() {
     ok('#3405 nothing is cut off without a count: the cards shown + the "עוד N" number = every open item', (await p.locator('.q').count()) + Number((/\d+/.exec(await p.locator('button.more').innerText()) || [0])[0]) === await total() && (await p.locator('.q').count()) === 5);
     await p.evaluate(() => { showAll = true; draw(); });
     const t1 = p.locator('.q[data-k=td1]');
-    ok('#3405 a to-do card: kind צעד שרק אתה יכול and ONE button "עשיתי, לבדוק"', (await t1.locator('.kw').innerText()) === 'צעד שרק אתה יכול' && (await t1.locator('.bt button').allInnerTexts()).join('|') === 'עשיתי, לבדוק');
+    ok('#3405 a to-do card: kind צעד שלך and ONE button "עשיתי, לבדוק"', (await t1.locator('.kw').innerText()) === 'צעד שלך' && (await t1.locator('.bt button').allInnerTexts()).join('|') === 'עשיתי, לבדוק');
     await expand('td1');
     ok('#3405 a to-do card shows its steps and the recorded why', (await t1.locator('.st2 li').count()) === 2 && /המפתח פג/.test(await t1.locator('.box[data-b=why]').innerText()) && /רק אתה יכול להיכנס לחשבון/.test(await t1.locator('.box[data-b=you]').innerText()));
     await t1.locator('[data-todo]').click(); await p.waitForSelector('.q[data-k=td1] .chk');
@@ -817,7 +819,7 @@ function fakeD1() {
     // 1. the home
     ok('#3403 the console opens on the home: the headline, a gear, six tiles in the panel order, the strip, and no tab bar', (await np.locator('#app').getAttribute('data-screen')) === 'home' && (await np.locator('#h').innerText()) === '3 דברים מחכים לך'
       && await np.locator('#gear').isVisible() && (await np.$$eval('.tile', e => e.map(x => x.dataset.k))).join() === 'needs_you,workers,can_start,done_today,health,week' && (await np.locator('button.strip').count()) === 1 && (await np.locator('nav').count()) === 0 && (await np.locator('[data-t]').count()) === 0);
-    const exp = [['needs_you', 'amber', 'מחכה', '3', 'מחכה לך', 'הוותיק: 40 דק׳'], ['workers', 'blue', 'רצים', '2 מתוך 3', 'עובדים עכשיו', 'אין עוד: כל הנתיבים המותרים תפוסים.'], ['can_start', 'green', 'מוכנות', '7', 'אפשר להתחיל', '5 חסומות, 3 מחכות לך'],
+    const exp = [['needs_you', 'amber', 'מחכה', '3', 'מחכה לך', 'הוותיק: 40 דק׳'], ['workers', 'blue', 'רצים', '2/3', 'עובדים עכשיו', 'אין עוד: כל הנתיבים המותרים תפוסים.'], ['can_start', 'green', 'מוכנות', '7', 'אפשר להתחיל', '5 חסומות, 3 מחכות לך'],
       ['done_today', 'green', 'הסתיימו', '9', 'הסתיימו היום', 'אתמול: 11'], ['health', 'red', 'בעיה', '1', 'בריאות', 'בעיה אחת: בדיקות הליבה'], ['week', 'green', 'בקצב', '62%', 'תקציב שבועי', 'צפי 80% באיפוס']]
       .map(([k, cls, st, num, nm, sub]) => ({ k, cls, st, num, nm, sub, icon: true, q: true }));
     const got = await view();
@@ -1039,8 +1041,8 @@ function fakeD1() {
     { const { execFileSync } = require('child_process');
       const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl', 'panel'], { encoding: 'utf8' }));
       const hist = FX._panel_history; delete FX._panel_history;
-      const { layout } = await import(require('url').pathToFileURL(path.join(__dirname, '..', '..', 'herdr', 'factory-board', 'board.js')).href);
-      const hover = layout({ at: nowS, history: hist }, nowS).strip.hover, m = /עובדים ב-(\d+) מתוך (\d+)/.exec(JSON.stringify(hover)) || [];      // the panel's own strip text: "workers in N of M quarter hours"
+      // #3954: the panel's strip is now 24 hour boxes; the sameness is checked on the shared samples themselves (quarter hours with a worker of 96)
+      const m = ['', String(hist.filter(p => p.running > 0).length), String(hist.length)];
       await jput(FX);
       await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
       await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
@@ -1127,7 +1129,7 @@ function fakeD1() {
         if ((await np.evaluate(() => new URLSearchParams(location.search).get('p') || '')) !== pj) return 'the choice is not in the address';
         const t = await vis(), e = EXP[id] && EXP[id][pj];
         if (id === 'home') { const n = await nums(), b = BP[pj] || null;
-          const want = pj ? { needs_you: String(b.needs_you), workers: String(b.working), can_start: String(b.can_start), done_today: String(b.done_today) } : { needs_you: '5', workers: '2 מתוך 3', can_start: '7', done_today: '9' };
+          const want = pj ? { needs_you: String(b.needs_you), workers: String(b.working), can_start: String(b.can_start), done_today: String(b.done_today) } : { needs_you: '5', workers: '2/3', can_start: '7', done_today: '9' };
           for (const k in want) if (n[k] !== want[k]) return 'tile ' + k + ' says ' + n[k] + ', must be ' + want[k]; }
         if (id === 'open') { const k = (await np.$$eval('.q', x => x.map(y => y.dataset.k))).sort().join(); if (k !== e) return 'cards ' + k + ', must be ' + e; }
         if (id === 'done') { if ((await np.locator('.row .ans').count()) !== e) return (await np.locator('.row .ans').count()) + ' answered rows, must be ' + e; }
@@ -1242,6 +1244,81 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     await fin('ov3'); await lp.evaluate(() => load()); await show();
     ok('#4285 after a failed load the next load updates the screen', (await cnt('.q[data-k=ov3]')) === 0 && (await cnt('.rc[data-k=ov3]')) === 1);
     await lp.close(); }
+  // #5123 the approved mockup (13 Dec): the needs-you screen, the home and the shared look
+  { D1.db.exec("DELETE FROM questions; DELETE FROM question_why; DELETE FROM todos; DELETE FROM con_later; DELETE FROM con_waits; DELETE FROM console_state WHERE project IN ('now','journal')");
+    const say = (path, o) => fetch(BASE + '/api/console/' + path, { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify(o) });
+    const step = (key, o) => say('todo', { key, project: 'game', repo: 'test-owner/test-repo', issue: 895, kind: 'step', title_he: 'צעד ' + key, steps_he: ['א'], check: '', ...o });
+    await push('d1', {}); await push('d2', {}); await push('d3', { gates: ['12'] });
+    await step('s1', { steps_he: ['לפתוח את https://github.com/settings/emails', 'לסמן את התיבה'], why: { why: 'כי כן', why_you: 'רק החשבון שלך', keep: 'account-click', blocks: { n: 1, titles: ['השמירה הראשונה'] } } });
+    await step('s2', { steps_he: ['להריץ: python3 tools/owner_run.py --cmd abc'] });
+    for (const k of ['l1', 'l2', 'l3', 'l4']) await step(k);
+    await say('waits', { waits: [{ repo: 'test-owner/test-repo', key: 'l1', on: 'המיזוג של משימה אחרת', when: 'עד מחר' }, { repo: 'test-owner/test-repo', key: 'l2', on: 'בניית גרסה', when: 'לא ידוע מתי: אין מי שמטפל' }] });
+    D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l3', 8.64e15); D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l4', Date.now() - skew + 5 * H);
+    for (const k of ['d1', 'd2', 'd3']) set(k, 6e4); D1.db.prepare('UPDATE todos SET created_at=?').run(Date.now() - skew - 6e4);      // the page's clock
+    const nowS = Math.floor((Date.now() - skew) / 1000), tl = (key, value, why) => ({ key, value, why, unknown: false, at: nowS - 10 });
+    const NOW = { lanes: 'x', governor: 'x', mode: 'x', frozen: false, counts: {}, tiles: [tl('needs_you', 5, '5 פתוחים; הוותיק מחכה שעה'), tl('workers', '2 מתוך 3', '2 עובדים, 3 מותרים (קצב). יש מקום.'), tl('can_start', 7, '7 מוכנות; 5 חסומות'), tl('done_today', 9, 'אתמול 11; ב-14:02'), tl('health', 'תקין', 'הכול עובר'), tl('week', 62, 'בקצב (צפי 80% באיפוס)')] };
+    const age = ms => D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - ms);
+    ok('#5123 the fixture is accepted', (await say('state', { project: 'now', repo: 'o/r', state: NOW })).status === 200); age(0);
+    const FX5 = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS), 'tl'], { encoding: 'utf8' })); await jput(FX5);
+    const mp = await ctx.newPage(), me = []; mp.on('pageerror', e => me.push(e.message)); await mp.addInitScript(() => localStorage.removeItem('conMode'));
+    await mp.goto(BASE + '/console#/open'); await mp.waitForSelector('.q');
+    // the needs-you screen: the number = the rows under "להחליט" + "לעשות עכשיו"
+    const grp = await mp.$$eval('.grp[data-g]', e => e.map(x => x.querySelector('h3').innerText + ' ' + x.querySelector('.n').innerText));
+    ok('#5123 needs-you: the headline number = the rows of the two groups = their two counts; what waits is not in it', grp.join('|') === 'להחליט 3|לעשות עכשיו 2' && (await mp.locator('.q').count()) === 5 && (await mp.locator('#h').innerText()) === '5 דברים מחכים לך' && (await mp.title()) === '(5) מחכה לך', grp.join('|'));
+    ok('#5123 needs-you: the order of the mockup: back, the switch, the groups, "אחר כך", "נענו לאחרונה"', await mp.$$eval('#app > *', e => e.map(x => x.matches('.back') ? 'back' : x.matches('.seg') ? 'seg' : x.matches('.grp') ? 'g' + x.dataset.g : x.matches('.q') ? '' : x.id === 'laterlist' ? 'later' : x.matches('.dn') ? 'done' : x.className).filter(Boolean).join()) === 'back,seg,g0,g1,later,done');
+    ok('#5123 needs-you: "אחר כך" is folded, with its count and "לא נספר"', (await mp.locator('#laterlist').getAttribute('open')) === null && /אחר כך\s+4\s+לא נספר/.test(await mp.locator('#laterhead').innerText()));
+    await mp.locator('#laterhead').click(); const lt = k => mp.locator('#laterlist [data-k=' + k + ']').innerText();
+    ok('#5123 every item of "אחר כך" says what it waits for and when, or why no date is known', /מחכה ל: המיזוג של משימה אחרת · עד מחר/.test(await lt('l1')) && /מחכה ל: בניית גרסה · לא ידוע מתי: אין מי שמטפל/.test(await lt('l2')) && /דחית אותו · בלי תאריך/.test(await lt('l3')) && /דחית אותו · חוזר \d/.test(await lt('l4')), [await lt('l1'), await lt('l2'), await lt('l3'), await lt('l4')].join(' / '));
+    await mp.evaluate(() => load()); await mp.waitForTimeout(300);
+    ok('#5123 a refresh does not fold "אחר כך" again', (await mp.locator('#laterlist[open]').count()) === 1);
+    ok('#5123 a step: what waits for it, ONE action (its link), then "עשיתי, לבדוק"', /מחכה לזה\s+משימה אחת מחכה לזה: השמירה הראשונה/.test(await mp.locator('.q[data-k=s1] .facts').innerText()) && (await mp.locator('.q[data-k=s1] a.act').getAttribute('href')) === 'https://github.com/settings/emails' && (await mp.locator('.q[data-k=s1] a.act').getAttribute('rel')) === 'noopener' && (await mp.locator('.q[data-k=s1] [data-todo]').innerText()) === 'עשיתי, לבדוק');
+    ok('#5123 a step with a ready command shows it with "העתק פקודה"', (await mp.locator('.q[data-k=s2] [data-copy]').innerText()) === 'העתק פקודה' && (await mp.locator('.q[data-k=s2] code').innerText()) === 'python3 tools/owner_run.py --cmd abc');
+    await mp.locator('[data-mode=one]').click();
+    ok('#5123 one by one: the place says which group the card is in', /^1 מתוך 5 · להחליט$/.test((await mp.locator('#pos').evaluate(e => e.parentElement.innerText)).trim()));
+    await mp.locator('[data-mode=all]').click();
+    // a linked card has the back button too, like every inner screen
+    await mp.evaluate(() => { location.hash = 'd1'; }); await mp.waitForSelector('#app[data-screen=card] .q');
+    ok('#5123 the one-card screen: the back button, the card, "כל הכרטיסים"', (await mp.locator('#app > button.back').count()) === 1 && (await mp.locator('.q').count()) === 1 && (await mp.locator('button.o:has-text("כל הכרטיסים")').count()) === 1);
+    // the home
+    await screen(mp, ''); await mp.waitForSelector('.bars');
+    ok('#5123 home: the order of the mockup: tiles, strip, "היום עד עכשיו", then the projects link', await mp.$$eval('#app > *:not([hidden])', e => e.map(x => x.className.split(' ')[0]).join()) === 'tiles,strip,daysum,golink');
+    ok('#5123 home: the needs-you tile says how it splits, and the workers tile has its squares', (await mp.locator('.tile[data-k=needs_you] .sub').innerText()) === '3 להחליט · 2 לעשות עכשיו' && (await mp.locator('.tile[data-k=workers] .sq').count()) === 3 && (await mp.locator('.tile[data-k=workers] .sq.run').count()) === 2);
+    const ds = (await mp.locator('.daysum').innerText()).replace(/\s+/g, ' ');
+    ok('#5123 home: "היום עד עכשיו" says what is known: done today, added today and waiting; no line for a 0', /היום עד עכשיו/.test(ds) && /9 משימות הסתיימו/.test(ds) && /5 נוספו היום ומחכות לך/.test(ds) && !/(^| )0 /.test(ds), ds);
+    ok('#5123 home: the strip has its hour marks and a legend', /עכשיו/.test(await mp.locator('button.strip .ticks').innerText()) && /עבדו/.test(await mp.locator('button.strip .legend').innerText()));
+    await push('d4', {}); await mp.evaluate(() => load()); await mp.waitForTimeout(300);
+    ok('#5123 home: when the snapshot number and the cards here differ, the tile does not claim a split', (await mp.locator('.tile[data-k=needs_you] .num').innerText()).trim() === '5' && !/להחליט/.test(await mp.locator('.tile[data-k=needs_you] .sub').innerText()));
+    D1.db.exec("DELETE FROM questions WHERE key='d4'");
+    age(45 * 6e4); await mp.reload(); await mp.waitForSelector('.tile');
+    ok('#5123 home: old data greys every tile, keeps the last number and says since when', await mp.$$eval('.tile', e => e.every(x => x.className === 'tile grey' && /^אין נתונים מאז \d{1,2}:\d\d\. זה הערך האחרון$/.test(x.querySelector('.sub').innerText.trim()))) && (await mp.locator('.tile[data-k=can_start] .num').innerText()).trim() === '7' && /הנתונים האחרונים הגיעו ב-\d/.test(await mp.locator('p.old').innerText()));
+    age(0);
+    // the shared look on EVERY screen, dark and light: the frame, no sideways scroll, tap size, readable text (WCAG 4.5:1)
+    { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)
+      const SC = ['home', 'open', 'done', 'card', 'work', 'today', 'health', 'journal', 'diary', 'ctl', 'projects', 'signin'];
+      await apiAnswer('d2', 'כן', 'console');
+      const look = () => mp.evaluate(() => {
+        const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), rgba = c => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); const d = cv.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+        const over = (a, b) => a.slice(0, 3).map((v, i) => v * a[3] + b[i] * (1 - a[3])), lum = c => { const f = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+        const bgOf = e => { const st = []; for (let x = e; x; x = x.parentElement) { const c = rgba(getComputedStyle(x).backgroundColor); st.push(c); if (c[3] === 1) break; } return st.reverse().reduce((b, c) => over(c, b), [255, 255, 255]); };
+        const bad = [], con = document.querySelector('main.con'), w = document.documentElement.clientWidth;
+        if (!con) return ['no console frame'];
+        if (document.documentElement.scrollWidth > w + 1) bad.push('sideways scroll');
+        const see = e => e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) && e.getBoundingClientRect().height > 0;
+        for (const e of con.querySelectorAll('button,a.o,a.act,select,input,textarea,summary')) if (see(e) && e.getBoundingClientRect().height < 43) bad.push('small ' + (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().height));
+        const tw = document.createTreeWalker(con, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode, e = n.parentElement; if (!n.nodeValue.trim() || e.closest('svg,[disabled],option') || !see(e)) continue;
+          const r = e.getBoundingClientRect(); if (!e.closest('.seg') && (r.right > w + 1 || r.left < -1)) bad.push('off screen: ' + n.nodeValue.trim().slice(0, 20));
+          const bg = bgOf(e), a = lum(over(rgba(getComputedStyle(e).color), bg)), b = lum(bg), c = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (c < 4.5) bad.push('contrast ' + c.toFixed(1) + ': ' + n.nodeValue.trim().slice(0, 20)); }
+        return [...new Set(bad)]; });
+      const bgs = {};
+      const w = await walkScreens(['dark', 'light'].flatMap(m => SC.map(s => s + '@' + m)), async x => { const [id, m] = x.split('@'); await mp.emulateMedia({ colorScheme: m });
+        if (id === 'signin') { sessOff(); await mp.goto(BASE + '/console'); await mp.reload(); await mp.waitForSelector('#gin'); return; }
+        await sessOn(ctx); await mp.goto(BASE + '/console' + (id === 'home' ? '' : id === 'card' ? '#d1' : '#/' + id)); await mp.reload(); await mp.waitForSelector('#app[data-screen="' + id + '"]'); await mp.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); await mp.waitForTimeout(100);
+        if (id === 'open') await mp.locator('#laterhead').click();
+        if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await mp.screenshot({ path: path.join(shotDir, 'look-' + id + '-' + m + '-' + L.variant + '.png'), fullPage: true }); } },
+      async x => { const m = x.split('@')[1]; bgs[m] = await mp.evaluate(() => getComputedStyle(document.body).backgroundColor); const b = await look(); return b.length ? b.slice(0, 6).join('; ') : true; });
+      res.push(walkLine('#5123 the shared look holds on every screen, dark and light', w));
+      ok('#5123 dark is the mockup\'s own background; light is a light one', bgs.dark === 'rgb(13, 15, 19)' && bgs.light !== bgs.dark, JSON.stringify(bgs)); await sessOn(ctx); }
+    ok('#5123 no page error', me.length === 0, me.join('|')); await mp.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

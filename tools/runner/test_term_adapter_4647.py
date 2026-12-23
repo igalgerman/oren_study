@@ -108,6 +108,16 @@ try:
 finally:
     R.hc_raw = real_hc_raw
 
+# 6c (#4998 group d) the watchdog's owner-task restart / close: the argv goes to runner.hc (skip, marker, journal), not to a subprocess hc
+import watchdog as W
+seen = []
+real_hc = R.hc
+R.hc = lambda *a, timeout=300: (seen.append((a, timeout)), (7, "x"))[1]
+try:
+    assert W._seam_run(60)([TA.CMD, "kill", "owner-task-9"]) == 7 and seen == [(("kill", "owner-task-9"), 60)], seen
+finally:
+    R.hc = real_hc
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
@@ -118,7 +128,7 @@ ALLOW = {      # file: number of direct call sites (group of step 3 that removes
     "tools/runner/gov_agent.py": 1,       # (b)
     "tools/runner/recover.py": 2,         # (c) herdr-app ls of spaces, app start (UI)
     "tools/runner/remote.py": 4,          # (c)
-    "tools/runner/watchdog.py": 5,        # (d) run cmd, owner-task restart/close; terminal.pin UI mods
+    "tools/runner/watchdog.py": 2,        # (d) done (#4998); terminal.pin UI mods stay herdr-only
 }
 found = {}
 for p in sorted((ROOT / "tools").rglob("*.py")):

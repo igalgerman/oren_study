@@ -570,6 +570,19 @@ const pick=a=>a[Math.floor(Math.random()*a.length)];
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a;};
 const D=ms=>window.__fast?Math.ceil(ms/15):ms;
 const RM=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* #5271 a desktop browser zoomed out (Ctrl -): the whole page is scaled back up, so it keeps its designed size. A page cannot change the browser's zoom; it sees it as
+   outerWidth/innerWidth (both ignore Windows display scaling; a windowed browser adds its borders). Only the browser's own zoom steps count, so a side panel or a minimized window never scales.
+   With the root scaled, CSS vw/vh and width/height media queries are corrected too, and element rects and pointer positions are divided by the scale (zr). Phones, tablets, 100% and above: nothing. */
+window.__uz=1;
+const zr=e=>{const r=e.getBoundingClientRect(),k=__uz;return {left:r.left/k,top:r.top/k,right:r.right/k,bottom:r.bottom/k,width:r.width/k,height:r.height/k};};window.__zr=zr;
+function browserZoom(){if(window.top!==window||!matchMedia('(hover:hover) and (pointer:fine)').matches)return 1;const r=outerWidth/innerWidth;return [.25,.33,.5,.67,.75,.8,.9].find(s=>r>s-.01&&r<s+.03)||1;}
+const ZCSS=new Map();/* rule part -> its own text, as written */
+function zoomCss(z){const set=(o,key,re,f)=>{const t=ZCSS.has(o)?ZCSS.get(o):o[key],n=t.replace(re,f);if(n===t&&!ZCSS.has(o))return;ZCSS.set(o,t);o[key]=z===1?t:n;};
+  const walk=rules=>{for(const r of rules){if(r.media)set(r.media,'mediaText',/((?:min|max)-(?:width|height)\s*:\s*)([\d.]+)px/g,(m,a,n)=>a+(n/z).toFixed(2)+'px');
+    if(r.style)set(r.style,'cssText',/(\d*\.?\d+)(vw|vh|vmin|vmax|dvw|dvh|svh)\b/g,(m,n,u)=>(n*z).toFixed(4)+u);if(r.cssRules)walk(r.cssRules);}};
+  for(const s of document.styleSheets){try{walk(s.cssRules);}catch(e){/* the font sheet of another site */}}}
+function zoomFix(){const z=browserZoom();if(z===1&&__uz===1)return;__uz=1/z;document.documentElement.style.zoom=z===1?'':__uz;zoomCss(z);}
+addEventListener('resize',zoomFix);/* registered first: the canvas and the screen fit below see the scaled page */document.addEventListener('DOMContentLoaded',zoomFix);zoomFix();
 const tens=n=>n-n%10;
 const mm=p=>Math.random()<p;
 
@@ -1818,7 +1831,7 @@ const popReset=()=>{POP.streak=0;};
 const sfxNo=sfx.no;sfx.no=(...a)=>{popReset();return sfxNo(...a);};
 sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
   if(!document.body.classList.contains('inpar')){
-    queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?popAt.x-c.left:c.width/2,near?popAt.y-c.top:c.height*.45,10,.7);}catch(e){}});
+    queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?(popAt.x-c.left)/__uz:c.width/2,near?(popAt.y-c.top)/__uz:c.height*.45,10,.7);}catch(e){}});
     if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
   if((save.snd|0)<1||!audio())return;try{RAW.ok(i);}catch(e){}};
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
@@ -2187,11 +2200,11 @@ function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(fal
 const winHTML=(pi,noPic)=>window.TAL&&TAL.winHTML?TAL.winHTML(pi,noPic):'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
-function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
-const center=el=>{const r=el.getBoundingClientRect(),c=cv.getBoundingClientRect();return [r.left+r.width/2-c.left,r.top+r.height/2-c.top];};
+function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=zr(app),r=zr(el);const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
+const center=el=>{const r=zr(el),c=zr(cv);return [r.left+r.width/2-c.left,r.top+r.height/2-c.top];};
 function updateGems(bump){const g=$('#gemc');g.innerHTML=`${SPR.gem}<span>${save.gems|0}</span>`;if(bump){g.classList.remove('bump');void g.offsetWidth;g.classList.add('bump');}}
 function addGems(n,fromEl){if(window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no grinding: a quest already paid today pays nothing more, per round or at the end */save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
-  if(fromEl&&!RM()&&!window.__fast&&!$('#hud').hidden){const a=app.getBoundingClientRect(),s=fromEl.getBoundingClientRect(),t=$('#gemc').getBoundingClientRect();
+  if(fromEl&&!RM()&&!window.__fast&&!$('#hud').hidden){const a=zr(app),s=zr(fromEl),t=zr($('#gemc'));
     for(let i=0;i<Math.min(n,5);i++){const g=h('div','gemfly',SPR.gem);g.style.left=(s.left+s.width/2-a.left-13+rand(-20,20))+'px';g.style.top=(s.top+s.height/2-a.top-13)+'px';app.appendChild(g);
       requestAnimationFrame(()=>requestAnimationFrame(()=>{g.style.transitionDelay=(i*70)+'ms';g.style.transform=`translate(${t.left-s.left-s.width/2+10-rand(-20,20)}px,${t.top-s.top-s.height/2}px) scale(.7)`;g.style.opacity='.3';}));
       setTimeout(()=>{g.remove();},900+i*70);}
@@ -2211,8 +2224,8 @@ function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=A
 /* #3391 a desktop browser: the start tap also asks for full screen (a refusal or a phone changes nothing) */
 function fullAsk(){try{if(!matchMedia('(hover:hover) and (pointer:fine)').matches||document.fullscreenElement)return;const d=document.documentElement,q=d.requestFullscreen&&d.requestFullscreen();if(q&&q.catch)q.catch(()=>{});}catch(e){}}
 /* #3391 a short desktop window (wide and low, with a mouse): the open screen is scaled down just enough to show all of it; a tall window, a phone and a tablet are left as designed */
-function mouseDesk(){return innerWidth>=900&&matchMedia('(hover:hover) and (pointer:fine)').matches;}
-function fitDesktop(){return innerHeight<=600&&mouseDesk();}
+function mouseDesk(){return innerWidth/__uz>=900&&matchMedia('(hover:hover) and (pointer:fine)').matches;}
+function fitDesktop(){return innerHeight/__uz<=600&&mouseDesk();}
 function fitOn(sc){return fitDesktop()||(!!sc&&sc.id==='sStudio'&&mouseDesk());}/* #5119 the hero builder fits any desktop window: its continue button never hides under the ground */
 function openScreen(){return [...$('#screens').children].find(e=>e.classList.contains('screen')&&!e.hidden);}
 function fitNow(){const box=$('#screens'),sc=openScreen();for(const e of box.children)if(e.style.zoom)e.style.zoom='';
@@ -2360,7 +2373,7 @@ function showWorld(Wd){
      b.innerHTML=`<span class="op ltr">${W2.op}</span>${freed(W2)?`<span class="gd" style="position:absolute">${GUARD[W2.gd]}</span>`:''}<span class="ico">${W2.icon()}</span><span class="nm">${W2.name}</span><span class="bar"><i style="width:${done/W2.levels.length*100}%"></i></span>`;
      b.onclick=()=>showWorld(W2);grid.appendChild(b);});s.appendChild(grid);}}
   if(Wd.id!=='fin'){const sp=h('button','tool spd',`<span class="ti" style="color:#8e6fd1;display:grid">${ICON.bolt}</span><span>אֶתְגָּר מָהִיר</span>`);sp.onclick=()=>playSpeed(Wd);s.appendChild(h('div','wend')).appendChild(sp);}
-  setTimeout(()=>{const c=trail.querySelector('.pnode.cur');if(c&&innerHeight<900)c.scrollIntoView({block:'center',behavior:window.__fast?'auto':'smooth'});},D(80));
+  setTimeout(()=>{const c=trail.querySelector('.pnode.cur');if(c&&innerHeight/__uz<900)c.scrollIntoView({block:'center',behavior:window.__fast?'auto':'smooth'});},D(80));
 }
 
 /* ---------- hint visuals ---------- */
@@ -7264,10 +7277,10 @@ window.TAL_home=function(g){pathLeft();const r=home(g);if(window.TRIO)setTimeout
 let coachEl=null;
 function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
   uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
-  const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=target.getBoundingClientRect();const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
-    hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,innerWidth-24);bub.style.width=bw+'px';
-    let top=r.bottom+48;if(top+90>innerHeight){top=r.top-100;hand.classList.add('up');hand.style.top=(r.top-56)+'px';}else hand.classList.remove('up');
-    bub.style.top=top+'px';bub.style.left=Math.max(12,Math.min(innerWidth-bw-12,r.left+r.width/2-bw/2))+'px';};
+  const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=__zr(target),iw=innerWidth/__uz,ih=innerHeight/__uz;const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
+    hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,iw-24);bub.style.width=bw+'px';
+    let top=r.bottom+48;if(top+90>ih){top=r.top-100;hand.classList.add('up');hand.style.top=(r.top-56)+'px';}else hand.classList.remove('up');
+    bub.style.top=top+'px';bub.style.left=Math.max(12,Math.min(iw-bw-12,r.left+r.width/2-bw/2))+'px';};
   place();el._iv=setInterval(place,400);const off=()=>{if(coachEl===el)uncoach();};setTimeout(()=>{if(el.isConnected)document.addEventListener('pointerdown',off,{once:true,capture:true});},50);el._to=setTimeout(off,D(14000));
   O.later(D(400),()=>{if(el.isConnected)O.say(T.spk(text));},'coach');}/* #1444 not after the kid left this screen */
 function uncoach(){if(coachEl){clearInterval(coachEl._iv);clearTimeout(coachEl._to);coachEl.remove();coachEl=null;}}
@@ -7284,9 +7297,9 @@ function tour(){if(document.querySelector('.tour')||$('#sHome').hidden||!$('#ov'
   let i=-1;const spot=el.querySelector('.tspot'),bub=el.querySelector('.tbub');
   const end=()=>{if(!el.isConnected)return;el.remove();O.hush&&O.hush();};
   const next=()=>{i++;if(i>=steps.length||$('#sHome').hidden)return end();const [sel,text]=steps[i];const t=q(sel);if(!t)return next();
-    t.scrollIntoView({block:'nearest'});const r=t.getBoundingClientRect(),p=8;Object.assign(spot.style,{left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+2*p)+'px',height:(r.height+2*p)+'px'});
-    bub.querySelector('.tt').innerHTML=text;const bw=Math.min(380,innerWidth-24);bub.style.width=bw+'px';bub.style.left=Math.max(12,Math.min(innerWidth-bw-12,r.left+r.width/2-bw/2))+'px';
-    const below=r.bottom+p+14;bub.style.top='';bub.style.bottom='';if(below+130<innerHeight)bub.style.top=below+'px';else bub.style.bottom=(innerHeight-r.top+p+14)+'px';
+    t.scrollIntoView({block:'nearest'});const r=__zr(t),p=8,iw=innerWidth/__uz,ih=innerHeight/__uz;Object.assign(spot.style,{left:(r.left-p)+'px',top:(r.top-p)+'px',width:(r.width+2*p)+'px',height:(r.height+2*p)+'px'});
+    bub.querySelector('.tt').innerHTML=text;const bw=Math.min(380,iw-24);bub.style.width=bw+'px';bub.style.left=Math.max(12,Math.min(iw-bw-12,r.left+r.width/2-bw/2))+'px';
+    const below=r.bottom+p+14;bub.style.top='';bub.style.bottom='';if(below+130<ih)bub.style.top=below+'px';else bub.style.bottom=(ih-r.top+p+14)+'px';
     bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');O.say(T.spk(text));};
   el.onclick=e=>{e.stopPropagation();sfx.pop(1);next();};el._end=end;next();}
 T.tour=tour;O.on('screen',()=>{const t=document.querySelector('.tour');if(t)t._end();});
