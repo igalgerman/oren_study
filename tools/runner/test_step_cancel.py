@@ -76,5 +76,5 @@ W._times.clear(); W._main_times.clear(); W._times.update({"issues_stuck_tick": 1
 W.loop_alarm(150)
 assert any("loop took 150 s" in m and "issues_stuck_tick 120 s" in m for m in logs), logs
 logs.clear(); W.loop_alarm(60)
-assert not logs, logs
+assert logs == ["loop took 60 s (limit 120 s)"], logs      # #4587: every pass is logged, no slow-step text
 print("test_step_cancel: OK")
