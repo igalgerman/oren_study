@@ -23,6 +23,7 @@ assert m.main(home=h, ask=ask, out=out) == 0 and list((h / "backups" / "2634_app
 assert m.main(revoke=True, home=h, out=out) == 0 and (h / "app.pem").read_text() == "old, not a key", "revoke restores the backup"
 r = subprocess.run([sys.executable, str(SCRIPT), "--force"], capture_output=True, text=True)
 assert r.returncode == 2, "unknown flag = exit 2"
-reg = json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = _load_registry(HERE / "owner_scripts" / "registry")
 assert any(x["file"] == "2634_app_token.py" and x.get("secret") for x in reg), "registered as a secret script"
 print("ok #2634 owner script")

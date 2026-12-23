@@ -125,7 +125,8 @@ check("already on main: nothing changed", rc == 0 and "lready" in q.getvalue() a
 
 p = subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True, text=True)
 check("unknown flag exits 2", p.returncode == 2)
-reg = json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
+import sys as _sys; _sys.path.insert(0, str(ROOT / "tools" / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = _load_registry(ROOT / "tools" / "owner_scripts" / "registry")
 check("registered", any(e["file"] == SCRIPT.name for e in reg))
 
 # the hook committed in this repo is the script's copy, the committed settings call it, and the game export ships it (the settings are exported)

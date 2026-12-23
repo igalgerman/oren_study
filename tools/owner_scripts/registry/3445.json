@@ -1,0 +1,10 @@
+{
+ "id": "3445",
+ "file": "3445_factory_read_key.py",
+ "status": "done",
+ "kind": "owner-only",
+ "reason": "secret",
+ "secret": true,
+ "added": "2026-12-10T17:20:00Z",
+ "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+}

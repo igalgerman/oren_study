@@ -2,14 +2,66 @@
 merge origin/main in, rebuild the two built files, keep one budget line per suite, push. Only a conflict in some OTHER file goes to the resolver (#262).
   - a conflict only in oren2/index.html / oren2/cf/public/index.html is solved by rebuilding from the merged sources
   - a conflict in oren2/tests/budget.txt is solved by keeping every line once (the higher budget wins); .gitattributes has `merge=union` for it
+  - a conflict in one of LIST_FILES where every hunk only ADDED lines keeps both sides (resolve_list, #5281); CI on the new head decides
   - behind main -> merge (the #991 rule: never merge on a CI run that did not see the current main)
 sync() takes the git runner as an argument so tests can fake it: run(cmd, cwd=, log=) -> (rc, out)."""
-import re, sys
+import json, re, sys
 from pathlib import Path
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
 BUDGET = "oren2/tests/budget.txt"
 MARK = re.compile(r"^(<{7}|={7}|>{7})")
+# #5281: THE short list of files that hold one entry per line in sorted order (test_list_files.py checks it). The owner script registry
+# needs none: it is one file per script.
+LIST_FILES = ("tools/runner/alarm_names.py", "tools/runner/hygiene_flags.py", "tools/runner/test_state_formats.py", "tools/runner/owner_todo_seed.json")
+ENTRY = re.compile(r'^(?:    "([^"]+)"\s*:|OTHER\["([^"]+)"\]\s*=)')
+
+def entry_key(line):
+    """The sort key of one entry line of a list file, None when the line is no entry (.json: its slug; python: the dict / OTHER key)."""
+    if line.startswith("{"):
+        try: return json.loads(line.rstrip().rstrip(",")).get("slug")
+        except ValueError: return None
+    m = ENTRY.match(line)
+    return (m[1] or m[2]) if m else None
+
+def _added(base, side, norm):
+    """The lines `side` added to `base`, per gap (before base[0], ..., after the last one); None when a base line is gone or changed."""
+    gaps, i = [[] for _ in range(len(base) + 1)], 0
+    for line in side:
+        if i < len(base) and norm(line) == norm(base[i]): i += 1
+        else: gaps[i].append(line)
+    return gaps if i == len(base) else None
+
+def resolve_list(path, text):
+    """Pure (#5281): `text` of a list file with diff3 conflict markers -> the file with BOTH sides' added lines (entry lines in sorted order),
+    or None: a hunk that changed or removed a line, one key added twice with two values, or a result that does not parse."""
+    is_json = path.endswith(".json")
+    norm = (lambda l: l.rstrip().rstrip(",")) if is_json else (lambda l: l)      # .json: a new last entry puts a comma on the one before it
+    out, part, hunk = [], None, None
+    for line in text.split("\n"):
+        if part is None and line.startswith("<<<<<<<"): part, hunk = 0, ([], [], [])      # ours, base, theirs
+        elif part == 0 and line.startswith("|||||||"): part = 1
+        elif part == 1 and line == "=======": part = 2
+        elif part == 2 and line.startswith(">>>>>>>"):
+            ours, base, theirs = hunk; a, b = _added(base, ours, norm), _added(base, theirs, norm)
+            if a is None or b is None: return None
+            for i, (x, y) in enumerate(zip(a, b)):
+                gap = x + y
+                if all(entry_key(l) is not None for l in gap):
+                    gap = sorted({norm(l): l for l in gap}.values(), key=entry_key)
+                    if len({entry_key(l) for l in gap}) != len(gap): return None
+                out += gap + base[i:i + 1]
+            part = None
+        elif part is not None: hunk[part].append(line)
+        else: out.append(line)
+    if part is not None: return None
+    if is_json:
+        rows = [i for i, l in enumerate(out) if l.startswith("{")]
+        for i in rows: out[i] = norm(out[i]) + ("" if i == rows[-1] else ",")
+    res = "\n".join(out)
+    try: json.loads(res) if is_json else compile(res, path, "exec")
+    except (ValueError, SyntaxError): return None
+    return res
 
 def dedupe_budget(text):
     """Pure: one line per suite (the line with the higher number of seconds wins, at the first place); comments, blanks and conflict markers
@@ -90,10 +142,22 @@ def only_clean_merges(git, old_head, new_head, main_ref):
         if len(r) != 3: return False
         rc1, mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", r[1], r[2]])
         lines = [x for x in mt.split("\n") if x.strip()]                            # the tree, then the conflicted files
-        if rc1 not in (0, 1) or not lines or not set(lines[1:]) <= mech: return False
+        lists = set(lines[1:]) & set(LIST_FILES)
+        if rc1 not in (0, 1) or not lines or not set(lines[1:]) - lists <= mech: return False
+        if lists and not _lists_as_scripted(git, r, lists): return False
         rc2, changed = git(["diff", "--name-only", "--no-renames", lines[0].strip(), r[0]])
-        if rc2 or not {x for x in changed.split("\n") if x} <= mech: return False
+        if rc2 or not {x for x in changed.split("\n") if x} <= mech | lists: return False
         if git(["merge-base", "--is-ancestor", r[2], main_ref])[0]: return False       # the merged-in side is not main
+    return True
+
+def _lists_as_scripted(git, row, lists):
+    """(#5281) True when every conflicted list file of the merge commit row = [commit, parent, main] holds exactly what resolve_list makes."""
+    rc, mt = git(["-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree", "--name-only", "--no-messages", row[1], row[2]])
+    if rc not in (0, 1) or not mt.strip(): return False
+    for f in lists:
+        r1, marked = git(["show", f"{mt.split()[0]}:{f}"]); r2, got = git(["show", f"{row[0]}:{f}"])
+        want = None if r1 or r2 else resolve_list(f, marked)
+        if want is None or want.rstrip("\n") != got.rstrip("\n"): return False
     return True
 
 def _own_diffs(git, old_head, new_head, main_ref):
@@ -149,6 +213,12 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
     if rc:
         files = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, log=log)[1].split()
         mech, other = split_conflicts(files)
+        lists = {}                                           # #5281: list files where both sides only added lines
+        for f in [f for f in other if f in LIST_FILES]:
+            if run(["git", "checkout", "--conflict=diff3", "--", f], cwd=wt, log=log)[0]: continue
+            text = resolve_list(f, (Path(wt) / f).read_text(encoding="utf-8"))
+            if text is not None: lists[f] = text
+        other = [f for f in other if f not in lists]
         if other or not files:
             run(["git", "merge", "--abort"], cwd=wt, log=log)
             return 2, "CONFLICTS (fix by hand, or send back to the lane):\n" + "\n".join(other or files), ""
@@ -158,6 +228,9 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
                 p.write_text(dedupe_budget(p.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
             else:
                 run(["git", "checkout", "--ours", "--", f], cwd=wt, log=log)
+            run(["git", "add", "--", f], cwd=wt, log=log)
+        for f, text in lists.items():
+            (Path(wt) / f).write_text(text, encoding="utf-8", newline="\n")
             run(["git", "add", "--", f], cwd=wt, log=log)
         if run(["git", *ident, "commit", "-q", "--no-edit"], cwd=wt, log=log)[0]:
             run(["git", "merge", "--abort"], cwd=wt, log=log)

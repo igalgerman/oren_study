@@ -2,14 +2,16 @@
 # begin(__file__) is the first line of each script's `if __name__ == "__main__":` block:
 #  1. the repo root comes from the file's own location, never from the folder the owner happens to stand in: it moves there, so the one command works from any folder;
 #  2. a HELD script (registry status "blocked", with its note = what holds it) refuses itself in every mode, --check included, and changes nothing.
-import json, os, sys
+import os, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import _registry
 ROOT = HERE.parents[1]
 
 def held_reason(file, registry=None):
     """The note of the registry entry when this script file is held (status 'blocked'), else None. A missing or unreadable registry holds nothing."""
-    try: reg = json.loads(Path(registry or HERE / "registry.json").read_text(encoding="utf-8"))["scripts"]
+    try: reg = _registry.load(registry or HERE / "registry")
     except (OSError, ValueError, KeyError): return None
     e = next((x for x in reg if x.get("file") == Path(file).name), None)
     return (e.get("note") or "no reason written") if e and e.get("status") == "blocked" else None

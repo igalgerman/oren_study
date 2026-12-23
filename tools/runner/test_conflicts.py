@@ -440,3 +440,18 @@ assert st["rounds"] == 1 and "at" not in st, st                            # not
 _p[0] = pr(74, "lane/74", auto=True, head="h1")
 _run5(1000 + 3600 * 6 + 1, lambda a: tried.append(a["round"]) or True)     # same main: still held by the refusal record
 print("ok #4218 refused round 2 leaves no running record")
+
+# #5281: a conflict in list files only is merged by script (no model) before any resolve run; anything else still gets the resolver
+_mu, _calls = R.mech_update, []
+try:
+    R.mech_update = lambda pr, br, log=None: _calls.append((pr, br)) or (0, "", "a" * 40)
+    assert W.mech_first({"pr": 5, "branch": "lane/5", "repo": ""}) and _calls == [(5, "lane/5")]
+    assert not W.mech_first({"pr": 6, "branch": "lane/6", "repo": "o/game"}) and len(_calls) == 1      # the list files are INFRA's
+    R.mech_update = lambda pr, br, log=None: (2, "CONFLICTS", "")
+    assert not W.mech_first({"pr": 5, "branch": "lane/5", "repo": ""})
+    def _boom(*a, **k): raise OSError("no git")
+    R.mech_update = _boom
+    assert not W.mech_first({"pr": 5, "branch": "lane/5", "repo": ""})
+finally: R.mech_update = _mu
+assert "mech_first" in inspect.getsource(W.conflicts_tick)
+print("ok #5281 the watchdog tries the mechanical merge first")

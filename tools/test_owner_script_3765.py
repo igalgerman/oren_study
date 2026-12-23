@@ -27,7 +27,8 @@ subprocess.run(["git", "init", "-q"], cwd=t, check=True)
 assert r("--bogus").returncode == 2 and r("--restore").returncode == 2 and rd(t) == LOCAL0
 x = r("--check"); assert x.returncode == 0 and "Nothing changed" in x.stdout and rd(t) == LOCAL0, x.stdout + x.stderr
 assert "99" in x.stdout and "week_end_free_h" in x.stdout, "must say what still stops before 100"
-reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"]}
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {e["id"]: e for e in _load_registry(HERE / "owner_scripts" / "registry")}
 assert reg["3765"]["file"] == "3765_week_stop_100.py" and reg["3765"]["status"] == "pending", "registered"
 assert reg["2251"]["status"] == "done", "2251 superseded: the owner does not run it or --restore"
 print("ok #3765 week stop 100 owner script")

@@ -29,6 +29,7 @@ def run_loop(*ticks):
     return len(calls)
 
 # conflicts_tick + mergegap_tick + the snapshot readers together read the PR list once (no per-PR view calls)
+W.mech_first = lambda a: False   # #5281: no real git here
 W.resolve_start = lambda a: True; W.tell = lambda *a, **k: None
 W.R.repos.GAME = None
 def conf(): W.conflicts_tick([])

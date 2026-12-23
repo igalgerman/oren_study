@@ -57,7 +57,8 @@ assert set(re.findall(r"https://([\w.-]+)\.pages\.dev", doc)) == {"sw-factory"},
 assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "the note holds no key"
 
 # ---- 4. the owner script and its to-do item
-reg = json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
+import sys as _sys; _sys.path.insert(0, str(ROOT / "tools" / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = _load_registry(ROOT / "tools" / "owner_scripts" / "registry")
 e = [x for x in reg if x["id"] == "3445"]
 assert len(e) == 1 and e[0]["file"] == "3445_factory_read_key.py" and e[0]["status"] in ("pending", "done") and e[0]["kind"] == "owner-only" and e[0]["reason"] == "secret" and e[0].get("secret") is True, e
 script = ROOT / "tools" / "owner_scripts" / "3445_factory_read_key.py"

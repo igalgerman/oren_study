@@ -1,0 +1,9 @@
+{
+ "id": "2425",
+ "file": "2425_claude_privacy_wording.py",
+ "status": "blocked",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-06T05:56:00Z",
+ "note": "it would push CLAUDE.md over its size cap (#3690, #3691)"
+}

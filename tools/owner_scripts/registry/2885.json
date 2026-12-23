@@ -1,0 +1,9 @@
+{
+ "id": "2885",
+ "file": "2885_wake_rule_text.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-07T23:05:00Z",
+ "note": "ready: #3538 is closed and #3691 made its text fit the FLOW.md size cap"
+}

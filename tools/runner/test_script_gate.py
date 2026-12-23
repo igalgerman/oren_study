@@ -77,14 +77,14 @@ print("ok #2422 script gate")
 
 # #3220: a script the registry marks owner-only is never auto-run, whatever the approver says; the card reads "needs you"
 import shutil as _sh
-REG = Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json"
-for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"]:
+REG = Path(__file__).resolve().parents[1] / "owner_scripts" / "registry"
+for e in G._registry.load(REG):
     sp = REG.parent / e["file"]
     if e.get("kind") == "owner-only" and sp.is_file():     # #3378: a removed script has no file
         assert G.eligible(sp).startswith("never:"), (e["file"], G.eligible(sp))
         assert G.todo_label(sp) == "needs you", e["file"]
 # a clean copy named like an owner-only registry entry is still refused (the rule is the registry kind, not the source text)
-_ro = [e for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"] if e.get("kind") == "owner-only" and e.get("reason") == "settings"][0]
+_ro = [e for e in G._registry.load(REG) if e.get("kind") == "owner-only" and e.get("reason") == "settings"][0]
 _fake = T / "fake_scripts"; _fake.mkdir(); (_fake / _ro["file"]).write_text(GOOD, encoding="utf-8")
 (_fake / "registry.json").write_text(json.dumps({"scripts": [_ro]}), encoding="utf-8")
 assert G.eligible(_fake / _ro["file"]) .startswith("never: owner-only"), G.eligible(_fake / _ro["file"])
@@ -116,7 +116,7 @@ calls.clear(); G.request(good, ["--check"], "w", approver=approve, **kw); assert
 assert "args=['--check']" in json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["note"]
 # #2648: a refusal is recorded in the private home (never in the tracked registry), only after the card was added, only for a real refusal
 import sys as _s; _s.path.insert(0, str(Path(__file__).resolve().parents[1])); import owner_run as OR
-reg_file = OR.REGISTRY; reg_raw = reg_file.read_bytes(); subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py" in str(cmd) else _run(cmd, **k)
+read_reg = lambda: {f.name: f.read_bytes() for f in OR.REGISTRY.glob("*.json")}; reg_raw = read_reg(); subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py" in str(cmd) else _run(cmd, **k)
 os.environ["OREN_HOME"] = str(T / "ohome2")
 try:
     _P.returncode = 1; G.default_card("T", "approver said no", good, alarm=lambda m: None)
@@ -125,7 +125,7 @@ try:
     seen.clear(); G.default_card("T", "approver said no", good); assert OR.read_refused(OR.home_dir()) == {"good.py": "approver said no"}
     n = len(seen); assert G.default_card("T", "approver said no", good) is True and len(seen) == n     # ONE card per script
 finally: subprocess.run = _run; os.environ.pop("OREN_HOME")
-assert reg_file.read_bytes() == reg_raw                               # the tracked registry is never written by the gate
+assert read_reg() == reg_raw                                        # the tracked registry is never written by the gate
 print("ok #2422 review fixes")
 
 # the owner script lands the rule through a branch + PR and leaves the working copy clean (like 1607_owner_load)
@@ -188,7 +188,7 @@ assert all("|" not in s and "ag.py" in s and "--check" not in s and len(s) <= 20
 print("ok #3972 gate")
 
 # #4666: the two repo-move scripts (create repo 1635a, switch remote 1635b) may go to script_gate (Opus approver); privatising the old repo (1637, T5) stays owner-only
-_regs = {e["id"]: e for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"]}
+_regs = {e["id"]: e for e in G._registry.load(REG)}
 for _id in ("1635a", "1635b"):
     assert _regs[_id].get("kind", "agent") != "owner-only", _id
     _p = REG.parent / _regs[_id]["file"]

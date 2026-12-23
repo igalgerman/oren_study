@@ -1,0 +1,9 @@
+{
+ "id": "3424",
+ "file": "3424_console_subscribe_key.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "secret",
+ "added": "2026-12-13T00:30:00Z",
+ "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+}

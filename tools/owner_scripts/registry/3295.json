@@ -1,0 +1,9 @@
+{
+ "id": "3295",
+ "file": "3295_owner_load.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-10T08:00:00Z",
+ "note": "retired (#3378): main's CLAUDE.md already has the rule text (#3295); nothing to apply"
+}

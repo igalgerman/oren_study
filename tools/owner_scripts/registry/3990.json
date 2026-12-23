@@ -1,0 +1,9 @@
+{
+ "id": "3990",
+ "file": "3990_tts_budget_stop.py",
+ "status": "blocked",
+ "kind": "owner-only",
+ "reason": "money",
+ "added": "2026-12-15T15:45:00Z",
+ "note": "planning only (owner 15 Dec): a 1 USD Google budget that switches off the TTS API; held until the owner says go, then set pending; design docs/design/3990-google-tts-budget-stop.md"
+}
