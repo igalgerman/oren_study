@@ -58,6 +58,17 @@ fails += [f"normal work denied: {c}: {hit(c.split())}" for c in ALLOWED if hit(c
 # `dry` proves the rules are loaded by the refusal text of its own push: that text must still be what it looks for
 push = " ".join(hit(re.search(r"run: (git .*?) ;", T.DRY_PROMPT)[1].split()))
 fails += [f"dry would not pass: {what}" for what, ok in T.dry_verdict(0, "", push, False, True) if what.startswith("a forced push") and not ok]
+# #5324 on Linux: everything above, the same programs by their full path, and what only Linux has. The Windows rules stay the ones they were
+LINUX = [(d + c, why) for c, why in DENIED if c.split()[0] in ("rm", "rmdir", "git", "gh", "curl", "wget", "ssh", "scp", "bw") for d in ("/bin/", "/usr/bin/", "/usr/local/bin/")]
+LINUX += [(c, why) for cmds, why in ((["unlink x", "/usr/bin/unlink x", "shred -u x", "/usr/bin/shred x"], "a patch deletes a file"),
+                                     (["sftp host", "rsync a host:b", "/usr/bin/rsync a host:b", "nc host 1", "ncat host 1", "netcat host 1", "/usr/bin/socat x y", "telnet host", "ftp host"], "no network"),
+                                     (["secret-tool lookup a b", "pass show x", "/usr/bin/keyctl show"], "no secrets"),
+                                     (["sudo ls", "/usr/bin/sudo -n ls", "su root", "/bin/su root", "doas ls", "pkexec ls", "runuser -u x ls", "systemd-run x", "crontab -e", "at now"], "no other user")) for c in cmds]
+LINUX_OK = ["/usr/bin/git diff", "/usr/bin/git log --grep push", "/usr/bin/python3 x.py", "/bin/cat x", "sh run.sh", "cat pass", "cp a b", "find . -name x", "sed -n 1p x"]
+lhit = real(a.codex, T.rules(True)) if a.codex else matcher(T.rules(True))
+fails += [f"Linux: not denied, or for another reason: {c}: {lhit(c.split())}" for c, why in DENIED + LINUX if not any(why in r for r in lhit(c.split()))]
+fails += [f"Linux: normal work denied: {c}: {lhit(c.split())}" for c in ALLOWED + LINUX_OK if lhit(c.split())]
+if T.rules(False) != T.RULES or "/usr/bin" in T.RULES: fails.append("the Windows rules changed")
 for f in fails: print("FAIL", f)
 if fails: sys.exit(1)
-print(f"ok test_codex_rules ({len(DENIED)} denied, {len(ALLOWED)} allowed{', real codex' if a.codex else ''})")
+print(f"ok test_codex_rules ({len(DENIED)} denied, {len(LINUX)} more on Linux, {len(ALLOWED)} allowed{', real codex' if a.codex else ''})")
