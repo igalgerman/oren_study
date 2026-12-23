@@ -30,3 +30,16 @@ From a checkout:
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
 - Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` and writes its `tools/runner/config.local.toml` once (never overwritten).
 - Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and no service.
+
+## Move the factory to another machine, and back (#5326)
+
+Run it from a plain terminal on the machine that runs the factory now. The machines are the `[machines.<name>]` list of the settings; each needs its `switch` line (example in `tools/runner/config.toml`).
+
+    python3 tools/move/switch.py to NAME --check   # every step and what is missing; changes nothing
+    python3 tools/move/switch.py to NAME           # wait for running work, stop here, copy, start there
+    python3 tools/move/switch.py back              # the same the other way; also has --check
+
+- It waits up to 3 hours for running work to end (`--wait-min`). If a step fails, the factory runs again where it was.
+- While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
+- If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
+- Copied: the allow list in `tools/move/switch.py`. Play data, secrets and transcripts stay, and so do uncommitted changes in work folders and private role notes. What a copy replaced is kept once, in `.runs/before_move`.
