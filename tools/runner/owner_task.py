@@ -4,7 +4,7 @@ Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_sp
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
-import no_lane as NL
+import localcfg, no_lane as NL
 import term_adapter as TA
 import json, os, re, sys, time
 from pathlib import Path
@@ -21,7 +21,7 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 
 def term_name(issue): return f"owner-task-{issue}"
 
-PROGRESS_DIR = "C:/work/Oren_study/reports"
+PROGRESS_DIR = localcfg.load(HERE)["reports_dir"]      # #5315
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
 def progress_note(issue):
@@ -185,7 +185,7 @@ def state_line(workers):
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), "reported_done": bool(w.get("reported_done")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -295,11 +295,12 @@ def workers_of(gh, runs=None):
         if st == "running" and merged:      # #3504: PR merged, issue open: finished, not running. #4176: it waits for the owner ONLY when a concrete owner step is recorded
             step = _owner_step(i, ls)
             st = "waiting-owner" if step else "finished"
-        if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
+        said_done = _reported(i)
+        if st == "running" and pr is None and said_done: st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
-                    "keep": KEEP_LABEL in ls, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
+                    "keep": KEEP_LABEL in ls, "reported_done": said_done, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -621,7 +622,7 @@ def main(argv=None):
         except SystemExit: return 2
         import runner as R, fast_path as F
         def mk(title, body, labels):
-            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner",
+            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner", "--wait",
                              *[x for l in labels if l.startswith(("model:", "effort:")) for x in ("--label", l)]], timeout=120)      # #5130: at filing, so no default is added
             m = re.search(r"/issues/(\d+)", out or "")
             if rc != 0 or not m: raise SystemExit(f"issue not created ({rc}): {(out or '')[-200:]}")

@@ -1,6 +1,6 @@
 """PC load watch (#293, quiet since #1144): every EVERY_S (2 min), from the watchdog tick: CPU %, free RAM %, and how many
 chrome-headless-shell / node / claude / python / gh / conhost processes run (psutil when installed, else ONE powershell call with
-Get-CimInstance Win32_Process; no console window).
+Get-CimInstance Win32_Process, no console window; on Linux /proc, #5318).
 .runs/pc.json {text 'PC: CPU x% · RAM y% free', busy, causes, alarm, ram_since, at, counts} is the ONE quiet line of the panel and the dashboard.
 busy (CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > live control sessions + 1, #688; a claude started by another claude is never counted, #567): the runner starts no
 new LOCAL work and a cloud start that failed with no output sets no cloud pause (pc_not_cloud). Nothing is said about it.
@@ -111,12 +111,13 @@ def busy(runs=None, now=None):
     return bool(d.get("busy")) and (now or time.time()) - float(d.get("at", 0)) < FRESH_S
 
 def codex_block(runs=None, now=None, ram_min=None):
-    """#5346: why a LOCAL Codex run may not start now ('' = it may), from the watchdog's fresh sample. Only the free-RAM floor is Codex's own
-    (config [codex_limits] ram_min_pct, owner 22 Dec: 10); CPU, chrome and claude counts refuse as for all local work, each one named."""
+    """#5346: why a LOCAL Codex run may not start now ('' = it may), from the watchdog's fresh sample. The free-RAM floor is Codex's own
+    (config [codex_limits] ram_min_pct, owner 22 Dec: 10); CPU and chrome counts refuse as for all local work, each one named.
+    #5399 (owner 23 Dec): the claude process count does not refuse Codex (one Codex task at a time still holds)."""
     d, ram_min = load(runs), RAM_MIN if ram_min is None else ram_min
     if (now or time.time()) - float(d.get("at", 0)) >= FRESH_S: return ""
     why, free = d.get("why") or {}, d.get("ram_free")
-    out = [why.get(k) or f"{k} busy" for k in d.get("causes") or [] if k != "ram"]
+    out = [why.get(k) or f"{k} busy" for k in d.get("causes") or [] if k not in ("ram", "claude")]
     if free is not None and float(free) < ram_min: out.insert(0, f"RAM {float(free):.0f}% free (floor {ram_min:g}%)")
     return "; ".join(out)
 
@@ -149,7 +150,7 @@ PS = ("$o=Get-CimInstance Win32_OperatingSystem;$c=(Get-CimInstance Win32_Proces
 def _cut(cmd): return (cmd if isinstance(cmd, str) else " ".join(cmd or []))[:300]
 
 def collect():
-    """One sample {cpu, ram_free, procs [{pid, ppid, name, rss, cmd}]} or None (no psutil and no powershell)."""
+    """One sample {cpu, ram_free, procs [{pid, ppid, name, rss, cmd}]} or None (nothing to read it with)."""
     try:
         import psutil
         vm, procs = psutil.virtual_memory(), []
@@ -160,7 +161,12 @@ def collect():
         return {"cpu": psutil.cpu_percent(interval=1), "ram_free": 100 * vm.available / vm.total, "ram_total": vm.total, "ram_avail": vm.available, "procs": procs}
     except ImportError: pass
     except Exception: return None
-    if os.name != "nt": return None
+    if os.name != "nt":      # #5318: Linux: /proc, no command started
+        import procs
+        m = procs.load()
+        if not m: return None
+        rows = [{"pid": r["pid"], "ppid": r["ppid"], "name": r["name"], "rss": r["rss"], "cmd": _cut(r["cmd"])} for r in procs.table()]
+        return {**m, "ram_free": 100 * m["ram_avail"] / m["ram_total"], "procs": rows}
     try:
         p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", PS], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=15, creationflags=0x08000000)   # no window

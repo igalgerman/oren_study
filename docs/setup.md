@@ -10,3 +10,15 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 - Safe to run again ("nothing to do"); `-DryRun` only prints the plan (CI runs it with mocks, #868); the repo name comes from `repo` in `tools/runner/config.toml` (or `-Repo owner/name`).
 - Stays manual: `gh auth login`, the two herdr spaces (`control_space`, `herdr_space`), secrets (checked by a separate `-Check`), Claude Code settings and plugins.
 - `-Check` (#867): lists every secret as present / missing / empty (key names only, never a value); the Hebrew checklist is `docs/setup-secrets.he.md`.
+- Backup of what GitHub does not hold (#5316): `python3 tools/backup/backup.py new-key PRIVATE_KEY | size | make FILE | restore FILE --key PRIVATE_KEY`, one encrypted file. The list (example: `tools/backup/backup.example.toml`) and the public key (`backup.pub`, it only locks) live in the private folder. The private key is the only thing that opens an archive: `new-key` writes it to a path off the machine (a USB stick), and it stays off. Read what `size` lists before the first backup; stop the runner and watchdog before a restore. No upload or schedule yet (#5321).
+
+## New Linux factory machine (#5320)
+
+From a checkout:
+
+    bash tools/setup/setup.sh --check     # dry run: changes nothing
+    bash tools/setup/setup.sh --install   # also installs what apt / npm can give
+
+- Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
+- Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` and writes its `tools/runner/config.local.toml` once (never overwritten).
+- Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and no service.

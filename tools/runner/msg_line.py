@@ -28,7 +28,7 @@ def day(runs, now, raw=None):
         k = str((e.get("detail") or {}).get("kind") or "?"); sent[k] = sent.get(k, 0) + 1
     try: o = json.loads((Path(runs) / "msg_open.json").read_text(encoding="utf-8")).get("open") or {}
     except (OSError, ValueError, AttributeError): o = {}
-    missing = sum(1 for a in o.values() if isinstance(a, dict) and not a.get("waits_owner") and (a.get("alarmed") or not a.get("done_at")) and now - a.get("at", now) >= MISSING_AFTER)
+    missing = sum(1 for a in o.values() if isinstance(a, dict) and not a.get("waits_owner") and not a.get("origin") and (a.get("alarmed") or not a.get("done_at")) and now - a.get("at", now) >= MISSING_AFTER)
     return {"sent": sent, "missing": missing, "raw": raw}
 
 def _rows(runs, now, d):

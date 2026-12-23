@@ -32,6 +32,10 @@ assert len(f7) == 1 and "ready-for-agent" in f7[0]["remove"], f7   # ready but n
 assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
 assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
 
+# --- #5160: the owner-questions issue is never checked for an Acceptance list, with or without its mailbox label
+res = G.analyze([issue(205, "Questions for the owner", labels=("pack", "P3"), body="x"), issue(206, "Questions for the owner", labels=("standing",), body="x")], [], NOW)
+assert res["fixes"] == [] and res["left"] == [], res
+
 # --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
 res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
 assert not [f for f in res["fixes"] if f["number"] == 90], res

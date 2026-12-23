@@ -14,14 +14,14 @@ import os, re, shutil, subprocess, sys, tempfile, time
 
 BUDGET_S, ONE_S = 420.0, 90.0                       # BUDGET_S = the whole merged-tools job (its limit is 10 min); ONE_S = one test
 NOWIN = 0x08000000 if os.name == "nt" else 0       # no console window flashes (#284, test_quiet)
-TEST_RE = re.compile(r"^(tools(?:/runner|/split)?)/(test_[^/]+\.py)$")      # the CI patterns tools/runner, tools/split, tools
-MOD_RE = re.compile(r"^(tools(?:/runner|/split)?)/([^/]+)\.py$")
+TEST_RE = re.compile(r"^(tools(?:/runner|/split|/move)?)/(test_[^/]+\.py)$")      # the CI patterns tools/runner, tools/split, tools/move, tools
+MOD_RE = re.compile(r"^(tools(?:/runner|/split|/move)?)/([^/]+)\.py$")
 
 def touches_tools(files): return any(f.startswith("tools/") for f in files or [])
 
 def select(pr_files, main_files, exists):
     """Pure: the test files (repo paths, sorted, no duplicates) to run on the merged tree. A changed test file runs itself; a changed module `dir/x.py` runs
-    `dir/test_x.py` when it exists. exists(path) says whether the file is in the merged tree. Only the python CI patterns tools/test_*.py, tools/runner/test_*.py, tools/split/test_*.py."""
+    `dir/test_x.py` when it exists. exists(path) says whether the file is in the merged tree. Only the python CI patterns tools/test_*.py, tools/runner/test_*.py, tools/split/test_*.py, tools/move/test_*.py."""
     out = set()
     for f in list(pr_files or []) + list(main_files or []):
         m = TEST_RE.match(f)
