@@ -46,7 +46,7 @@ from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402: once, start_checks, as_running, fill_lanes
-from runner_rerun import *   # #5487: _approver_rerun
+from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -1072,12 +1072,6 @@ def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
         return git_factory() if git_factory else _pr_git(pr, log)
     try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
     except Exception: return ""
-
-def skip_stat(n, lane, why, **extra):
-    """#4444: ONE `review_skip` stat event (cause = same-head | main-merge) for every review the cut skipped, so the report can count them next to the send-back rate; a skip is no verdict
-    (no review_pass / review_fix). Never raises."""
-    try: stat(n, lane, "review_skip", cause=why, **extra)
-    except Exception: pass
 
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees

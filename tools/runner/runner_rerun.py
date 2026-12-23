@@ -1,11 +1,17 @@
 """#5487: the one re-run of the Opus approver after the owner turns the self-managed rules on (moved out of runner.py, #4912)."""
 import sys
 
-__all__ = ["_approver_rerun"]
+__all__ = ["_approver_rerun", "skip_stat"]
 
 def _R():
     """The runner module that imported this one (tests patch names on it)."""
     return sys.modules["runner"]
+
+def skip_stat(n, lane, why, **extra):
+    """#4444: ONE `review_skip` stat event (cause = same-head | main-merge) for every review the cut skipped, so the report can count them next to the send-back rate; a skip is no verdict
+    (no review_pass / review_fix). Never raises."""
+    try: _R().stat(n, lane, "review_skip", cause=why, **extra)
+    except Exception: pass
 
 _RERUN_SEEN = set()      # (pr, head) already looked at: the file list is read once per head
 
