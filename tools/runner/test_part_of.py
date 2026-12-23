@@ -29,6 +29,7 @@ edits = []
 def gh_body(body):
     def g(*a, **k):
         if a[:2] == ("pr", "view"): return 0, R.json.dumps({"body": body})
+        if a[:2] == ("issue", "view"): return 1, ""      # #4266: unreadable issue = the Fixes line
         edits.append(a); return 0, ""
     return g
 saved = R.gh
@@ -39,3 +40,25 @@ try:
     assert len(edits) == 1 and "Fixes " in edits[0][-1] and "4463" in edits[0][-1], edits
 finally: R.gh = saved
 print("ok #4233: Part of #n gets no Fixes line")
+
+# #4266: the prompts and the runner's own PR line say `Refs` where the pre-check refuses a closing word (#4037); a `Fixes` there is one wasted FIX round
+import re, precheck
+ISSUES = {41: {"labels": [], "body": "## Acceptance\n- [ ] a live check shows it\n"}, 42: {"labels": [{"name": "main-red"}], "body": ""},
+          43: {"labels": [], "body": "## Acceptance\n- [ ] a test passes\n"}}
+def gh_issue(*a, **k):
+    if a[:2] == ("issue", "view"): return (0, R.json.dumps(ISSUES[int(a[2])])) if int(a[2]) in ISSUES else (1, "no such issue")
+    if a[:2] == ("pr", "view"): return 0, R.json.dumps({"body": "Summary only\n"})
+    edits.append(a); return 0, ""
+try:
+    R.gh = gh_issue
+    for n, word, closing in ((41, "Refs", "Refs"), (42, "Refs", "Refs"), (43, "Fixes", "Closes"), (44, "Fixes", "Closes")):   # 44 = unreadable issue: as before
+        cloud, local = R.remote_worker_prompt(n, "pack"), R.worker_prompt(n, "pack")
+        assert f"whose body contains `{word} {R.fixes_ref(n)}`" in cloud, (n, cloud[-1500:])
+        assert f"whose body contains `{closing} {R.fixes_ref(n)}`" in local, (n, local[-1500:])
+        edits.clear(); R.add_fixes_line(n, 9)
+        assert re.search(rf"\n{word} {re.escape(R.fixes_ref(n))}\n$", edits[0][-1]), (n, edits)
+        info = precheck.issue_info(n, lambda cmd: gh_issue(*cmd[1:]))
+        fails = precheck.check({"body": edits[0][-1]}, n, info=info)
+        assert not fails, (n, fails)
+finally: R.gh = saved
+print("ok #4266: the closing word follows the pre-check")
