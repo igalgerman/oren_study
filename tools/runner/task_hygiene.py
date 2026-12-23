@@ -14,7 +14,7 @@ Stage 2 (`prestart`, `refuse` = the hook of hygiene_hooks.refuse at a pick):
   `prepare` = "stage 2 also updates the task text": the card's lines are refreshed just before the worker starts (only a changed line writes).
 Rule 37 the card: `<!-- card -->` ... `<!-- /card -->` at the end of the body, five short lines (Wrong, Done when, Related, Files, Tried), CARD_MAX characters in all.
 Switches: `intake-rules` and `prestart-rules` (off | log | on), both land `log`: nothing is refused, held or written; the would-be is reported. Off = exactly as before."""
-import difflib, hashlib, json, re, sys, time
+import difflib, hashlib, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -43,8 +43,8 @@ def mode_prestart(): return HF.state("prestart-rules")
 def _names(labels): return sorted({(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l})
 def _runs():
     if IO.get("runs"): return Path(IO["runs"])
-    import runner as R
-    return R.RUNS
+    R = sys.modules.get("runner")      # #5283: never import the runner just to find the run folder
+    return R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
 def _read(p, default):
     try: return json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default

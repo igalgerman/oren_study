@@ -94,5 +94,23 @@ R.gh = real_gh
 said = [x for x in did if x[:3] == ("gh", "issue", "comment")]
 if res[0] is not True or [x for x in did if x[:3] == ("gh", "issue", "edit")][:1] == [] or not said or "no such issue" not in said[0][-1] or " closed," in said[0][-1]:
     BAD.append(f"tree_fix blocker-missing: the line is cleaned and the comment says 'no such issue': {res, did}")
+# review of 5351 round 2 (live 23 Dec 02:20): a repair cut with the watchdog step (every command skipped) is no try of the issue: it is tried again on the next pass
+Wc = types.SimpleNamespace(R=R, log=lambda t: None, tell=lambda *a: None, mem={})
+R.gh = staticmethod(lambda *a, **k: (124, "skipped: this watchdog step was abandoned (#3669)")); R.step_cancelled = staticmethod(lambda: True)
+cut = W.acts(Wc, 5000)["tree_fix"]({**f, "fault": "blocker-closed", "fix": [{"n": 5293, "blockers": [5134]}]})
+R.gh = real_gh; R.step_cancelled = staticmethod(lambda: False)
+if cut[0] is not None or cut[2:] != ("wait",) or "blocker-closed:5293" in Wc.mem.get("tree_tried", {}): BAD.append(f"tree_fix cut with the step: wait, no try kept: {cut, Wc.mem}")
+def gh3(*a, **k):
+    did.append(("gh", *a[:3], *a[-2:]))
+    if a[:2] == ("issue", "view"): return 0, ('{"state": "CLOSED", "body": "", "labels": []}' if a[2] == "5134" else '{"state": "OPEN", "body": "Blocked by: #5134, #4956\\ntext", "labels": []}')
+    return 0, ""
+R.gh = staticmethod(gh3); again = W.acts(Wc, 5060)["tree_fix"]({**f, "fault": "blocker-closed", "fix": [{"n": 5293, "blockers": [5134]}]}); R.gh = real_gh
+if again[0] is not True: BAD.append(f"tree_fix after a cut pass: tried again at once and done: {again}")
+# review of 5351 round 3: cut twice in a row, the try stays (an issue whose repair is always cut still runs out of tries)
+Wd = types.SimpleNamespace(R=R, log=lambda t: None, tell=lambda *a: None, mem={})
+R.gh = staticmethod(lambda *a, **k: (124, "skipped")); R.step_cancelled = staticmethod(lambda: True)
+for t_ in (6000, 6060): W.acts(Wd, t_)["tree_fix"]({**f, "fault": "blocker-closed", "fix": [{"n": 5160, "blockers": [5134]}]})
+R.gh = real_gh; R.step_cancelled = staticmethod(lambda: False)
+if (Wd.mem["tree_tried"].get("blocker-closed:5160") or [0])[0] != 1 or "cut|blocker-closed:5160" in Wd.mem["tree_tried"]: BAD.append(f"tree_fix cut twice in a row: one try kept: {Wd.mem}")
 if BAD: print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)
 print("ok: test_stuck_wire")

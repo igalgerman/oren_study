@@ -97,7 +97,7 @@ class LiveIO:
     def _gh(self, *a):
         return self.run(["gh", *a, "--repo", self.R.REPO])
     def create(self, title, body, labels):
-        cmd = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--path", "tools/runner/observer_streak.py", "--creator", "alarm"]   # no label: never `manual`
+        cmd = [sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--path", "tools/runner/observer_streak.py", "--creator", "alarm", "--wait"]   # no label: never `manual`
         for l in labels: cmd += ["--label", l]
         rc, out = self.run(cmd)
         m = re.search(r"/issues/(\d+)", out or "")
@@ -122,7 +122,7 @@ class LiveIO:
         import observer_route
         if not observer_route.is_p0(text):                            # #4827: no wake for a repeat count, a board line only
             import notes; notes.board(text); return
-        self.run([sys.executable, str(HERE / "msg.py"), "send", to, "ALARM", text, "--from", "observer"])
+        self.run([sys.executable, str(HERE / "msg.py"), "send", to, "ALARM", text, "--from", "observer", "--wait"])
     def issue_state(self, n):
         import json
         rc, out = self.run(["gh", "api", f"repos/{self.R.REPO}/issues/{n}"])

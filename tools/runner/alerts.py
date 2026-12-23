@@ -56,7 +56,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED", "ALL-PICKS-REFUSED")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
@@ -126,7 +126,7 @@ REMOVED_RULES = {
 
 # #4486 rule 27: a noisy alarm nobody acted on in 30 days is removed at run time (state `removed` in alerts.json), never one of these kinds (idle, money, privacy, secrets, kid-safety, SOS, main-red)
 NEVER_REMOVED_TOKENS = {"idle", "starve", "usage", "budget", "credit", "cost", "money", "paid", "spend", "billing", "privacy", "playdata", "secret", "secrets", "token", "key", "login",
-                        "credential", "credentials", "kid", "child", "safety", "sos", "stuck", "canary"}
+                        "credential", "credentials", "kid", "child", "safety", "sos", "stuck", "canary", "server"}
 
 def never_removed(rule):
     r = re.sub(r"[^a-z0-9]+", "-", str(rule or "").lower()).strip("-")
