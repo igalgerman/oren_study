@@ -29,6 +29,7 @@ export type OrenLanesData = {
   panel: Panel | null
   errors: string[]
   updatedAt: number
+  away?: string   // #5327: the machine the factory is on, while it is not here
 }
 
 declare module 'claude-code' {
