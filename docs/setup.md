@@ -19,3 +19,14 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 - Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
 - Add `--write-only` to write the files without switching them on; run `--install` again to switch on.
 - `--remove` (on both) switches the timer off and deletes the files; what is already running goes on. It leaves `loginctl enable-linger` on (it lets the timers run with nobody logged in).
+
+## New Linux factory machine (#5320)
+
+From a checkout:
+
+    bash tools/setup/setup.sh --check     # dry run: changes nothing
+    bash tools/setup/setup.sh --install   # also installs what apt / npm can give
+
+- Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
+- Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` and writes its `tools/runner/config.local.toml` once (never overwritten).
+- Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and no service.

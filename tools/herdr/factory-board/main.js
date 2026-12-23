@@ -409,6 +409,7 @@ export default class FactoryBoard extends View {
       else if (f.open && f.id === "tasks") body = [
         f.bar.length ? row_([["w_full"], ["h", 12], ["rounded", 6], ["overflow_hidden"]], ...f.bar.map((p) => S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 12], ["bg", col(p.tone)]))) : null,
         f.legend.length ? legend(f.legend) : null,
+        ...(f.held || []).map((t) => T(t, { s: 12.5, c: C.bad, w: inner })),
         ...(f.next ? [subTitle(f.next.title), col_([["w_full"]],
           ...f.next.rows.map((r, i) => linked(row_([["w_full"], ["items_center"], ["gap", 8], ["py", 4], ["border_t_1"], ["border_color", C.line]], grow(S(div(), ["child", rich([{ t: r.title }, { t: r.ref, c: C.dim, s: 12 }], inner - 100, 13)])), r.chip ? chip({ t: r.chip }, 90) : null), r.url, "next" + i)),
           f.next.more || f.next.link ? row_([["w_full"], ["items_center"], ["justify_between"], ["py", 4], ["border_t_1"], ["border_color", C.line]], S(div(), ["child", T(f.next.more, { s: 13, c: C.mute })]),

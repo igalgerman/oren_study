@@ -4,6 +4,8 @@ By hand: the owner's words ("run #n with Codex") start one task; before it, tell
 
 This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user, and its PR gets the same review and merge.
 
+On a Linux machine Codex is off until #5324 is built (#5318): no pick, no usage reading, no update check, no alarm (`providers.for_machine`).
+
 ## Commands (on the PC, from the main checkout, with the python of `owner_python`)
 | what | command |
 |---|---|

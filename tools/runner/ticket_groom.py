@@ -59,7 +59,7 @@ def analyze(issues, events, now):
     state = {i["number"]: i["state"] for i in issues}
     opened = [i for i in issues if i["state"] == "OPEN" and not i.get("lookup")]   # #4897: a state-only lookup row is never groomed
     fixes, left, file_ = [], [], []
-    live = [i for i in opened if not (set(i["labels"]) & EXEMPT)]
+    live = [i for i in opened if not (set(i["labels"]) & EXEMPT) and i.get("title") != NL.OWNER_Q_TITLE]   # #5160: the owner-questions issue is never a task
     for i in live:
         n, L, body = i["number"], set(i["labels"]), i.get("body") or ""
         bl = [b for b in blockers(body) if b != n]
