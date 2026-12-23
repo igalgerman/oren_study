@@ -263,6 +263,14 @@ class T(unittest.TestCase):
             b2 = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base + [pol, other], "prs": []}}), NOW)
             self.assertEqual(b2["split_check"]["mismatch"], [31])
         finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_2857_renamed_rolling_list_and_health_issue_are_not_a_mismatch(self):
+        """#2857 (reopened): a 'Follow-up (...)' rolling list and a 'Health regression:' issue naming the game folder are skipped; any other such issue still counts."""
+        body = "- note: oren2/talents.js"
+        for title in ("Follow-up (tools): rolling list of leftover findings", "Health regression: C3 pass.lock held (min) (drift)"):
+            got = B._split_check({"open": [{"number": 40, "labels": ["pack"], "title": title, "body": body}]}, [])
+            self.assertEqual((got["mismatch"], got["alarm"]), ([], False), title)
+        other = {"number": 41, "labels": ["pack"], "title": "Fix the health follow-up", "body": body}
+        self.assertEqual(B._split_check({"open": [other]}, [])["mismatch"], [41])
     def test_2416_alarm_when_game_row_below_labelled(self):
         """#2416: the game row shows fewer issues than the open game-labelled ones -> alarm."""
         self.assertTrue(B._split_check({"open": [{"number": 1, "labels": ["game"]}, {"number": 2, "labels": ["core"]}]}, [{"name": "m", "issues": 5}, {"name": "g", "kind": "game", "issues": 1}])["alarm"])
@@ -1489,7 +1497,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(len(got), 1); self.assertIn("WAITS-NO-CARD", got[0])
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
-        self.assertIn('alarm("WAITS-NO-CARD", "board", text); return', fn); self.assertLess(fn.index("WAITS-NO-CARD"), fn.index("slack_post"))   # the orchestrator path only, before the Slack/Dot copy
+        self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertNotIn("slack", fn.lower())   # the orchestrator path only; no Slack copy (#5270)
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()

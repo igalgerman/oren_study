@@ -23,17 +23,19 @@ import blocker_hygiene as BH, label_rules as LR, batch_lists as BL, no_lane as N
 
 STATE = "tree_state.json"
 CLASSES = ("system", "running", "hand", NL.OWNER_STEP, "later", "batch", "blocked", "ready", "waiting", "pr", "no-state")
-FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old", "no-files")
+FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old", "no-files", "blocked-bare")
 COUNT_ONLY = ("dead-root", "manual-no-card", "later-old", "no-files")      # alarmed by stuck_ladder's `held` / `chain` / `labels`: the tree only counts them
 TEXT = {"no-state": "has no state label", "blocker-closed": "names a closed blocker", "blocker-missing": "names a blocker that does not exist", "cycle": "is in a Blocked-by cycle",
         "dead-root": "is a root blocker nobody owns", "ready-unpickable": "is ready but no lane takes it", "batch-orphan": "is a batch orphan", "batch-duplicate": "is listed by two open batches",
-        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days", "no-files": "is a blocked task or a blocker that names no file"}
+        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days", "no-files": "is a blocked task or a blocker that names no file",
+        "blocked-bare": "is marked blocked with no live blocker, no written reason and nothing waiting on it"}
 NOT_OUTSIDE = ("no-files",)      # a weakness of the text, not a lost issue: the board's "outside the tree" number stays as it was
 LADDER = {"no-state": ("tree_fix", "line"), "blocker-closed": ("tree_fix", "line"), "blocker-missing": ("tree_fix", "line"), "ready-unpickable": ("tree_fix", "line"),
-          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",)}      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
+          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",), "blocked-bare": ("line",)}      # blocked-bare: the daily groomer owns the label (review of 5089)      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
 NEXT = {"no-state": "give it a state label (the inbox triages `needs-triage`)", "blocker-closed": "remove the closed number from its 'Blocked by' line", "blocker-missing": "remove or correct the number in its 'Blocked by' line",
         "ready-unpickable": "give it a lane and a model label, or take off the label that holds it", "cycle": "decide which Blocked-by line is wrong and edit it by hand",
-        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch"}
+        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch",
+        "blocked-bare": "write its reason (Hold: ...) or take the `blocked` label off"}
 TRIAGE = "needs-triage"      # docs/agents/triage-labels.md: the inbox gives it a P-level, an Acceptance list and a lane, then swaps it for ready-for-agent
 STATE_LABELS = frozenset(("ready-for-agent", "blocked", "later", "in-progress", "owner-worker", NL.HAND, NL.OWNER_STEP))
 WAIT_LABELS = ("needs-triage", "needs-info", "ready-for-human", "needs-orchestrator", "parked-final")
@@ -120,6 +122,8 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     # ---- faults
     for n in sorted(by):
         if cls[n] == "no-state": add("no-state", n, "no state label, no Blocked-by, no batch, no open PR")
+        if cls[n] == "blocked" and "blocked" in L[n] and "ready-for-agent" not in L[n] and not edges[n] and not BH.has_reason(by[n]) and not by[n].get("comments_cut") and not any(n in edges[m] for m in by):
+            add("blocked-bare", n, "the `blocked` label alone: no live blocker, no written reason, nothing waits on it")      # review of 5089: the tree called it clean
         l, i = L[n], by[n]
         if "ready-for-agent" in l and cls[n] not in ("system", "running"):
             hold = sorted(l & {"blocked", "later", NL.OWNER_STEP, NL.HAND})

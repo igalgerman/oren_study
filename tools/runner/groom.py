@@ -485,6 +485,10 @@ def h0_fallback(p, group):
 def memory_block(p, ctx, st, log_entries):
     """-> why it is blocked, or ''."""
     n, fp = p["issue"], ctx["fp_of"](p["issue"])
+    if p.get("kind") == "guess-files":      # review of 5093: the owner's keep and an undo hold a guessed Files line too (the undo text says: not again without new evidence)
+        kept = (st.get("kept") or {}).get(str(n))
+        if kept and kept == fp: return "rule 22: the owner kept or reopened it, and it did not change"
+        if n in ctx.get("immune", set()) and (st.get("immune_fp") or {}).get(str(n)) in (None, fp): return "immune after a reopen or an undo"
     if p["action"] == "NOTE" or p.get("kind") == "guess-files":                    # #4486 rule 34: the note follows every new comment; only a rejection on the same facts blocks it (#5068 g4: a guessed Files line too)
         rej = {(r.get("issue"), r.get("action"), r.get("fp")) for r in ctx.get("rejections") or []}
         return "the reviewer rejected the same action on the same facts" if (n, p["action"], fp) in rej else ""
@@ -734,16 +738,17 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 import guess_files as GF
                 gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
             except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
-        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)
+        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)      # review of 5093: a quiet night still asks the file lists (review of 5332: the return stands before this comment)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
-        proven = {p["issue"] for p in props}
+        gids = {id(p) for p in gprops}
+        proven = {p["issue"] for p in props if id(p) not in gids}      # review of 5093: a guessed file line never skips the normal judging of its task
         rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
-        if rest and check: rec["line"] = f"check: {len(rest)} task(s) would go to the proposer (no model session started)"
-        elif rest:
+        if (rest or gask) and check: rec["line"] = f"check: {len(rest)} task(s) and {len(gask)} file list(s) would go to the proposer (no model session started)"
+        elif rest or gask:      # review of 5093: the file lists are asked even when no other task is in scope
             pk = packet(ctx, rest, stage, st)
             if bst is not None:
                 import board_rules as BR

@@ -5,6 +5,7 @@ No fixed cap on the count; the governor only WARNS (once per crossing) when the 
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
 import localcfg, no_lane as NL
+import term_adapter as TA
 import json, os, re, sys, time
 from pathlib import Path
 
@@ -66,6 +67,11 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="med
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
     return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
             *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first]      # #4513: the exact model + effort of the request; #5108: always named
+
+def _run(cmd, timeout=30):
+    """#4996: the default command runner: a seam argv (term_adapter.CMD) goes to runner.hc, anything else (herdr-app) to runner.run. -> (rc, out)."""
+    import runner as R
+    return R.hc(*cmd[1:], timeout=timeout) if cmd[:1] == [TA.CMD] else R.run(cmd, timeout=timeout)
 
 def find_tab(ls_json, issue):
     """The tab ({id, name, ...}) of `herdr-app ls` that holds the worker's terminal, or None. ValueError when the text is not that list."""
@@ -507,7 +513,7 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     now = now or time.strftime("%Y-%m-%d %H:%M")
     if where == "local" and KEEP_LABEL not in (labels or []):
         import runner as R
-        for c in close_cmds(hc or os.environ.get("HC", "hc"), issue): (close or (lambda c: R.run(c, timeout=30)[0]))(c)
+        for c in close_cmds(hc or TA.CMD, issue): (close or (lambda c: (R.hc(*c[1:], timeout=30) if c[:1] == [TA.CMD] else R.run(c, timeout=30))[0]))(c)
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
@@ -555,7 +561,7 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
     if not model: model, effort = label_pick(n)      # #5108: no model named by the owner = the inbox's choice, never the PC default
-    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space, model, effort)
+    cmd = spawn_cmd(TA.CMD, n, task, where, HERE.parent.parent, space, model, effort)
     res = spawn(cmd) if spawn else 1
     rc, said = res if isinstance(res, tuple) else (res, "")
     if rc != 0:
@@ -592,8 +598,7 @@ def main(argv=None):
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
         if dry: print("would send:", follow_up_cmd("hc", a[1], text)[-1]); return 0      # follow_up_cmd adds the keep-going rule (once)
-        import runner as R
-        rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
+        rc = _run(follow_up_cmd(TA.CMD, a[1], text))[0]
         print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
     if a and a[0] == "keep-open":      # #4910
         if len(a) not in (2, 3) or not a[1].isdigit() or (len(a) == 3 and a[2] != "--off"): print("usage: owner_task.py keep-open <issue> [--off]"); return 2
@@ -605,7 +610,7 @@ def main(argv=None):
     if a and a[0] == "move":      # #2916
         if len(a) != 3 or not all(x.isdigit() for x in a[1:]): print("usage: owner_task.py move <running-issue> <new-issue>"); return 2
         import runner as R
-        rc, line = move(int(a[1]), int(a[2]), os.environ.get("HC", "hc"), lambda c: R.run(c, timeout=30)[0],
+        rc, line = move(int(a[1]), int(a[2]), TA.CMD, lambda c: _run(c)[0],
                         lambda n, t: R.gh("issue", "comment", str(n), "--body", t))
         print(line); return rc
     if a and a[0] == "start":
@@ -625,10 +630,10 @@ def main(argv=None):
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
                "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed, "relay_switch": o.relay_switch}      # #3715
         import recover
-        run = lambda c: R.run(c, timeout=30)
+        run = _run
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run, request=request_from_args(o.model, o.effort, o.urgency, o.task),
-                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
                       label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
-5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (Slack + Dot), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
+5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
 Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
 import json, sys, time
 from pathlib import Path

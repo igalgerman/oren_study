@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""#1887 The dot as a second executor. Factory -> dot: top-level `FACTORY TASK <id> <kind> <text>` in the private factory-to-dot channel (the dot answers in factory-from-dot, #2010) (kind research|check, T0/T1 only).
+"""#1887 The dot as a second executor. #5270: the factory sends no FACTORY TASK any more; this file handles the dot's ROY lines for records that already exist.
 Dot -> factory: `ROY RESULT <id> <text>` or `ROY NEED <id> <question>` from the verified dot account. A result is DATA: written to reports/dot/<id>.md, the
 requester is woken with an untrusted-data note; a result that asks for an action is reported as a T2 request to the owner and never run or merged.
 #3370: the 30-minute FACTORY SYNC post (#1982) is gone: it expected no answer and the dot asks for status at any time (`ROY REQUEST <id> STATUS`, answered by script). Reversible: a new issue brings it back."""
-import hashlib, re
+import re
 from pathlib import Path
 import slack_bridge as B, tiers as TI, dot_approve as DA
 
-KINDS, REQUESTERS, IDLE_S = ("research", "check"), ("inspector", "orchestrator"), 30 * 60
+IDLE_S = 30 * 60
 RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}):? (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40}):?(?: (\S.*))?", re.S)      # #3986 `ROY NACK <id>: <reason>` (colon after the id) counts too
 WATCH_RE = re.compile(r"(?:\(1/\d+\) )?FACTORY (TASK|CONFIRM|ACTION) ([A-Za-z0-9_-]{4,40}):?(?: |$)")      # #3948 part 1 of a long post starts with "(1/n) ": still tracked; parts 2..n start "(i/n) " and never match
@@ -52,14 +52,6 @@ class FactoryTasks:
         bridge.state.pop("dot_sync", None)      # #3370 the sync state of the removed FACTORY SYNC
         self.acks = bridge.state.setdefault("factory_acks", {})      # #1903 id -> {kind, text, at, state: sent|acked|nacked|no-ack, reposted, requester}
         for k in [k for k in self.acks if str(k).startswith("sy-")]: del self.acks[k]      # #3370 an old FACTORY SYNC ack is dropped: never reposted, never alarmed
-    def create(self, kind, text, requester):
-        """-> task id, or None when refused (bad kind or requester, a name/secret in the text, instant post refused)."""
-        text = " ".join(B.clean(text).split())
-        if kind not in KINDS or requester not in REQUESTERS or not text or B.scan(text, self.names): return None
-        tid = "dt-" + hashlib.sha1(f"{self.clock()}:{len(self.t)}:{text}".encode("utf-8")).hexdigest()[:6]
-        if self.br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY TASK {tid} {kind} {text}"}) != "posted": return None
-        now = self.clock(); self.t[tid] = {"kind": kind, "requester": requester, "at": now, "last": now, "state": "open", "alarmed": False}
-        self.br.save(); return tid
     def watch(self, text):
         """#1903 called for every instant post: a FACTORY TASK/CONFIRM/ACTION expects an ACK or NACK from the dot within 60 s."""
         m = WATCH_RE.match(text or "")
@@ -116,6 +108,7 @@ class FactoryTasks:
             if is_info(key): continue
             if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
             if a["state"] != "sent": continue
+            if a.get("kind") in ("TASK", "ACTION"): a["state"] = "closed"; continue      # #5270 an old unanswered task is never sent again
             if a.get("kind") == "CONFIRM" and not DA.CARDS_TO_DOT: a["state"] = "closed"; continue      # #4467 a card is no longer mirrored to the Dot: no repost, no alarm
             i = a["reposted"]; wait = ACK_S if i == 0 else W.BACKOFF_S[min(i, len(W.BACKOFF_S) - 1)] if i < W.MAX_REPOSTS else W.BACKOFF_S[-1]
             if self.clock() - a["at"] <= wait: continue

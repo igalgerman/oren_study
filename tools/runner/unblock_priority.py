@@ -4,7 +4,7 @@ issue is never changed, so the raise ends by itself when the blocked tasks are g
   2. many     3 or more tasks wait on it: one level more urgent.
 Never above P1, never to P0 (a P0 of its own stays P0). Not raised: a task that waits on the owner (label manual / ready-for-human, or an open owner card): it shows as a card.
 A `later` task or a rolling list neither raises nor is raised (blocker_hygiene.never_blocks). A cycle is read once. Undo: hygiene flag `unblock-priority` = off (.runs/hygiene_flags.json).
-Each change is one line in watchdog.log and in .runs/unblock_priority.jsonl (what, from, to, why). Used by: runner_rungs.order_key (pick order, queue.json). Test: test_5068_unblock_priority.py."""
+Each change is one line in watchdog.log and in .runs/unblock_priority.jsonl (what, from, to, why). Used by: runner_rungs.order_key (pick order, queue.json; the cards of the last pass via cards_seen). Test: test_5068_unblock_priority.py."""
 import json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,15 +58,20 @@ def effective(issues, cards=()):
     """-> {number: priority 0-3} for every raised task ({} while the flag is off)."""
     return {n: r["to"] for n, r in raises(issues, cards).items()} if on() else {}
 
+def cards_seen(runs):
+    """review of 5093: the issue numbers with an open owner card, as the watchdog's last blockers pass saw them (no GitHub read here). Missing or bad file = none."""
+    try: return {int(c) for c in json.loads((Path(runs) / STATE).read_text(encoding="utf-8")).get("cards") or ()}
+    except (OSError, ValueError, TypeError, AttributeError): return set()
+
 def tick(now, runs, issues, log=lambda t: None, cards=()):
     """The watchdog's blockers pass: writes what is raised now, and one line per change. -> the raised tasks."""
-    runs = Path(runs); now_r = raises(issues, cards) if on() else {}
-    try: was = json.loads((runs / STATE).read_text(encoding="utf-8")).get("raised") or {}
-    except (OSError, ValueError): was = {}
+    runs = Path(runs); now_r = raises(issues, cards) if on() else {}; cl = sorted({int(c) for c in cards or ()})
+    try: old = json.loads((runs / STATE).read_text(encoding="utf-8")); was, was_c = old.get("raised") or {}, old.get("cards")
+    except (OSError, ValueError, AttributeError): was, was_c = {}, None
     lines = [{"n": n, "from": r["from"], "to": r["to"], "why": r["why"]} for n, r in sorted(now_r.items()) if (was.get(str(n)) or {}).get("to") != r["to"]]
     lines += [{"n": int(n), "from": r["to"], "to": None, "why": "raise removed: nothing that needs it waits on it now"} for n, r in sorted(was.items()) if int(n) not in now_r]
-    if lines or not (runs / STATE).exists():
-        (runs / STATE).write_text(json.dumps({"at": now, "raised": {str(n): r for n, r in now_r.items()}}), encoding="utf-8")
+    if lines or was_c != cl or not (runs / STATE).exists():      # review of 5093: the cards are kept too, so the pick order (cards_seen) skips the same tasks as this log
+        (runs / STATE).write_text(json.dumps({"at": now, "raised": {str(n): r for n, r in now_r.items()}, "cards": cl}), encoding="utf-8")
     if lines:
         with open(runs / LOG, "a", encoding="utf-8") as f: f.writelines(json.dumps({"ts": now, **x}) + "\n" for x in lines)
         for x in lines: log(f"priority: #{x['n']} P{x['from']} -> P{x['to']} in the queue ({x['why']})" if x["to"] is not None else f"priority: #{x['n']} {x['why']}")

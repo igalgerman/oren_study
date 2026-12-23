@@ -948,6 +948,10 @@ t('5061 (owner 21 Dec): one row per enabled provider in the BUDGET fold (icon, n
   assert.ok(sum.includes('Codex 4%'), 'the closed budget line names the other provider\'s week: ' + sum)
   assert.equal(l.tiles.length, 6, 'no new tile'); assert.equal(l.workers.num, '2', 'the count is the running rows')
 })
+t('5346: a refused provider says why on its row', () => {
+  const rows = L({ ...full, providers: { rows: [{ name: 'codex', title: 'Codex', mode: 'local', week: 4, state: 'blocked', why: 'זיכרון פנוי 8% בלבד' }], move: null, stuck: null } }).panel.folds.find(f => f.id === 'budget').prov
+  assert.equal(rows[0].pill.text, 'חסום: זיכרון פנוי 8% בלבד')
+})
 t('5061: a running row names its provider, model and effort when its record says so; no record = nothing invented; an owner row too', () => {
   const l = L({ ...full, running: [{ ...full.running[0], by: { provider: 'codex', mode: 'local', model: 'astra', effort: 'high' } }, full.running[1], { n: 103, title: 'Owner one', state: 'running', own: true, by: { provider: 'claude', model: 'opus', effort: 'medium' } }] }).panel.workers.rows
   assert.deepEqual(l.map(r => [r.by, r.byIcon]), [['astra · high', 'icons/codex.svg'], ['', ''], ['opus · medium', 'icons/claude.svg']], 'the icon says the provider: no word next to it (owner 21 Dec)')
