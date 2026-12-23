@@ -470,16 +470,32 @@ def refused_gate(pr, head, issues, read=None):
 
 def declined(pr, head, issues, read=None):
     """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
-    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> False (decide nothing)."""
+    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> None (falsy: decide nothing; #3952: never read as 'no refusal')."""
     try:
         import owner_q as OQ
         if (n := noted(pr, head)) and OQ.refusal(n["answer"]): return True      # #3935: his answer was noted when it reached the runner, whatever became of the card
         r = _reads(pr, head, issues, read)
-        if r is None: return False
+        if r is None: return None
         ics, qcs, ans, _local = r
         mine = cards_of(pr, head, qcs, carry_map())
         return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
-    except Exception: return False
+    except Exception: return None
+
+def refused_card_head(pr, head, issues, read=None):
+    """#3952: for a 'not now' with no local record: the older head of the newest ANSWERED merge card of PR `pr` when that answer is a 'no' / 'not now'; "" when it is not
+    (or no older card is answered); None when unreadable (ask again later). The caller still proves that the head moved only by merges of main (mergegap.carry_not_now)."""
+    try:
+        import owner_q as OQ
+        r = _reads(pr, head, issues, read)
+        if r is None: return None
+        ics, qcs, ans, _local = r
+        for h in card_heads(pr, qcs):
+            if h in chain(pr, head, carry_map()): continue
+            mine = cards_of(pr, h, qcs)
+            got = [a[-1] for n in issues for c in mine if (a := ans(n, ics[n], [c]))]
+            if got: return h if any(OQ.refusal(a) for a in got) else ""
+        return ""
+    except Exception: return None
 
 def standing_state(pr, head, issues, read=None):
     """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
