@@ -2,9 +2,9 @@
 
 By hand: the owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. Automatic starts come only from the provider router, once the owner switches it on (#5061, `providers.md`; `codex_task.py run --standing`, refused while the switch is off).
 
-This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user, and its PR gets the same review and merge.
+This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the factory's machine as its own separate user, and its PR gets the same review and merge.
 
-On a Linux machine Codex is off until #5324 is built (#5318): no pick, no usage reading, no update check, no alarm (`providers.for_machine`).
+On a Linux machine Codex is off (no pick, no usage reading, no alarm) until its settings file is there: see "On Linux" below (#5324).
 
 ## Commands (on the PC, from the main checkout, with the python of `owner_python`)
 | what | command |
@@ -83,6 +83,30 @@ What the hard-stop rules (`HARD_STOPS` in `codex_task.py`) deny (#5087): the del
 - a git option with its value glued on (`--git-dir=x`) or more than two options before the push word. The options that take a value are denied before any git subcommand, because the value cannot be listed.
 
 There the sandbox holds: a run writes only in its own folder, and it has no GitHub login and no `.git`. Its limits, the network too, are under "Limits to know". Test: `test_codex_rules.py`; with `--codex <path>` it runs the same cases through the real `codex execpolicy check` (offline, free).
+
+## On Linux (#5324)
+Same commands, same hand-off, same refusals. Built and tested with fakes only: **no Codex run on a real Linux machine yet**.
+
+| | Windows | Linux |
+|---|---|---|
+| start as the Codex user | stored password, `CreateProcessWithLogonW` | `sudo -n -u <user>`: no password is stored, so no credential |
+| environment | none is passed on | `env -i` plus HOME, USER, LOGNAME, PATH, LANG; sudo itself gets a clean one too |
+| end of a start or a timeout | the job ends | the session is ended; after a run every process of that user |
+| files both ways | folder rights of the setup | a group both users share; the run's files are opened to it before the copy back |
+| Python | its own, named in the settings | the system `python3`; `python` in the settings is optional |
+| hard stops | `HARD_STOPS` | those, plus `LINUX_STOPS`: full paths (`/usr/bin/rm`), `unlink`, `rsync`, `sudo`, `crontab` and the like |
+| sandbox proof in `check` | Codex's own log line | Codex's sandbox command writes in the folder and cannot write outside it |
+
+A link in the repo is not handed to Codex, and a result that would be written over one is refused.
+
+What the owner's setup must provide (not built here; `codex_launch.py check` proves it):
+- A separate user with its own home, in no admin group (`sudo`, `docker`, `adm` ...), and a group it shares with the factory's user.
+- A work folder outside the factory's home, with `ws` in it, both `2770` and of the shared group. The factory's home and private folders closed to others.
+- A sudo rule that lets the factory's user start programs as that user only, with no password.
+- `bubblewrap` installed (Codex's Linux sandbox; Ubuntu 24.04 may also need an AppArmor rule for it), and the Codex program in a place that user can run.
+- `codex.json` in the private home folder: `user`, `codex`, `work`, `deny` (and `python`, `disable` if wanted). This file also turns Codex on for the machine. Then `codex_launch.py login`.
+
+`tool_update.py` does not update Codex on Linux.
 
 ## Limits to know
 - The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.

@@ -14,7 +14,10 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
   pace (#4466)   = the rate is capped at PACE_MAX x today's even hourly rate (limit / day length), so the day's share is spread over the day and not used in bursts;
                    not in the last day before the reset. The floor (n_lo, also 0 when the weekly budget requires it) is never raised by the pace.
   bounds         = [core N_lo (floor, 1 while work is ready), min(core N_hi, ceiling)], at most `step` lanes change per pass.
-A day under the limit catches up (the limit follows what is left). Pure functions, no IO, never raise."""
+A day under the limit catches up (the limit follows what is left).
+  usage reset (#5529) = the week meter drops RESET_DROP points or more inside the same week. From then to the window end: no daily band and no pace cap; what is left to the
+                   target is spread evenly over the hours left (rate = spare / hours to the reset), recomputed every pass.
+  need_lanes (#5529) = the lanes that reach the target, before the ceiling and the step (usage_alarms LANES-SHORT compares it with the lanes allowed). Pure functions, no IO, never raise."""
 import pace, lane_cost
 
 TARGET = 99.0           # owner target: the week ends at about 99 %
@@ -24,6 +27,9 @@ RESERVE_DEFAULT = 3.0   # #2437: end-of-week reserve, points of the week kept fr
 PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
 PACE_MAX = 2.0          # #4466: the lane rate never goes above this many times the even hourly rate of today's limit (a day that sat idle does not burst at its end)
+RESET_DROP = 10.0       # #5529: the week meter falling this much inside one week is a usage reset
+GLITCH_S = 3600         # #5529: a drop that is undone within this time was one bad reading
+WEEK_GRACE_S = 3600     # #5529: a late old-week reading just after the weekly reset is no drop
 MIN_LIMIT = 1.0         # #2571: the day limit is never 0.0 (week at the target at day start): the floor lane still starts work
 
 def shape_fn(bonus):
@@ -54,6 +60,17 @@ def week_at_day_start(hist, day_start, week_pct, now, week_start=None):
     if today: return float(today[0]["week"])
     return float(week_pct)
 
+def reset_since(hist, week_start, now, week_pct):
+    """pure (#5529): the time of the first reading after the newest usage reset of this week (a drop of RESET_DROP or more), or None."""
+    rows = sorted((h["at"], float(h["week"])) for h in hist or [] if isinstance(h, dict) and isinstance(h.get("at"), (int, float))
+                  and isinstance(h.get("week"), (int, float)) and week_start + WEEK_GRACE_S <= h["at"] < now)
+    rows.append((now, float(week_pct)))
+    since = before = None
+    for (_, a), (t, b) in zip(rows, rows[1:]):
+        if a - b >= RESET_DROP: since, before = t, a
+        elif since is not None and t - since <= GLITCH_S and b >= before - 1: since = None
+    return since
+
 def soft_limit(w0, week_reset, day_start, target=TARGET, day_max=BAND_HI, kept=0.0, kept_today=0.0, shape=None):
     """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included); at most `day_max` except in the
     last ENDGAME_H; at least MIN_LIMIT (#2571), so it may pass the target by that little."""
@@ -80,7 +97,9 @@ def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, marg
     """pure: {limit, used, w0, room, hours_left, kept} for today, or None without a week reading. margin(a, b) = the points kept for the owner between a and b."""
     if week_pct is None or week_reset is None or week_reset <= now: return None
     ds, de = pace.day_bounds(week_reset, now)
-    w0 = week_at_day_start(hist, ds, week_pct, now, pace.week_start(week_reset))
+    ws = pace.week_start(week_reset)
+    since = reset_since(hist, ws, now, week_pct)          # #5529: after a usage reset only the readings since it count
+    w0 = week_at_day_start(hist, ds, week_pct, now, since or ws)
     end = min(de, week_reset)
     m = margin or (lambda a, b: 0.0)
     limit = soft_limit(w0, week_reset, ds, target, day_max, m(ds, week_reset), m(ds, end), shape)
@@ -89,8 +108,18 @@ def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, marg
     weight = shape(ds, end) / ((end - ds) / DAY) if shape and end > ds else 1.0      # #3501: today's weight against a plain day (Friday and Saturday > 1)
     day_h = max(1.0, (de - ds) / 3600)
     free = week_reset <= de                 # #4466: the last day before the reset is not paced: what is left of the week must be usable
-    return {"limit": limit, "used": used, "w0": w0, "room": limit - used - kept, "kept": kept, "hours_left": max(1.0, (end - now) / 3600), "weight": weight,
-            "pace_rate": PACE_MAX * limit / day_h, "pace_free": free}
+    hours_left = max(1.0, (end - now) / 3600)
+    room = limit - used - kept
+    spare = max(0.0, target - float(week_pct) - m(now, week_reset))
+    all_h = max(1.0, (week_reset - now) / 3600)
+    share = shape(now, end) / shape(now, week_reset) if shape and end > now else max(0.0, end - now) / max(week_reset - now, 1.0)
+    need_rate = spare * share / ((end - now) / 3600) if end - now >= 60 else spare / all_h
+    if since:                                             # #5529: even over the hours left, no daily band, no pace cap
+        need_rate, free = spare / all_h, True
+        room = need_rate * hours_left
+        limit = used + room + kept
+    return {"limit": limit, "used": used, "w0": w0, "room": room, "kept": kept, "hours_left": hours_left, "weight": weight,
+            "pace_rate": PACE_MAX * limit / day_h, "pace_free": free, "need_rate": need_rate, "reset_at": since}
 
 def plan(st, control, cost, lo, hi):
     """pure: lanes for the rest of today. Over the limit -> the floor."""
@@ -113,12 +142,13 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
         m = {"control": r["base_h"], "cost": r["cost"]} if r else lane_cost.measure(hist, now)      # #2875: the weekly view's own two numbers
         cost = m["cost"] or PRIOR_COST
         n = plan(st, m["control"], cost, lo, hi)
+        need_lanes = int(round(max(0.0, st["need_rate"] - (m["control"] or 0.0)) / cost))
         if prev is not None and st["room"] > 0:             # a burst day (no room) drops to the floor at once; otherwise at most `step` per pass
             s = int(g.get("step", 2)); n = max(int(prev) - s, min(int(prev) + s, n))
         n = max(lo, min(n, max(hi, lo)))
         why = (f"auto lanes: today {st['used']:.1f}% of the soft limit {st['limit']:.1f}% (day start {st['w0']:.0f}%, week {gv['week_pct']:.0f}%, target {g.get('target', TARGET):.0f}% minus reserve {float(g.get('reserve', RESERVE_DEFAULT)):g}%), "
-               f"{st['hours_left']:.1f} h left" + (f", {st['kept']:.1f}% of today kept for the owner" if st["kept"] >= 0.05 else "") + f", burn {cost:.2f}%/h per agent{(' (' + r['source'] + ', base ' + format(r['base_h'], '.2f') + '%/h)') if r else '' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
+               f"{st['hours_left']:.1f} h left" + (", usage reset seen: the rest is spread evenly to the week's end, no daily band" if st["reset_at"] else "") + (f", {st['kept']:.1f}% of today kept for the owner" if st["kept"] >= 0.05 else "") + f", burn {cost:.2f}%/h per agent{(' (' + r['source'] + ', base ' + format(r['base_h'], '.2f') + '%/h)') if r else '' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
         # #2995: plan_target / plan_reserve = the one week target the lanes use (goal - reserve)
-        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_need": plan_need(gv, target_of(g)), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
+        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_need": plan_need(gv, target_of(g)), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "need_lanes": need_lanes, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
     except Exception:
         return {**gv, "lanes": core_lanes} if isinstance(gv, dict) else gv
