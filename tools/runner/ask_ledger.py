@@ -34,11 +34,11 @@ def relayed(message):
     return bool(_RELAYED.match(str(message or "")))
 
 def split_items(message):
-    """One owner message -> its items: one per line / bullet / sentence. Empty bits are dropped; a Slack footer line is dropped (#3450)."""
+    """One owner message -> its items: one per line / bullet / sentence / " + " part (#5345). Empty bits are dropped; a Slack footer line is dropped (#3450)."""
     out = []
     for line in str(message or "").splitlines():
         if _FOOTER.match(line.strip()): continue
-        for s in re.split(r"(?<=[.!?])\s+", _BULLET.sub("", line).strip()):
+        for s in re.split(r"(?<=[.!?])\s+|\s+\+\s+", _BULLET.sub("", line).strip()):
             s = s.strip()
             if len(re.sub(r"[\W_]+", "", s)) >= 2: out.append(s)
     return out

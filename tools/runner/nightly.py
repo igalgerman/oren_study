@@ -704,6 +704,24 @@ def dirty_lines_now(api=_rest):
         return dirty_lines(*dirty_split(prs, skips, parked))
     except Exception: return ""
 
+PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
+
+def precheck_log_report(st, events, now, mode, post):
+    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
+    if mode != "log" or st.get("precheck_log_posted"): return
+    since = st.setdefault("precheck_log_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    import precheck
+    n, by = precheck.would_counts(events, since)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
+              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_log_posted"] = True
+
+def _post_5282(text):
+    rc, out = R.gh("issue", "comment", "5282", "--body", text)
+    if rc: raise RuntimeError(out)
+
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
     ready-for-agent with its reason (batch #N / later until X / waiting for owner question / ...); no reason = ALARM."""
@@ -715,6 +733,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     d = data()
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
+    try:
+        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+    except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
