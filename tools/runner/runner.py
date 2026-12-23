@@ -1014,11 +1014,12 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
 SWEEP_CARDS_PER_PASS = 3      # #3632: PRs looked at live per sweep pass (each ~5 gh calls: files, approver state, card); the rest are looked at by the next pass
 _SWEEP_LOOKED = {}            # (pr, head) -> when the sweep last looked at it (the order of the next pass)
 
-def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CARDS_PER_PASS):
+def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CARDS_PER_PASS, unread=None):
     """#1769: post the merge-OK card for the CURRENT head of every open Tier R PR (label no-automerge / owner-merge, own, issue or path) that is
     not a draft, not conflicting, has green checks, a review PASS (or PASS-NOTES) on exactly this head and, when its level needs one, `TEST: PASS`.
     No live lane hold is needed: a head that moved (main merged in) gets its card here. Once per head: `post` (default merge_ok.ensure_item) de-dups.
-    `prs` = `gh pr list --json number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files`. -> the PR numbers asked."""
+    `prs` = `gh pr list --json number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files`. -> the PR numbers asked.
+    #5300: `unread` (a list) gets the PRs where something could not be read (issue labels, or `post` answered None): no card is not 'none is due' there."""
     import merge_ok
     default = post is None
     post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
@@ -1030,6 +1031,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     for p in prs or []:
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
+        if bad and unread is not None: unread.append(p["number"])
         if bad or not merge_ok.owner_labels(labels): continue
         if p.get("baseRefName") not in (None, "", BRANCH): continue      # #3615: stacked on another open PR: no card until it is retargeted to main
         if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
@@ -1048,7 +1050,9 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     for p, labels, info, issues in cand:
         _SWEEP_LOOKED[(p["number"], info["sha"])] = time.time()
         if (first or APPROVER_FIRST)(p["number"], labels) and approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}) not in CARD_STUCK: continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
-        if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
+        got = post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"])
+        if got is None and unread is not None: unread.append(p["number"])
+        if got not in (None, ""): out.append(p["number"])
     return out
 
 def _pr_git(pr, log=None):
@@ -3029,16 +3033,22 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def new_pr_of(pr_was_open, st):
+def new_pr_of(pr_was_open, st, pr=None, since=""):
     """pure (#3836): did this cloud worker session open a NEW PR? No when lane/<n> already had a PR before it started (a resume / verify-only round),
-    and no when its result names no PR (a task that needs no PR); else yes. Only then is the mp-pr skill required."""
-    if pr_was_open: return False
+    and no when its result names no PR (a task that needs no PR); else yes. Only then is the mp-pr skill required.
+    #5233: nor when the run's PR (`pr`, run_pr) was created before the session started (`since`): a verify-only round on a MERGED PR."""
+    if pr_was_open or "" < str((pr or {}).get("createdAt") or "") < since: return False
     return bool((st or {}).get("pr")) or "/pull/" in str((st or {}).get("line") or "")
 
-def note_skills(task, bodies, session, new_pr=None):
+def run_pr(n, line):
+    """#5233: the PR of a finished cloud run, any state and age: {number, createdAt, commits}; {} = no PR; None = unreadable (skills stay required)."""
+    try: return remote.find_pr_repo(n, run, "all", line, "number,createdAt,commits")[0] or {}
+    except (remote.ReadRefused, ValueError) as e: log_line(f"#{n}: skill check could not read the PR: {e}"); return None
+
+def note_skills(task, bodies, session, new_pr=None, code=None):
     """#1597: cloud sessions never leave a transcript here; their comment is the evidence. Records the row, never raises, no play data."""
     try:
-        import skill_usage; skill_usage.note_comments(task, bodies, session, new_pr=new_pr)
+        import skill_usage; skill_usage.note_comments(task, bodies, session, new_pr=new_pr, code=code)
     except Exception as e: log_line(f"skill usage note: {e!r}")
 
 def _tools_issue(n):
@@ -3051,7 +3061,7 @@ def _tools_issue(n):
 TOKEN_GRACE_CAP_S = 300                                      # #4976: the by-PR end never blocks the worker thread longer than this, whatever the setting
 TOKEN_GRACE_S = int(CFG.get("token_grace_min", 5)) * 60      # #4884: how long a worker ended "by PR" may still post its TOKENS line (token_grace caps it, #4976)
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None, pr_info=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
@@ -3061,6 +3071,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         draft_before = bool(has_draft and has_draft())              # #3836: a DRAFT PR that is already open before this session starts (#4870: named for what it holds)
         pr_was_open = draft_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
         task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or draft_before, labels=labels, tools=_tools_issue(n))
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # #5233: commits / a PR older than this are not this session's
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -3075,7 +3086,9 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         if st["state"] != "timeout":
             st = token_grace(st, get_status, sleep, clock)             # #4884: ended by the quiet-PR rule: wait a few minutes for the TOKENS line
             if remote.BY_PR not in str(st.get("line") or "") or _skills_evidence(st.get("comments")):   # #4630: a quiet-PR end with no comment yet is no evidence: no row (#4870: a TOKENS comment is)
-                note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st))      # #1597 (#3836: mp-pr only when a new PR was opened; #4630: after the grace, its RESULT comment holds the SKILLS-USED line)
+                import skill_usage
+                pr = pr_info(st.get("line")) if pr_info else None                                                    # #5233
+                note_skills(task, st.get("comments") or [], urls[-1], new_pr=new_pr_of(pr_was_open, st, pr, since), **({} if (code := skill_usage.pushed_code(pr, since)) is None else {"code": code}))      # #1597 (#3836: mp-pr only when a new PR was opened; #4630: after the grace, its RESULT comment holds the SKILLS-USED line)
             note_tokens(n, "worker", st.get("comments") or [])         # #2051
             return st["line"]
         if attempt == 1 and comment:
@@ -5737,7 +5750,23 @@ def block(n, why, log):
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
-PICK_WHY, PICK_REFUSED, PICK_DROPPED = [], {}, {}    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
+class _PerThread:
+    """#5300: a list or dict with one copy per thread: a pick pass in another thread (the stall alarm, the canary) never clears what this thread's pass recorded."""
+    def __init__(self, make): self._make, self._local = make, threading.local()
+    def _v(self):
+        if not hasattr(self._local, "v"): self._local.v = self._make()
+        return self._local.v
+    def __getattr__(self, k): return getattr(self._v(), k)
+    def __getitem__(self, k): return self._v()[k]
+    def __setitem__(self, k, v): self._v()[k] = v
+    def __delitem__(self, k): del self._v()[k]
+    def __len__(self): return len(self._v())
+    def __iter__(self): return iter(self._v())
+    def __contains__(self, k): return k in self._v()
+    def __eq__(self, other): return self._v() == other
+    def __repr__(self): return repr(self._v())
+
+PICK_WHY, PICK_REFUSED, PICK_DROPPED = _PerThread(list), _PerThread(dict), _PerThread(dict)    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 TIMED = []       # #5417: those of SKIPPED skipped by the step's time limit (runner_spent.time_limit): the reason says 'time limit', not 'read refused'
 
@@ -6559,7 +6588,7 @@ def process_locked(issue, where="local"):
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
-                                    comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n), pr_open=lambda: find_pr(n),
+                                    comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n), pr_open=lambda: find_pr(n), pr_info=lambda line: run_pr(n, line),
                                     life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
                                     nudge=lambda: send_nudge(saved_session(), n), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
                                     prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "", labels=issue["labels"])
