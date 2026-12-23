@@ -1254,7 +1254,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
     await step('s2', { steps_he: ['להריץ: python3 tools/owner_run.py --cmd abc'] });
     for (const k of ['l1', 'l2', 'l3', 'l4']) await step(k);
     await say('waits', { waits: [{ repo: 'test-owner/test-repo', key: 'l1', on: 'המיזוג של משימה אחרת', when: 'עד מחר' }, { repo: 'test-owner/test-repo', key: 'l2', on: 'בניית גרסה', when: 'לא ידוע מתי: אין מי שמטפל' }] });
-    D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l3', 8.64e15); D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l4', Date.now() + 5 * H);
+    D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l3', 8.64e15); D1.db.prepare('INSERT INTO con_later(repo,key,until) VALUES(?,?,?)').run('test-owner/test-repo', 'l4', Math.max(Date.now(), Date.now() - skew) + 5 * H);      // later on both clocks: the server's and the page's (between 00:00 and 05:00 UTC the page is more than 5 h ahead)
     for (const k of ['d1', 'd2', 'd3']) set(k, 6e4); D1.db.prepare('UPDATE todos SET created_at=?').run(Date.now() - skew - 6e4);      // the page's clock
     const nowS = Math.floor((Date.now() - skew) / 1000), tl = (key, value, why) => ({ key, value, why, unknown: false, at: nowS - 10 });
     const NOW = { lanes: 'x', governor: 'x', mode: 'x', frozen: false, counts: {}, tiles: [tl('needs_you', 5, '5 פתוחים; הוותיק מחכה שעה'), tl('workers', '2 מתוך 3', '2 עובדים, 3 מותרים (קצב). יש מקום.'), tl('can_start', 7, '7 מוכנות; 5 חסומות'), tl('done_today', 9, 'אתמול 11; ב-14:02'), tl('health', 'תקין', 'הכול עובר'), tl('week', 62, 'בקצב (צפי 80% באיפוס)')] };
@@ -1382,6 +1382,17 @@ ok('#3734 a project that has something open does not show the empty line', (awai
       { const X = { ...J5 }; delete X.day; delete X.week; await jo(X); const t = await T1(mp.locator('#day')); ok('#5125 no worker data in the push: said, with the reason, no number made up', /אין נתוני עובדים לפי שעה: המחשב לא שלח אותם/.test(t) && /עוד לא הגיעה מדידה מהמחשב/.test(t) && !/\d מתוך \d/.test(t.replace(/^.*?מומלצים\./, '')), t.slice(0, 300)); }
       { const X = JSON.parse(JSON.stringify(J5)); X.day = X.day.map(b => b[0] == null ? b : [b[0], null, ...b.slice(2)]); await jo(X); const t = await T1(D(1).locator('summary')); ok('#5125 the recommended number is unknown: said, and nothing is called missing', /מומלץ לא ידוע/.test(t) && !/חסר/.test(t), t); }
       await jo(J5, 45 * 6e4); ok('#5125 an old push keeps its rows under the words that it is old', /ישן: אולי המחשב כבוי/.test(await T1(mp.locator('#app'))) && (await mp.locator('.hrw').count()) === 6);
+      // the PC stopped sending at 23:30 and the page is opened at 09:00: every hour up to now has a row that says why it is empty, and today is not called measured
+      { await jo({ ...J5, day: Array.from({ length: 96 }, () => OK), nd: null, __diary: [] });
+        const late = async (from, h) => { const t = await mp.evaluate(([h0, from, h]) => {
+          let m = h0; while (dayIL((m - 1) * 3600) === dayIL(h0 * 3600)) m--;      // m = the first hour of today in Israel
+          const D = Date, now = (m + h) * 3600 + 60, off = now * 1000 - D.now(); window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now() + off); } static now() { return D.now() + off; } };
+          journal.built = m * 3600 + from; journal.at = journal.built * 1000; dayAll = true; hOpen = {}; draw(); return m; }, [H0, from, h]); return t; };
+        const m = await late(-1800, 9), rows = await mp.$$eval('.hrw', e => e.map(x => x.dataset.h)), top = await T1(mp.locator('.hrw').nth(0).locator('summary')), nx = await T1(mp.locator('.hrw').nth(1).locator('summary')), ln = await T1(mp.locator('#dayline'));
+        ok('#5125 last push 23:30, opened 09:00: a row for every hour up to now, and the hours after the push say "עוד לא הגיעה מדידה מהמחשב"', rows[0] === String(m + 9) && rows[1] === 'q' + m && /עכשיו/.test(top) && /עוד לא הגיעה מדידה מהמחשב/.test(top) && nx.includes('9 שעות לא נמדדו, מ-' + il(m) + ' עד ' + il(m + 9) + '. עוד לא הגיעה מדידה מהמחשב.'), rows.join() + ' // ' + top + ' // ' + nx);
+        ok('#5125 last push 23:30, opened 09:00: the summary says today was not measured, never "no time below recommended"', /היום עוד לא נמדד: עוד לא הגיעה מדידה מהמחשב\./.test(ln) && !/לא נמדד זמן מתחת למומלץ/.test(ln), ln);
+        await mp.reload(); await mp.waitForSelector('#day'); await late(6 * 3600, 9); const l2 = await T1(mp.locator('#dayline'));
+        ok('#5125 last push 06:00, opened 09:00: today was measured in part, and the whole hours after the push are counted as not measured', /היום לא נמדד זמן מתחת למומלץ\. לא נמדד: (שעתיים|3 שעות)/.test(l2), l2); }
       await jo(); await mp.waitForSelector('.hrw'); }      // the walk below opens the journal on this day
     // the shared look on EVERY screen, dark and light: the frame, no sideways scroll, tap size, readable text (WCAG 4.5:1)
     { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)
