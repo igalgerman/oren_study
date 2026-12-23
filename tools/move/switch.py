@@ -199,14 +199,16 @@ class Side:
         return {"files": files, "left": left}
 
     def op_write(self, files, frm):
-        """The other side's state replaces ours: a file that ended there must not live on here. What was here is kept once, in .runs/before_move."""
+        """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
+        a copy stays: the other side never had it, so its absence there says nothing. What was here is kept once, in .runs/before_move."""
         bad = [k for k in files if not allowed(k) or (k in FILES and k not in self.io.files)]
         if bad or not files: raise Failed(f"{self.name}: refused the copy: " + (f"not on the allow list: {bad[0]}" if bad else "it is empty"))
+        stay = self.op_read()["left"]
         F.set_moved(self.runs, frm)
         keep = self.runs / "before_move"; shutil.rmtree(keep, ignore_errors=True)
         for key, p in self._tracked().items():
             (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
-            if key not in files: p.unlink()
+            if key not in files and key not in stay: p.unlink()
         for key, (text, at) in files.items():
             p = self.io.files[key] if key in FILES else self.runs / key.removeprefix("runs/")
             tmp = backup.atomic_io.tmp_name(p); p.parent.mkdir(parents=True, exist_ok=True)

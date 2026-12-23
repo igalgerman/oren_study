@@ -143,6 +143,12 @@ got = w.side("pc").do("read")
 assert set(got["files"]) == {"runs/roles/inbox-state.md", "runs/governor.json", "runs/7/remote.json", "runs/asks.json", "inspector_handoff"}, sorted(got["files"])
 assert set(got["left"]) == {"runs/stats.jsonl", "runs/topics.json", "runs/goals.json", "runs/mission.json"}, got["left"]
 assert w.to("server") == 0 and KEY not in w.text() and "Zorblat" not in w.text() and not (w.m["server"].runs / "stats.jsonl").exists()
+kept = {k: (pc.runs / k).read_text() for k in ("stats.jsonl", "topics.json", "goals.json", "mission.json")}      # left out of the copy: the only live copy is here
+for trip in (1, 2):
+    if trip == 2: assert w.to("server") == 0, w.text()
+    (w.m["server"].runs / "asks.json").unlink(missing_ok=True); assert w.back() == 0, w.text()
+    assert {k: (pc.runs / k).read_text() for k in kept if (pc.runs / k).exists()} == kept, f"`back` deleted a file that `to` had left out (trip {trip})"
+    assert not (pc.runs / "asks.json").exists(), "a file that went along and ended there still goes"
 for key in ("runs/runner.log", "runs/roles/../../x-state.md", "runs/7/8/where", "../x", "runs//etc/x", "executor_queue"):
     try: w.side("laptop").do("write", files={key: ["", 1]}, frm="pc"); raise SystemExit(f"accepted {key}")
     except S.Failed as e: assert "allow list" in str(e)
