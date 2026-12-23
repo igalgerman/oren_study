@@ -15,6 +15,19 @@ def start_path(picked, dropped, results, step=""):
     if picked is not None and not picked: return step or "pass_now picked nothing"      # #4098: step = the stage of pass_choice that emptied the picks
     return ""
 
+def step(dropped, first, before, after, name, why):
+    """#5293: one filter step of pass_choice: each pick in `before` that is not in `after` gets 'name: why' in `dropped` {issue: why} (the first reason stays).
+    #4098: a step that leaves none is named in `first` (runner.PICK_WHY) when no earlier one was."""
+    kept = {c["number"] for c in after}
+    for c in before:
+        if c["number"] not in kept: dropped.setdefault(c["number"], f"{name}: {why}")
+    if before and not after and not first: first.append(f"{name}: {why}")
+
+def log_drops(dropped, log):
+    """#5293: a pass that starts nothing: one log line naming every dropped pick and why. -> dropped (saved in pass.json)."""
+    if dropped: log("pass dropped picks: " + "; ".join(f"#{n} {w}" for n, w in sorted(dropped.items())))
+    return dropped
+
 def lane_busy(busy, off=None):
     """#4098: the busy lanes by the lane state's rule: a run off lane (waits for a core slot, sits past review PASS) holds none. The pass counted them,
     so it said 'no free lane' while the lane state showed 0 working."""
