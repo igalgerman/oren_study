@@ -13,14 +13,14 @@ WAKE_SECTION = """## When to wake an agent (#2885, owner 8 Dec 2026)
 Wake an agent only if it must act or answer now.
 | Type of message | What happens |
 |---|---|
-| A question for the owner, or something only the owner can do | wake the inspector (`NEEDS OWNER:` / `NEEDS YOU:`; a message that asks the owner to do something is always sent as a question, even if worded as news) |
+| A question for the owner, or something only the owner can do | wake the inspector (`NEEDS OWNER:` / `NEEDS YOU:`; asking the owner to do something is always sent as a question, even if worded as news) |
 | Answer or result of something the owner or an agent asked | wake the one who asked |
 | An order | wake the receiver |
 | An alarm only the receiver can fix | wake them once, no copies (one owner per alarm) |
-| Restart mechanics (a failed refresh too) | keep |
-| News and progress | no wake: read it when needed (`python3 tools/runner/startup.py state`, the run records) |
+| Restart notes | no wake; a failed refresh wakes |
+| News and progress | no wake: read it when needed (`startup.py state`, the run records) |
 | Repeated reminders and copies of alarms | send once, drop, or group into the 3-hour digest |
-Dot requests stay pushed. The first usage alarm of the day stays; later ones go into the digest. Workers and remote launches send no exit note (`hc run --no-notify`; the runner tracks exits). Code: `tools/runner/test_wake_rule_2885.py`.
+Dot requests stay pushed. The orchestrator never re-sends Dot text the bridge already delivered. The first usage alarm of the day stays; later ones go into the digest. Workers and remote launches send no exit note (`hc run --no-notify`; the runner tracks exits).
 
 """
 FLOW_ANCHOR = "## The runner does the rest\n"

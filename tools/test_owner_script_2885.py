@@ -22,6 +22,12 @@ assert "## When to wake an agent (#2885" in f and ("No `FYI:` lines" in f or m.F
 assert all((m.RULE_3343 in x or m.RULE_3357 in x) and "FYI to the orchestrator" not in x for x in (o, e)), "the #3343 wording counts as done"
 assert {n: (r / n).read_bytes() for n in FILES[1:]} == {n: before[n] for n in FILES[1:]}, "ORCHESTRATOR.md and EXECUTOR.md untouched"
 assert len(list((Path(os.environ["OREN_HOME"]) / "backups").glob("*.md.*"))) == 1, "the changed file (FLOW.md) backed up first"
+# #3691: the wake rule keeps its meaning in the text the script really writes
+w = f.split("## When to wake an agent (#2885")[1].split("\n## ")[0]
+for clause in ("Wake an agent only if it must act or answer now", "| Restart notes | no wake; a failed refresh wakes |", "The orchestrator never re-sends Dot text the bridge already delivered",
+               "`NEEDS OWNER:` / `NEEDS YOU:`", "always sent as a question, even if worded as news", "wake the one who asked", "wake the receiver", "one owner per alarm",
+               "| News and progress | no wake", "3-hour digest", "Dot requests stay pushed", "first usage alarm of the day stays", "`hc run --no-notify`"):
+    assert clause in w, clause
 # the old wording (before #3343) still gets the #2885 text
 r3 = repo()
 for n, old, new_, *_ in m.EDITS[4:]: (r3 / n).write_text(f"x {old} y\n", encoding="utf-8")
@@ -30,4 +36,8 @@ snap = {n: (r / n).read_bytes() for n in FILES}
 assert m.main(root=r) == 0 and {n: (r / n).read_bytes() for n in FILES} == snap, "already done: untouched"
 r2 = repo(); (r2 / "ORCHESTRATOR.md").write_text("something else", encoding="utf-8"); b2 = (r2 / "FLOW.md").read_bytes()
 assert m.main(root=r2) == 1 and (r2 / "FLOW.md").read_bytes() == b2, "unexpected text: nothing changed, not even FLOW.md"
+# #3691: one to-do card says it is ready, with a done check
+import json
+cards = [c for c in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8")) if "--only 2885" in " ".join(c["steps_he"])]
+assert len(cards) == 1 and cards[0]["check"] == "script-done:2885_wake_rule_text.py" and len(cards[0]["steps_he"]) <= 3, "one owner to-do item with a done check"
 print("ok #2885 owner script")
