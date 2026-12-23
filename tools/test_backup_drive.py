@@ -1,6 +1,6 @@
 """#5321 tools/backup/drive.py on a fake Google (sign-in + Drive) and made-up folders only; no network, no real private folder.
 Run: python3 tools/test_backup_drive.py"""
-import contextlib, io, json, os, sys, tempfile, urllib.parse
+import calendar, contextlib, io, json, os, sys, tempfile, time, urllib.parse
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="backup-drive-test-"))
@@ -12,6 +12,9 @@ import drive, backup, scrub
 
 H = 3600
 NOW = 1_800_000_000
+
+
+def rfc(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))     # Drive's createdTime
 
 
 class Fake:
@@ -38,7 +41,7 @@ class Fake:
         if path.startswith("/session/"):
             if "put" in self.fail: return j(503, {})
             fid = f"f{self.n}"; meta = self.pending[path.rsplit("/", 1)[1]]
-            self.files[fid] = {"name": meta["name"], "appProperties": {}, "data": data[:-1] if "corrupt" in self.fail else data, "createdTime": f"{self.n:06d}"}
+            self.files[fid] = {"name": meta["name"], "appProperties": {}, "data": data[:-1] if "corrupt" in self.fail else data, "createdTime": rfc(calendar.timegm(time.strptime(meta["name"], "factory-backup-%Y%m%dT%H%M%SZ.bin")))}
             return j(200, {"id": fid})
         if path == "/drive/v3/files":
             assert "trashed" in q["q"]
@@ -127,37 +130,50 @@ assert rc == 0 and out.index("MB") < out.index("ABCD-EFGH") and "csecret" not in
 assert json.loads(drive.token_file().read_text())["refresh_token"] == "rt-secret" and OT.run_check("drive-connected", "o/a", ctx) is True
 if os.name != "nt": assert drive.token_file().stat().st_mode & 0o077 == 0
 
-# 3. upload: encrypted, read back, marked; only then the previous one goes
+# 3. upload: encrypted, read back, marked
 g.log.clear(); st = tick(NOW)
 assert st["checked_at"] == NOW and len(g.files) == 1 and alarms == [], (st, g.files, alarms)
 (first,) = g.files; f = g.files[first]
 assert f["appProperties"] == {"checked": "1"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
 n = len(g.log); tick(NOW + 23 * H); assert len(g.log) == n, "once a day"
 g.log.clear(); tick(NOW + 24 * H)
-assert len(g.files) == 1 and first not in g.files
+assert len(g.files) == 2 and first in g.files, "the copy of yesterday stays (#5490)"
+
+# 3b. #5490: the copies of the last 14 days stay; only older ones go, and only after the new one was read back and marked
+def ages(now): return sorted(round((now - calendar.timegm(time.strptime(f["createdTime"], "%Y-%m-%dT%H:%M:%S.000Z"))) / (24 * H), 2) for f in g.files.values())
+for day in range(2, 14): tick(NOW + day * 24 * H)
+assert ages(NOW + 13 * 24 * H) == list(range(14)) and first in g.files, ages(NOW + 13 * 24 * H)
+# what the tool did not name this way is never removed, however old
+others = ["factory-backup-99.bin", "factory-backup-notes.txt", "factory-backup-20200101T000000Z.bin (1)", "factory-backup-20200101T000000Z.zip", "old factory-backup-20200101T000000Z.bin"]
+for i, name in enumerate(others): g.files[f"other{i}"] = {"name": name, "appProperties": {}, "data": b"not ours", "createdTime": rfc(NOW - 1000 * 24 * H)}
+g.log.clear(); tick(NOW + 16 * 24 * H)
+assert first not in g.files and all(f"other{i}" in g.files for i in range(len(others))), g.files
+for i in range(len(others)): del g.files[f"other{i}"]
+assert ages(NOW + 16 * 24 * H) == [0] + list(range(3, 15)), ages(NOW + 16 * 24 * H)
 order = [m for m, p in g.log if (m, p) != ("POST", "/token")]
-assert order.index("PATCH") < order.index("DELETE") and order.index("GET") < order.index("PATCH"), g.log
+assert order.index("GET") < order.index("PATCH") < order.index("DELETE"), g.log
 
-# 3b. two uploads at once: the older one never removes the newer one's copy, one stays
-g.before_list = lambda: drive.upload(NOW + 24 * H)
-drive.upload(NOW + 24 * H)
-assert len(g.files) == 1 and next(iter(g.files.values()))["appProperties"] == {"checked": "1"}, g.files
+# 3c. two uploads at once: neither removes the other's copy
+g.before_list = lambda: drive.upload(NOW + 16 * 24 * H + 60)
+drive.upload(NOW + 16 * 24 * H + 30)
+both = {"factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(NOW + 16 * 24 * H + t)) + ".bin" for t in (30, 60)}
+assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
 
-# 4. any failure keeps the previous one; ONE alarm with a named action after 26 h; success ends it
-(good,) = g.files; base = NOW + 24 * H
+# 4. a failed or partial upload removes nothing, also when the copies are older than 14 days; ONE alarm with a named action after 26 h; success ends it
+base = NOW + 17 * 24 * H; tick(base); late = base + 30 * 24 * H; good = dict(g.files)
+STATE.write_text(json.dumps({**json.loads(STATE.read_text()), "checked_at": late}))
 for i, why in enumerate(("network", "revoked", "upload", "put", "corrupt", "read", "mark")):
-    g.fail = {why}; st = tick(base + 24 * H + i * 600)
-    assert st["checked_at"] == base and good in g.files and g.files[good]["appProperties"] == {"checked": "1"}, (why, g.files)
+    g.fail = {why}; st = tick(late + 24 * H + i * 600)
+    assert st["checked_at"] == late and g.files == good, (why, g.files)
     st["tried_at"] = 0; STATE.write_text(json.dumps(st))
-    assert [k for k, v in g.files.items() if v["appProperties"].get("checked")] == [good], why
 g.fail = {"upload"}; alarms.clear()
-tick(base + 26 * H - 60); assert alarms == [], "26 h is still fine"
-tick(base + 26 * H + 60); tick(base + 27 * H); tick(base + 40 * H)
+tick(late + 26 * H - 60); assert alarms == [], "26 h is still fine"
+tick(late + 26 * H + 60); tick(late + 27 * H); tick(late + 40 * H)
 assert len(alarms) == 1 and alarms[0][0] == "BACKUP" and "drive.py upload" in alarms[0][2] and "Who must act" in alarms[0][2], alarms
-g.fail = {"delete"}; st = tick(base + 41 * H)
-assert st["checked_at"] == base + 41 * H and len(g.files) == 2 and not st.get("alarmed"), "a checked copy counts even when the old one could not be removed"
-g.fail = set(); tick(base + 66 * H); assert len(g.files) == 1, "left-overs go with the next good one"
-g.fail = {"upload"}; alarms.clear(); tick(base + 93 * H); assert len(alarms) == 1, "a new outage alarms again"
+g.fail = {"delete"}; st = tick(late + 41 * H)
+assert st["checked_at"] == late + 41 * H and len(g.files) == len(good) + 1 and not st.get("alarmed"), "a checked copy counts even when the old ones could not be removed"
+g.fail = set(); tick(late + 66 * H); assert len(g.files) == 2, "left-overs go with the next good one"
+g.fail = {"upload"}; alarms.clear(); tick(late + 93 * H); assert len(alarms) == 1, "a new outage alarms again"
 g.fail = set()
 
 # 4b. connected, never one good copy: the alarm comes 26 h after the connect was first seen
@@ -203,7 +219,7 @@ assert rc == 0, (out, err)
 rc, out, err = cli("test-restore", "--key", key); assert rc == 0 and "test restore ok" in out, (rc, out, err)
 
 # 6. a fresh machine: one command signs in, fetches the newest checked backup and restores it
-g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": "999999"}
+g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": rfc(NOW + 999 * 24 * H)}
 g.pending.pop("slow", None); srv = machine("srv"); there = TMP / "there"
 rc, out, err = cli("restore", "--key", key, "--to", there, answers=["cid", "csecret"])
 assert rc == 0 and (there / "runs/owner_q.json").read_text() == '{"open": 2}' and (there / "private/notes.md").read_text() == "check the lanes\n", (rc, out, err)
