@@ -17,6 +17,7 @@ class PC:
         self.cfg, self.delivered, self.answer, self.got, self.t = cfg, delivered, good(), [], 1_700_000_000
         self.state = Path(tempfile.mkdtemp()) / "alive.json"
     def alarm(self, rule, subject, text):
+        if self.delivered == "deferred": return "deferred"
         if not self.delivered: return None
         self.got.append((rule, subject, text)); return "told"
     def run(self, minutes, step=5):
@@ -53,12 +54,25 @@ p.answer = good(claude="unknown", github="expired"); p.run(30)     # a check tha
 p.answer = good(claude="expired", github="expired"); assert len(p.run(30)) == 2, p.got
 p.answer = None; p.run(30); p.answer = good(claude="expired", github="expired"); p.run(30)
 assert [r for r, _, _ in p.got].count("SERVER-LOGIN") == 2, "an outage does not repeat the login alarms"
-p.answer = good(); p.run(10); p.answer = good(github="expired"); p.run(30)
+p.answer = good(); p.run(5); p.answer = good(github="expired"); p.run(30)     # one "ok" (maybe false) does not re-arm
+assert [r for r, _, _ in p.got].count("SERVER-LOGIN") == 2, p.got
+p.answer = good(); p.run(15); p.answer = good(github="expired"); p.run(30)
 assert p.got[-1][1] == "server-GitHub" and [r for r, _, _ in p.got].count("SERVER-LOGIN") == 3, p.got
 
 # an alarm that could not be sent is tried again
 p = PC(delivered=False); p.answer = good(claude="expired"); p.run(10); p.delivered = True
 assert p.run(30) == ["SERVER-LOGIN"], p.got
+
+# 'deferred' (#3695: an orchestrator refresh) is not sent: outage, recovery and expired login are all tried again
+p = PC(delivered="deferred"); p.answer = None; assert p.run(30) == []
+p.delivered = True; assert p.run(30) == ["SERVER-DOWN"], p.got
+p.delivered = "deferred"; p.answer = good(); p.run(30)
+p.delivered = True; assert p.run(30) == ["SERVER-DOWN", "SERVER-UP"], p.got
+p = PC(delivered="deferred"); p.answer = good(claude="expired"); assert p.run(30) == []
+p.delivered = True; assert p.run(30) == ["SERVER-LOGIN"], p.got
+
+# a stopped factory loop: quiet_min counts from its last beat, not twice
+p = PC(); p.answer = good(beat=601); assert p.run(5) == ["SERVER-DOWN"], p.got
 
 # no machine in the list (today): nothing is probed and nothing is written
 p = PC(cfg={}); A.tick(p.cfg, p.t, probe=lambda a: 1 / 0, alarm=p.alarm, state=p.state); assert not p.state.exists()

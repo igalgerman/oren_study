@@ -8,13 +8,13 @@ The PC asks, the server answers: the PC can then learn of an expired GitHub logi
       [alive.machines]
       server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]
   No report (command failed, or the server's watchdog beat is old) for `[alive] quiet_min` -> ONE alarm; the next report -> ONE more.
-  A login that expired -> ONE alarm naming it, again only after it was seen working."""
+  A login that expired -> ONE alarm naming it, again only after it was seen working for `quiet_min`."""
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent.parent / "runner"
 sys.path.insert(0, str(RUNNER))
-import login_watch
+import atomic_io, login_watch
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or RUNNER / ".runs")
 STATE = "alive.json"
@@ -64,26 +64,30 @@ def probe(argv):
     return None
 
 def check(name, st, rep, now, quiet_s, alarm):
-    """One machine. `st` is changed in place; a mark is set only when the alarm left (alarm() -> None = try again)."""
+    """One machine. `st` is changed in place; a mark is set only when the alarm left (alarm() -> None / 'deferred' = try again)."""
+    def sent(*a): return alarm(*a) not in (None, "deferred")      # #3695: 'deferred' = the orchestrator is being refreshed, nothing left
     if now - st.get("asked", now) > GAP_S: st.pop("since", None)
     st["asked"] = now
     age = rep.get("beat_age") if rep else None
     if age is None or age > quiet_s:
-        st.setdefault("since", now)
+        st["since"] = min(st.get("since", now), now if age is None else now - age)     # a stopped loop: quiet since its last beat
         if not st.get("down") and now - st["since"] >= quiet_s:
             why = "it does not answer" if not rep else "it answers, but its factory loop stopped"
-            if alarm("SERVER-DOWN", name, f"NEEDS YOU (#5336): the server '{name}' stopped reporting: {why}. Work there has stopped. (outage #{int(st['since'])})") is not None:
+            if sent("SERVER-DOWN", name, f"NEEDS YOU (#5336): the server '{name}' stopped reporting: {why}. Work there has stopped. (outage #{int(st['since'])})"):
                 st["down"] = int(st["since"])
     else:
         st.pop("since", None)
-        if st.get("down") and alarm("SERVER-UP", name, f"(#5336) the server '{name}' reports again. (outage #{st['down']})") is not None:
+        if st.get("down") and sent("SERVER-UP", name, f"(#5336) the server '{name}' reports again. (outage #{st['down']})"):
             del st["down"]
     if not rep: return
-    told = st.setdefault("expired", {})
+    told, ok_since = st.setdefault("expired", {}), st.setdefault("ok_since", {})
     for tool, state in rep["tools"].items():
-        if state == "ok": told.pop(tool, None)
-        elif state == "expired" and tool not in told:
-            if alarm("SERVER-LOGIN", f"{name}-{tool}", f"NEEDS YOU (#5336): the {tool} login on the server '{name}' has expired. Log in to {tool} there again. (expiry #{int(now)})") is not None:
+        if state == "ok":                          # one "ok" may be a false one (login_watch._kept): forget only after quiet_s of them
+            if now - ok_since.setdefault(tool, now) >= quiet_s: told.pop(tool, None)
+            continue
+        ok_since.pop(tool, None)
+        if state == "expired" and tool not in told:
+            if sent("SERVER-LOGIN", f"{name}-{tool}", f"NEEDS YOU (#5336): the {tool} login on the server '{name}' has expired. Log in to {tool} there again. (expiry #{int(now)})"):
                 told[tool] = int(now)
 
 def tick(cfg, now=None, probe=probe, alarm=None, state=None):
@@ -97,7 +101,7 @@ def tick(cfg, now=None, probe=probe, alarm=None, state=None):
     for name, argv in machines.items():
         rep = probe(argv)
         check(name, st.setdefault(name, {}), rep, time.time() if now is None else now, quiet_s, alarm)
-        path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True); atomic_io.write_text(path, json.dumps(st), retries=3)
 
 def main(argv):
     if argv != ["--report"]:
