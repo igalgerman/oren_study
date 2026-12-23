@@ -64,14 +64,14 @@ const sfxBoom=()=>snd(t=>[84,88,91,96].forEach((n,k)=>O.tone(O.NT(n),t+k*.06,.12
 const busy=()=>{const q=window.__sq;return !!(q&&(q.cur||q.list.length));};
 const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
-  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep','🔊');rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
+  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep',O.ICON.say);rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
     const e=ov.querySelector('.tch.'+c);if(e){const br=window.__zr(b),er=window.__zr(e);b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
 /* ---------- the overlay ---------- */
 function build(cast){close(true);O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
   document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
-  const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(mb)sb.innerHTML=mb.innerHTML;};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
+  const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(!mb)return;sb.innerHTML=mb.innerHTML;sb.title=mb.title;sb.setAttribute('aria-label',mb.title);sb.classList.toggle('off',mb.classList.contains('off'));};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
   sb.onclick=()=>{if(mb)mb.click();sync();};return ov;}
 function close(quiet){run++;timers.forEach(clearTimeout);timers=[];if(ov){ov.remove();ov=null;O.musicLow(false);}if(!quiet&&TR._done){const f=TR._done;TR._done=null;f();}}
 const rain=()=>{if(!ov||O.RM())return;const cols=['#ffd23f','#3fae5a','#3a8fc4','#e0402a','#f0902a','#fff'];const s=ov.querySelector('.tsky');
