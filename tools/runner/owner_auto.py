@@ -100,6 +100,12 @@ def self_managed(home=None):
     try: return (Path(home or __import__("playlog").HOME) / "owner_auto" / "self_managed.json").is_file() and approved(home)   # reading creates no folder
     except Exception: return False
 
+def turned_on_at(home=None):
+    '''#5487: when the switch was turned on (0 = off).'''
+    if not self_managed(home): return 0
+    try: return float(json.loads((Path(home or __import__('playlog').HOME) / 'owner_auto' / 'self_managed.json').read_text(encoding='utf-8'))['at'])
+    except Exception: return 0
+
 def turn_on(home=None):
     """The owner's script only (running it is his word)."""
     approve(home, gate_open=True)

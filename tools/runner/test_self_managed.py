@@ -45,6 +45,45 @@ assert "git" in A.KIND_RULES["reversible-delete"]
 assert "secrets" in A.needs_owner([{"path": "tools/runner/secret_store.py", "status": "removed"}]), "a secret-named file stays the owner's"
 assert A.needs_owner([{"path": ".claude/hooks/x.py", "status": "removed"}]), "hooks stay the owner's"
 
+# 3b. instruction-file wording (PR 5480 and the #5488 PR): the approver's own kind while on, the owner's while off
+P = lambda *ls: "@@ -1 +1 @@\n" + "".join(l + "\n" for l in ls)
+md = [{"path": "CLAUDE.md", "status": "modified"}, {"path": "FLOW.md", "status": "modified"}]; mdp = {f["path"]: P("-ask the owner first.", "+decide and report.") for f in md}
+sc = [{"path": "tools/owner_scripts/5273_w.py", "status": "added"}, {"path": "tools/owner_scripts/registry.json", "status": "modified"}]
+scp = {sc[0]["path"]: P('+F = "CLAUDE.md"', "+os.remove(tmp)"), sc[1]["path"]: P('+ "kind": "owner-only"')}
+on = OA.self_managed; OA.self_managed = lambda home=None: False
+assert "approval rules" in A.needs_owner(md, (), mdp) and "approval rules" in MR.owner_reason(md, (), mdp) and A.approver_kinds(md, (), mdp) == []
+assert "instruction-script" not in A.approver_kinds(sc, (), scp)
+off = A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", A.approver_kinds(sc, (), scp))
+assert "Never approve a change to CLAUDE.md" in off and "(instruction files, " in off
+OA.self_managed = on
+assert A.needs_owner(md, (), mdp) == "" and MR.owner_reason(md, (), mdp) == ""
+assert A.approver_kinds(md, (), mdp) == ["instruction-wording"] and MR.approver_first_refusal(md, (), mdp)
+assert A.approver_kinds(sc, (), scp) == ["instruction-script"], A.approver_kinds(sc, (), scp)
+for kinds in (A.approver_kinds(md, (), mdp), A.approver_kinds(sc, (), scp)):
+    text = A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", kinds)
+    assert "Never approve a change to CLAUDE.md" not in text and "instruction files, settings" not in text and f"KIND {kinds[0]}" in text and "permissions" in text
+    assert "KIND owner-scripts" not in text
+assert "approval rules" in A.needs_owner([{"path": ".claude/hooks/x.py", "status": "modified"}], (), {".claude/hooks/x.py": P("+x")})
+assert A.needs_owner([{"path": ".claude/settings.json", "status": "modified"}] + md, (), mdp), "settings stay his"
+assert A.needs_owner([{"path": "CLAUDE.md", "status": "removed"}]), "deleting CLAUDE.md stays his"
+assert A.needs_owner(md, ["keep-owner"], mdp) and A.needs_owner(md) , "keep-owner and no patch stay his"
+
+# 3c. the one re-run: an OWNER-ONLY REJECT from before the switch is set aside, the approver starts again, the owner card is moot
+import time, runner as R, merge_ok as MO
+H = "b" * 40; R._approver_files_read = lambda pr, log=None: (md, mdp, "ok"); R._approver_files = lambda pr, log=None: (md, mdp)
+mark = R._approver_mark(5496, H, [5488]); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text("c" * 16); os.utime(mark, (1000, 1000))
+OA.self_managed = lambda home=None: False; OA.turned_on_at = lambda home=None: 0
+assert not R._approver_rerun(5496, H, [5488]) and mark.exists(), "off: the old verdict stands"
+OA.self_managed = on; OA.turned_on_at = lambda home=None: time.time() - 60
+R.APPROVER_FIRST = lambda pr, labels, log=None: A.approver_first(md, labels, mdp)
+R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5488", "labels": []}))
+assert MO.approver_working(5496, H, [5488]), "the card is moot: retired as rerouted"
+assert not mark.exists() and mark.with_name("before5487_" + mark.name).read_text() == "c" * 16, "set aside, not deleted"
+asked = []; R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append(sha) or mark.write_text("d" * 16)
+R.APPROVER_STUCK = lambda pr, sha, issues: ""
+assert R.approver_first_stuck(5496, H, [5488], {"labels": []}) == "" and asked == [H]
+assert not R._approver_rerun(5496, H, [5488]) and mark.read_text() == "d" * 16, "once: the new run's record stays"
+
 # 4. the to-do list: one push a day, at the round hour; a new step is counted
 import owner_todo as T, console_mirror as CM, israel_time
 sent = []; rows = []
