@@ -4,7 +4,7 @@ The move is `python3 tools/move/switch.py to NAME`, the way back is `switch.py b
 Nothing here was tried on a real second machine: there is none yet. All tests use fakes.
 
 ## What the PC window shows
-`tools/herdr/factory-board/away_view.py` runs on the PC while the factory is away. Every 30 s it asks the other machine over the `switch` link (read only) and writes:
+`tools/herdr/factory-board/away_view.py` runs on the PC while the factory is away. Every minute it asks the other machine over the `switch` link (read only) and writes:
 - `.runs/board.json` and `.runs/panel/board.json`: the board view shows that machine's board.
 - `.runs/away_view/`: the oren-lanes pane shows that machine's lanes, queue, PRs and questions. Its Mode button is hidden (it would change nothing there).
 

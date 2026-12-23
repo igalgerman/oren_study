@@ -14,8 +14,8 @@ import atomic_io, freeze as F, link
 
 VIEW = "away_view"
 LOCK = "away_view"       # .runs/away_view.lock: one loop (switch.op_running leaves it out)
-EVERY_S = 30
-PULL_S = 60              # one answer of the other machine
+EVERY_S = 60             # the other machine writes its board once a minute; the pane there reads at the same rate
+PULL_S = 150             # one answer of the other machine: it asks GitHub and its terminal tool (30 + 30 + 60 s at most)
 TAIL = 3000              # lines of stats.jsonl that travel
 
 def _call(argv, request):
