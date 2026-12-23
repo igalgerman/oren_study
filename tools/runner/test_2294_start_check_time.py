@@ -19,7 +19,7 @@ def run(nums, lanes, refuse, **kw):
 got = run(range(1, 21), 4, slow(set(range(2, 21))))
 assert got == [1], got
 assert len(asked) == 3 and clock[0] - 1000 == 180, (asked, clock[0])      # 150 s: the third check began in time, no fourth
-assert R.REFUSED[20] == "budget-spent" and "budget spent" in R._refuse_why(mk(20), lambda n: False, lambda n: True, {}), R.REFUSED      # not checked is named as such, never 'PR waits'
+assert R.REFUSED[20] == "time-limit" and "time limit" in R._refuse_why(mk(20), lambda n: False, lambda n: True, {}), R.REFUSED      # not checked is named as such, never 'PR waits'
 line = [m for m in LOG if "start-checks" in m and "time limit" in m]
 assert len(line) == 1 and "150 s" in line[0] and not [m for m in LOG if "GitHub read refused" in m], LOG      # one line, and it does not blame GitHub's refusal
 
