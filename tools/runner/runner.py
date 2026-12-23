@@ -45,6 +45,7 @@ from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402: once, start_checks, as_running, fill_lanes
+from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -4133,21 +4134,6 @@ def precheck_text(n, pr, log=None):
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
-def write_refs(n, pr, body, log=None):
-    """#5349: put `body` (the closing word of issue n turned into `Refs`) on PR `pr` -> True only when GitHub no longer lists the issue in the PR's
-    closingIssuesReferences; still listed, not written or unreadable -> False (the PR goes back to the worker as before)."""
-    rc, out = gh("pr", "edit", str(pr), "--body", body, log=log)
-    if rc: log_to(log, f"[runner] #5349 #{pr}: body not rewritten: {out.strip()[:200]}"); return False
-    rc, out = gh("pr", "view", str(pr), "--json", "closingIssuesReferences", log=log)
-    try:
-        if rc: raise ValueError(out.strip()[:200])
-        refs = json.loads(out)["closingIssuesReferences"]
-        listed = any(r.get("number") == n and (not r.get("url") or r["url"].lower().endswith(f"/{REPO}/issues/{n}".lower())) for r in refs)
-    except (ValueError, KeyError, TypeError, AttributeError) as e: log_to(log, f"[runner] #5349 #{pr}: closingIssuesReferences not read: {e!r}"); return False
-    if listed: log_to(log, f"[runner] #5349 #{pr}: rewritten to Refs, but the PR still closes #{n}"); return False
-    log_to(log, f"[runner] #5349 #{pr}: closing word for #{n} rewritten to Refs by the script, no fix round")
-    return True
-
 def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
     """#3676 cheap gates first: no reviewer starts while a test check of the head is pending. -> the pre-check FIX text (a red check or a failed rule: back to the worker, no
     review) or None (the tests are green: the review starts). Still pending after the wait -> Blocked (auto-resume restarts at the review step); nothing is ever reviewed on unknown-green tests."""
@@ -5880,25 +5866,6 @@ def follow_open_pr(n, pr, log=None):
         if log: log_to(log, f"[runner] #4686 #{n}: PR #{pr} is closed, the issue goes on with its open PR #{new}")
         return new
     return pr
-
-def groom_comments(n, tries=3):
-    """#4314: the comment texts of a groom issue (the still-check reads them); None when unreadable after `tries`.
-    #5182: read LIVE by REST, never the shared cache or the pass memo (up to 180 s old: the worker's list, posted a minute before, was not in it)."""
-    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True
-    try:
-        for k in range(tries):
-            if k: poll_sleep(10)
-            try: return [c.get("body") or "" for c in pr_rest._pages(lambda c: gh(*c[1:]), f"repos/{REPO}/issues/{n}/comments")]
-            except (OSError, ValueError, TypeError, AttributeError): pass
-        return None
-    finally: ghcache._TICK.nomemo = prev
-
-def groom_close_why(n):
-    """#4314/#5182: why a finished groom task may not close yet; "" = it closes."""
-    comments = groom_comments(n)
-    if comments is None: return "#5182: the comments of this groom issue could not be read (3 tries), so the close was not judged; resume to read them again"
-    if __import__("findwork").groom_close_ok(comments): return ""
-    return "#4314: a groom issue closes only when a comment lists the issue numbers made ready (#123, ...); comment the list, then say RESULT: DONE"
 
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
