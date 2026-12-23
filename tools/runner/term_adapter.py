@@ -30,11 +30,19 @@ def raw(args, backend, runs, timeout=300):
         import inspector_queue      # #5286: only the owner's words are typed into the inspector's chat; the rest it reads from a queue
         if inspector_queue.hold(str(args[1]), args[2], runs): return 0, "queued for the inspector (#5286)"
     rc, out = backend.call(tuple(args), timeout=timeout)
+    if rc == 0 and args[:1] == ("ls",) and "--json" in args: out = local_rows(out)
     if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
     if args[:1] == ("send",) and len(args) > 1:
         try: import journal_events; journal_events.on_message(runs, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
         except Exception: pass
     return rc, out
+
+def local_rows(out):
+    """#5510: a herdr with an added machine may list that machine's terminals too: the factory here never counts or stops them."""
+    d = parse_json(out); rows = d.get("terminals") if isinstance(d, dict) else None
+    if not isinstance(rows, list): return out
+    mine = [t for t in rows if not isinstance(t, dict) or t.get("machine") in (None, "", "local")]
+    return out if len(mine) == len(rows) else json.dumps({**d, "terminals": mine})
 
 def gated(args, raw_call, runs, timeout=300):
     """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0."""

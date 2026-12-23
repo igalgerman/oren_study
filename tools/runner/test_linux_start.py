@@ -125,8 +125,8 @@ def started(calls):
         if c[i] == "--label": space = c[i + 1]; i += 2
         out.append((c[c.index("--name") + 1], space, c[i:]))
     return out
-# the plan on Windows (test_recover.py: the same literal list): the 4 control roles in the main space, then the watchdog with no tab
-PLAN = [("orchestrator", "herdr.space=c1"), ("inbox", "herdr.space=c1"), ("inspector", "herdr.space=c1"), ("executor", "herdr.space=c1"), ("watchdog", "")]
+# the plan on every system: the 4 control roles, then the watchdog; only the inspector gets a tab (#5510 show_sessions), the rest run in the background
+PLAN = [("orchestrator", ""), ("inbox", ""), ("inspector", "herdr.space=c1"), ("executor", ""), ("watchdog", "")]
 if os.name != "nt":
     for args in ((), ("--open",)):
         calls, t = dry_run(True, *args); st = started(calls)

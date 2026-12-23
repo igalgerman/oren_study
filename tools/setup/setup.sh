@@ -174,6 +174,14 @@ elif mkdir -p "$(dirname "$SETTINGS")" && printf '{\n  "enabledPlugins": {"mattp
 else missing "Claude settings $SETTINGS: cannot write it"
 fi
 
+# 5b the servers of the settings are in the herdr window here (#5510); a machine whose settings name none prints nothing
+if [ -f "$MAIN/tools/move/window.py" ] && have python3; then
+  flag=""; [ "$CHECK" = 1 ] && flag="--check"
+  out=$(python3 -B "$MAIN/tools/move/window.py" $flag 2>&1); rc=$?
+  [ -z "$out" ] || echo "$out"
+  if [ "$rc" != 0 ]; then missing "servers in the herdr window: python3 $MAIN/tools/move/window.py --check"; fi
+fi
+
 # 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 for unit in recover beatcheck; do
