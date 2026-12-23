@@ -153,12 +153,11 @@ print("ok #5430 held PR: two failed rounds escalate once")
 # #5430: a head the owner answered no / not now (or one carried from it) gets no run; a later head that is no carry does
 import merge_ok as MOK, owner_q as OQ
 def sha(c): return c * 40
-for _repo in ("", "owner/game"):                       # a GAME PR's answers live in that repo's own state
+MOK.note_answer(31, sha("a"), "לא עכשיו"); MOK.note_answer(31, sha("d"), "no"); MOK.note_answer(31, sha("f"), "yes")   # as the console and mech_update write them: the main state, for a GAME PR too
+assert MOK.carry(31, sha("a"), sha("b")) and MOK.carry(31, sha("b"), sha("c"))      # mech_update records these after a clean merge of main
+assert MOK.carry(31, sha("d"), sha("f"))                                            # declined, carried, then answered yes: the newer answer counts
+for _repo in ("", "owner/game"):                       # the same answers hold for an INFRA and a GAME PR
     _key = "game:31" if _repo else "31"
-    with OQ.in_repo(_repo):
-        MOK.note_answer(31, sha("a"), "לא עכשיו"); MOK.note_answer(31, sha("d"), "no"); MOK.note_answer(31, sha("f"), "yes")
-        assert MOK.carry(31, sha("a"), sha("b")) and MOK.carry(31, sha("b"), sha("c"))      # mech_update records these after a clean merge of main
-        assert MOK.carry(31, sha("d"), sha("f"))                                            # declined, carried, then answered yes: the newer answer counts
     for _h in "abcd":
         h = Held(); assert h.step(0, sha(_h), repo=_repo) == [], (_repo, _h)
         assert json.loads((h.d / "conflict_skips.json").read_text()) == {_key: C.SKIP_DECLINED} and "no" in C.SKIP_DECLINED, (_repo, _h)

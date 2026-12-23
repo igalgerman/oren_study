@@ -73,11 +73,11 @@ def cooldown_min(p):
 
 def owner_declined(p):
     """#5430: True when the owner's noted answer on this head is a no / not now, or on the head it was carried from (the newest answered head counts).
-    merge_ok.noted() alone stops before a declined head (#4546), so the recorded carries are followed here. Read in the PR's own repo state. Never raises."""
+    merge_ok.noted() alone stops before a declined head (#4546), so the recorded carries are followed here. Read in the MAIN repo state: the merge card of a GAME PR sits on its INFRA issue too, and mech_update notes its carries there. Never raises."""
     try:
         import owner_q as OQ
         pr, head, seen = p["number"], p.get("headRefOid"), set()
-        with OQ.in_repo(p.get("repo")):
+        with OQ.in_repo(""):
             carried = merge_ok.carry_map()
             while head and head not in seen:
                 if a := merge_ok.noted(pr, head): return OQ.refusal(a["answer"])
