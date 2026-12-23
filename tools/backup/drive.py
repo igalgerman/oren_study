@@ -169,9 +169,9 @@ def _save(path, st):
 def checked(path, now):
     st = _load(path); st.update(checked_at=now, error="", alarmed=False); _save(path, st)
 
-def size_mb():
-    """-> MB of the files that go in, before packing."""
-    return sum(len(d) for _, _, d in backup.collect(backup.settings()[1])[0]) / 1e6
+def size_mb(say=lambda line: None):
+    """-> MB of the listed files before packing, at most: from file sizes only, no file is read."""
+    return backup.listed_bytes(backup.settings()[1], say) / 1e6
 
 def card_item(mb, repo=None):
     import owner_todo as OT
@@ -229,7 +229,9 @@ def main(argv):
         if a.cmd == "connect":
             public = backup.settings()[0]
             if not public.is_file(): raise Refused("no key yet: run `python3 tools/backup/backup.py new-key <new file off this machine>` first")
-            print(f"the backup is up to {size_mb():.1f} MB (before packing); one copy is kept on your Drive")
+            say = lambda line: print(line, flush=True)
+            say("adding up the size of the backup (file sizes only) ...")
+            print(f"the backup is up to {size_mb(say):.1f} MB (before packing); one copy is kept on your Drive")
             if ask("connect Google Drive and upload it daily? [y/N] ").strip().lower() != "y": raise Refused("not connected: nothing was sent")
             login(daily=True)
         elif a.cmd == "upload":
