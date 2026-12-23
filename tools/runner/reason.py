@@ -5,6 +5,22 @@ from pathlib import Path
 
 MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min idle window, idle_kind.STARVE_MIN, so that alarm still reads it)
 
+class PerThread:
+    """#5300: a list or dict with one copy per thread: a pick pass in another thread (the stall alarm, the canary) never clears what this thread's pass recorded."""
+    def __init__(self, make): self._make, self._local = make, __import__("threading").local()
+    def _v(self):
+        if not hasattr(self._local, "v"): self._local.v = self._make()
+        return self._local.v
+    def __getattr__(self, k): return getattr(self._v(), k)
+    def __getitem__(self, k): return self._v()[k]
+    def __setitem__(self, k, v): self._v()[k] = v
+    def __delitem__(self, k): del self._v()[k]
+    def __len__(self): return len(self._v())
+    def __iter__(self): return iter(self._v())
+    def __contains__(self, k): return k in self._v()
+    def __eq__(self, other): return self._v() == other
+    def __repr__(self): return repr(self._v())
+
 def start_path(picked, dropped, results, step=""):
     """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).
     picked = numbers pass_now chose; dropped = {issue: step} removed before the start (closed, open-pr, fresh-work, '<step>: GitHub read refused');
