@@ -3226,7 +3226,8 @@ def owner_order_tick():
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
-    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none()))
+    import merge_ok
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def startable_tick():
@@ -3582,7 +3583,10 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def nocard_send(text):
     """#5056: the missing owner cards are made first, then the alarm says what was done per issue."""
-    import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text))
+    import nocard_fix
+    said = nocard_fix.handle(text)
+    R.ghcache._TICK.cancel = None      # #5300: past its step limit this step may run no command: the card reads stay cut off, the alarm itself must still go
+    alarm("WAITS-NO-CARD", "board", said)
 
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
