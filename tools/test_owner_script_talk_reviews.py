@@ -1,5 +1,5 @@
 """Owner scripts talk_rule.py and reviews_to_plan.py (#1486, #1673): --check changes nothing, backup first, run twice = one line / same value, unexpected text = nothing changed,
-the REAL kid role files (CLAUDE.md, ORCHESTRATOR.md, docs/roles/EXECUTOR.md, INSPECTOR_HANDOFF.template.md) are accepted, both are owner-only in the registry.
+talk_rule targets no file of this repo, both are owner-only in the registry.
 Works on temp copies only. Run: python3 tools/test_owner_script_talk_reviews.py"""
 import importlib.util, json, shutil, sys, tempfile
 from pathlib import Path
@@ -12,21 +12,19 @@ reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json")
 for i in ("talk_rule", "reviews_to_plan"):
     assert reg[i]["kind"] == "owner-only" and reg[i]["reason"] == "settings" and reg[i]["status"] in ("pending", "done", "blocked", "retired"), i
 
-# --- talk_rule: the real files of this repo, 16 targets, every real path exists
-assert len(t.TARGETS) == 16, len(t.TARGETS)
-kid = [x for x in t.TARGETS if str(x[0]).startswith(str(REPO))]
-assert [x[0].relative_to(REPO).as_posix() for x in kid] == ["CLAUDE.md", "ORCHESTRATOR.md", "docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md"]
+# --- talk_rule: the 12 JARVES copies only (#3690: this repo's role files already have the rule, #3205)
+assert len(t.TARGETS) == 12, len(t.TARGETS)
+assert not [x for x in t.TARGETS if REPO in x[0].parents], "no file of this repo is a target"
 tmp = Path(tempfile.mkdtemp(prefix="ttr-")); tg = []
-for p, h, n in kid:
-    d = tmp / p.relative_to(REPO); d.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, d); tg.append((d, h, n))
 jv = "# x\n\n## JARVES: one manager, the workflow ledger decides\n- a\n- b\n\n## PRs\n- c\n"
-(tmp / "j").mkdir(); (tmp / "j" / "CLAUDE.local.md").write_text(jv, encoding="utf-8", newline="\n"); tg.append((tmp / "j" / "CLAUDE.local.md", t.JHEAD, t.JNEXT))
+for d in ("j", "k"):
+    (tmp / d).mkdir(); (tmp / d / "CLAUDE.local.md").write_text(jv, encoding="utf-8", newline="\n"); tg.append((tmp / d / "CLAUDE.local.md", t.JHEAD, t.JNEXT))
 before = {p: p.read_bytes() for p, _, _ in tg}; bak = tmp / "bak"
 assert t.main(check=True, targets=tg, backup_dir=bak) == 0 and {p: p.read_bytes() for p in before} == before and not bak.exists(), "--check changes nothing"
 assert t.main(targets=tg, backup_dir=bak) == 0
 for p, b in before.items():
     got = p.read_text(encoding="utf-8")
-    assert got.count(t.MARKER) == 1 and got.replace("\n" + t.LINE, "", 1) == t.trim(b.decode("utf-8"), p.name), p   # #3690: the same run also cuts examples (TRIMS)
+    assert got.count(t.MARKER) == 1 and got.replace("\n" + t.LINE, "", 1) == b.decode("utf-8"), p
 assert len(list(bak.iterdir())) == len(tg), "every file backed up first"
 snap = {p: p.read_bytes() for p in before}
 assert t.main(targets=tg, backup_dir=tmp / "bak2") == 0 and {p: p.read_bytes() for p in before} == snap and not (tmp / "bak2").exists(), "second run changes nothing"
