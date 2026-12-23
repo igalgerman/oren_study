@@ -18,8 +18,10 @@ def time_limit(step, seconds=None):
     def up():
         if not t0: t0.append(_clock())
         if _clock() - t0[0] < s: return False
-        if step not in _R().SKIPPED:
-            _R().SKIPPED.append(step); _R().log_line(f"{_R().now()} pass step {step}: time limit ({s} s) reached, the rest is not read this pass (#2294)")
+        if step not in _R().TIMED:
+            _R().TIMED.append(step)
+            if step not in _R().SKIPPED: _R().SKIPPED.append(step)
+            _R().log_line(f"{_R().now()} pass step {step}: time limit ({s} s) reached, the rest is not read this pass (#2294)")
         return True
     return up
 
