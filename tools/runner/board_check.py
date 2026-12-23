@@ -139,7 +139,7 @@ def console(b, src):
     rows = b.get("running") or []
     if len(s["running"]) != min(len(rows), CN.MAX_RUNNING): out.append(f"console: {len(s['running'])} working rows, the board lists {len(rows)}")
     bp = s.get("by_project")
-    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != len(rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {len(rows)}")
+    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != sum(not r.get("waits") for r in rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {sum(not r.get('waits') for r in rows)} working rows")
     return out
 
 def installed(b, src):

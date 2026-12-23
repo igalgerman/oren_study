@@ -916,6 +916,26 @@ function fakeD1() {
     await np.locator('#provs').waitFor(); const pvT = await np.locator('#provs').innerText();
     ok('#5061 work: one row per enabled provider with mode, week % and the state word; an unknown week says so, never 0', (await np.locator('#provs .pvr').count()) === 2 && /Claude/.test(pvT) && /ענן/.test(pvT) && /28%/.test(pvT) && /עובד/.test(pvT) && /Codex/.test(pvT) && /מקומי/.test(pvT) && /שבוע לא ידוע/.test(pvT) && /חסום/.test(pvT) && !/\b0%/.test(pvT), pvT);
     ok('#5061 work: a running row shows provider, model and effort from its record; a row with no record shows none', /Codex sol low/.test(await np.locator('.wrow').first().innerText()) && !/Codex|Claude/.test(await np.locator('.wrow').nth(1).innerText()), await np.locator('.wrow').first().innerText());
+    // #5278 a row that only waits uses no worker: it sits under its own heading, and the working rows are as many as the workers number says
+    { const idle = { n: 14, t: 'בקשה שממתינה לבדיקות', step: 'CI רץ', min: null, waits: true };
+      await pushNow({ ...nowRow, running: [...nowRow.running, idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
+      const head = async () => Number(((await np.locator('#h').innerText()).match(/(\d+) מתוך \d+ עובדים/) || [])[1]);
+      const n = await head(), rows = await np.locator('.wrow').count();
+      ok('#5278 work: the workers number and the working rows agree', n === 2 && rows === n, 'number ' + n + ', working rows ' + rows);
+      const w = await np.locator('#widle').count() ? await np.locator('#widle').innerText() : '';
+      ok('#5278 work: a waiting row is listed under its own heading, not under the working ones', /ממתינות, בלי עובד \(1\)/.test(w) && /בקשה שממתינה לבדיקות/.test(w) && (await np.locator('#widle .iwrow').count()) === 1 && !(await np.locator('.wrow').allInnerTexts()).join().includes('ממתינה לבדיקות'), w);
+      await np.click('.bar5 button:nth-child(1)'); const d = await np.locator('#wrows').innerText();
+      ok('#5278 work: "רצות" in the bar keeps the waiting row under the same heading', /ממתינות, בלי עובד/.test(d) && d.indexOf('ממתינות, בלי עובד') > d.indexOf('משימה שנייה') && d.indexOf('בקשה שממתינה') > d.indexOf('ממתינות, בלי עובד'), d);
+      await snapN('work-waiting');
+      const one = { working: 1, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 1, done_today: 0, needs_you: 0 };
+      await pushNow({ ...nowRow, running: [{ ...nowRow.running[0], project: 'alpha' }, { ...idle, project: 'alpha' }], projects: ['alpha'], by_project: { alpha: one }, tiles: FULL }); freshAt();
+      await np.goto(BASE + '/console?p=alpha#/work'); await np.waitForSelector('#widle');
+      const pn = Number(((await np.locator('#h').innerText()).match(/(\d+) עובדים/) || [])[1]);
+      ok('#5278 work: one project: its number is its working rows; the bar part counts the waiting one too', pn === 1 && (await np.locator('.wrow').count()) === 1 && (await np.locator('#widle .iwrow').count()) === 1 && (await np.locator('.bar5 button').first().innerText()).trim() === '2', 'number ' + pn);
+      await np.goto(BASE + '/console#/work'); await np.waitForSelector('#app[data-screen=work]');
+      await pushNow({ ...nowRow, running: [idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
+      ok('#5278 work: only waiting rows: "no workers now", and the waiting one still under its heading', /אין עובדים עכשיו/.test(await vis()) && (await np.locator('.wrow').count()) === 0 && (await np.locator('#widle .iwrow').count()) === 1);
+      await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work'); }
     // the tile "אפשר להתחיל" opens the same screen with that part open
     await screen(np, ''); await np.click('.tile[data-k=can_start] .go'); await np.waitForSelector('#app[data-screen=work]');
     ok('#3410 work: the tile "אפשר להתחיל" opens it on "אפשר להתחיל"', (await np.locator('.bar5 button[aria-pressed=true]').count()) === 1 && /אפשר להתחיל \(7\)/.test(await np.locator('#wreason').innerText()));
