@@ -57,6 +57,11 @@ TASKS = [naming(701, "tools/a.py"), naming(702, "tools/a.py", "tools/b.py"), nam
 got = one_pass(closed={701})
 assert got == [703, 704, 705], f"two runs on one file: {got}"
 TASKS = FIRST
+# (c) 702 is a kept pick that resumes at review and whose earlier worker reported RESULT: DONE (lane_count.finished): it starts now, so it holds its lane in the refill
+(R.RUNS / "702").mkdir(parents=True, exist_ok=True); (R.RUNS / "702" / "worker1.out").write_text("RESULT: DONE https://github.com/x/y/pull/1\n", encoding="utf-8")
+assert R.lane_fix_state([])[1](702), "the case needs a run that reads as finished"
+got = one_pass(closed={701})
+assert got == [702, 703, 704], f"3 lanes, a kept pick with a finished worker: {got}"
 
 # the watchdog's lane check (watchdog.check_lanes) has its own refusal reads of up to 2 x LANE_READ_BUDGET_S: it was abandoned at the 120 s default and started no pass
 import watchdog as W
