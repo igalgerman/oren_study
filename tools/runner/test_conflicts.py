@@ -413,7 +413,7 @@ print("ok #4816 lane/<n>-<word> head mapped; owner wait named before no issue")
 
 # the watchdog passes the runner's lookup (remote.pr_where, the find_pr rule) to the tick
 _old = (W.log, W.tell, W._pl_read, _remote.launch, _remote.pr_where, W.R.RUNS)
-_gh0 = W.R.gh; W.R.gh = lambda *a, **k: (0, "{}")      # #5196: the mentioned numbers are read (issue or PR?)
+_gh0 = W.R.gh; W.R.gh = lambda *a, **k: (0, "{}")      # #5196: a mentioned number is read first (issue or PR?)
 _launched = []
 W.log = W.tell = lambda *a, **k: None; W.R.RUNS = Path(tempfile.mkdtemp())
 _remote.launch = lambda n, *a, **k: _launched.append(n) or {"ok": False, "error": "x"}
@@ -442,15 +442,20 @@ _p[0] = pr(74, "lane/74", auto=True, head="h1")
 _run5(1000 + 3600 * 6 + 1, lambda a: tried.append(a["round"]) or True)     # same main: still held by the refusal record
 print("ok #4218 refused round 2 leaves no running record")
 
-# #5196: a merged PR number mentioned in a PR body is not an issue: it is found once (one read), remembered, and never handed to the PR lookup again
-_d = Path(tempfile.mkdtemp()); reads, looked = [], []
-def _gh(*a):
-    if a[0] == "api":
-        n = int(a[1].rsplit("/", 1)[1]); reads.append(n)
-        return 0, json.dumps({"number": n, **({"pull_request": {}} if n == 3962 else {})})
-    return 0, "[]"
-def _find(n): looked.append(n); return (None, None, None)
-_p = [pr(75, "claude/x-y", auto=True, body="After #3962, part of the #70 work")]
-for _ in range(3): C.tick(set(), lambda ns: set(), _gh, lambda a: True, lambda t: None, _d / "conflicts.json", now=1000, read_prs=lambda: _p, find=_find)
-assert 3962 not in looked and looked == [70, 70, 70] and reads.count(3962) == 1, (looked, reads)
+# #5196: a merged PR number mentioned in a PR body is not an issue: the watchdog's lookup reads it once, remembers it, and never asks the PR lookup about it
+_old = (W.log, W.tell, W._pl_read, _remote.pr_where, W.R.RUNS, W.R.gh, _repos.GAME)
+reads, looked = [], []
+def _gh(*a, **k):
+    if a[0] != "api": return 0, "[]"
+    n = int(a[1].rsplit("/", 1)[1]); reads.append(n)
+    return 0, json.dumps({"number": n, **({"pull_request": {}} if n == 3962 else {})})
+_mention = [{**pr(75, "claude/x-y", auto=True, body="After #3962, part of the #70 work"), "files": []}]
+W.log = W.tell = lambda *a, **k: None; W.R.RUNS = Path(tempfile.mkdtemp()); W.R.gh = _gh; _repos.GAME = ""
+_remote.pr_where = lambda n, run=None, **k: looked.append(n) or (None, None, None)
+W._pl_read = lambda f: (0, json.dumps(_mention))
+try:
+    for _ in range(3): W.conflicts_tick([])
+finally:
+    W.log, W.tell, W._pl_read, _remote.pr_where, W.R.RUNS, W.R.gh, _repos.GAME = _old
+assert looked == [70, 70, 70] and reads.count(3962) == 1, (looked, reads)
 print("ok #5196 a PR number mentioned in a body is read once and dropped")

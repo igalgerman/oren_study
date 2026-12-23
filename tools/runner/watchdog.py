@@ -1911,10 +1911,11 @@ def conflicts_tick(ts):
         for p in prs or []:                                  # older comments are read only when they alone can say whether a conflicting PR passed
             if conflicts.is_dirty(p) and not p.get("isDraft") and p.get("autoMergeRequest") is None and not conflicts.last_verdict(p): _fill_comments(p, rp)
         return prs
+    is_pr = conflicts.pr_numbers(R.gh, R.RUNS / "pr_numbers.json")
     def find(n):
         cached = _pass_snap()
         prs = {rp: _pass_prs(rp) for rp in repos.both(remote.REPO)} if cached else {}
-        if not prs or None in prs.values(): return remote.pr_where(n, run=R.run)
+        if not prs or None in prs.values(): return (None, None, None) if is_pr(n) else remote.pr_where(n, run=R.run)     # #5196: a mentioned PR number is no issue: no lookup
         issue = next((i for i in cached["issues"] if i["number"] == n), {})
         hit = R.bulk_find_pr(n, prs, issue.get("comments"), list(prs))
         return (hit[0]["number"], hit[0].get("headRefName"), hit[1]) if hit else (None, None, None)
