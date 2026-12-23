@@ -2022,7 +2022,8 @@ def _refuse_why(c, locked, refuse, gv):
     n = c["number"]
     if locked(n): return "lock (another run holds the issue)"
     if refuse and refuse(n):
-        if REFUSED.get(n) == "budget-spent": return "start check (budget spent: the read budget or the time limit of this pass, not read, retried next pass, #4643, #2294)"
+        if REFUSED.get(n) == "budget-spent": return "start check (budget spent: the GitHub read was refused, not read, retried next pass, #4643)"
+        if REFUSED.get(n) == "time-limit": return "start check (time limit of this pass: not read, retried next pass, #2294, #5417)"
         return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
     if run_cap.refused(n, c.get("labels", [])): return "run cap"
     if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
@@ -5595,12 +5596,14 @@ def lg_ask():
 
 def issue_close_live(n):
     """#4324: body + state reason of issue n read UNCACHED (one REST read; the cache's closed rows have no body). None on any error (judged next tick)."""
+    prev = getattr(ghcache._TICK, "nomemo", False); ghcache._TICK.nomemo = True      # #5417: never from the pass memo
     try:
         rc, out = gh("api", f"repos/{cur_repo()}/issues/{n}")
         if rc: return None
         d = json.loads(out or "{}")
         return {"body": d.get("body") or "", "state_reason": d.get("state_reason") or ""} if isinstance(d, dict) else None
     except (ValueError, TypeError, AttributeError): return None
+    finally: ghcache._TICK.nomemo = prev
 
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
@@ -5740,6 +5743,7 @@ def block(n, why, log):
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
 PICK_WHY, PICK_REFUSED, PICK_DROPPED = [], {}, {}    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
+TIMED = []       # #5417: those of SKIPPED skipped by the step's time limit (runner_spent.time_limit): the reason says 'time limit', not 'read refused'
 
 def skip_step(step, e):
     """#2185: a pass step whose GitHub read was refused (budget guard) is skipped for this pass, never a crash (rc 1): ONE log line naming the step and the retry-in seconds."""
@@ -5770,14 +5774,16 @@ def refuse_safe(step, refuse, fresh=None, local=None):
     unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule, claude branch, cached live session) refuses it; one rule: spent_fresh. #2294: the same once the step's time limit is up."""
     up = time_limit(step)
     def f(n):
+        late = False
         try:
-            if not up(): return refuse(n)
+            late = up()
+            if not late: return refuse(n)
             raise remote.ReadRefused("start-check time limit")
         except remote.ReadRefused as e:
             skip_step(step, e)
             ok, why = spent_fresh(n, fresh, local)
             if ok: return False
-            REFUSED.setdefault(n, why or "budget-spent")     # #4643: unknown, not 'PR waits': named as a spent read budget, retried next pass
+            REFUSED.setdefault(n, why or ("time-limit" if late else "budget-spent"))     # #4643: unknown, not 'PR waits': named as a spent read budget or the time limit (#5417), retried next pass
             return True
     return f
 
@@ -7178,7 +7184,7 @@ def one_pass(fn):
     except Blocked:
         print("another pass is running"); return 0
     try:
-        with ghcache.no_wait():                 # #911: a pass holds the lock: a rate limit ends its call at once, the next pass retries (never a wait inside the lock)
+        with ghcache.pass_memo(), ghcache.no_wait():      # #5417: each list is read once per pass; #911: a pass holds the lock: a rate limit ends its call at once, the next pass retries (never a wait inside the lock)
             return fn()
     except Exception as e:                      # #357: a crashed pass leaves one FAILED line, then the traceback as before
         log_pass_exit(repr(e))
@@ -7297,7 +7303,7 @@ def dprint(*a):
     print(*[x.encode(enc, "replace").decode(enc) if isinstance(x, str) else x for x in a])
 
 def run_pass():
-    SKIPPED.clear()
+    SKIPPED.clear(); TIMED.clear()
     try:
         import use_it
         owner_read = use_it.owner_route(RUNS, time.time())      # #2282: the window is open: the launch read may use the owner login (REST), nothing else does
@@ -7405,7 +7411,7 @@ def run_pass():
         except Exception: nstart = None
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
                              dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
-                             busy=len(lbusy), picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
+                             busy=len(lbusy), picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, timed=list(TIMED), busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not started: dropped = reason.log_drops({**pick_drops, **dropped}, lambda t: log_line(f"{now()} {t}"))      # #5293: why each pick was dropped

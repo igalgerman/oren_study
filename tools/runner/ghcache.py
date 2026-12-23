@@ -1311,13 +1311,22 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
 
 # #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
 # questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; a write drops the reads it can change (memo_drop_for, #4587); a step that
-# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
+# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised,
+# except inside pass_memo (#5417): one runner pass asked the same PR lists about 195 times in 150 s and its start checks ran out of time.
 MEMO_S = 90
 MEMO_MAX = 5000     # #4587: a pass reads hundreds of items; the old 500 cap wiped the fresh reads of the same pass
 _MEMO, _MEMO_LOCK = {}, threading.Lock()
 
 def memo_clear():
     with _MEMO_LOCK: _MEMO.clear()
+
+@contextmanager
+def pass_memo():
+    """#5417: inside (this thread), one runner pass reads the same thing once, by the tick's memo rules (MEMO_S, writes drop, _TICK.nomemo reads live).
+    Starts empty. Other threads (a run started by the pass) keep reading live."""
+    prev = getattr(_TICK, "memo", False); memo_clear(); _TICK.memo = True
+    try: yield
+    finally: _TICK.memo = prev
 
 def _memo_item(cmd):
     """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
@@ -1347,7 +1356,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
         finally: memo_drop_for(cmd)      # #4587: only what this write can change
-    if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    if not (tick_cap() or getattr(_TICK, "memo", False)) or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
     t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
     with _MEMO_LOCK: hit = _MEMO.get(key)
     if hit and t - hit[0] < MEMO_S and t >= hit[0]:
