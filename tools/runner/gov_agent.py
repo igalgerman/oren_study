@@ -463,14 +463,14 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
     c = settings(cfg)
     text = page or brief(snapshot(runs, cfg), "the owner", load_decisions(runs))
     _write(runs / BRIEF, text)
-    import runner as R
+    import runner as R, term_adapter as TA
     space = ""
     if run_cmd is None:
         import recover
-        run_cmd = lambda cmd: R.run(cmd, timeout=30)
+        run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = model_pins.pin([os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = model_pins.pin([TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
            "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))])
     rc = run_cmd(cmd)[0]

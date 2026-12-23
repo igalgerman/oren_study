@@ -53,11 +53,13 @@ def load_events(runs=None, tail=30000):
     _cache.update(k=key, v=out)
     return out
 
+CEILING_ROLES = ("worker", "fix")   # #5279: the ceiling counts the task's own work, never its reviews, tests or resolves
+
 def task_tokens(events, n, since=0):
-    """pure: input + output tokens of the run lines of task n since `since` (cache reads are not counted)."""
+    """pure: input + output tokens of the worker and fix lines of task n since `since` (cache reads are not counted)."""
     t = 0
     for e in events:
-        if isinstance(e, dict) and e.get("issue") == n and e.get("role") and e.get("ts", 0) >= since:
+        if isinstance(e, dict) and e.get("issue") == n and e.get("role") in CEILING_ROLES and e.get("ts", 0) >= since:
             t += int(e.get("input") or 0) + int(e.get("output") or 0)
     return t
 
@@ -86,7 +88,7 @@ def area_of_text(text):
 def _tokens_by_issue(events):
     t = {}
     for e in events:
-        if isinstance(e, dict) and e.get("issue") is not None and e.get("role"): t[e["issue"]] = t.get(e["issue"], 0) + int(e.get("input") or 0) + int(e.get("output") or 0)
+        if isinstance(e, dict) and e.get("issue") is not None and e.get("role") in CEILING_ROLES: t[e["issue"]] = t.get(e["issue"], 0) + int(e.get("input") or 0) + int(e.get("output") or 0)
     return t
 
 def _firsts(events):
@@ -161,20 +163,32 @@ def cap_hold(n, runs=None, d=None):
     d = starts._read(n, runs) if d is None else d
     return bool(d.get("cap_pending")) or (d.get("stage") == "replanned" and not d.get("released"))   # #4411: an interrupted on_cap is still the cap's hold
 
+def limit_hold(n, runs=None):
+    """#5279: n is held by a limit (run cap, parked for good, day limit): auto_resume may take that hold off for a resolve, review or merge step."""
+    d = starts._read(n, runs)
+    return cap_hold(n, runs, d) or d.get("stage") == "parked-final" or bool(d.get("day_hold"))
+
+HAS_PR = None   # runner.py sets it: has_pr(n) -> the task has an open PR
+
+def _has_pr(n):
+    try: return bool(HAS_PR and HAS_PR(n))
+    except (Exception, SystemExit): return False
+
 def out_for_rereview(n, head, runs=None):
-    """#3699: auto_resume took the cap hold's labels off for its one free re-review of `head`: the watchdog must not read that as the planner's release."""
+    """#3699 / #5279: auto_resume took a limit hold's labels off for a PR step on `head`: the watchdog must not read that as the planner's release."""
     d = starts._read(n, runs); d["rereview_out"] = head; starts._write(n, d, runs)
 
 def refused(n, labels, runs=None, lim=None):
-    """'' (may start) or why the dispatcher must not start an agent run for task n."""
+    """'' (may start) or why the dispatcher must not start a run for task n. #5279: the run cap and the token ceiling never stop the run of
+    a task with an open PR (its merge, review, resolve and test steps); a worker or fix start inside it is still refused by starts.take."""
     if "blocked" in (labels or ()): return "blocked"
     d = starts._read(n, runs)
+    if d.get("rereview_out") and not NL.no_lane(labels): return ""   # out of a limit hold for a PR step
     if d.get("stage") == "parked-final": return "parked for good (second failure at the cap)"
-    if d.get("rereview_grant") and not NL.no_lane(labels) and cap_hold(n, runs, d) and not token_block(n, d, runs): return ""   # #3699: the one free re-review skips the cap of the cap hold only, never a hand hold; take() voids the grant when it refuses a non-review start
     lim = starts.limit() if lim is None else lim
-    if lim > 0 and int(d.get("count", 0) or 0) >= lim: return f"at the cap ({d.get('count')} runs, cap {lim})"
-    if d.get("parked"): return "parked at the cap"
-    return token_block(n, d, runs)
+    if d.get("parked"): return f"at the cap ({d.get('count')} runs, cap {lim})" if lim > 0 and int(d.get("count", 0) or 0) >= lim else "parked at the cap"
+    why = f"at the cap ({d.get('count')} runs, cap {lim})" if lim > 0 and int(d.get("count", 0) or 0) >= lim else token_block(n, d, runs)
+    return "" if why and _has_pr(n) else why
 
 # ---------- #4032: a fix round that pushed no commit does not repeat
 def pr_state(head, body, labels):
@@ -232,12 +246,15 @@ def on_cap(n, why, *, set_labels, file_issue, start_planner, comment, runs=None,
         try: pr = pr_status(n) if pr_status else None                                    # #4870: the same live input as the first try, never pr=None
         except Exception: pr = None
         return _cap_flow(n, why, d, count, now, set_labels, file_issue, start_planner, comment, runs, pending.get("state", "open") if isinstance(pending, dict) else "open", pr, labels)
-    if stage == "parked-final": return "parked-final"
+    if stage == "parked-final":
+        if d.pop("rereview_out", None):                                                      # #5279: a fix start refused after a PR step left the hold
+            set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); starts._write(n, d, runs)
+        return "parked-final"
     if stage == "replanned" and not d.get("released"):                                      # the cap hold (#3699: this stage without `released` tells it from a hand manual)
         if not d.get("rereview_out"): return "replanned"                                    # the same event seen again: the planner has not freed the task yet
         set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"])           # #3699: a start refused after its free re-review: back into the hold
         d.pop("rereview_out", None); d.pop("seen_blocked", None); starts._write(n, d, runs) # the watchdog sees the label again before any release (#3388)
-        comment(n, f"Runner (#3699): {why}; back in the cap hold (blocked) after its one free re-review.")
+        comment(n, f"Runner (#3699): {why}; back in the cap hold (blocked).")
         return "rehold"
     if stage == "replanned":                                                                # a second failure after the re-spec: parked for good, no alarm, no issue
         set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"])
@@ -354,18 +371,18 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
         if stage == "replanned" and not d.get("released"):
             if held:
                 if not d.get("seen_blocked"): d["seen_blocked"] = int(now); starts._write(n, d, runs)
-            elif d.get("rereview_out"): pass                                               # #3699: out of the hold for its one free re-review, not freed by the planner
+            elif d.get("rereview_out"): pass                                               # #3699: out of the hold for a PR step, not freed by the planner
             elif d.get("seen_blocked"): release(n, runs, now)                              # the planner freed it
             else: set_labels(n, add=["blocked"], remove=["in-progress", "ready-for-agent"]); done.append(n)   # the label add never landed: add it again
             continue
         if stage == "parked-final":
-            if "blocked" not in labels: set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
+            if "blocked" not in labels and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
         if "blocked" in labels or labels & SKIP: continue
         if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"
-        elif lim > 0 and int(d.get("count", 0) or 0) >= lim: why = f"{d.get('count')} model starts (cap {lim})"
+        elif lim > 0 and int(d.get("count", 0) or 0) >= lim and not _has_pr(n): why = f"{d.get('count')} model starts (cap {lim})"
         elif "in-progress" in labels:
             last = max(_iso(i.get("updatedAt")), int(d.get("stage_at") or 0), max([int(x.get("ts", 0)) for x in d.get("log", [])] or [0]))
             if last and now - last >= stall_h * 3600: why = f"no state change for {int((now - last) // 3600)} h"
