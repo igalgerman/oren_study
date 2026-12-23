@@ -226,6 +226,29 @@ assert e.tick(NOON + 2400)["mode"] == "OK"                                      
 e = Env(); e.world = snap(wanted=1, running=1, tasks={}); e.tick(NOON)                       # lanes just raised (#5151): the same reason
 e.world = snap(wanted=3, running=1, tasks={1: {}, 2: {}}); assert e.tick(NOON + 300)["codes"] == ["WAIT-PASS"]
 
+# ---------- #5453: an owner order (override / owner boost rule) is never undercut by the request ----------
+import gov_rules as GR
+def held(request=1):
+    d = Path(tempfile.mkdtemp()); G.save(d, {"mode": "EXPLAINED", "request": request, "at": NOON, "codes": ["SAME-FILE"]}); return d
+ovr = lambda mode, n=None: {"override": {"mode": mode, "n": n}}
+d = held()
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # the 23 Dec case: cap 3, request 1
+assert G.apply_cap({"lanes": 5, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 3                  # still lowers to the owner's number, never below
+assert G.apply_cap({"lanes": 2, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["lanes"] == 2                  # never raises (core bounds / a brake already in gv)
+for m in ("fast", "save"): assert G.apply_cap({"lanes": 4, "stop": False, **ovr(m)}, d, NOON + 60)["lanes"] == 4, m
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("normal")}, d, NOON + 60)["lanes"] == 1                    # normal = no order
+assert G.apply_cap({"lanes": 3, "stop": False, **ovr("lanes", 3)}, d, NOON + 60)["gap_uncapped"] == 3
+def rule(d, kind, n, by):
+    st, r, text = GR.add_rule(GR.load(d), kind, n, 3, "ordered", by, NOON, quote="q"); assert r, text
+    GR.save(st, d)
+d = held(); rule(d, "boost", 3, GR.OWNER)
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 3                                     # owner boost rule alone
+assert G.apply_cap({"lanes": 6, "stop": False}, d, NOON + 60)["lanes"] == 3
+G.save(d, {"mode": "EXPLAINED", "request": 1, "at": NOON + 4 * 3600})
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 4 * 3600)["lanes"] == 1                               # the rule ended
+d = held(); rule(d, "boost", 3, GR.GOVERNOR)
+assert G.apply_cap({"lanes": 3, "stop": False}, d, NOON + 60)["lanes"] == 1                                     # the governor agent's boost is no owner order
+
 # ---------- collect(): the real snapshot from the gh cache and the runner files ----------
 import time, runner as R, ghcache
 runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
@@ -239,6 +262,14 @@ c = G.collect(R, now, runs)
 assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
 assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
 assert c["global"]["usage_read_failed"] and not c["global"]["gh_read_failed"], c["global"]       # no usage.json in the test runs folder
+# #5453: PACE-BRAKE is a reason only while no owner override has switched the brake off
+(runs / "pace.json").write_text(json.dumps({"level": "far"}))
+brake = lambda: G.collect(R, now, runs)["global"]["pace_brake"]
+assert brake()
+(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now + 3600})); assert not brake()
+(runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": 3, "until": now - 1})); assert brake()      # expired
+(runs / "override.json").write_text(json.dumps({"mode": "normal", "until": now + 3600})); assert brake()
+(runs / "override.json").unlink(); (runs / "pace.json").unlink()
 assert not c["global"]["poller_dead"]                                                  # #3289: an idle-exited poller with nothing queued is not dead
 import lanes; lanes.queue(runs, {"number": 11})
 c = G.collect(R, now, runs); assert c["global"]["poller_dead"]              # a handed-over pick and no live poller = dead
