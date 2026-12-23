@@ -40,7 +40,7 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 |---|---|---|
 | Claude online | `bypassPermissions` in the cloud machine (#778) | `.claude/hooks/guard.py` |
 | Claude local (off) | `auto` | `guard.py` and the auto-mode rules |
-| Codex local | `approval_policy=never`, sandbox `workspace-write`, its own Windows user | the rules file `codex_task.RULES` in that user's `~/.codex/rules`, written again before every run |
+| Codex local | `approval_policy=never`, sandbox `workspace-write`, its own user (Windows or Linux) | the rules file `codex_task.rules()` in that user's `~/.codex/rules`, written again before every run |
 | Codex online (off) | none yet (#5064) | not used |
 
 ## Record and grades

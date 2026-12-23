@@ -22,7 +22,7 @@ With the link down both show one line with the time of the last data and no numb
 | Desktop popups and sounds (herdr's blocked and done sounds) | they are the PC's desktop. `recover.py` sets them up and starts nothing on the PC while away; whether herdr plays them for sessions on the other machine is untested |
 
 ## What does not work after the first move
-- **Codex** (#5324): off on a Linux machine by itself (`providers.for_machine`). No Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
+- **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322): the code is merged, but it needs `open` and `sessions` settings and was never tried on a real link. Count on none: a Claude session on the PC cannot reach a role on the other machine, and the other way round.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC (an owner task started there, a result sent back by `msg.py`).
 - **Running two machines side by side** (#5323, #5325): not built.
@@ -42,6 +42,7 @@ Before the switch:
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
 - [ ] The daily backup runs on the other machine before it becomes the only home.
+- [ ] Codex, if wanted there: the setup of `codex.md` "On Linux", then `codex_launch.py check` says PASS and `codex_task.py dry` passes.
 
 Right after the switch:
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
