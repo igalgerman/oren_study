@@ -230,7 +230,8 @@ def screen_tail(name, n=12):
 
 def pin(t, on):
     """Pin a window that waits for the owner to the top of Herdr's agent lists (unpin when answered)."""
-    if t.get("address") and Path(R.HERDR_APP).exists():
+    if not t.get("address") or __import__("quiet").no_desktop("window pin", log): return      # #5318
+    if Path(R.HERDR_APP).exists():
         R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)
 
 def needs_you_line(name, q, tail):
@@ -2277,7 +2278,8 @@ def orch_idle_tick(now=None, ts=None):
               f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
-        try: R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
+        try:
+            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
         except Exception: pass
         tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
@@ -2443,9 +2445,7 @@ def pass_lock_decision(info, alive, now, max_min):
     return "end" if (now - info[2]) / 60 > max_min else "ok"
 
 def _kill_pid(pid):
-    if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(pid)])
-    else:
-        import signal; os.kill(int(pid), signal.SIGTERM)
+    if not __import__("procs").stop(pid, tree=True): raise OSError("the stop was refused or the process is gone")      # #5318
 
 def pass_lock_tick(now=None, kill=None, say=None):
     """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:

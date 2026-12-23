@@ -619,11 +619,7 @@ def waiting_core(n, runs=None, name="core_wait"):
     """#277: the runner writes .runs/<n>/core_wait (its pid) while the run waits for a core slot. #1219: name="post_pass" = the same for a run past review PASS."""
     try: pid = int(((runs or RUNS) / str(n) / name).read_text().strip())
     except (OSError, ValueError): return False
-    if os.name != "nt":
-        try: os.kill(pid, 0); return True
-        except OSError: return False
-    rc, out = sh(["tasklist", "/FI", f"PID eq {pid}", "/NH"])
-    return f" {pid} " in out
+    return __import__("procs").alive(pid)      # #5318
 
 def _epoch(iso):
     import calendar, time

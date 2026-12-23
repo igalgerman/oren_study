@@ -24,7 +24,13 @@ MIN_RUNS, MAX_WEEK, MAX_TOTAL = 10, 5.0, 15.0
 
 def cfg():
     import localcfg
-    return localcfg.load(HERE)
+    return for_machine(localcfg.load(HERE))
+
+def for_machine(c, os_name=None):
+    """#5318: the config as this machine can use it: Codex runs on Windows only until #5324, elsewhere its row is off (no pick, no reading, no alarm)."""
+    row = (c.get("providers") or {}).get("codex")
+    if (os_name or os.name) == "nt" or not row: return c
+    return {**c, "providers": {**c["providers"], "codex": {**row, "enabled": False}}}
 
 def routed(c, role): return ((c or {}).get("role_routing") or {}).get(role, "claude") == "router"
 
