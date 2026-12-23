@@ -7049,7 +7049,7 @@ def do_freeze():
     """#139: `--freeze` stops new work and parks running issues at a safe point; `--unfreeze` lets work start again."""
     import freeze
     if "--unfreeze" in sys.argv:
-        freeze.unfreeze(RUNS); print("unfrozen: runner and watchdog start work again"); return 0
+        freeze.unfreeze(RUNS); print(freeze.why_off(RUNS) or "unfrozen: runner and watchdog start work again"); return 0
     def windows():
         rc, out = hc("ls", "--json", timeout=30)
         try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
@@ -7082,8 +7082,7 @@ def main():
     if "--lanes-mode" in sys.argv: return do_override()
     if "--freeze" in sys.argv or "--unfreeze" in sys.argv: return do_freeze()
     import freeze
-    if freeze.is_frozen(RUNS) and not DRY:
-        print("frozen: nothing new starts (tools/runner/runner.py --unfreeze to continue)"); return 0
+    if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)

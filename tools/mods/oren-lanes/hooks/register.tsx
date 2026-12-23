@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { OrenLanesData, Row } from '../types/index'
 import {
-  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, checkoutOf, machineOf, watchdogArgv, workFolder,
+  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, checkoutOf, machineOf, watchdogArgv, watchdogMissing, workFolder,
 } from './lanes'
 import type { CloudLane, Gov, Issue, Limit, Machine, Pr, Win } from './lanes'
 
@@ -59,7 +59,7 @@ export const register: Register = on => {
           windows = parseWindows(r.stdout)
           // guard: the watchdog must always run — start it again if its window is gone
           // (`hc ls` lists live terminals only)
-          if (!/"name":\s*"watchdog"/.test(r.stdout)) {
+          if (watchdogMissing(r.stdout, await readText(`${RUNS}/moved_away.json`))) {
             await quietRun($, m, watchdogArgv(m), { timeoutMs: 15000 })
             $.ui.toast('watchdog restarted')
           }

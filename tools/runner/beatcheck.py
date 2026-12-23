@@ -114,6 +114,8 @@ def main():
         fl = LU.flags(sys.argv); rc = install(R, **fl)
         done = f"removed: '{TASK}'" if fl["remove"] else f"written, not switched on: '{TASK}'" if fl["write_only"] else f"installed: '{TASK}' every 5 min"
         print(done if rc == 0 else f"{'remove' if fl['remove'] else 'install'} failed (rc {rc})"); return rc
+    import freeze
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: a stopped watchdog is right
     stf = R.RUNS / "watchdog.step"
     def step():
         try: return parse_step(stf.read_text(encoding="utf-8"))
