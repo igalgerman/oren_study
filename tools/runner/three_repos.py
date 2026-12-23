@@ -7,6 +7,7 @@ import json, os, re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 
 STALL_MIN = 60          # alarm: a ready move issue that nobody started for this long
 # THE one table of the move: key, plain label, issues, steps it waits for (plan sections 2 and 4b). Statuses come from the issues, not from here.
@@ -103,7 +104,7 @@ def stalled(issues, now, seen, open_nums):
         if n not in MOVE_ISSUES: continue
         lb = set(i.get("labels") or [])
         chain = [int(x) for x in BLOCKED_BY.findall(i.get("body") or "")]
-        if "ready-for-agent" not in lb or lb & {"in-progress", "blocked", "manual"} or any(b in open_nums for b in chain): continue
+        if "ready-for-agent" not in lb or lb & ({"in-progress", "blocked"} | NL.NO_LANE) or any(b in open_nums for b in chain): continue
         t = seen.get(str(n), now); new[str(n)] = t
         if now - t >= STALL_MIN * 60:
             key = next((s["key"] for s in STEPS if n in s["issues"]), "?")

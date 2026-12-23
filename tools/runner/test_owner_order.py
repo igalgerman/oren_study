@@ -39,7 +39,7 @@ import pace
 assert OO not in pace.URGENT, "the pace brake list is unchanged"
 
 # --- Lane of an order ---
-assert O.lane([OO, "review"]) == "A" and O.lane([OO, "manual"]) == "B" and O.lane([OO, "pack"]) == "C" and O.lane([OO, "core"]) == "C"
+assert O.lane([OO, "review"]) == "A" and O.lane([OO, "manual"]) == "B" and O.lane([OO, "hand"]) == "B" and O.lane([OO, "pack"]) == "C" and O.lane([OO, "core"]) == "C"
 assert O.is_order([OO, "pack"]) and not O.is_order(["pack", "express"])
 
 # --- Lane A: read-only. The lane refuses any write: no write tool, no git push/commit, no scripts, gh only reads + comments ---
@@ -159,7 +159,8 @@ wp = r.worker_prompt(1860, "review", labels=[OO, "review"]); cp = r.remote_worke
 for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and "change NO files" in t and "open no PR" in t, t[-300:]
 assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
 assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
-assert 'gh issue comment 1860 --repo' in cp and '--body \'RESULT: DONE\'' in cp.replace('"', "'") and "as its own comment" in cp, "the cloud lane A worker posts RESULT as its own comment"
+REST = f"gh api repos/{r.REPO}/issues/1860/comments -f body="
+assert REST + "'<text>'" in cp and REST + "'RESULT: DONE'" in cp and "as its own comment" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST, RESULT as its own comment"
 assert "The very last line" in wp and "as its own comment" not in wp
 # both prompts carry the lane A mark at their head (the guard hook keys on it), also behind the runner's start prefixes
 assert O.is_lane_a_task(wp) and O.is_lane_a_task(cp) and O.is_lane_a_task(r.gitid.prompt_prefix() + r.remote.sibling_line("a/b", "../x", "/c") + cp)
@@ -215,4 +216,52 @@ bad = [c for c in MORE_READS if O.refuses_write(f"Bash({c})")]; assert not bad, 
 for c in MORE_WRITES[:6]:
     rc, err = pre("laneA-1", "Bash", {"command": c}); assert rc == 2 and "do not look for another way" in err and "RESULT: STUCK" in err, (c, rc, err)
 assert pre("laneA-1", "Bash", {"command": "git push origin main"})[0] == 2 and pre("normal-1", "Bash", {"command": "git push origin main"})[0] == 2, "the #800 guard still holds"
+# --- #5134: a cloud lane A worker can post its report: ONE REST write, a new comment on the order's own issue ---
+OWN = r.REPO
+API = f"repos/{OWN}/issues/1860/comments"
+assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "laneA-2", "prompt": r.gitid.prompt_prefix() + cp})[0] == 0
+def run(c, tool="Bash", session="laneA-2"): return pre(session, tool, {"command": c})
+def passes(cmds):
+    bad = [(c, err) for c in cmds for rc, err in [run(c)] if rc != 0]; assert not bad, ("lane A must allow", bad)
+def refused(cmds, tool="Bash", session="laneA-2"):
+    bad = [c for c in cmds if run(c, tool, session)[0] != 2]; assert not bad, ("lane A must refuse", bad)
+passes([f"gh api {API} -f body='findings: fine'", f"gh api /{API} --raw-field body='RESULT: DONE'", f'gh api -X POST {API} -f body="done"',
+        f"gh api --method=POST {API} -f body='x' --silent", f"gh api {API} \\\n  -f body='x' --jq .html_url", f"gh api {API} -f body='two\nlines'"])
+# the quoted text of a report may hold what a shell would act on outside quotes
+TEXT = "`node` x; a | b > c $HOME $(rm f) and install"
+for head in (f"gh api {API} -f body=", f"gh issue comment 1860 --repo {OWN} --body "):
+    passes([head + "'" + TEXT + "'", head + "'it'\\''s `node`'", head + '"a \\`node\\` \\$x; b | c > d, costs 5$ node"'])
+    # a second command, or a substitution the shell would run
+    refused([head + "'x'; rm f", head + "'x' && rm f", head + "'x' | sh", head + "'x' > f", head + "'x'\nrm f", head + "x #'\nrm f", head + '"`rm f`"', head + '"$(rm f)"',
+             head + '"$HOME"', head + '"${x}"', head + "$(rm f)", head + "`rm f`", head + "$'x'", head + "'x' <(ls)", head + "*", head + "'x", head + "'x' <<E\ny\nE"])
+    refused([head + "'a; b'"], tool="PowerShell")
+# another issue, repo, endpoint or method, --input, a body from a file
+refused([f"gh api repos/{OWN}/issues/1861/comments -f body='x'", "gh api repos/a/b/issues/1860/comments -f body='x'", f"gh api repos/{OWN}/issues/1860 -f body='x'",
+         f"gh api repos/{OWN}/issues -f title='x'", f"gh api repos/{OWN}/issues/comments/5 -f body='x'", f"gh api repos/{OWN}/pulls/1860/comments -f body='x'",
+         f"gh api {API}/../../1861/comments -f body='x'", "gh api graphql -f query='mutation{x}'", f"gh api -X PATCH {API} -f body='x'", f"gh api -X DELETE {API}",
+         f"gh api -X PUT {API} -f body='x'", f"gh api -X GET {API} -f body='x'", f"gh api -X POST -X DELETE {API} -f body='x'", f"gh api {API} --input f.json",
+         f"gh api {API} -F body=@f", f"gh api {API} -F body='x'", f"gh api {API} --field body=@f", f"gh api {API} -f body=@f", f"gh api {API} -f body='x' --input f",
+         f"gh api {API} -f body='x' -f title='y'", f"gh api {API} -f body='x' -H 'X: y'", f"gh api {API} -f body='x' --hostname other.example",
+         f"GH_HOST=other.example gh api {API} -f body='x'", "gh issue comment 1860 --body-file f", "gh issue comment 1860 -F f", "gh issue comment 1860 --delete-last"])
+# a plain GET of an issue or its comments in this repo
+passes([f"gh api repos/{OWN}/issues/5", f"gh api repos/{OWN}/issues/5/comments", f"gh api '{API}?per_page=100&page=2'", f"gh api {API} --paginate --jq '.[] | .body'",
+        f"gh api -X GET repos/{OWN}/issues/5"])
+refused(["gh api repos/a/b/issues/5", f"gh api repos/{OWN}/pulls/5", f"gh api repos/{OWN}/issues/5/labels", f"gh api repos/{OWN}/contents/x", f"gh api repos/{OWN}/issues/5 > f",
+         f"gh api repos/{OWN}/issues/5 | sh", f"gh api repos/{OWN}/issues/5; rm f", f"gh api -X DELETE repos/{OWN}/issues/5"])
+# the lists above (#1860, #4493) stay refused in a session that knows its own issue
+for tool, inp in WRITES: assert pre("laneA-2", tool, inp)[0] == 2, (tool, inp)
+refused(MORE_WRITES)
+# a session whose task names no issue (groom) has no REST write and no REST read
+assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "laneA-3", "prompt": O.LANE_A_MARK + "\ngroom the backlog"})[0] == 0
+refused([f"gh api {API} -f body='x'", f"gh api repos/{OWN}/issues/5"], session="laneA-3")
+# the guard message names the REST command of this order
+rc, err = run("rm f"); assert rc == 2 and f"gh api {API} -f body='<text>'" in err, err
+# the cloud lane A start does not ask for git config; every other cloud start still does
+seen = []
+def fake(cmd, *a, **k): seen.append(cmd); return 0, ""
+_take, r.remote.starts.take = r.remote.starts.take, lambda *a, **k: None
+for task in (cp, "You are a worker."): assert r.remote.launch(1860, task, ".", run=fake)["ok"]
+r.remote.starts.take = _take
+tasks = [c[-1] for c in seen if "--bg" in c]
+assert "git config" not in tasks[0] and O.is_lane_a_task(tasks[0]) and "git config user.email" in tasks[1], tasks
 print("test_owner_order: OK")

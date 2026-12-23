@@ -219,7 +219,7 @@ def _run(*a):
     return rc, err.getvalue()
 rc, msg = _run("--body", "no list here")
 assert rc == 2 and "Acceptance" in msg, (rc, msg)
-for ex in ("needs-triage", "manual", "later", "P0"):
+for ex in ("needs-triage", "manual", "hand", "later", "P0"):
     rc, msg = _run("--body", "no list", "--label", ex); assert rc != 2 or "Acceptance" not in msg, (ex, rc, msg)
 rc, msg = _run("--body", "x\n\n## Acceptance\n- a thing"); assert not (rc == 2 and "Acceptance" in msg), (rc, msg)
 print("ok: #3845 filer defaults")

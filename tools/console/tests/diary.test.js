@@ -196,6 +196,10 @@ function fakeD1() {
       const rq = reqs.filter(r => r.has('from') && r.has('to')).pop();
       ok('diary: the date range sends from (start of the first day) and to (end of the last day) and shows that day', rq && Number(rq.get('to')) - Number(rq.get('from')) === 86400 && /Old merge/.test(await txt()), rq && rq.toString());
       await pg.fill('#dfrom', ''); await pg.fill('#dto', ''); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length > 5); }
+    // #3862.9 a title with markup is shown as text, never as an element
+    await post({ events: [ev({ e: 'work_started', k: 5151, ti: '<img id="inj" src=x> קוד', p: 'game', c: 'esc-1' })] });
+    await pg.fill('#dq', '5151'); await pg.waitForFunction(() => document.querySelectorAll('#drows details.row').length === 1);
+    ok('diary: a title with markup is escaped (the text shows, no element is made)', (await pg.locator('#drows .tx').innerText()).includes('<img id="inj"') && (await pg.locator('#drows #inj, #drows img').count()) === 0, await pg.locator('#drows').innerHTML());
     // nothing found
     await pg.fill('#dq', 'zzzz'); await pg.waitForSelector('#dempty');
     ok('diary: nothing found says "אין אירועים שמתאימים למסנן"', /אין אירועים שמתאימים למסנן/.test(await pg.locator('#dempty').innerText()) && await rowsN() === 0);
@@ -218,7 +222,7 @@ function fakeD1() {
       await pg.locator('#drows details.row summary').first().click();
       ok('diary: the details of an event with no task say "משימה: לא ידועה"', /משימה: לא ידועה/.test(await pg.locator('#drows details.row .more').first().innerText())); }
     // the sentences: the server's sentence for every template is the sentence the page's own table (evInfo, #3408) writes, not only the same chip
-    { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
+    { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'provider_moved', 'provider_stuck', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
       const src = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8'), tbl = src.slice(src.indexOf('const EVT={'), src.indexOf('const EVP=')), keys = [...tbl.matchAll(/^ (\w+):\['/gm)].map(x => x[1]);
       ok('sentences: the fixture covers every template of the page table', keys.every(k => names.includes(k)), keys.filter(k => !names.includes(k)).join());
       const variants = []; for (const n of names) for (const k of [null, 7]) variants.push({ e: n, k });
@@ -226,6 +230,7 @@ function fakeD1() {
       for (const d of ['result=green', 'result=red']) variants.push({ e: 'ci_result', k: 7, d });
       for (const d of ['what=control name=orch rc=0', 'what=control rc=2', 'what=watchdog rc=0', 'what=watchdog rc=1', 'what=poller rc=0', 'rc=1', 'what=other']) variants.push({ e: 'restarted', d });
       for (const d of ['minutes=7', 'x=1']) variants.push({ e: 'pc_down', d });
+      for (const d of ['from=codex to=claude why=limit', 'from=claude to=codex', 'to=x why=odd']) variants.push({ e: 'provider_moved', k: 7, d });
       for (const d of ['role=reviewer', 'role=fix', 'role=odd']) variants.push({ e: 'run_usage', k: 7, d });
       for (const sv of ['warn', 'error']) variants.push({ e: 'brand_new_event', k: 7, v: sv });
       clear(); const fx = variants.map(o => ev(o)); for (let i = 0; i < fx.length; i += 100) await post({ events: fx.slice(i, i + 100) });

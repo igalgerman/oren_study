@@ -53,9 +53,9 @@ for name, args in (("owner", ("owner", "do this", "", [])), ("main red", ("main-
 check("the second canary of the day is capped", I.decide("canary", "Canary", "", [], I.counts(many("followup", 29) + [iss(9, "canary")], NOW), "on")["action"] == "list")
 check("a plain deploy finding is capped", I.decide("deploy", "Deploy slow", "", [], over, "on")["action"] == "list")
 
-# ---- 4. over 180 new in 24 h: a role-session task with no evidence gets `later` ----
+# ---- 4. over 180 new in 24 h: a role-session task with no evidence gets P3 (#5068: no `later` label) ----
 big = I.counts(many("agent", 181), NOW)
-check("181 new, no evidence: later", I.decide("agent", "Make the menu nicer", "just nicer", [], big, "on")["action"] == "later")
+check("181 new, no evidence: low priority", I.decide("agent", "Make the menu nicer", "just nicer", [], big, "on")["action"] == "low")
 for ev in ("Fix #4300 regression", "Alarm HYGIENE fired", "Failures went from 3 to 12 runs", "incident on Monday"):
     check(f"evidence files as today ({ev})", I.decide("agent", ev, "", [], big, "on")["action"] == "file", ev)
 check("180 new is not over", I.decide("agent", "Make the menu nicer", "", [], I.counts(many("agent", 180), NOW), "on")["action"] == "file")
@@ -88,7 +88,7 @@ check("append raising = file as today", I.for_filing("x/y", "diagnosis", TITLE, 
 check("count unreadable = file as today", I.for_filing("x/y", "diagnosis", TITLE, BODY, [], None, append_line=append, now=NOW, mode="on", path=tmp(), fetch=lambda: 1 / 0) is None)
 fetch181 = lambda: [{"number": 1000 + j, "title": "t", "created": NOW - 3600, "labels": ["creator:agent"]} for j in range(181)]
 rl = I.for_filing("x/y", "agent", "Make it nicer", "", [], None, now=NOW, mode="on", path=tmp(), fetch=fetch181)
-check("later comes back with the label", rl and rl["action"] == "later" and rl["labels"] == ["later"], rl)
+check("low priority comes back as P3", rl and rl["action"] == "low" and rl["labels"] == ["P3"], rl)
 check("never-capped finding passes through for_filing", I.for_filing("x/y", "owner", "o", "", [], None, append_line=append, now=NOW, mode="on", path=tmp(), fetch=fetch30) is None)
 check("off does not even count", I.for_filing("x/y", "diagnosis", "t", "", [], None, mode="off", fetch=lambda: 1 / 0) is None)
 
@@ -100,7 +100,7 @@ for k in range(3):
 I.for_filing("x/y", "agent", "Make it nicer", "", [], None, now=NOW + 5, mode="log", path=st2, fetch=fetch181)
 w = I.would_have(now=NOW + 10, path=st2)
 check("log mode wrote no list line", not calls)
-check("would_have counts", w["listed"] == 3 and w["later"] == 1 and w["by_creator"] == {"diagnosis": 3, "agent": 1}, w)
+check("would_have counts", w["listed"] == 3 and w["low"] == 1 and w["by_creator"] == {"diagnosis": 3, "agent": 1}, w)
 check("would_have forgets after 24 h", I.would_have(now=NOW + 2 * 86400, path=st2)["listed"] == 0)
 check("would_have on an empty state", I.would_have(now=NOW, path=tmp())["listed"] == 0)
 

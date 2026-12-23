@@ -101,8 +101,8 @@ assert "none" in P.fix_share_line([]) and "0 of 1" in P.fix_share_line([{"event"
 assert P.ci_rule_fix("VERDICT: FIX pre-check (no review was started): CI check failed: tools") and not P.ci_rule_fix("VERDICT: FIX the PR body has no Fixes")
 # #2455 (round 2): a red check names the local command that reproduces it, and a conflict with main is its own line (#2588, #2595 lost rounds to both)
 assert any("python3 tools/run_tool_tests.py" in x for x in bad(statusCheckRollup=[{"name": "tools", "conclusion": "FAILURE"}]))
-assert any("tests/run.sh" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
-assert any("buildcheck.py" in x for x in bad(statusCheckRollup=[{"name": "check", "conclusion": "FAILURE"}]))
+assert any("tests/run.sh" in x for x in bad(statusCheckRollup=[{"name": "shard (2)", "conclusion": "FAILURE"}]))
+assert any("buildcheck.py" in x for x in bad(statusCheckRollup=[{"name": "tools", "conclusion": "FAILURE"}]))
 assert any("conflict" in x and "main" in x for x in bad(mergeable="CONFLICTING")) and not any("conflict" in x for x in bad(mergeable="UNKNOWN")) and not any("conflict" in x for x in bad(mergeable="MERGEABLE"))
 # #2455: the worker runs the same pre-check on its own PR before DONE (`precheck.py --pr <n> <issue>`), so a bounce costs no fix round
 assert "precheck.py --pr" in R.ACCEPT, "the worker prompt names the self pre-check"
@@ -143,7 +143,7 @@ assert P.failed_names({**GOOD, "statusCheckRollup": [{"conclusion": "CANCELLED"}
 assert P.failed_names({**GOOD, "statusCheckRollup": [{"name": "tests", "conclusion": "CANCELLED"}]}) == ["tests"], "a named CANCELLED stays red"
 u = ci({"conclusion": "FAILURE"})
 assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
-assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
+assert P.GENERIC_HINT in ci({"name": "check", "conclusion": "FAILURE"})[0], "#4553: tests.yml has no check job since #2468 (buildcheck is a tools step): generic hint"
 assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
 
 # ---- #4037: a PR for an issue with a live or owner step, or a main-red issue, says `Refs`, never a closing word ----
@@ -166,7 +166,16 @@ assert P.needs_refs([], _acc("a live check after the deploy passes")), "I: a liv
 assert P.needs_refs([], _acc("works on the live site")), "J: on the live site still counts"
 assert P.needs_refs([], _acc("seen in production")), "K: in production still counts"
 assert P.needs_refs([], _acc("the new page is live.")), "L: 'is live' at the end still counts"
+# ---- #4870: the adverb 'live' mid-sentence is a live step; the adjective still is not ----
+for t in ("the card goes live after deploy", "the line is shown live on the board", "the page is live (on the site) and readable", "it works live in the dock"):
+    assert P.needs_refs([], _acc(t)), ("adverb live counts", t)
+assert P.needs_refs([], _acc("a live tab on the board is counted")) == "", "M: live tab (adjective) is still no live step"
 assert not P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info={"labels": [], "body": _acc("the suites console-desktop and console-phone pass")}), "Fixes is accepted for case A"
+# ---- #5173: a rolling-list finding line (it carries an fp: token) is a quote from a review, not an Acceptance point ----
+_FINDING = "- [4/minor] @tools/x.py:3 the CI run called \"feel phone\" is named wrong (PR #9) fp:0a1b2c3d d:2026-12-22"
+assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n") == "", "M: a finding line is skipped"
+assert P.needs_refs([], _acc('the run "feel phone" is named')), "N: the same word in a normal point still counts"
+assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n- [ ] test on the phone\n"), "O: a normal point next to a finding still counts"
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
 assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"

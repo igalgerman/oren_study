@@ -13,11 +13,10 @@ class Slack:
     def post(s, ch, text):
         ts = f"{len(s.msgs) + 1}.5"; s.msgs[ts] = None if s.drop else text; return ts
     def read(s, ch, ts, th=None): return s.msgs.get(ts)
-sl, clk, al, al2 = Slack(), [1000.0], [], []
+sl, clk, al = Slack(), [1000.0], []
 def mk(**kw):
     d = T.DotLink(sl.post, DOT, BOT, {}, clock=lambda: clk[0], alarm=al.append, channel=CH)
     d.verify = lambda ch, tss, lines: __import__("dot_protocol").verify(type("R", (), {"readback": lambda s, c, t, th=None: sl.read(c, t, th)})(), ch, tss, lines)
-    d.alarm_dot = al2.append
     return d
 
 # 1. a post longer than 1000 characters arrives whole (numbered parts, every word there, read back FOUND)
@@ -35,14 +34,14 @@ assert d.deliv[rid]["status"] == "NOT VERIFIED" and not al, "first failure: kept
 n = len(sl.msgs); d.check(); assert len(sl.msgs) == n, "no retry before the wait"
 clk[0] += DD.RETRY_S + 1; d.check()
 assert len(sl.msgs) == n + 1 and d.deliv[rid]["tries"] == 2, "retried once"
-assert len(al) == 1 and len(al2) == 1 and rid in al[0], "still unverified after the retry: alarm to Slack + Dot"
+assert len(al) == 1 and rid in al[0], "still unverified after the retry: alarm to the inspector only"
 clk[0] += 3600; d.check(); assert len(sl.msgs) == n + 1 and len(al) == 1, "one retry, one alarm"
 assert any(json.loads(l)["status"] == "FAILED" for l in DD.LOG().read_text().splitlines()), "logged as failed"
 
 # 3. a retry that verifies: no alarm
-sl.msgs.clear(); sl.drop = 1; al.clear(); al2.clear(); d = mk(); rid = d.request("second ask"); d.flush(); sl.drop = 0
+sl.msgs.clear(); sl.drop = 1; al.clear(); d = mk(); rid = d.request("second ask"); d.flush(); sl.drop = 0
 clk[0] += DD.RETRY_S + 1; d.check()
-assert d.deliv[rid]["status"] == "FOUND" and not al and not al2, "recovered by the retry: no alarm"
+assert d.deliv[rid]["status"] == "FOUND" and not al, "recovered by the retry: no alarm"
 
 # 4. the delivery rate counts the log (counts only)
 line = DD.rate_line(now=clk[0]); assert "%" in line and "3" in line, line
@@ -54,7 +53,7 @@ S.queue_wait = lambda item, role, fail="NOT VERIFIED": seen.append((item["op"], 
 assert S.main(["dot", "--text", "x", "--as", "inspector"]) == 0 and seen == [("dot", "FAILED")], seen
 print("test_dot_delivery OK")
 
-# 6 the REAL bridge wiring (make_bridge, fake Slack that cannot read back): after the retry fails the alarm is really posted into the dot channel (#2626 review)
+# 6 the REAL bridge wiring (make_bridge, fake Slack that cannot read back): after the retry fails no alarm is posted into the dot channel (#5270)
 import slack_fakes as E
 class NoRead(E.FakeSlack):
     def read(s, ch, ts, th=None): return None
@@ -65,7 +64,7 @@ assert br.outbox({"by": "inspector", "op": "dot", "text": "please reply"}) == "q
 rid = next(iter(br.dot.deliv)); assert br.dot.deliv[rid]["status"] == "NOT VERIFIED"
 now[0] += DD.RETRY_S + 1; br.flush()
 alarm = [t for ch, t, _ in slack.posts if ch == "CTODOT01" and "NOT DELIVERED" in t and rid in t]
-assert len(alarm) == 1, f"the alarm text is posted into the dot channel by the real wiring, once: {slack.posts}"
+assert br.dot.deliv[rid]["status"] == "FAILED" and not alarm, f"#5270 no alarm is posted into the dot channel: {slack.posts}"
 assert not [1 for r, t in hc if r == "inspector" and "NOT DELIVERED" in t], "#2885: not a wake of the inspector pane ..."
 assert [1 for t in br.noise.st["alarm_hold"]["items"] if "NOT DELIVERED" in t], "... it waits for the 3 h digest"
 print("test_dot_delivery wiring OK")
@@ -73,15 +72,15 @@ print("test_dot_delivery wiring OK")
 # 7 #2872 a Dot ACK/NACK on a request whose read-back failed = delivered: no retry post, no NOT DELIVERED alarm, no pending left to raise NO ROY ACK
 def dot_says(text, **kw): return {"type": "message", "user": DOT, "channel": CH, "text": text, "ts": "99.1", **kw}
 for verb, tail in (("ACK", ""), ("NACK", " too long")):
-    sl.msgs.clear(); sl.drop = 1; al.clear(); al2.clear(); d = mk(); rid = d.request("answered but not read back"); d.flush()
+    sl.msgs.clear(); sl.drop = 1; al.clear(); d = mk(); rid = d.request("answered but not read back"); d.flush()
     assert d.deliv[rid]["status"] == "NOT VERIFIED"
     assert d.feed(dot_says(f"ROY {verb} {rid}{tail}")), "the dot's answer is accepted"
     n = len(sl.msgs); clk[0] += DD.RETRY_S + 1; d.check()
     assert len(sl.msgs) == n, f"{verb}: no re-post after the dot answered"
-    clk[0] += 3600; d.check(); assert not al and not al2, f"{verb}: no NOT DELIVERED alarm"
+    clk[0] += 3600; d.check(); assert not al, f"{verb}: no NOT DELIVERED alarm"
     assert rid not in d.pending, f"{verb}: nothing left pending (no DOT NO ROY ACK)"
 # 8 no read-back and no dot reply still alarms
-sl.msgs.clear(); al.clear(); al2.clear(); d = mk(); rid = d.request("nobody answers"); d.flush()
+sl.msgs.clear(); al.clear(); d = mk(); rid = d.request("nobody answers"); d.flush()
 clk[0] += DD.RETRY_S + 1; d.check(); assert len(al) == 1 and rid in al[0], "still alarms without any reply"
 print("test_dot_delivery #2872 OK")
 

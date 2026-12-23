@@ -141,7 +141,7 @@ print("ALL OK")
 # #289: the resolve run is a CLOUD session on the PR branch (no local worker): the watchdog launches it without waiting
 import watchdog as W
 calls = []
-ok = W.resolve_start({"n": 221, "pr": 10, "round": 2, "branch": "claude/x-221"}, launch=lambda n, task, cwd, name=None: calls.append((n, task, name)) or {"ok": True})
+ok = W.resolve_start({"n": 221, "pr": 10, "round": 2, "branch": "claude/x-221"}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, name)) or {"ok": True})
 assert ok and calls[0][0] == 221 and calls[0][2] == "resolve-221", calls
 task = calls[0][1]
 assert "claude/x-221" in task and "merge" in task and "RESULT: DONE" in task and "#221" in task and "never force-push" in task.lower(), task
@@ -234,13 +234,13 @@ _repos.GAME = GAME_REPO; R.CFG = {**R.CFG, "main_checkout": "/m/infra", "game_ch
 _remote.CFG = R.CFG; _isdir = _remote.os.path.isdir; _remote.os.path.isdir = lambda p: True
 try:
     calls = []
-    assert W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda n, task, cwd, name=None: calls.append((n, task, cwd, name)) or {"ok": True})
+    assert W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd, name)) or {"ok": True})
     n_, task, cwd, name = calls[0]
     assert cwd == "/m/game" and name == "resolve-60", calls
     assert f"repo {GAME_REPO}" in task and "lane/60" in task and f"gh issue comment 60 --repo {R.REPO}" in task, task
     assert "build_talents.py" in task and "oren2/index.html" in task                    # the rebuild runs in the GAME tree it starts in
     calls.clear()
-    assert W.resolve_start({"n": 61, "pr": 6, "round": 1, "branch": "lane/61", "repo": ""}, launch=lambda n, task, cwd, name=None: calls.append((n, task, cwd)) or {"ok": True})
+    assert W.resolve_start({"n": 61, "pr": 6, "round": 1, "branch": "lane/61", "repo": ""}, launch=lambda n, task, cwd, name=None, **k: calls.append((n, task, cwd)) or {"ok": True})
     assert calls[0][2] == "/m/infra" and f"in repo {R.REPO}" in calls[0][1] and GAME_REPO not in calls[0][1], calls    # INFRA unchanged
     _remote.os.path.isdir = lambda p: False                                              # no GAME checkout: no start, no crash
     assert not W.resolve_start({"n": 60, "pr": 5, "round": 1, "branch": "lane/60", "repo": GAME_REPO}, launch=lambda *a, **k: calls.append("started") or {"ok": True}) and "started" not in calls

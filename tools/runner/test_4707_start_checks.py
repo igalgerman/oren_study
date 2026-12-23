@@ -4,6 +4,8 @@ import os, sys, json, time, tempfile; os.environ["OREN_TEST"] = "1"; os.environ[
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, ghcache, ready_hold as RH, health as H; R.FACTORY_MAX = 100
 R.log_line = lambda m: None
+BRANCHES = {}                                                       # no network: the git-only branch read is faked
+R.remote.branch_dates = lambda n, run=None, git=None: BRANCHES.get(n, [])
 BOT = {"login": "oren-study-bot[bot]"}
 def mk(n): return {"number": n, "labels": ["ready-for-agent", "pack"], "title": f"t{n}", "body": "## Acceptance\n1. x", "createdAt": "2026-12-12T00:00:00Z", "updatedAt": "2026-12-12T00:00:00Z"}
 def pr(n, verdict=""):
@@ -53,6 +55,13 @@ assert "#3 pr_wait" in RH.text(sp) and RH.reasons(issues, c["prs"], 1, runner=R)
 sp2 = H.ready_split(c, R)
 assert sp2 is not None and 3 not in sp2["startable"] and 3 in sp2.get("pr_wait", []), sp2
 
+# #5047: a waiting PR in the GAME repo (cache["game"]) holds its issue too, on every cached path
+c = cache(); c["game"] = {"prs": [pr(3, "VERDICT: PURPLE needs the owner")]}
+sp3 = H.ready_split(c, R)
+assert sp3["pr_wait"] == [3] and 3 not in sp3["startable"], sp3
+assert RH.reasons([mk(3)], [], 1, runner=R, game_prs=RH.game_prs(c))[3].startswith("its open PR waits")
+assert "0 issues can run now" in RH.owner_line_cached({**c, "open": [{**mk(3), "labels": [{"name": "ready-for-agent"}]}]}, runner=R)
+
 # --- 3. (approver REJECT) a spent budget skips only the GitHub reads: the read-free start checks still refuse a cache-fresh issue,
 # at all three call sites (start-checks, open-pr, fresh-work)
 cache(lanes={"6-2": "2026-12-20T09:00:00Z"})
@@ -71,11 +80,11 @@ def run3(hh=lambda n: False, lg=lambda n: False):
     return [c["number"] for c, _ in picks], dict(R.REFUSED), later
 # same-file overlap (#2881): #3 is refused, #2 starts
 p, ref, later = run3()
-assert p == [2] and ref == {3: "stale-session"}, (p, ref)
+assert p == [2] and ref == {3: "same-file"}, (p, ref)
 assert all(k == [2] and set(d) == {3} for k, d in later.values()), later
 # a start-gate hold (#4344, HH.refuse) on #2: refused, never started
 p, ref, later = run3(hh=lambda n: n == 2)
-assert p == [] and ref == {2: "start-gate", 3: "stale-session"}, (p, ref)
+assert p == [] and ref == {2: "start-gate", 3: "same-file"}, (p, ref)
 assert all(k == [] and d[2].endswith("start-gate") for k, d in later.values()), later
 # the issue lock held by another runner process (a live session, #843): refused
 _FL = R.FileLock
@@ -91,4 +100,30 @@ finally: R.FileLock = _FL
 # the Acceptance quality gate (#4324) still holds on a spent budget
 p, ref, _ = run3(lg=lambda n: n == 2)
 assert p == [] and ref.get(2) == "acceptance-quality", (p, ref)
+# #5047: a fresh claude/github-issue-<n>-* branch or a live cloud session (both invisible to cache_fresh) still refuses on a spent budget
+def iso(ago_h): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago_h * 3600))
+def loc(n): return R.local_refuse(n, ISS)
+cache(); assert loc(2) == ""
+BRANCHES[2] = [("claude/github-issue-2-abc", iso(0.5))]; assert loc(2) == "stale-session"
+assert R.read_ok_each("fresh-work", [two], lambda cs: spent(2), {}, fresh=R.cache_fresh, local=loc) == []
+BRANCHES[2] = [("claude/github-issue-2-abc", iso(30))]; assert loc(2) == "", "an old branch is no live work"
+def gone(n, run=None, git=None): raise OSError("git ls-remote failed")
+_bd = R.remote.branch_dates; R.remote.branch_dates = gone; assert loc(2) == "stale-session", "git unreadable: unknown is not free"; R.remote.branch_dates = _bd
+def with_comments(cs, **kw):
+    c = cache(); c["open"][0].update(comments=cs, **kw); ghcache.CACHE.write_text(json.dumps(c), encoding="utf-8")
+started = {"author": BOT, "body": "Runner: started (pack lane, remote)", "createdAt": iso(0.1)}
+with_comments([started]); assert loc(2) == "stale-session", "live cloud session"
+with_comments([started, {"author": BOT, "body": "RESULT: STUCK x", "createdAt": iso(0.05)}]); assert loc(2) == ""
+with_comments([{"author": BOT, "body": "note", "createdAt": iso(0.1)}], comments_cut=True); assert loc(2) == "stale-session", "start line cut away: unknown"
+# #5047: a same-file refusal has its own code, on the live path too (refuse_logged) and in the pass reason
+import reason, journal_events as JE
+_fp, _sn, _ld = R.fresh_probe, R.stale_session_note, R.doublework.log_double; R.stale_session_note = lambda n, w: False; R.doublework.log_double = lambda *a: None
+R.fresh_probe = lambda n: R.doublework.overlap_why(n, body("tools/b.py"), [(9, body("tools/b.py"))]); assert R.refuse_logged(3) == "same-file"
+R.fresh_probe = lambda n: "a cloud session works on it"; assert R.refuse_logged(3) == "stale-session"
+R.fresh_probe = lambda n: ""; assert not R.refuse_logged(3)
+R.fresh_probe, R.stale_session_note, R.doublework.log_double = _fp, _sn, _ld
+kw = dict(gv={"lanes": 3}, ready=1, skipped=[], disk="", dead="", pause="", pc_busy=False, core_full=False)
+assert reason.classify(refused={3: "same-file"}, **kw)["code"] == "SAME-FILE"
+assert reason.classify(refused={3: "same-file", 4: "stale-session"}, **{**kw, "ready": 2})["code"] == "STALE-SESSION"
+assert JE.PASS_WHY["SAME-FILE"] == "start refused"
 print("ok")

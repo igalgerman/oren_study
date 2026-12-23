@@ -208,16 +208,6 @@ def open_round(cards, now=None, home=None):
     now = time.time() if now is None else now
     return release(home, cards, now) if approved(home) else []
 
-def digest_tick(send, now=None, home=None):
-    """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""
-    import time
-    now = time.time() if now is None else now
-    if not approved(home) or israel_time.now_il(now).hour < ROUND_HOUR: return False
-    st = _state(home); d = israel_time.day(now)
-    if st.get("digest_day") == d: return False
-    if not send(digest(home, now)): return False
-    st["digest_day"] = d; _save_state(home, st); return True
-
 def main(argv):
     import time
     cmd = argv[0] if argv else ""; now = time.time()

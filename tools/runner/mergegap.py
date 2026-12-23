@@ -157,6 +157,27 @@ def _default_card_open(r):
 TIER_R_PER_TICK = 3      # #3632: Tier R PRs looked at live per pass (each = owner-gate read, card, approver state: ~5 gh calls); the rest wait for the next pass, least recently looked at first
 MERGES_PER_TICK = 3      # #3632: merge attempts per pass (each = pr view + guard reads + pr merge); P0 first, the rest wait for the next pass
 
+def _default_main_only(pr, old, new):
+    """#3952: True when PR `pr` moved from head `old` to `new` only by merges of main (and the rebuild commit after one): runner.head_moved."""
+    return R.head_moved(R._pr_git(pr), old, new, f"{R.REMOTE}/{R.BRANCH}") == "main"
+
+def carry_not_now(prs, state, main_only=None):
+    """#3952: the owner's 'not now' stays on a PR whose head moved only by merging main: state[pr]['notnow'] = the current head (read by stats.declined_prs, so no idle alarm).
+    New work (main_only False) or a later other answer: not set, it alarms again. It changes no card: the new head is still asked as before (#4546)."""
+    import merge_ok
+    main_only = main_only or _default_main_only
+    for p in prs:
+        k, head = str(p["number"]), p.get("headRefOid") or ""
+        s = state.get(k) or {}
+        old = merge_ok.last_refusal(p["number"])
+        if old is None: old = s.get("notnow") or s.get("declined")
+        if not old: s.pop("notnow", None); continue
+        if head in (old, s.get("notnow")): held = True
+        else:
+            try: held = main_only(p["number"], old, head)
+            except Exception: held = False                  # unreadable: decide nothing, the next pass tries again
+        if held and head: state[k] = {**s, "notnow": head}
+
 def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, first=None, stuck=None, approved=None, rejected=None, card_open=None, escalate=None, limit=None, declined=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
@@ -187,6 +208,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
         try:
             if gate(r) == "open":
                 state.get(k, {}).pop("declined", None)
+                state.get(k, {}).pop("notnow", None)
                 code, line = merge(k)
                 if code and not retry_later(line) and state.get(k, {}).get("mhead") != r["sha"]:
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
@@ -280,6 +302,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
             if str(o.get("reason", "")).startswith("merge refused: "): refused[str(o["pr"])] = (o["sha"], o["reason"][len("merge refused: "):])
     except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
     refused = {k: v[1] for k, v in refused.items() if any(str(p["number"]) == k and (p.get("headRefOid") or "") == v[0] for p in prs)}
+    carry_not_now(prs, state)                                                     # #3952: before tier_r_step, which clears it when the gate is open
     if where != "actions": tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     merges = 0
     for r in rows:
@@ -287,7 +310,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
         if told.get("head") == r["sha"] and told.get("told"): continue            # named for this head already
         def name(why):
-            state[k] = {"head": r["sha"], "told": True}
+            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined")}, "head": r["sha"], "told": True}      # #3952: naming it keeps his 'not now'
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.")
         if r["held"]: name(f"it {HOLD_TEXT[r['held']]}."); continue
         if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
@@ -305,7 +328,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
                 if R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}) in R.CARD_STUCK: card(r)
             except Exception as e: alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']}: the approver start / owner card failed: {str(e)[:200]}")
         elif code: refused[k] = line; name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
-    _write_snapshot(path, now, snapshot(prs, issue_labels, refused, {k: v["declined"] for k, v in state.items() if isinstance(v, dict) and v.get("declined")}))              # #3448 (after the pass: a refusal of this tick is in it)
+    _write_snapshot(path, now, snapshot(prs, issue_labels, refused, {k: v.get("notnow") or v["declined"] for k, v in state.items() if isinstance(v, dict) and (v.get("notnow") or v.get("declined"))}))              # #3448 (after the pass: a refusal of this tick is in it)
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(state), encoding="utf-8")

@@ -27,9 +27,9 @@ for needle in ("הכול", "כפתור לכל פרויקט", "כתובת", "?p="
     assert needle in sw, "switcher: " + needle
 # parity map: every section of the PC panel (board.js view model) has a screen or a reason
 parity = guide.split("## מפת התאמה", 1)[1].split("\n## ", 1)[0]
-for key in ("header", "tiles", "strip", "needs", "working", "bar", "health", "list", "dialog", "topics", "credit", "headline", "footer", "sections"):
+for key in ("header", "tiles", "strip", "needs", "working", "bar", "budget", "health", "list", "dialog", "topics", "credit", "headline", "footer", "sections"):
     assert re.search(rf"^\| `{key}` \|", parity, re.M), "parity row missing: " + key
-assert "לא פרויקטים" in parity and "בריאות: חלק" in parity, "topics must map to a real screen, not to projects"
+assert "לא שורות הפרויקט" in parity and "פרויקטים: חלק" in parity, "#3735: topics are a section of the Projects screen, not project rows"
 assert "'self'" in guide and "nonce" in guide, "CSP vs inline mock"
 # best-practice checklist the review step uses
 chk = guide.split("## רשימת שיטות עבודה מומלצות", 1)[1].split("\n## ", 1)[0]

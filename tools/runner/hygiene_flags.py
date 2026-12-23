@@ -26,6 +26,9 @@ FLAGS = {   # name -> default state
     "measured": "on",             # #4916 (owner, 4788): an agent's new non-game issue needs a `Measured:` line (a number or a #/PR/run ref), else tools/file.py refuses it: on | off (off = filed as before)
     "intake-rules": "log",        # #4485 stage 1: rules 10 and 21, no tiny tasks, the card and a priority at filing (tools/file.py): off | log | on (log: nothing refused or written, the would-be is printed)
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
+    "unblock-priority": "on",     # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
+    "split-blocked": "off",       # #5068 (g): the groomer splits a blocked task whose files differ from the blocker's (split_blocked.py; proposals take the groomer's two keys): off | on (lands off; the groomer's own mode still decides shadow or apply)
+    "guess-files": "log",         # #5068 (g4): the groomer adds ONE `Files (groomer-guessed): a, b` line to a blocked task or a blocker that names no file (guess_files.py; the script first, the proposer for the rest; two keys, undo): off | log | on (log: the would-be lines go to .runs/guess_files_would.json, nothing is written on GitHub)
     "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
 }
 

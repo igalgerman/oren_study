@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#2623: D1 rows_read alarm tick (fake token, fake meter, no network) and the 503 body log of the console mirror. Run: python3 tools/runner/test_d1_meter.py"""
-import time, io, json, os, re, sys, tempfile, urllib.error, urllib.request
+import calendar, time, io, json, os, re, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -32,6 +32,25 @@ with tempfile.TemporaryDirectory() as d:
     r = T.tick(now=1_796_000_000, state_file=sf, alarm=al, token_home=d)
     ok("no token: named unknown, once a day", r.get("skipped") == "no token" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN" and "unknown" in sent[0][2])
     T.tick(now=1_796_000_000 + 4000, state_file=sf, alarm=al, token_home=d); ok("unknown said once", len(sent) == 1)
+# #5258: the daily limit resets at 00:00 UTC: the alarm counts only reads since then (fake Cloudflare: hourly buckets filtered by the query window)
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    midnight = 1_796_083_200; buckets = {midnight - 3600: 4_900_000, midnight: 1_000}; windows = []
+    def cf(body, tok):
+        v = body["variables"]; s, e = (calendar.timegm(time.strptime(v[k], "%Y-%m-%dT%H:%M:%SZ")) for k in ("s", "e")); windows.append((s, e))
+        rows = [{"sum": {"rowsRead": n, "rowsWritten": 0}} for h, n in buckets.items() if s <= h < e]
+        return 200, {"data": {"viewer": {"accounts": [{"d1AnalyticsAdaptiveGroups": rows}]}}}
+    real_post, T.M.post = T.M.post, cf; sent = []
+    try:
+        al = lambda *a, **k: sent.append(a)
+        r = T.tick(now=midnight + 1800, state_file=Path(d) / "a.json", alarm=al, token_home=d)
+        ok("#5258 heavy reads before 00:00 UTC, light reads after: no alarm", r.get("rows") == 1_000 and not sent, (r, sent))
+        r = T.tick(now=midnight, state_file=Path(d) / "b.json", alarm=al, token_home=d)
+        ok("#5258 at the reset itself the window is positive and starts at 00:00 UTC", r["ok"] and windows[-1][0] == midnight and windows[-1][1] > midnight, (r, windows[-1]))
+        buckets[midnight] = 4_600_000
+        r = T.tick(now=midnight + 1800, state_file=Path(d) / "c.json", alarm=al, token_home=d)
+        ok("#5258 heavy reads after the reset alarm and the text says since the reset", r["alarmed"] == 90 and "since the 00:00 UTC reset" in sent[-1][2], sent)
+    finally: T.M.post = real_post
 import alerts
 with tempfile.TemporaryDirectory() as d:
     told, notes, pushes = [], [], []

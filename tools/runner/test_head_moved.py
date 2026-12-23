@@ -208,6 +208,8 @@ for p in ("P0", "P1"):
     assert out.startswith("DONE") and seen == ["review", "ci+merge"], (out, seen)
     assert len(ev) == 1 and ev[0]["minutes"] == 23, ev
     assert f"runner fix #1137 ({p}): start->merge 23 min" in log, log
+    mg = [e for e in map(json.loads, (r.RUNS / "stats.jsonl").read_text().splitlines()) if e["event"] == "merged"]
+    assert [e.get("pr") for e in mg] == [9], mg      # #3557: the runner's merged line names its PR, so the merge counters count PRs
 out, seen, ev, log = flow("")                                    # no VERDICT: no merge, whatever CI says
 assert out.startswith("BLOCKED") and "ci+merge" not in seen and not ev, (out, seen)
 out, seen, ev, log = flow("VERDICT: PASS", ci_rc=7)              # PASS but CI not green: not merged

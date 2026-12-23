@@ -129,10 +129,12 @@ const r5=await p.evaluate(async()=>{const O=window.__oren4,Y=window.OREN,bad=[];
  const reset=cur=>{O.save.s={};O.save.st={};O.save.story={};O.save.rq=[];for(const w of O.WORLDS){O.save.story[w.id+'-in']=1;O.save.story[w.id+'-out']=1;}
    for(const w of O.WORLDS){if(w.id===cur)break;w.levels.forEach(l=>{O.save.s[l.id]=3;});}$('#ov').hidden=true;};
  const $=s=>document.querySelector(s);const key=k=>$('#pad .key[data-k="'+k+'"]').click();
+ /* #4505 wait for the screen to be ready instead of a fixed sleep (the game's own delays are ~1/15 with __fast); gives up after 2 s and the check below then fails */
+ const until=async f=>{for(let t=0;t<200&&!f();t++)await sleep(10);};const card=()=>!!$('#ov:not([hidden]) .btnrow');
  const preset=n=>Array.from({length:n},(_,i)=>({k:'bin',l:2+i,op:'+',r:3,res:5+i,miss:'res',ans:5+i}));
- const type=async(v)=>{await sleep(60);String(v).split('').forEach(key);key('go');};
+ const type=async(v)=>{await until(()=>O.play&&!O.play.lock&&!(O.play.boxes||[]).some(b=>!b.done&&b.val));await sleep(40);/* keys are ignored for D(400)=27 ms after a new question (#436) */String(v).split('').forEach(key);key('go');};
  /* plays a level on 3 preset questions; wrong = how many wrong tries on the first question */
- const play=async(lv,wrong)=>{O.playLevel(lv,preset(3));const p0=O.play;await sleep(80);for(let i=0;i<3;i++){const a=O.play.boxes[0].ans;if(i===0)for(let k=0;k<(wrong|0);k++){await type(a+7);await sleep(120);}await type(a);await sleep(150);}await sleep(250);return p0;};
+ const play=async(lv,wrong)=>{O.playLevel(lv,preset(3));const p0=O.play;for(let i=0;i<3;i++){await until(()=>p0.i===i&&!p0.lock);const a=p0.boxes[0].ans;if(i===0)for(let k=0;k<(wrong|0);k++){await type(a+7);}await type(a);}await until(card);return p0;};
  const offer=()=>!!$('#ov:not([hidden]) .bossoffer');
  const done=l=>Y.stars(l.id)>0;
  /* 1 refuse: two clean levels -> offer; "not now" -> never again in this world */

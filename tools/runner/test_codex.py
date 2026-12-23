@@ -41,6 +41,7 @@ class Sys(L.System):
         self.codex, self.cred, self.calls, self.busy_lock, self.fail, self.python_ok = codex, cred, [], busy_lock, fail, python_ok
         self.top = b"OPEN:Windows\r\nOPEN:Users\r\nOPEN:$Recycle.Bin\r\nOPEN:CodexWorker\r\n"
         self.auth = AUTH
+    selected, rules_ok = "unelevated", True
     def credential(self, target): return self.cred
     def lock(self, path): return None if self.busy_lock else object()
     def unlock(self, h): pass
@@ -64,7 +65,10 @@ class Sys(L.System):
         if " sandbox " in line: (Path(cwd) / "probe.txt").write_text("ok"); return 0, b"", b"", False
         if str(CLOSED) in line: return 1, b"", b"", False
         if "auth.json" in line: return (0 if self.auth else 1), self.auth.encode(), b"", False
+        if "sandbox selection" in line: return 0, f"x.log:[2026-12-21 codex.exe] Windows sandbox selection: {self.selected}\r\n".encode(), b"", False
         if "findstr" in line: return (0, self.codex.tokens(line), b"", False) if self.codex and self.codex.tokens(line) else (1, b"", b"", False)
+        if "CODEX_HOME=" in line: return 1, b"", b"Not logged in", False      # #5061: the free start check
+        if "hardstops.rules" in line: return (0 if self.rules_ok else 1), b"", b"", False
         if " exec " in line: return self.codex.run(Path(cwd), stdin.decode("utf-8"), line)
         return 1, b"", b"", False
 
@@ -160,6 +164,11 @@ line = subprocess.list2cmdline(argv)
 for f in ("apps", "plugins", "remote_plugin", "browser_use", "computer_use", "hooks", "multi_agent"):
     check(f"--disable {f}" in line, f"{f} is off")
 check("web_search=disabled" in line and "windows.sandbox=unelevated" in line and "--ignore-user-config" in line, "web search off, sandbox set, no user config")
+check("approval_policy=never" in argv and "workspace-write" in argv, "#5061: asks nothing, sandbox on")
+check(argv.index("windows.sandbox=unelevated") < argv.index("exec"), "#5061: the sandbox switch is before exec (after it codex 0.177 ignores it and the run is read-only)")
+for k, v in (("selected", "disabled"), ("rules_ok", False)):
+    s5 = Sys(); setattr(s5, k, v); bad5 = [n for n, ok, _ in L.checks(CFG, s5) if not ok]
+    check(len(bad5) == 1, f"#5061: a run is refused when {k} = {v}: {bad5}")
 check(not any(w in line for w in ("dangerously", "danger-full-access", "--search", "--approve-for-me", "--add-dir")), "no bypass flag")
 check(argv[-1] == "-" and argv[argv.index("-m") + 1] == "some-model" and "model_reasoning_effort=high" in argv, "model and effort per run, prompt on stdin")
 check(len(L.with_python(CFG, line)) < L.CMD_MAX, "the run line with the PATH fits the limit")
@@ -319,7 +328,7 @@ class Env(T.Env):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
-        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05}
+        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
@@ -354,7 +363,7 @@ rc = go(env, 1)
 check(rc == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77", f"run: {env.said}")
 check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed to lane/1 only")
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
-check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
+check(any("hand" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
 check(any(" exec " in c[0] and c[0].find('set "PATH=') != -1 and c[0].find('set "PATH=') < c[0].find(" exec ") and c[1].lower().endswith("cmd.exe") for c in env.system.calls),
       "the real Codex run goes through with_python: the Python is first on PATH (#4149)")
@@ -496,7 +505,9 @@ for n, name, codex, word in (
         (8, "a question", Codex({"a.txt": "half\n"}, "QUESTION: which one? (recommend: a)"), "QUESTION: which one?")):
     env = Env(codex)
     check(go(env, n) == 1 and word in env.said[-1], f"{name}: {env.said[-2:]}")
-    check(remote(f"lane/{n}")[0] != 0 and not any(c[1:3] == ["pr", "create"] for c in env.gh), f"{name}: nothing is pushed, no PR")
+    made = [c for c in env.gh if c[1:3] == ["pr", "create"]]
+    if n == 7: check(remote("lane/7")[1] == "half\n" and len(made) == 1 and "--draft" in made[0], "a limit: the unfinished work is saved in a draft PR (#5061)")
+    else: check(remote(f"lane/{n}")[0] != 0 and not made, f"{name}: nothing is pushed, no PR")
     check(env.stats and env.codex.folder.exists(), f"{name}: usage recorded, Codex's files kept")
 env = Env(Codex({"a.txt": "leak gho_dummyOwnerToken0123456789\n"}))
 check(go(env, 9) == 1 and "known secret" in env.said[-1] and remote("lane/9")[0] != 0, f"the owner's GitHub token is refused: {env.said}")
@@ -515,7 +526,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 60}})())["max_pct"] == 80, "defaults 75 / 80, settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
@@ -583,7 +594,13 @@ env.plan = lambda cfg: (80.0 if c.folder else 50.0, time.time())     # the readi
 rc = go(env, 28)
 check(rc == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"at 80% the Codex user's processes are ended: {env.said[-1]}")
 check("RESULT: LIMIT" in env.said[-1] and "stopped" in env.said[-1] and "80%" in env.said[-1], f"the stop is reported: {env.said[-1]}")
-check(remote("lane/28")[0] != 0 and not any(x[1:3] == ["pr", "create"] for x in env.gh), "a stopped run pushes nothing and opens no PR")
+made28 = [x for x in env.gh if x[1:3] == ["pr", "create"]]
+check(remote("lane/28")[0] == 0 and len(made28) == 1 and "--draft" in made28[0] and "Refs #28" in env.body and "Fixes" not in env.body, "#5061: a run ended at the limit saves its work: a DRAFT PR that closes nothing")
+check(not any("--cloud-review" in x for x in env.ran), "unfinished work gets no review")
+env.standing = False
+check(go(env, 281, quote=T.STANDING) == 1 and "not the owner's start" in env.said[-1], f"#5061: the router's start is refused while the owner's switch is off: {env.said[-1]}")
+c281 = Codex({"a.txt": "x\n"}); env281 = Env(c281); env281.standing = True
+check(go(env281, 281, quote=T.STANDING) == 0, f"#5061: with the switch on the router starts a task: {env281.said[-1]}")
 check(c.folder.exists() and any("RESULT: LIMIT" in x for x in [*(c2[-1] for c2 in env.gh if c2[1:3] == ["issue", "comment"])]), "its files stay; the issue gets the fixed limit line")
 c = Codex({"a.txt": "fine\n"}, hang=False); env = Env(c)
 env.plan = lambda cfg: (79.9, time.time())

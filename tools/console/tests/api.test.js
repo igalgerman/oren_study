@@ -265,7 +265,7 @@ const path = require('path');
         const all = (await (await td('todos?state=all', null, 'rk', 'GET')).json()).todos, open = (await (await td('todos?state=open', null, 'rk', 'GET')).json()).todos;
         ok('#4992 waits: the to-do list marks it waiting (the console page leaves it out), the runner read still has it', all.find(t => t.key === 'wt1').waiting && !all.find(t => t.key === 'wt2').waiting && open.some(t => t.key === 'wt1' && t.waiting));
         const page = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');
-        ok('#4992 waits: the console page drops the waiting steps from its to-do list', /todos\|\|\[\]\)\.filter\(t=>!t\.waiting\)/.test(page));
+        ok('#4992 #3954 waits: the console page folds the waiting steps under "אחר כך" with what they wait for (not counted, not dropped)', /t\.waiting\?\{later:LATER_OPEN,wait:t\.waiting\}/.test(page) && /מחכה ל: /.test(page));
         ok('#4992 waits: a new list replaces the old one (the step counts again)', (await wt({ waits: [] })).status === 200 && (await card()).count === k0.count);
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
@@ -276,7 +276,7 @@ const path = require('path');
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
           const ql = async lite => (await (await td('questions?state=open' + (lite ? '&lite=1' : ''), null, 'rk', 'GET')).json()).questions;
           ok('#5017 waits: the page read marks the waiting card, the mirror read (lite) is unchanged', (await ql()).find(q => q.key === 'wq1').waiting && !(await ql(true)).find(q => q.key === 'wq1').waiting);
-          ok('#5017 waits: the console page drops the waiting cards from its list', /questions\|\|\[\]\)\.filter\(q=>!q\.waiting\)/.test(page));
+          ok('#5017 #3954 waits: the console page folds the waiting cards under "אחר כך" with what they wait for (not counted)', /q\.waiting\?\{\.\.\.q,later:LATER_OPEN,wait:q\.waiting\}/.test(page));
           sq.prepare("DELETE FROM questions WHERE key='wq1'").run(); }
         sq.prepare("DELETE FROM todos WHERE key LIKE 'wt%'").run(); sq.prepare('DELETE FROM con_waits').run(); }
       // #3405 conCardFacts: ONE pure function for the page and the chat card (kind, recommendation, why, why you, what it blocks; "no reason recorded" for an old card)
@@ -778,6 +778,11 @@ const path = require('path');
       const badNow = async st => (await api({ project: 'now', repo: 'o/r', state: st }, 'pk')).status;
       ok('now api: bad shapes are refused (400), more than 10 KB is refused (413)', (await badNow({ ...NOW, frozen: 'no' })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 1, t: 'x', s: 'running', p: 'P1' }] })) === 400
         && (await badNow({ ...NOW, running: new Array(13).fill({ n: 1, t: 'x', step: 's' }) })) === 400 && (await badNow({ ...NOW, junk: 'x'.repeat(11000) })) === 413);
+      { const PV = { ...NOW, running: [{ n: 7, t: 'רץ', step: 'building', min: 12, who: { p: 'codex', m: 'local', d: 'sol', e: 'low' } }, { n: 8, t: 'שני', step: 'x', min: null }], providers: [{ name: 'claude', mode: 'online', week: 28, state: 'working' }, { name: 'codex', mode: 'local', week: null, state: 'blocked' }] };
+        ok('now api #5061: a running row keeps who (provider, mode, model, effort) and the provider rows are stored; an unknown week stays null (never 0)', (await api({ project: 'now', repo: 'o/r', state: PV }, 'pk')).status === 200
+          && (n => n.running[0].who.d === 'sol' && n.running[1].who === null && n.providers.length === 2 && n.providers[0].week === 28 && n.providers[1].week === null && n.providers[1].state === 'blocked')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
+        ok('now api #5061: a bad who or provider row is refused (400); an older push with neither is still accepted', (await badNow({ ...PV, running: [{ n: 7, t: 'x', step: 's', who: { p: 'a b', m: 'x', d: 'y', e: 'z' } }] })) === 400 && (await badNow({ ...PV, running: [{ n: 7, t: 'x', step: 's', who: { p: 'codex' } }] })) === 400
+          && (await badNow({ ...PV, providers: [{ name: 'codex', mode: 'local', week: 'x', state: 'ok' }] })) === 400 && (await badNow({ ...PV, providers: new Array(7).fill({ name: 'codex', mode: 'local', week: 1, state: 'ok' }) })) === 400 && (await badNow(NOW)) === 200); }
       ok('now api #3397: the six tiles and the work breakdown are stored (value + why + time) and read back; an unknown tile carries no number', (t => t.tiles.length === 3 && t.tiles[0].value === 2 && t.tiles[1].value === '1 of 2' && t.tiles[2].value === null && t.tiles[2].unknown === true && t.tiles[0].at === 1800000000
         && t.work.total === 4 && t.work.parts.blocked.reasons[0].w === 'waits for #7 x' && t.blocked[0].w === 'waits for #7 רץ')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
       ok('now api #3397: a tile that is unknown but shows a number (or the reverse), an unknown key, a 7th tile or a work part that is missing are refused (400)',
@@ -789,6 +794,14 @@ const path = require('path');
         && (n => n.tasks[0].w === 'מוכנה, מחכה לנתיב פנוי' && n.health.length === 1 && n.health[0].state === 'failing' && n.health[0].since_local === '13:20' && n.agent_alarms === 4)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
         && (await badNow({ ...NOW, health: [{ key: 'deploy', label: 'x', state: 'red', text: 'x', since_local: '1' }] })) === 400 && (await badNow({ ...NOW, health: new Array(7).fill({ key: 'deploy', label: 'x', state: 'ok', text: 'x', since_local: '1' }) })) === 400
         && (await badNow({ ...NOW, agent_alarms: -1 })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 9, t: 'x', s: 'ready', p: 'P2', w: 'x'.repeat(101) }] })) === 400);
+      ok('now api #3735: the open PRs, the usage, the credit pace and the topic rows are stored and read back as sent; a bad shape (11 PRs, a text where a number goes, a missing flag) is refused (400); an older push without them has none of the fields',
+        (await badNow({ ...NOW, prs: [{ n: 5, t: 'בקשה', w: 'טיוטה', project: 'proj-a' }], open_prs: 3, usage: { five_h: 41, week: 63, five_h_reset: '14:30', week_reset: 'Mon 09:00', age_min: 2 },
+          credit: { status: 'behind', left: 12.5, per_day: 1, need_per_day: 2, days: 9, ends: '2027-01-04', unused: null, runs_out_days: 4.5 }, topics: [{ title: 'נושא', status: 'תקין', tone: 'plain', stale: false, needs_owner: true }] })) === 200
+        && (n => n.prs.length === 1 && n.prs[0].w === 'טיוטה' && n.prs[0].project === 'proj-a' && n.open_prs === 3 && n.usage.week === 63 && n.usage.week_reset === 'Mon 09:00' && n.usage.age_min === 2 && n.credit.left === 12.5 && n.credit.unused === null && n.credit.runs_out_days === 4.5 && n.topics[0].needs_owner === true)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json())
+        && (await badNow({ ...NOW, prs: new Array(11).fill({ n: 1, t: 'x', w: 'y', project: '' }) })) === 400 && (await badNow({ ...NOW, prs: [{ n: 1, t: 'x', w: 'y'.repeat(21), project: '' }] })) === 400
+        && (await badNow({ ...NOW, usage: { five_h: 'high', week: 1, five_h_reset: null, week_reset: null, age_min: 1 } })) === 400 && (await badNow({ ...NOW, credit: { status: 'behind', left: 'sk-secret', per_day: 1, need_per_day: 2, days: 9 } })) === 400
+        && (await badNow({ ...NOW, topics: [{ title: 'x', status: 'y', tone: 'plain', stale: 'no', needs_owner: false }] })) === 400 && (await badNow({ ...NOW, open_prs: -1 })) === 400
+        && (await badNow({ ...NOW })) === 200 && (n => !('prs' in n) && !('usage' in n) && !('credit' in n) && !('topics' in n) && !('open_prs' in n))(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
       ok('now api #3734: every row carries its project (running, blocked, tasks); the projects list and the per-project numbers are stored and read back; a project that is not text or is over 60 characters is refused (400)',
         (await badNow({ ...NOW, running: [{ n: 7, t: 'רץ', step: 'building', project: 'proj-a' }], blocked: [{ n: 8, t: 'חסום', w: 'x', project: 'proj-b' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2', w: 'x', project: 'proj-a' }],
           projects: ['proj-a', 'proj-b'], by_project: { 'proj-a': { working: 1, can_start: 1, waits_for_you: 0, blocked: 0, parked: 0, prs: 0, done_today: 2, needs_you: 4 }, 'proj-b': { working: 0, can_start: null, waits_for_you: 0, blocked: 1, parked: 0, prs: 1, done_today: 0 } } })) === 200
@@ -954,12 +967,15 @@ const path = require('path');
         ok('#4886 the answered poll with since reads only the newer answers (a search on the answered_at index, not a walk of every question: ' + pl + ')', /SEARCH questions USING (COVERING )?INDEX idx_questions_answered/.test(pl), q); }
       ok('#3419 a bad since is refused', (await c('/questions?state=answered&since=abc', 'read-k')).status === 400);
       const pOpen = plan("SELECT repo,key FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 200"), pAns = plan("SELECT repo,key FROM questions WHERE answered_at IS NOT NULL AND answered_at>1 ORDER BY asked_at DESC LIMIT 200"), pAll = plan("SELECT repo,key FROM questions ORDER BY asked_at DESC LIMIT 200");
-      ok('#3419 questions open list uses an index (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen));
+      ok('#3854 questions open list uses an index, no temp sort (' + pOpen + ')', /USING (COVERING )?INDEX/.test(pOpen) && !/TEMP B-TREE/.test(pOpen));
       ok('#3419 questions answered list uses an index (' + pAns + ')', /USING (COVERING )?INDEX/.test(pAns));
       ok('#3419 questions asked_at list uses an index, no temp sort (' + pAll + ')', /USING (COVERING )?INDEX/.test(pAll) && !/TEMP B-TREE/.test(pAll));
       const mg = fsx.readFileSync(path.join(L.CON, 'migrations', '0015_questions_index.sql'), 'utf8'), m15 = new DatabaseSync(':memory:');
       m15.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m15.exec(mg); m15.exec(mg);
       ok('#3419 migration 0015: runs twice and creates the questions indexes, the same statements as CON_SQL', m15.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='questions' AND name LIKE 'idx_questions%'").get().n >= 2 && (mg.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st.replace(/^--.*\n/, ''))));
+      const mg19 = fsx.readFileSync(path.join(L.CON, 'migrations', '0019_questions_open_index.sql'), 'utf8'), m19 = new DatabaseSync(':memory:');
+      m19.exec('CREATE TABLE questions(repo,key,asked_at,answered_at)'); m19.exec(mg19); m19.exec(mg19);
+      ok('#3854 migration 0019: runs twice and creates the composite index, the same statement as CON_SQL', m19.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND name='idx_questions_answered_asked'").get().n === 1 && (mg19.match(/CREATE INDEX IF NOT EXISTS[^;]*;/g) || []).every(st => fsx.readFileSync(path.join(L.CON, 'console_part.js'), 'utf8').includes(st)));
       const m4 = fsx.readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8');
       ok('#3419 migration 0004 has no UPDATE (it re-ran a full scan on every deploy)', !/^\s*UPDATE/mi.test(m4)); }
     { const pg = require('fs').readFileSync(path.join(L.CON, 'console_page.html'), 'utf8');

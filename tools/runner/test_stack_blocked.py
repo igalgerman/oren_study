@@ -40,10 +40,10 @@ assert R.note_stack(iss(14, body="Blocked by: #99")) == {}
 
 # the merge guard: a stacked PR is refused while its blocker is still open, allowed once it is closed
 state = {10: "OPEN"}
-assert "stacked on #10" in R.stack_refusal([11], state=lambda b: state[b], labels=lambda b: [])
-assert R.stack_refusal([11], state=lambda b: "CLOSED", labels=lambda b: []) == ""
-assert R.stack_refusal([11], state=lambda b: "OPEN", labels=lambda b: ["later"]) == ""    # 'later' counts as done (#465)
-assert R.stack_refusal([77], state=lambda b: "OPEN", labels=lambda b: []) == ""           # never stacked: no guard
+assert "stacked on #10" in R.stack_refusal([11], state=lambda b: state[b], labels=lambda b: [], merged=lambda b, v: False)
+assert R.stack_refusal([11], state=lambda b: "CLOSED", labels=lambda b: [], merged=lambda b, v: False) == ""
+assert R.stack_refusal([11], state=lambda b: "OPEN", labels=lambda b: ["later"], merged=lambda b, v: False) == ""    # 'later' counts as done (#465)
+assert R.stack_refusal([77], state=lambda b: "OPEN", labels=lambda b: [], merged=lambda b, v: False) == ""           # never stacked: no guard
 
 # Acceptance 4: the status names why: ready issues blocked behind another issue are listed with the waiting blocker
 bl = RH.blocked([iss(10, "in-progress"), iss(21, body="Blocked by: #20"), iss(20, "later", body="")], runner=R)

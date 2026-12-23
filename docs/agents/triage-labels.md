@@ -62,9 +62,18 @@ The inbox adds the label `owner-reported` to a bug the owner reported himself. I
 ## Inbox for the dot's add_task (#2354)
 `needs-triage` IS the Inbox for an issue made by the dot's `ADD TASK` (`tools/file.py issue --label needs-triage`): the inbox role gives it a P-level, an Acceptance list and a lane, then swaps it for `ready-for-agent`. No separate inbox entry exists. Each request id -> issue number -> label state is kept in the private `intake_trace.json` (`tools/runner/intake_trace.py`), the sender gets a `Receipt: request <id> -> #<n> (needs-triage)` line, and an issue from a request with neither `needs-triage` nor `ready-for-agent` for 30 min gets ONE alarm (inspector + dot).
 
+## Labels that keep a lane away (#5068, owner 21 Dec 2026)
+One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and an issue with it looked handled while nobody owned it.
+- `manual` = ONLY a step only the owner can do. It MUST have an open owner card (owner to-do item) or owner question at once; no card = it is not manual. `label_rules.findings` lists every `manual` issue with no open card, except one held on purpose (#5195): a `Due:` line still in the future, or a `Blocked by:` line naming an open issue.
+- `hand` = an agent outside the lanes works on it: an owner worker tab, the executor, codex, the orchestrator's parked run. Never the owner. A ready `hand` issue that nobody has goes to the executor by the existing task route (`task_trigger.py`: one TASK at a time; with a `Due:` line it waits and goes at the Due time, the same message as `Due-task: executor`).
+- A lane never takes either: `no_lane.no_lane(labels)`. Everything else is a regular ready task (`ready-for-agent` + lane label).
+- `rolling-list` = a rolling list that collects notes (polish backlog, follow-ups, health readings, intake lists); `standing` = a pinned system mailbox (owner questions, desk links, observer feed). Both are outside every task count, never startable, never a blocker, never a finding.
+- `later` is gone: no shelved work. Over the intake cap a task gets `P3`; a collecting list gets `rolling-list`. Only a true future plan stays on `later`, with a date ("Parked until YYYY-MM-DD") or a `Trigger:` line, outside the counts; `later` over 7 days with neither is a finding.
+- Check: `label_rules.findings(open_issues, open_cards, now, since)` (pure; the stuck-item pass calls it). `tools/runner/test_5068_labels.py` fails with the list of files that still test the bare literal `manual`.
+
 ## Evidence rule for new factory issues (#3337, epic #3309)
 A new factory (infra) issue names the evidence it fixes: an incident issue, an alarm, or a number from the SCOREBOARD line (#3334). Factory = no `core`/`game` label, the same split as SCOREBOARD.
-With none, the inbox labels it `later` and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
+With none, the inbox gives it the normal low priority `P3` (no `later` label, #5068) and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
 Exempt, never held: `P0`, `main-red`, security, kid privacy, `owner-order` issues.
 After one week the SCOREBOARD line shows the factory share of new issues; the baseline is in the PR body (#3592).
 Out of scope: closing existing issues (topic 11).

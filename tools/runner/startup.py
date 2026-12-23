@@ -146,6 +146,15 @@ def _lane_rule():
         import runner as R; return R.off_lane, R.CANARY_SLOT > 0
     except Exception: return None, False
 
+def startable_text(runs, now):
+    """#5284: the startable count the watchdog wrote with its lane line (working.json, #3643: the same number), with its age. Never worked out here: that fetched git."""
+    import lane_count
+    r = lane_count.read_working(runs, now)
+    if r and "ready" in r: return f"{r['ready']} startable (watchdog count, {now - r['at']:.0f} s old)"
+    try: age = now - json.loads((Path(runs) / "working.json").read_text(encoding="utf-8"))["at"]
+    except (OSError, ValueError, KeyError, TypeError): return "startable unknown (no watchdog count)"
+    return f"startable unknown (watchdog count {age / 60:.0f} min old)"
+
 def live_state(cache=None, gh=_gh, runs=None):
     """-> a few plain lines: freeze, governor, open PRs, open issues by label. No model, nothing written. A source that fails says 'unknown'."""
     runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache(); g = None
@@ -168,8 +177,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         if li is None:
             rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
-        sp = __import__("health").ready_split(c) if c else None      # #3643: the startable count, the same split as the lane line and the lanes alarm
-        L.append(lane_count.state_line(lane_numbers(li, runs, time.time(), (c or {}).get("prs")), lane_count.plan(g, ())['allowed'], ready=len(sp["startable"]) if sp else None) if li is not None and g else "lanes: unknown")
+        L.append(lane_count.state_line(lane_numbers(li, runs, time.time(), (c or {}).get("prs")), lane_count.plan(g, ())['allowed']) + ", " + startable_text(runs, time.time()) if li is not None and g else "lanes: unknown")
     except Exception: L.append("lanes: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))
