@@ -6,6 +6,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-askclosed-")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slack_bridge as B, slack_io as IO, slack_fakes as E, ask_registry as AR
+import dot_approve as DA; DA.CARDS_TO_DOT = True      # #5270 only a mirrored card (CONFIRM) still waits for an ack; TASK / ACTION records are closed
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 MIN = 60
@@ -66,7 +67,7 @@ for how in ("ack", "escalated"):
 
 # 5. a request for an owner question (oq- id; a CONFIRM card is no longer mirrored, #4467, so an ACTION stands in) closed with its card: dropped from the alarm sets, also when already queued
 clk = [100_000.0]; br, hc, noans = wired(clk); pid = "oq-a0d588e98aa7-3dac0f"
-br.factory.watch(f"FACTORY ACTION {pid} owner question, please review")
+br.factory.watch(f"FACTORY CONFIRM {pid} owner question, please review")
 clk[0] += 16 * MIN; br.proto.st["own_alarm_at"] = clk[0] + 10 ** 6; br.flush(); assert pid in br.proto.st["own_ids"], "the request is queued for the alarm"
 assert br.outbox({"by": "inspector", "op": "approval_close", "key": pid}) == "queued"
 br.proto.st["own_alarm_at"] = 0; clk[0] += 241 * MIN; br.flush()
@@ -78,7 +79,7 @@ for verb in ("NACK", "ACK"):
     for kind in ("dq", "oq"):
         clk = [100_000.0]; br, hc, noans = wired(clk)
         if kind == "dq": rid = ask(br)
-        else: rid = "oq-7dbe827576d5-1e53f4"; br.factory.watch(f"FACTORY ACTION {rid} owner question, please review")
+        else: rid = "oq-7dbe827576d5-1e53f4"; br.factory.watch(f"FACTORY CONFIRM {rid} owner question, please review")
         br.handle(dot_says(f"ROY {verb} {rid}: reason here"))
         clk[0] += 16 * MIN; br.flush()
         assert not noack(hc), f"{kind} {verb}: with a colon, no DOT NO ROY ACK ({hc})"

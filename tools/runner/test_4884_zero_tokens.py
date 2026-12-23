@@ -42,4 +42,37 @@ body = lambda fn: src.split(f"def {fn}(", 1)[1].split("\ndef ", 1)[0]
 assert "TOKEN_NOTE" in body("remote_resume") and 'note_tokens(n, "worker"' in body("remote_resume")
 assert 'no_call(n, "worker")' in src.split("auto-resume at {step}", 1)[1][:600], "the auto-resume worker_done line must be marked no-call"
 assert 'no_call(n, "resolver")' in body("remote_task")
+
+# 5. (20 Dec re-check) a review verdict that came with no review run (3361: same-head skip; 3382: the known red verdict of an auto-resume at fix) says via none;
+#    a real review run (ran set) and a pre-check (VIA script) are untouched
+R.stat(5, "pack", "start"); R.no_review_mark(5, {}, "pass"); R.stat(5, "pack", "review_pass", model="opus")
+assert rows(5)[-1].get("via") == "none" and rows(5)[-1]["input"] == 0, rows(5)[-1]
+R.no_review_mark(5, {}, "fix"); R.stat(5, "pack", "review_fix", model="opus"); assert rows(5)[-1].get("via") == "none", rows(5)[-1]
+R.no_review_mark(5, {"model": "opus"}, "pass"); R.stat(5, "pack", "review_pass"); assert "via" not in rows(5)[-1], rows(5)[-1]
+R.VIA[5] = "script"; R.no_review_mark(5, {}, "fix"); R.stat(5, "pack", "review_fix"); assert rows(5)[-1].get("via") == "script", rows(5)[-1]
+R.no_review_mark(5, {}, "none"); R.stat(5, "pack", "review_pass"); assert "via" not in rows(5)[-1], "a verdict that is not a PASS/FIX is no mark"
+assert "no_review_mark(n, ran, kind)" in src.split("kind, text, extra = parse_verdict(verdict)", 1)[1][:400], "the review line of process_locked must call no_review_mark"
+
+# 6. (20 Dec re-check) a worker ended by the quiet-PR rule (no RESULT line yet, 4233 and 4923) gets a grace to post its TOKENS line; without it the line has no tokens
+clock = [0]; polls = [0]
+def get_status():
+    polls[0] += 1
+    return {"state": "working", "line": "", "comments": ["RESULT: DONE https://p\nTOKENS: input=7 output=2 cache_read=30"] if polls[0] >= 3 else []}
+byp = {"state": "done", "line": f"RESULT: DONE https://p ({R.remote.BY_PR})", "comments": []}
+got = R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=300)
+assert R.usage_monitor.parse_tokens(got["comments"]) == {"input": 7, "output": 2, "cache_read": 30} and polls[0] == 3, (got, polls)
+polls[0] = -99; clock[0] = 0; assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=100) is byp      # nothing came: unchanged, bounded
+assert clock[0] >= 100
+ok_st = {"state": "done", "line": "RESULT: DONE https://p", "comments": []}
+polls[0] = 0; assert R.token_grace(ok_st, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is ok_st      # a worker that posted its RESULT line is not waited for
+have = {**byp, "comments": ["TOKENS: input=1 output=1 cache_read=1"]}; assert R.token_grace(have, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is have
+assert "token_grace(st, get_status, sleep, clock)" in body("remote_worker"), "remote_worker must wait the grace before it copies the TOKENS line"
+assert body("remote_worker").index("token_grace(") < body("remote_worker").index('note_tokens(n, "worker"'), "grace first, then the copy"
+# 7. (#4976) token_grace_min is in config.toml, and a by-PR end never blocks the worker thread longer than the cap, whatever the setting
+import tomllib
+assert "token_grace_min" in tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8")), "token_grace_min must be in config.toml"
+assert R.TOKEN_GRACE_CAP_S == 300      # #4870: TOKEN_GRACE_S is the raw setting; token_grace applies the cap (checked below)
+clock[0] = 0; polls[0] = -10**6
+assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=3 * 3600, poll_s=70) is byp
+assert clock[0] <= 300, f"a 3 h setting blocked the worker {clock[0]} s (cap 300 s)"
 print("ok")

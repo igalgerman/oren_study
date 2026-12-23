@@ -7,7 +7,7 @@ and tick() (watchdog, once an hour: counts + alarms + the cap step-down). Counte
 Over the machine cap (30 in 24 h for all, 5 per creator in 60 min) a finding is NOT filed: one dated line goes on that creator's rolling list
 (append_line(creator, line) -> list_ref, injected; the filer gets list_ref as its answer, nothing is dropped; no list_ref = file as today).
 Never capped: the owner's own, a red main (the filer files it only after the re-run), a failed deploy, P0, security, privacy, the one canary a day.
-Above 180 new issues in 24 h a role-session task that names no incident, alarm or number is filed with the label `later`.
+Above 180 new issues in 24 h a role-session task that names no incident, alarm or number is filed with the normal low priority P3 (#5068: the label `later` is gone, no shelved work).
 Alarms (rule HYGIENE, one each per day, to the inspector, via the injected send(subject, text)): all new > 130 in 24 h (top 3 creators), machine cap reached,
 more new than closed by over 20 two days in a row. The cap steps down by itself 30 -> 25 -> 20 when the 7-day machine average is under 20 (once a week), never up.
 One switch (hygiene_flags "intake-cap"): off | log | on, default log: in log mode nothing is blocked, would_have() says what would have been.
@@ -82,7 +82,7 @@ def never_capped(creator, title, labels, cnt):
     return ""
 
 def decide(creator, title, body, labels, cnt, mode="log", cap=MACHINE_CAP):
-    """Pure. -> {action: file|list|later, reason, blocks}. blocks is True only in mode "on" (log: what would have been). No count = file."""
+    """Pure. -> {action: file|list|low, reason, blocks}. blocks is True only in mode "on" (log: what would have been). No count = file."""
     out = {"action": "file", "reason": "", "blocks": mode == "on"}
     if mode == "off" or not cnt: return {**out, "blocks": False}
     why = never_capped(creator, title, labels, cnt)
@@ -94,7 +94,7 @@ def decide(creator, title, body, labels, cnt, mode="log", cap=MACHINE_CAP):
         if cnt["class"]["machine"] >= cap:
             return {**out, "action": "list", "reason": f"machine-made {cnt['class']['machine']} in 24 h (cap {cap})"}
     elif cls == "agent" and cnt["total"] > LATER_ALL and not has_evidence(title, body):
-        return {**out, "action": "later", "reason": f"{cnt['total']} new in 24 h (over {LATER_ALL}) and no incident, alarm or number named"}
+        return {**out, "action": "low", "reason": f"{cnt['total']} new in 24 h (over {LATER_ALL}) and no incident, alarm or number named"}
     return out
 
 def list_line(creator, title, body, now):
@@ -147,12 +147,12 @@ def _record_would(creator, action, now, path=None):
     w.append([now, creator, action]); st["would"] = w; save(st, path)
 
 def would_have(now=None, path=None, window=DAY):
-    """What log mode would have done in the last `window` (24 h): findings that would have gone to a list or got `later`. For the nightly line."""
+    """What log mode would have done in the last `window` (24 h): findings that would have gone to a list or got the low priority. For the nightly line."""
     now = time.time() if now is None else now
-    r = {"mode": _mode(), "window_h": window // HOUR, "listed": 0, "later": 0, "by_creator": {}}
+    r = {"mode": _mode(), "window_h": window // HOUR, "listed": 0, "low": 0, "by_creator": {}}
     for ts, who, act in load(path).get("would", []):
         if now - ts > window: continue
-        r["listed" if act == "list" else "later"] += 1
+        r["listed" if act == "list" else "low"] += 1
         r["by_creator"][who] = r["by_creator"].get(who, 0) + 1
     return r
 
@@ -202,7 +202,7 @@ def gh_append_line(repo, run):
                 r = run(["api", "-X", "POST", f"repos/{repo}/issues/{i['number']}/comments", "-f", f"body={line}"], capture_output=True, text=True)
                 return (i.get("html_url") or f"#{i['number']}") if r.returncode == 0 else None
         r = run(["api", "-X", "POST", f"repos/{repo}/issues", "-f", f"title={title}", "-f", f"body={line}",
-                 "-f", f"labels[]={LIST_LABEL}", "-f", "labels[]=later", "-f", f"labels[]={PREFIX}{creator}"], capture_output=True, text=True)   # creator:<name> tag, not counted (rolling-list)
+                 "-f", f"labels[]={LIST_LABEL}", "-f", f"labels[]={PREFIX}{creator}"], capture_output=True, text=True)   # creator:<name> tag, not counted (rolling-list)
         if r.returncode: return None
         try: d = json.loads(r.stdout); return d.get("html_url") or f"#{d['number']}"
         except (ValueError, KeyError, TypeError): return None
@@ -214,7 +214,7 @@ def _issue_no(ref):
 
 # ---------- the filing hook ----------
 def for_filing(repo, creator, title, body, labels, run, append_line=None, now=None, mode=None, path=None, fetch=None, log_path=None):
-    """Called by tools/file.py before the REST create of an issue. Never raises. -> None (file as today) | {"action": "list", "ref": list_ref} | {"action": "later", "labels": ["later"]}.
+    """Called by tools/file.py before the REST create of an issue. Never raises. -> None (file as today) | {"action": "list", "ref": list_ref} | {"action": "low", "labels": ["P3"]}.
     Log mode records what would have been and returns None."""
     try:
         mode = _mode() if mode is None else mode
@@ -224,7 +224,7 @@ def for_filing(repo, creator, title, body, labels, run, append_line=None, now=No
         d = decide(creator, title, body, labels, cnt, mode, current_cap(path))
         if d["action"] == "file": return None
         if not d["blocks"]: _record_would(creator, d["action"], now, path); return None
-        if d["action"] == "later": return {"action": "later", "labels": ["later"], "reason": d["reason"]}
+        if d["action"] == "low": return {"action": "low", "labels": ["P3"], "reason": d["reason"]}
         line = list_line(creator, title, body, now)
         ref = (append_line or gh_append_line(repo, run))(creator, line)
         if not ref: return None          # nothing could be written: file as today, never drop

@@ -25,8 +25,13 @@ SEEDED_FROM_14_DAYS = {425, 622, 1011, 1012, 1013, 1014, 1015, 1017, 407, 680, 6
 def test_seed_covers_the_last_14_days_from_26_nov():
     rows = S.parse(TEXT); have = {r["issue"] for r in rows}
     assert SEEDED_FROM_14_DAYS <= have, sorted(SEEDED_FROM_14_DAYS - have)
-    assert min(r["since"] for r in rows) == "2026-11-26" and all("2026-11-26" <= r["since"] <= "2026-12-10" for r in rows)
+    assert min(r["since"] for r in rows) == "2026-11-26" and all("2026-11-26" <= r["since"] <= "2026-12-10" for r in rows if r["issue"] in SEEDED_FROM_14_DAYS)
     assert {r["since"] for r in rows if r["issue"] == 425} == {"2026-11-26"}
+
+def test_the_six_finished_changes_of_3314_are_listed_by_close_date():   # #5132
+    since = {r["issue"]: r["since"] for r in S.parse(TEXT)}
+    want = {3391: "2026-12-11", 3392: "2026-12-12", 3393: "2026-12-11", 3394: "2026-12-12", 3395: "2026-12-12", 3396: "2026-12-13"}
+    assert {i: since.get(i) for i in want} == want
 
 def test_a_row_that_is_not_neutral_is_caught():
     head = "| Issue | Check | Status | Since |\n|---|---|---|---|\n"

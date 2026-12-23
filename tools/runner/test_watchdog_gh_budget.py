@@ -122,7 +122,7 @@ def real_pass_cases():
     cases["merge_ok_sweep_tick (40 reviewed Tier R PRs)"] = (sweep, 12)
     def stk():
         stuck._st.clear(); stuck.STATE.unlink(missing_ok=True)
-        owner_q.open_list = lambda: []; W.issues_stuck_tick(); print('   after', stuck._st.get('at'), len(stuck._st.get('alarmed', [])))
+        owner_q.open_list = lambda: []; W.issues_stuck_tick()
     cases["issues_stuck_tick (40 stuck issues)"] = (stk, 14)
     return cases, gate_reads
 try:
@@ -144,7 +144,7 @@ def todo_cases():
     items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
-    owner_todo.dot_post = None; owner_todo.merge_ok_batch = lambda *a, **k: None
+    owner_todo.merge_ok_batch = lambda *a, **k: None
     owner_todo.STATE = pathlib.Path(tempfile.mkdtemp()) / "todo.json"
     per, seen = [], set()
     for k in range(6):

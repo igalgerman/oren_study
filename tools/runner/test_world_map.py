@@ -141,8 +141,8 @@ check("no intake_cap module: no note", W.cap_note() == "")
 fake = types.ModuleType("intake_cap"); fake.would_have = lambda: "would have held 3 of 41 issues"; sys.modules["intake_cap"] = fake
 check("log mode: the note says what it would have done", "would have held 3 of 41" in W.cap_note() and "log mode" in W.cap_note(), W.cap_note())
 check("note rides in the line", "log mode" in W.line(nums, None, W.cap_note()))
-fake.would_have = lambda: {"mode": "log", "window_h": 24, "listed": 4, "later": 2, "by_creator": {}}
-check("the real result shape (a dict) is put in words", "4 findings listed, 2 filed as later in 24 h" in W.cap_note(), W.cap_note())
+fake.would_have = lambda: {"mode": "log", "window_h": 24, "listed": 4, "low": 2, "by_creator": {}}
+check("the real result shape (a dict) is put in words", "4 findings listed, 2 filed as P3 in 24 h" in W.cap_note(), W.cap_note())
 os.environ["HYGIENE_INTAKE_CAP"] = "on"
 check("on mode: no note", W.cap_note() == "")
 os.environ["HYGIENE_INTAKE_CAP"] = "log"; fake.would_have = lambda: 1 / 0

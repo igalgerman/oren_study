@@ -24,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 import runner as R
 import creator   # #4315
 
@@ -193,7 +194,7 @@ def batchable(issues):
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", "manual", "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", *NL.NO_LANE, "bug", "owner-merge", "no-automerge", "express", "owner-order"}: continue   # #1860: an owner order never waits for a batch
         t = i.get("title") or ""
         if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
         if blocked_by[i["number"]] or i["number"] in blocking: continue
@@ -656,18 +657,20 @@ def game_line_now(now=None, prs=merged_prs):
     except Exception: return ""
 
 HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
-PARKED_LABELS = {"manual", "later"}   # #282/#1028: an issue put aside on purpose
+PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on purpose
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
-    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside."""
+    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside
+    (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's)."""
     import conflicts as C
     sym, held = [], []
     for p in prs:
         if not C.is_dirty(p): continue
         why = (skips or {}).get(C.key_of(p))
         if why not in (HELD_OWNER, HELD_PARKED):
-            why = HELD_PARKED if C.issue_of(p) in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+            ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
+            why = HELD_PARKED if ik in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
         (held.append((p["number"], why)) if why else sym.append(p["number"]))
     return sym, held
 
@@ -693,7 +696,8 @@ def dirty_lines_now(api=_rest):
                 full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
                 prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
                             "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
-        parked = {i["number"] for l in sorted(PARKED_LABELS) for i in api(f"repos/{repo}/issues?state=open&labels={l}&per_page=100")}
+        parked = {i["number"] if rp == repo else (rp, i["number"]) for rp in dict.fromkeys([repo, game])      # #4870: each repo's own parked issues
+                  for l in sorted(PARKED_LABELS) for i in api(f"repos/{rp}/issues?state=open&labels={l}&per_page=100")}
         sp = R.RUNS / "conflict_skips.json"
         skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
         return dirty_lines(*dirty_split(prs, skips, parked))
@@ -729,7 +733,10 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
     try:
         import causes, stats; ev = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400]      # #2526: the split of sent-back reviews
-        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev))
+        ev7 = [e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 8 * 86400]      # #4958: 7 d of merges + their 24 h
+        try: import health; rv = health._commits(health._git(["log", "-n", "400", "--since=8.days.ago", "--format=%ct%x09%s", "main"]))
+        except Exception: rv = []      # no git here (cloud retro): the escape count then counts the stat events only
+        text += "\nREVIEWS: " + causes.sent_text(sum(e.get("event") == "review_fix" for e in ev), sum(e.get("event") in ("review_fix", "review_pass") for e in ev), causes.sent_split(ev), skips=causes.skip_split(ev), esc=causes.escapes_now(ev7, now, rv))
     except Exception as e: text += f"\nREVIEWS: unavailable ({e!r})"
     try:
         import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []
@@ -759,6 +766,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import stats; text += "\n" + starts_line(stats.read_events(R.RUNS / "stats.jsonl"), now)      # #3766: game vs factory starts, the weekly check of the 40% cap
     except Exception as e: text += f"\nSTARTS: unavailable ({e!r})"
+    try:
+        import providers; gr = providers.weekly(runs=R.RUNS, now=now); text += "\n" + gr if gr else ""      # #5061: once a week, the proposed model grades
+    except Exception as e: text += f"\nMODEL GRADES: unavailable ({e!r})"
     try:
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"

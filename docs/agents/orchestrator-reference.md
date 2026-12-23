@@ -10,7 +10,7 @@
 - herdr CLI: `C:\Users\97254\AppData\Local\Programs\herdr-core\hc.exe` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
 - Panel mod: `tools/mods/oren-lanes` (loaded with --plugin-dir by `tools/orchestrator.cmd`; `/lanes` opens it).
 - PC notes: `python3` = `/c/work/Oren_study/bin` shim (export PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
-- Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude "/grill-me"`.
+- Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude --model sonnet --effort medium "/grill-me"`.
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)
@@ -42,6 +42,8 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 - #875: nothing opens by itself for an owner question (no PC page, no window, no `PHONE PUSH` line to you). He answers on the console card or in the chat with the inspector (`qwin.py chat-answer`, #803); the panel dialog is not built yet (#3313). First answer wins; the watchdog (`tools/runner/qwin.py`) only finishes a chat answer whose final marker is missing. Telegram is removed (#896).
 - He answers in that issue (the watchdog types `OWNER ANSWERED ...` into your window) or here. The watchdog records it (owner_q answer record; #608: a plain comment of yours is never his answer; never write 'approved' for him). Owner gate of an issue (design approved, merge OK, release OK): `python tools/runner/owner_q.py gate #n` is OPEN only from his answer record or his reaction on the question in the questions issue (#800: his login only; #912: also a reaction copied to an archive issue). Open list: `owner_q.py open` (dashboard 'Needs you'). Never write 'waiting for you in window X' without the question text.
 
+- #4074 decision notices: a reversible choice you or the inbox took by rule (CLAUDE.md 'Owner load') is recorded for the weekly owner round with `python3 tools/runner/owner_todo.py notice --issue <n> --text "<one Hebrew line: what was decided; the other options>"`; the round lists it with 'לשנות'. With no console (a cloud session) it is queued in `tools/runner/owner_notice_seed.json`: commit that file in the PR, the watchdog posts it once.
+
 ## Questions from workers (relay)
 - A worker ends with `QUESTION: ...` or its terminal shows a permission menu (status `blocked`): read it with `hc read issue-<n> --lines 40`.
 - Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `python3 tools/runner/msg.py send issue-<n> ANSWER "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
@@ -70,7 +72,7 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 |---|---|
 | PR CI running / red / green, then the merge | `runner.ci_merge` (wait for the checks, rerun a red job once, red again -> back to the worker, green -> merge; polls through the gh cache) |
 | Green PR waiting for its review | `watchdog.review_gap_tick` (#1093, starts the review after 5 min) and `watchdog.orch_idle_tick` (#225, nudges an idle orchestrator while green PRs wait) |
-| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open) |
+| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head as a log line (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |
 | Waiting for a merge / the merge lock | `watchdog.lock_tick` / `lock_alarm` (#181, alarm when the lock is held 20+ min) and `watchdog.merges_tick` (#851, records every merge) |
 | Waiting for deploy, deploy result, live tour | `deploy_watch.py` (#815: `Deploy failed` P0, `Live tour failed after deploy` P0, 'fixed' comment on the next green deploy) |
 | PR conflicting with main | `conflicts.py` (#262, a cloud resolve session; two failed rounds -> `needs-orchestrator`) |

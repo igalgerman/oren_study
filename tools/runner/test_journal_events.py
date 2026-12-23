@@ -195,8 +195,9 @@ check(len(e) == 1 and e[0]["event"] == "work_intake" and e[0]["detail"]["request
 # --- #3449: `status` (one screen from the #3397 snapshot + journal) and `task <n>` (one task's events as plain lines); no GitHub call, no model
 S = Path(tempfile.mkdtemp(prefix="jev-status-")); NOW = 1_800_100_000.0
 board = {"at": int(NOW - 60), "counts": {"working": 2, "allowed": 3, "can_start": 4},
-         "work": {"working": {"n": 2, "reasons": [], "items": []}, "can_start": {"n": 4, "reasons": [], "items": []}, "waits_for_you": {"n": 1, "reasons": [{"why": "owner-merge", "n": 1}], "items": []},
-                  "blocked": {"n": 2, "reasons": [{"why": "blocked by #11", "n": 2}], "items": [{"n": 21, "title": "t", "why": "blocked by #11", "p": "P2"}]}, "parked": {"n": 5, "reasons": [], "items": []}},
+         # the shape board.py's _work writes: the five parts under work.parts; work.blocked is a plain count (#5313)
+         "work": {"total": 14, "blocked": 2, "free": 4, "no_card": [], "stops": [], "parts": {"working": {"n": 2, "reasons": [], "items": []}, "can_start": {"n": 4, "reasons": [], "items": []}, "waits_for_you": {"n": 1, "reasons": [{"why": "owner-merge", "n": 1}], "items": []},
+                  "blocked": {"n": 2, "reasons": [{"why": "blocked by #11", "n": 2}], "items": [{"n": 21, "title": "t", "why": "blocked by #11", "p": "P2"}]}, "parked": {"n": 5, "reasons": [], "items": []}}},
          "tiles": [{"key": "workers", "value": "2/3", "why": "WHY-WORKERS-LINE", "at": int(NOW - 60), "unknown": False}],
          "credit": {"lane": "credit lane on", "why": "reviews use credit"}}
 (S / "board.json").write_text(json.dumps(board), encoding="utf-8")
@@ -208,7 +209,7 @@ E.incident_open(S, "stuck-lane", "lane", "watchdog", "orchestrator", NOW - 600, 
 st = E.status_lines(S, NOW)
 check(len(st) <= 15, "status prints at most 15 lines: %d" % len(st))
 txt = "\n".join(st)
-for w in ("working 2", "allowed 3", "can start 4", "blocked 2", "blocked by #11", "WHY-WORKERS-LINE", "credit lane on", "stuck-lane", "watchdog", "poller", "merges in the last 3 h: 1"):
+for w in ("working 2", "allowed 3", "can start 4", "blocked 2", "blocked by #11", "#21: blocked by #11", "waits for the owner 1: owner-merge x1", "WHY-WORKERS-LINE", "credit lane on", "stuck-lane", "watchdog", "poller", "merges in the last 3 h: 1"):
     check(w in txt, "status shows %r:\n%s" % (w, txt))
 # the numbers come from the snapshot, not an own count: change the snapshot, the line follows
 board["counts"]["working"] = 0; (S / "board.json").write_text(json.dumps(board), encoding="utf-8")

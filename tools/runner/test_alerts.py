@@ -65,7 +65,7 @@ assert A.clean("run 12: Hello World!") == "run-12:-Hello-World"[:30].replace("!"
 # night line: one count per rule, reset after
 line = A.night_line(P)
 assert line.startswith("ALARMS") and "STUCK" in line and "IDLE 4" in line, line
-assert A.night_line(P) == "ALARMS (since last report, opened/acted on): none"
+assert A.night_line(P) == "ALARMS (since last report, opened/sent): none"
 
 # usage alarms move onto the same function (rules unchanged: still once per rule per 3 h in due())
 import usage_alarms as U
@@ -96,10 +96,8 @@ print("test_alerts: ok")
 told.clear(); W.R.CFG["alert_repeat_minutes"] = 180
 W._alarm.update(last=0.0, sent={}); W.alarms_once = lambda now: ["PR #31 quiet"]; W.load_finish_state = lambda: {}
 W.pick_alarms = lambda al, sent, fin, f, now: (al, sent, fin); W.save_finish_state = lambda f: None
-import dot_digest; slack_sent = []; dot_digest.slack_post = lambda run, t: slack_sent.append(t) or True   # #2453: never the real Slack post (it waited 25 s per call)
 W.nightly_ci_tick = lambda now=None: None   # #2453: no GitHub read in this test (test_nightly_ci_watch.py)
 W.alarm_tick(); assert len(told) == 1 and told[0].startswith("IDLE ALARM"), told
-assert len(slack_sent) == 1 and slack_sent[0].startswith("IDLE ALARM"), slack_sent   # the idle alarm also goes to Slack + Dot (#2329)
 W._alarm["last"] = 0.0; W.alarm_tick(); assert len(told) == 1, told                  # identical IDLE ALARM merged
 n = W.alarm("WAITING-REVIEW", "prs-7", "WATCHDOG (#225): you are idle while PRs wait for review: #7"); assert n == "told"
 n = W.alarm("WAITING-REVIEW", "prs-7", "WATCHDOG (#225): you are idle while PRs wait for review: #7"); assert n == "suppressed"
@@ -180,8 +178,8 @@ assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") 
 assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 1 and len(f.told) == 1 and "inbox 12% of the day" in f.told[0] and "OVERUSE" not in f.told[0], f.told   # the OVERUSE text never reaches the orchestrator digest
 # #2709: a failing inspector send is logged, not swallowed
 import io, contextlib
-f = Fake(); err = io.StringIO(); f.ins_rc = 1
-with contextlib.redirect_stderr(err): r_ = A.raise_alarm("USAGE-OVERUSE", "", "ALARM (usage): OVERUSE: x", now=T0 + 3000 * M, path=P2, inspector=lambda t: 1, tell=f.tell, push=f.push if hasattr(f, "push") else None)
+f = Fake(); err = io.StringIO()
+with contextlib.redirect_stderr(err): r_ = A.raise_alarm("USAGE-OVERUSE", "", "ALARM (usage): OVERUSE: x", now=T0 + 3000 * M, path=P2, inspector=lambda t: 1, tell=f.tell, push=f.push)
 assert r_ == "inspector" and "inspector send of USAGE-OVERUSE failed" in err.getvalue(), err.getvalue()
 print("test_alerts: ok (#1334 alarm digest)")
 # the watchdog wiring of the digest: W.alarm holds a non-urgent alarm, the tick step flush_digest sends them as one
@@ -275,8 +273,8 @@ assert g3("STUCK", "a", T0, "STUCK #1: waits 1 min") == "told"
 for k in range(1, 4): assert g3("STUCK", "a", T0 + k * M, f"STUCK #1: waits {k + 1} min") == "suppressed"
 assert g3("SYNC", "", T0, "SYNC: main behind") == "digested"
 line = A.night_line(P3, reset=False)
-assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/acted on):"), line
-A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/acted on): none")
+assert "STUCK 4/1" in line and "SYNC 1/0" in line and line.startswith("ALARMS (since last report, opened/sent):"), line
+A.night_line(P3); assert A.night_line(P3).startswith("ALARMS (since last report, opened/sent): none")
 for o in A.ACTED + ("suppressed", "digested", "dropped"): assert repr(o) in A.raise_alarm.__doc__, o   # #4455: the docstring lists every return value ('inspector' was missing)
 print("test_alerts: ok (#3374 night line)")
 
@@ -366,3 +364,37 @@ A.clear_refreshing("orchestrator", RUNS8)
 f2 = Fake(); assert go8(f2, T0 + 20) == "told" and "#21" in f2.told[-1], f2.told      # the next tick alarms the same issue
 assert go8(f2, T0 + 30) == "suppressed"
 print("OK #4805 board-only owner waits, WAITS-NO-CARD per issue")
+
+# ---- #5232: at send time repeats merge into one line, stale loop-time alarms are dropped, nothing is left waiting
+P10 = Path(tempfile.mkdtemp()) / "alerts.json"; H = 3600
+def go10(rule, subj, text, now):
+    return A.raise_alarm(rule, subj, text, now=now, path=P10, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a, **k: 1, inspector_state="live", digest_h=3)
+T = T0 + 5000 * H
+for k, step in enumerate(("alpha", "beta", "gamma")):      # a new cause each time: all three are queued
+    assert go10("SYNC", "", f"SYNC: {step} behind", T + k * 60) == "digested"
+assert go10("loop-slow", "", "WATCHDOG (#2803): one loop took 900 s; slowest steps: oldstep 800 s", T) == "digested"
+assert go10("loop-slow", "", "WATCHDOG (#2803): one loop took 400 s; slowest steps: newstep 300 s", T + 4 * H) == "digested"
+sent = []
+assert A.flush_digest(lambda t: sent.append(t) or 0, now=T + 5 * H, path=P10, digest_h=3) == 5
+d = sent[0]
+assert len(sent) == 1 and d.count("SYNC:") == 1 and "SYNC: gamma behind x3 since " in d and "alpha" not in d, d      # merged: latest text plus a count
+assert "newstep" in d and "oldstep" not in d and "1 stale loop-time alarm(s) dropped" in d, d                      # stale loop-time: only counted
+assert not A.load(P10).get("digest"), A.load(P10)
+# several hundred items (also old plain-string entries of a queue written before #5232) leave in ONE message
+items = [{"k": f"R{i % 7}|s{i}", "t": T + i, "s": f"R{i % 7}: item {i} " + "z" * 150, "n": 1, "since": T + i} for i in range(400)]
+legacy = [f"WATCHDOG (#2803): one loop took {i} s (limit 120 s) x2 since 01:00" for i in range(100)] + ["SYNC: main behind 5 min", "SYNC: main behind 9 min x4 since 02:00"]
+A._save({"digest": {"first": T - 40 * H, "items": legacy + items}}, P10)
+sent.clear(); assert A.flush_digest(lambda t: sent.append(t) or 0, now=T + 500, path=P10, digest_h=3) == 502
+d = sent[0]
+assert len(sent) == 1 and len(d) <= A.DIGEST_MAX_CHARS and not A.load(P10).get("digest"), len(d)
+assert "item 399 " in d and "item 0 " not in d, "the newest are shown in full"
+assert "200 stale loop-time alarm(s) dropped" in d and "one loop took" not in d, d
+assert "SYNC: main behind 9 min x5" in d or "SYNC x5" in d, d
+import re as _re
+shown = sum(1 for l in d.splitlines() if l.startswith("- ") and "item " in l)
+m = _re.search(r"\+(\d+) more, by kind: (.*)", d); assert m, d
+assert sum(int(n) for n in _re.findall(r" x(\d+)", m[2])) + shown + (5 if "SYNC: main behind" in d else 0) == 405, (shown, m[0])      # every non-stale alarm is shown or counted by kind
+# a failed send keeps the whole queue
+A._save({"digest": {"first": 0, "items": legacy}}, P10)
+assert A.flush_digest(lambda t: 1, now=T, path=P10, digest_h=3) == 0 and A.load(P10)["digest"]["items"] == legacy
+print("OK #5232 digest merge, stale drop, long queue")

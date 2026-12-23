@@ -401,19 +401,19 @@
    "id": "1635a",
    "file": "../split/owner_create_repo.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --repo; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --repo; agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1635b",
    "file": "../split/owner_switch_remote.py",
    "status": "standing",
-   "kind": "owner-only",
+   "kind": "agent",
    "reason": "settings",
    "added": "2026-12-12T06:00:00Z",
-   "note": "needs --old/--new; owner-only: agents never run it (PR 3660 review); #3366"
+   "note": "needs --old/--new; agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661); #3366"
   },
   {
    "id": "1637",
@@ -577,6 +577,15 @@
    "note": "standing tool (like the panel section it mirrors): lists the stored earlier versions of the family save by date and brings one back; keeps the current save first, --check, --restore N, undo printed; not run by agents on the real save"
   },
   {
+   "id": "3317",
+   "file": "3317_inspector_slim.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T08:30:00Z",
+   "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+  },
+  {
    "id": "3381",
    "file": "3381_delete_trigger_secrets.py",
    "status": "pending",
@@ -593,6 +602,33 @@
    "reason": "delete",
    "added": "2026-12-19T09:00:00Z",
    "note": "removes dead files in the runner's .runs folder on his PC (zip backup first, --restore); agents only run --check"
+  },
+  {
+   "id": "4788",
+   "file": "4788_keep_line.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-19T20:35:00Z",
+   "note": "done: the owner ran owner_run.py --only 4788 on 20 Dec 20:13 Israel (ALL PASSED); PR 4977 brings the line to main. owner 19 Dec (#4788): drops the merge-system merge OK from the CLAUDE.md KEEP line (the Opus approver decides); edits CLAUDE.md, so his command: python tools/owner_run.py --cmd 4788"
+  },
+  {
+   "id": "5044",
+   "file": "install_tokens_stop_hook.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T14:00:00Z",
+   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
+  },
+  {
+   "id": "5061",
+   "file": "5061_role_routing.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-21T16:15:00Z",
+   "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   }
  ]
 }

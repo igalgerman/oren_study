@@ -20,8 +20,8 @@ class Sys:
     def busy(self, i): return self.busy_
     def install(self, i, version):
         self.calls.append(("install", version))
-        if not self.install_ok: return False
-        self.v = version; return True
+        if not self.install_ok and version == self.latest: return False, "npm EBUSY"
+        self.v = version; return True, ""
     def health(self, i):
         self.calls.append(("health", self.v))
         ok = self.health_ok if self.v == self.latest else self.old_ok
@@ -62,18 +62,55 @@ check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"no update-failed al
 
 # #4454 the install command itself fails: nothing to restore, the alarm says the install failed, no owner command
 s = Sys(install_ok=False); st, al, _ = run(s, T0)
-check(s.calls == [("health", "1.0.0"), ("install", "1.1.0")] and s.v == "1.0.0", f"failed install: no restore attempted {s.calls}")
+check(s.calls == [("health", "1.0.0"), ("install", "1.1.0"), ("health", "1.0.0")] and s.v == "1.0.0", f"failed install, old still healthy: no restore {s.calls}")
 r = st["owner-claude"]["result"]
 check("install" in r and "health check" not in r, f"result says the install failed: {r}")
 check(len(al) == 1 and al[0][0] == "TOOL-UPDATE-FAILED" and "install" in al[0][2] and "npm install" not in al[0][2], f"install-failed alarm {al}")
 
-# #4454 the Codex user runs the codex.exe of its settings and has no Node: npm never updates it, the row says so plainly
-s = Sys(); cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
-st, al, _ = run(s, T0, installs=cu)
-check(not [c for c in s.calls if c[0] == "install"] and s.v == "1.0.0", f"codex user: npm install never run {s.calls}")
+# #5235 the service holds files during the install: the status names the reason; an old version left broken is reinstalled
+check("EBUSY" in r and "EBUSY" in al[0][2], f"the reason of the failed install is in the status and alarm: {r}")
+class Half(Sys):
+    broken = False
+    def install(self, i, version):
+        done = super().install(i, version); self.broken = not done[0]; return done
+    def health(self, i):
+        ok = super().health(i)
+        return (False, "codex --version unreadable") if self.broken else ok
+s = Half(install_ok=False); st, al, _ = run(s, T0)
+r = st["owner-claude"]["result"]
+check(s.calls[-1] == ("install", "1.0.0") and not s.broken, f"broken by the failed install: old version reinstalled {s.calls}")
+check("EBUSY" in r and "1.0.0 restored" in r and len(al) == 1 and "restored" in al[0][2], f"restore said in the status and alarm: {r}")
+
+# #4953 the Codex user runs the codex.exe of its settings and has no Node: npm never touches it; the release exe is fetched next to the
+# old one, answers --version, then the settings switch to it
+class CU(Sys):
+    def __init__(self, fetched=True, answers=None, **k):
+        super().__init__(**k); self.fetched, self.answers = fetched, answers
+    def fetch_exe(self, i, version):
+        self.calls.append(("fetch", version)); return f"C:\\cx\\codex-{version}.exe" if self.fetched else None
+    def exe_version(self, i, path):
+        self.calls.append(("version", path)); return self.answers if self.answers is not None else self.latest
+    def switch_exe(self, i, path):
+        self.calls.append(("switch", path)); self.v = self.latest; return True
+cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
+s = CU(); st, al, _ = run(s, T0, installs=cu)
+check(not [c for c in s.calls if c[0] == "install"], f"codex user: npm install never run {s.calls}")
+check(s.calls == [("fetch", "1.1.0"), ("version", "C:\\cx\\codex-1.1.0.exe"), ("switch", "C:\\cx\\codex-1.1.0.exe")], f"codex user: fetch, check, switch {s.calls}")
 r = st["codex-user"]["result"]
-check("cannot be updated" in r and "settings" in r, f"codex user row says plainly it cannot be updated this way: {r}")
-check(not [a for a in al if a[0] == "TOOL-UPDATE-FAILED"], f"codex user: no update-failed alarm {al}")
+check("updated to 1.1.0" in r and "cannot be updated" not in r and st["codex-user"]["version"] == "1.1.0", f"codex user row says updated to X: {r}")
+check(not al and st["codex-user"]["behind_since"] is None, f"codex user updated: no alarm {al}")
+# the new exe does not answer --version: nothing switched, old exe kept, alarm
+s = CU(answers=""); st, al, _ = run(s, T0, installs=cu)
+check(not [c for c in s.calls if c[0] == "switch"] and s.v == "1.0.0", f"failed version check: settings not switched {s.calls}")
+r = st["codex-user"]["result"]
+check("1.0.0 kept" in r and "--version" in r, f"row says the old exe is kept: {r}")
+check([a[0] for a in al] == ["TOOL-UPDATE-FAILED"], f"failed version check alarms {al}")
+# the download fails: nothing switched, the row says so
+s = CU(fetched=False); st, al, _ = run(s, T0, installs=cu)
+check(s.calls == [("fetch", "1.1.0")] and "download" in st["codex-user"]["result"], f"failed download: nothing else {s.calls} {st['codex-user']}")
+# Codex running: skipped, nothing fetched
+s = CU(busy=True); st, al, _ = run(s, T0, installs=cu)
+check(not s.calls and st["codex-user"]["result"].startswith("skipped"), f"running codex: skipped {s.calls}")
 
 # busy tool: skipped, never touched
 s = Sys(busy=True); st, al, _ = run(s, T0)
@@ -122,10 +159,72 @@ check(seen[0][1] == "C:\\cx\\codex.exe", "the Codex user's own codex.exe is run"
 fake.launch = lambda *a, **k: (0, b"codex-cli 0.9.2", b"", False)
 check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9.2", "bytes output tolerated too")
 
+# #4953 the real codex.exe step with a fake exe in a temp folder: fetched next to the old one, backup of the settings, version checked
+import io, json, zipfile
+from pathlib import Path
+d = Path(tempfile.mkdtemp(prefix="cx-")); old = d / "codex.exe"; old.write_bytes(b"OLD")
+cfgp = d / "codex.json"; cfgp.write_text(json.dumps({"codex": str(old), "work": str(d)}), encoding="utf-8")
+os.environ["CODEX_SETTINGS"] = str(cfgp)
+fake.load_settings = lambda: json.loads(cfgp.read_text(encoding="utf-8"))
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z: z.writestr(T.WIN_ASSET[:-4], b"NEW")
+real = T.Sys(); got = []
+real.download = lambda url: got.append(url) or buf.getvalue()
+ui = {"name": "codex-user", "tool": "codex", "codex_user": True}
+p = real.fetch_exe(ui, "0.179.0")
+check(p and Path(p).parent == d and Path(p).read_bytes() == b"NEW" and old.read_bytes() == b"OLD", f"new exe next to the old one, old kept: {p}")
+check(got and "rust-v0.179.0" in got[0] and got[0].endswith(T.WIN_ASSET), f"the public release asset is fetched: {got}")
+fake.launch = lambda cfg, system, line, app, timeout=0: (seen.append(app), (0, "codex-cli 0.179.0", "", False))[1]
+check(real.exe_version(ui, p) == "0.179.0" and seen[-1] == p, f"version asked of the NEW exe {seen[-1:]}")
+fake.launch = lambda *a, **k: (1, "", "boom", False)
+check(not real.exe_version(ui, p), "an exe that does not answer has no version")
+check(real.switch_exe(ui, p), "switch done")
+check(json.loads(cfgp.read_text(encoding="utf-8"))["codex"] == p, "settings point at the new exe")
+bak = json.loads((d / "codex.json.bak").read_text(encoding="utf-8"))
+check(bak["codex"] == str(old) and old.exists(), "backup of the old settings, old exe still there")
+real.download = lambda url: None
+check(real.fetch_exe(ui, "0.180.0") is None, "failed download -> None")
+# #4870: once a switch succeeds only the new exe and the previous one (the rollback target) stay; older codex-<X>.exe files are removed
+(d / "codex-0.170.0.exe").write_bytes(b"STALE"); prev = d / "codex-0.178.0.exe"; prev.write_bytes(b"PREV"); new = d / "codex-0.180.0.exe"; new.write_bytes(b"NEW2")
+cfgp.write_text(json.dumps({"codex": str(prev), "work": str(d)}), encoding="utf-8")
+check(real.switch_exe(ui, str(new)), "second switch done")
+check(not (d / "codex-0.170.0.exe").exists() and prev.exists() and new.exists() and old.exists() and not Path(p).exists(),
+      f"only the new and the previous exe stay (the plain codex.exe is never touched): {sorted(x.name for x in d.iterdir())}")
+# #4870: tool_update finds the settings by codex_launch's own rule
+import importlib.util
+_spec = importlib.util.spec_from_file_location("codex_launch_real", str(Path(T.__file__).parent / "codex_launch.py")); CLR = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(CLR)
+check(T.codex_settings_path() == CLR.settings_path() == cfgp, f"one settings rule: {T.codex_settings_path()} {CLR.settings_path()}")
+
 # busy: a plain program or node running the package; an unrelated list is not busy
 check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")
 check(T.busy_in("claude --print hi", "claude") and T.busy_in("C:\\x\\codex.exe exec", "codex"), "own program is busy")
 check(not T.busy_in("bash\nvim notes.txt\nnpm install -g @anthropic-ai/claude-code@2", "codex"), "other tool is not busy")
+
+# #5235 only a real session counts: the program itself, or node running its package (Windows lines are 'name command line')
+for tool, line in [
+    ("codex", r'codex.exe "C:\x\codex.exe" exec'), ("codex", "codex.exe "), ("codex", "codex-0.179.0.exe C:\\cx\\codex-0.179.0.exe exec"),
+    ("codex", r'node.exe "C:\Program Files\nodejs\node.exe" "C:\Users\a b\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js" exec'),
+    ("codex", "node --no-warnings /usr/local/bin/codex"), ("codex", "/usr/local/bin/codex resume"),
+    ("claude", "claude.exe claude --resume"), ("claude", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js")]:
+    check(T.busy_in(line, tool), f"a real {tool} session is busy: {line}")
+for tool, line in [
+    ("codex", r"codex-windows-sandbox-service.exe C:\x\codex-windows-sandbox-service.exe"),
+    ("codex", "codex-windows-sandbox-service.exe "),
+    ("codex", 'claude.exe claude --print "fix the codex updater, see node_modules/@openai/codex/bin/codex.js"'),
+    ("codex", 'powershell.exe powershell -Command "Get-Process codex"'), ("codex", "bash -c grep codex log"),
+    ("codex", r'node.exe node C:\x\node_modules\npm\bin\npm-cli.js install -g @openai/codex@1.2.3'),
+    ("codex", "node server.js --tool codex"),
+    ("claude", "codex.exe codex exec 'update claude-code'"), ("claude", "node server.js /x/node_modules/@anthropic-ai/claude-code/cli.js"),
+    ("claude", "vim claude-code.md")]:
+    check(not T.busy_in(line, tool), f"not a {tool} session: {line}")
+
+# #5235 the real npm install names the npm error code as the reason
+class R:
+    returncode, stdout, stderr = 1, "", "npm error code EBUSY\nnpm error path C:\\x\n"
+keep = T.utf8run.run; T.utf8run.run = lambda *a, **k: R()
+check(T.Sys().install({"name": "o", "tool": "codex"}, "1.1.0") == (False, "npm EBUSY"), "npm error code is the reason")
+R.stderr = ""; check(T.Sys().install({"name": "o", "tool": "codex"}, "1.1.0") == (False, "npm exit 1"), "no code: the exit code")
+T.utf8run.run = keep
 
 # unreadable install: alarm after 3 days, once
 class U(Sys):

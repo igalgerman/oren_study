@@ -10,11 +10,12 @@ Helpers: flag_line() = the one hint line a worker gets for a flag; owner_flag_ma
 import re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 
 GROUPS = ("hands-off", "owner", "careful", "ordinary")
 OWNER_LABELS = {"owner-order", "owner-decision", "owner-reported", "owner-now", "owner-worker", "keep-owner", "ready-for-human"}
 GAME_LABELS = {"game", "area:game", "core"}
-CAREFUL_LABELS = GAME_LABELS | {"P0", "express", "in-progress", "manual"}
+CAREFUL_LABELS = GAME_LABELS | NL.NO_LANE | {"P0", "express", "in-progress"}
 OWNER_PATH_LABELS = {"owner-task", "dot-owner"}              # filed through the console "new task", the Dot owner path or the owner-task skill
 HANDS_OFF_LABELS = {"privacy", "security", "money", "secret", "play-data", "kid-safety"}
 OWNER_QUOTE = re.compile(r"^\s*(?:>\s*)?(?:\*\*)?(?:Owner order|Owner report|Owner,\s*\d)", re.I | re.M)

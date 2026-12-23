@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when ALL preconditions hold (#796 part C,
 #1372; one refusal line names every failed one, nothing changed): the mirror is at lag 0 (#854), the newest `tests` run on main is green for the
-current main in BOTH repos, the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
+current main in BOTH repos, the login of the flip may read and write the switch in both repos (#5128, switch_access), the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
 GAME's current main, and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
 (guards.py; released at the end on success AND failure, and it expires by itself after 15 min; the wait below renews it) -> INFRA off -> read back
 -> GAME on -> read back -> start the GAME deploy (workflow_dispatch of deploy.yml: the newest main) and wait until its `deploy` job (build, deploy,
@@ -12,8 +12,10 @@ which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
   python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: read-only, prints every precondition, ends with GO or NO-GO: <list> (go_line.py)
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
-                                                read back; the App cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
-Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub)."""
+                                                read back; the login cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
+Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub);
+only the DEPLOY_ENABLED reads and writes and the plain `repos/<owner>/<repo>` read (that login's role) run as the owner's gh login
+(#5128: the App gets a 403 on Actions variables); --check and the flip's preconditions test that access."""
 import argparse, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,24 +24,53 @@ import guards as G
 
 VAR = "DEPLOY_ENABLED"
 DEPLOY_WAIT_S, POLL_S = 30 * 60, 20     # a deploy job has its own 20 min limit; plus the queue
+BACKGROUND_JOBS = ("pregen",)           # #4984: voice pregen runs up to 120 min after every deploy and never blocks one (deploy.yml); not "a deploy running"
+FLIP_WAIT_S = 20 * 60                   # #4984: the flip waits this long for passing states (tests running, a deploy running, a mirror PR in flight)
+# #4984: is_wait matches these parts of the reason lines below (tests_green, preview_green, deploy_running, go_line); reword one there = update it here
+WAIT_WORDS = ("are not green for the current main yet", "(in_progress/", "(queued/", "(waiting/", "(requested/", "(pending/",
+              "is active in", "could not be read", "no preview comparison for the current main", "is not green (pending)", "not at lag 0")
+
+def is_wait(why):
+    """#4984: a precondition that clears by itself (a run still going, a new head not tested yet, a mirror PR in flight, one unreadable read)
+    vs a real failure (red tests, red preview, a P0, a watch FAIL). -> bool."""
+    return any(w in why for w in WAIT_WORDS)
+
+def as_owner(cmd):
+    """#5128: True for the calls that run with the owner's login: the reads and writes of DEPLOY_ENABLED (the App gets a 403 on Actions variables),
+    and the plain read of `repos/<owner>/<repo>` that says whether that same login may write (switch_access)."""
+    path = next((str(x) for x in cmd if str(x).startswith("repos/")), "")
+    return path.endswith(f"/actions/variables/{VAR}") or (path.endswith("/actions/variables") and f"name={VAR}" in cmd) or path.count("/") == 2
 
 def default_run(cmd):
-    import runner as R
-    return R.run(cmd)
+    import runner as R, ghauth
+    return R.run(cmd, env={ghauth.OWNER: "1"} if as_owner(cmd) else None)
 
 def read_switch_why(repo, run):
-    """#1346: -> (True on | False off or not set | None unreadable, why): why is 'forbidden' for a 403 (the App cannot read Actions variables),
-    'unreadable' for any other failed read, '' when read."""
+    """#1346: -> (True on | False off or not set | None unreadable, why): why is 'forbidden' for a 403 (the login cannot read Actions variables; a rate limit is not that),
+    'logged out' for a missing or expired login (#5085: HTTP 401, or gh asking for `gh auth login`), 'unreadable' for any other failed read, '' when read."""
     rc, out = run(["gh", "api", f"repos/{repo}/actions/variables/{VAR}"])
     if rc:
         if "HTTP 404" in (out or ""): return False, ""
-        return None, "forbidden" if "HTTP 403" in (out or "") else "unreadable"
+        if "HTTP 401" in (out or "") or "gh auth login" in (out or ""): return None, "logged out"
+        return None, "forbidden" if "HTTP 403" in (out or "") and "rate limit" not in out.lower() else "unreadable"
     try: return str(json.loads(out).get("value", "")).strip() == "1", ""
     except (ValueError, AttributeError): return None, "unreadable"
 
 def read_switch(repo, run):
     """-> True (on) | False (off or not set) | None (unreadable: a 403 or any other failed read; never 'unset' or 'set')."""
     return read_switch_why(repo, run)[0]
+
+def switch_access(repo, run):
+    """#5128: may the login the flip uses read AND write DEPLOY_ENABLED in `repo`? Read-only: the write right is taken from the repo's `permissions`
+    (the role, not the token's scopes: a token limited to reading variables is only found by the flip itself, which then puts the switch back). -> '' or why not."""
+    v, why = read_switch_why(repo, run)
+    if why == "forbidden": return f"{VAR} of {repo} is forbidden for the login of the flip (HTTP 403)"
+    if why == "logged out": return f"{VAR} of {repo}: the login of the flip is missing or expired (HTTP 401)"
+    if v is None: return f"{VAR} of {repo} could not be read"
+    d = _api(run, f"repos/{repo}")
+    perm = d.get("permissions") if isinstance(d, dict) else None
+    if not isinstance(perm, dict): return f"the write right on {VAR} of {repo} could not be read"
+    return "" if perm.get("push") else f"the login of the flip may not write {VAR} in {repo}"
 
 def set_switch(repo, value, run):
     rc, out = run(["gh", "api", "-X", "PATCH", f"repos/{repo}/actions/variables/{VAR}", "-f", f"name={VAR}", "-f", f"value={value}"])
@@ -59,19 +90,20 @@ def default_todo(repo):
 
 def init(infra, game, run=None, todo=None):
     """#815: the starting state: DEPLOY_ENABLED=1 in INFRA (read back), so merging the switch keeps production deploys and PR previews on.
-    Refuses when GAME's switch is on or a switch is unreadable (never both on; nothing changed). The App cannot write it -> todo(infra)
+    Refuses when GAME's switch is on or a switch is unreadable (never both on; nothing changed). The login cannot write it -> todo(infra)
     files ONE owner to-do item. -> (exit code, one line)."""
     run = run or default_run
     (a, wa), (b, wb) = read_switch_why(infra, run), (read_switch_why(game, run) if game and game != infra else (False, ""))
     if a is None or b is None:
-        if "forbidden" in (wa, wb):         # #1346: the App token gets 403 on Actions variables: never treated as unset/set; the owner sets it (ONE item, de-duplicated by the to-do list)
-            repo = infra if wa == "forbidden" else game
-            return 1, f"refused: cannot read the deploy switch of {repo} (HTTP 403: the App cannot read Actions variables); nothing changed; owner to-do item: {(todo or default_todo)(infra)}"
+        for why, note in (("forbidden", "HTTP 403: the login cannot read Actions variables"), ("logged out", "HTTP 401: the login is missing or expired")):
+            if why in (wa, wb):             # #1346: a 403 / 401 on Actions variables: never treated as unset/set; the owner sets it (ONE item, de-duplicated by the to-do list)
+                repo = infra if wa == why else game
+                return 1, f"refused: cannot read the deploy switch of {repo} ({note}); nothing changed; owner to-do item: {(todo or default_todo)(infra)}"
         return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
     if b: return 1, f"refused: {VAR} is on in {game}; {infra} left as it is (move it with --back); nothing changed"
     if a: return 0, f"nothing to do: {VAR}=1 in {infra} (read back)"
     if set_switch(infra, "1", run) and read_switch(infra, run) is True: return 0, f"ok: {VAR}=1 in {infra} (read back)"
-    return 1, f"stopped: the App could not write {VAR} in {infra}; owner to-do item: {(todo or default_todo)(infra)}"
+    return 1, f"stopped: the login could not write {VAR} in {infra}; owner to-do item: {(todo or default_todo)(infra)}"
 
 def mirror_lag0(src, game):
     """The mirror is at lag 0: GAME main's tree equals INFRA main's game tree, no mirror PR open, not paused."""
@@ -115,17 +147,26 @@ def preview_green(game, run):
 
 def deploy_running(repo, run):
     """#1372: a deploy.yml run (deploy, preview-main or the scheduled one) is queued, waiting or in progress. -> '' or why."""
+    #4984: a run whose only unfinished job is a background job (voice pregen) is not active: it runs for up to 2 h after every deploy.
     for state in ("in_progress", "queued", "waiting"):
-        d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=1")
+        d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=20")
         if d is None: return f"deploy runs of {repo} could not be read"
-        if d.get("total_count"): return f"a deploy.yml run is active in {repo} ({state})"
+        if not d.get("total_count"): continue
+        rs = d.get("workflow_runs")
+        if not rs: return f"a deploy.yml run is active in {repo} ({state})"          # no list = cannot tell: active
+        for r in rs:
+            j = _api(run, f"repos/{repo}/actions/runs/{r.get('id')}/jobs?per_page=100")
+            jobs = (j or {}).get("jobs") if isinstance(j, dict) else None
+            if not jobs or any(x.get("name") not in BACKGROUND_JOBS and x.get("status") != "completed" for x in jobs):
+                return f"a deploy.yml run is active in {repo} ({state})"
     return ""
 
 def preconditions(infra, game, lag0, run):
     """#1372 (#796 part C): every failed precondition, named. [] = the switch may start."""
     bad = []
     if not lag0(): bad.append("the mirror is not at lag 0 (#854)")
-    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run)) if w]
+    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run),
+                        switch_access(infra, run), switch_access(game, run)) if w]     # #5085: a missing write right is named before anything is switched
     return bad
 
 def game_deploy(game, run, runs=None, sleep=time.sleep, clock=time.time):
@@ -166,19 +207,25 @@ def settle(infra, game, why, run):
         return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
     return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on (the state from before the switch was INFRA on): turn the switch on in INFRA, set {VAR}=1 in {infra} by hand"
 
-def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time):
-    """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last."""
+def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time, wait_s=0):
+    """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last.
+    #4984: wait_s > 0 = while every failed precondition is a passing one (is_wait), hold game-tree merges and look again every POLL_S, up to wait_s."""
     run = run or default_run
     frm, to = (game, infra) if back else (infra, game)
-    if not back:
-        bad = preconditions(infra, game, lag0, run)
-        if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
-    a, b = read_switch(frm, run), read_switch(to, run)
-    if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
-    if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
-    if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
-    G.set_hold(True, runs, now)
-    try:
+    held = [False]
+    def hold(): G.set_hold(True, runs, now); held[0] = True
+    try:                                                                  # #4984: any hold set here (the wait or the switch) is released on every return
+        if not back:
+            bad, t0 = preconditions(infra, game, lag0, run), clock()
+            while bad and wait_s and all(is_wait(w) for w in bad) and clock() - t0 < wait_s:
+                hold(); print("waiting: " + "; ".join(bad), flush=True); sleep(POLL_S)
+                bad = preconditions(infra, game, lag0, run)
+            if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
+        a, b = read_switch(frm, run), read_switch(to, run)
+        if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
+        if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
+        if b and not a: return 0, f"nothing to do: deploy is already on in {to} only"
+        hold()
         if not set_switch(frm, "0", run) or read_switch(frm, run) is not False:
             if a: set_switch(frm, "1", run)
             return 1, f"stopped: could not turn the switch off in {frm}; {to} left off"
@@ -191,7 +238,7 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
         if not ok: return settle(infra, game, line, run)
         return 0, f"flipped: deploy on in {to}, off in {frm}; {line}"
     finally:
-        G.set_hold(False, runs)
+        if held[0]: G.set_hold(False, runs)
 
 def note_watch(back, rc, line):
     """#1380: a real flip starts the 24 hour watch (cutover_watch.py); the way back stops it. Never fails the flip."""
@@ -201,13 +248,23 @@ def note_watch(back, rc, line):
         W.stop() if back else W.start()
     except Exception as e: print(f"24h watch not updated: {e!r}")
 
+def game_checkout():
+    """#4984: config `game_checkout` (config.toml + config.local.toml) when it is a folder, else None. Without it --check read 'not at lag 0' by hand."""
+    try:
+        import localcfg
+        g = localcfg.load_file(localcfg.CONFIG).get("game_checkout")
+    except Exception: return None
+    return g if g and Path(g).is_dir() else None
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game"); ap.add_argument("--back", action="store_true")
+    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game", help="the GAME checkout; default: config `game_checkout` (#4984)")
+    ap.add_argument("--back", action="store_true")
     ap.add_argument("--check", action="store_true", help="read-only: every precondition, then GO or NO-GO: <list> (#3364)")
     ap.add_argument("--init", action="store_true", help="DEPLOY_ENABLED=1 in INFRA (the state before the flip), read back")
     a = ap.parse_args(argv)
     import repos
+    if not a.game: a.game = game_checkout()
     if a.init:
         rc, line = init(repos.INFRA, repos.GAME); print(line); return rc
     if a.check:
@@ -218,7 +275,7 @@ def main(argv=None):
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     t0 = time.time()
-    rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)))
+    rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)), wait_s=FLIP_WAIT_S)
     print(f"{line} ({int(time.time() - t0)} s)"); note_watch(a.back, rc, line); return rc
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -125,7 +125,8 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
-    task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
+    if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
+        task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
@@ -232,13 +233,18 @@ import pr_read, issue_rest
 RETRY_S = 3
 
 def rest(run, kind, sub, *args, tries=2):
-    """#2438: a GitHub read as REST calls only (`gh api repos/...` through run), never GraphQL: the same answer shape gh prints (pr_read / issue_rest).
-    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out)."""
+    """#2438: a GitHub read as REST calls (`gh api repos/...` through run): the same answer shape gh prints (pr_read / issue_rest).
+    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out).
+    #5041: a call REST cannot answer (None) runs the plain gh command once; a PR number read as an issue that gh does not answer either
+    is (0, "{}") = not an issue, never a failed read."""
     cmd = (["gh", "pr"] if kind == "pr" else ["gh", "issue"]) + [sub, *map(str, args)]
-    rc, out = 1, "REST cannot answer: " + " ".join(cmd)[:100]
     for k in range(tries):
         r = (pr_read if kind == "pr" else issue_rest).read(cmd, run, REPO)
-        if r is not None: rc, out = r
+        if r is None:
+            rc, out = run(cmd)
+            if rc and issue_rest.is_pr(cmd, run, REPO): return 0, "{}"
+            return rc, out
+        rc, out = r
         if rc == 0: break
         if k + 1 < tries: _sleep(RETRY_S)
     return rc, out
@@ -375,14 +381,14 @@ def live_session(n, run=sh, now=None):
     return doublework.live_session(comments, time.time() if now is None else now, current_run, state_from, _epoch, merged=merged)
 
 def fixes(body, n, repo=None):
-    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
+    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue); #4233: or Part of #n (the same: the runner adds no Fixes line to it).
     #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
     import doublework
     full = re.escape(REPO) + "#" if REPO else None
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?|part\s+of)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def belongs(n, head, body, repo=None):
     """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""

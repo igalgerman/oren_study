@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_rules
+from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
@@ -30,12 +31,12 @@ def tests_pending(pr):
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
 
-def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES):
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
-    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines))
+    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info))
     if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
-    fails = check(pr, issue, max_lines)
+    fails = check(pr, issue, max_lines, info)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
 def failed_names(pr):
@@ -62,24 +63,30 @@ def fix_share_line(events):
     n = sum(1 for e in fixes if e.get("ci_rule"))
     return f"FIX-SHARE: {n} of {len(fixes)} review FIX rounds came from a CI rule ({round(100 * n / len(fixes))} percent; target under 30 for 3 days, #2061)"
 
-HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/run.sh", "check": "python3 oren2/ci/buildcheck.py after python3 build_talents.py"}   # #2455: the local command that reproduces a red CI job   # game-tree-ok: message text only
+REPRODUCE = {"tools": "python3 tools/run_tool_tests.py, and for the build check python3 oren2/ci/buildcheck.py after python3 build_talents.py", "shard": "bash oren2/tests/run.sh", "console": "bash tools/console/tests/run.sh"}   # #2455: the local command per red CI job of tests.yml (`tests` only sums them up)   # game-tree-ok: message text only
 
 GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
 
-STEP_RE = re.compile(r"\blive(?:[- ](?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)\b|:|(?=[ \t]*(?:[.,;!)\n]|$)))|\bproduction\b|owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)", re.I)    # #4037: a point only a live read or a person can finish; #4883: 'live' only as a live read/proof/site, 'LIVE:' or '... is live', never an adjective (`live tab`)
+# #4037: a point only a live read or a person can finish. Built from named parts (#4870) so each rule reads on its own line:
+_LIVE_NOUN = r"(?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)"   # #4883: 'live' + one of these nouns
+_LIVE_END = r"(?=[ \t]*(?:[.,;!)\n]|$))"                                                                   # '... is live.' / 'LIVE:' at a clause end
+_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\blive\s+\(?(?:on|in|after)\b"     # #4870: 'goes live', 'live on/in/after', 'live (on ...)'
+_PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
+STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
     that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
     if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
     m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
-    return "an Acceptance point needs a live or owner step" if m and STEP_RE.search(m[1]) else ""
+    points = "\n".join(l for l in m[1].split("\n") if not FP_TOKEN.search(l)) if m else ""   # #5173: a rolling list keeps its review findings (fp: lines) here; a quoted word there is no step
+    return "an Acceptance point needs a live or owner step" if STEP_RE.search(points) else ""
 
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
     out = []
     bad = failed_names(pr)
-    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
+    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {REPRODUCE.get(b.split(' (')[0], GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)

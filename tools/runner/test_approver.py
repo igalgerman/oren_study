@@ -28,6 +28,10 @@ for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/mer
     assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/runner.py", p)), p
 for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
     assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
+# #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
+eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry.json"}]}, lambda n: [])
+assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
+print("ok #5187 registry PR is held without a PR label")
 assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
 for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
@@ -118,10 +122,13 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "isDraft": False
 R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "")
 R.ISSUE_LABELS = lambda n, log=None: []
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
 R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
 assert "no-automerge" in R.merge_block(7)
+R.APPROVER_OK = lambda pr, head, d: None          # #4983: the approver check could not read GitHub: unreadable, retry, never the owner-merge refusal
+_w = R.merge_block(7); assert R.unreadable_gate(_w) and "owner-merge" not in _w and "approver check" in _w, _w
 R.APPROVER_OK = lambda pr, head, d: True
 assert R.merge_block(7) == "", R.merge_block(7)
 # #3520: an approver-approved head is checked with the approver gate (old unanswered merge-OK card ignored); a human-allowed one is not
@@ -151,8 +158,14 @@ assert R._approver_ok(7, H1, D) is True
 assert R._approver_ok(7, H2, D) is False                                   # another head
 COMMENTS[:] = [ap(7, H1, k=K2)]; assert R._approver_ok(7, H1, D) is False  # a line not from this runner's approver run
 COMMENTS[:] = [ap(7, H1)]
-GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 101}; assert R._approver_ok(7, H1, D) is False   # a cut file list
+GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 101}; assert R._approver_ok(7, H1, D) is None    # #4983: the count differs = a failed read: unreadable (retry), still no merge
 GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 2}
+# #4983: a failing files or comments read of a started run is 'unreadable' (None), never a 'no' (False): merge_block then says 'cannot read', the merge gap retries
+_run = R.run; R.run = lambda *a, **k: (1, "gh: timeout")
+assert R._approver_ok(7, H1, D) is None
+R.run = _run; _gh = R.gh; R.gh = lambda *a, **k: (1, "")
+assert R._approver_ok(7, H1, D) is None
+R.gh = _gh; assert R._approver_ok(7, H1, D) is True
 # paging: 100 files on page 1, the rule file on page 2 -> the owner
 GH["repos/%s/pulls/9" % R.REPO] = {"changed_files": 101}
 GH["repos/%s/pulls/9/files?per_page=100&page=1" % R.REPO] = rows
@@ -180,6 +193,7 @@ R.MERGE_OK = lambda pr, head, issues: "open"
 m2 = R._approver_mark(7, "c" * 40, [5]); m2.write_text(K, encoding="utf-8"); COMMENTS[:] = [ap(7, "c" * 40)]
 assert R._approver_notice(7, "c" * 40) is False and len(sent) == 1               # the owner tapped OK himself
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 m3 = R._approver_mark(7, "d" * 40, [5]); m3.write_text(K, encoding="utf-8"); COMMENTS[:] = [ap(7, "d" * 40, "REJECT")]
 assert R._approver_notice(7, "d" * 40) is False and len(sent) == 1               # rejected: nothing to tell
 # #2991: an owner-labelled PR with no owner-only reason: the approver run is started, then NO owner card while it works (the card used to go out at once);
@@ -189,6 +203,7 @@ R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "owner-merge"}], "bod
 R.with_patches = lambda pr, d, log=None: d
 R.effective_labels = lambda d, f, log=None: (d.get("labels"), "")
 R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
 R.AUTO_OK = lambda *a, **k: False; R.APPROVER_OK = lambda *a, **k: False
 R.MERGE_OK_POST = lambda pr, sha, issues, title="", log=None, why=None: posted.append(why) or "x"
 R.pr_issues = lambda body: [5]
@@ -315,12 +330,100 @@ _gh1 = R.gh
 for _bad in ((1, ""), (0, ""), (0, "not json")):
     R.gh = lambda *a, _b=_bad, **k: _b if a[:2] == ("pr", "view") else (0, "")
     assert R._approver_carried(7, HD, [31]) == "", _bad
-    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False, _bad
+    assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is None, _bad      # #4983: still no merge (falsy), but 'unreadable, retry', not a 'no'
+    _w = R.approver_head_rejected_why(7, HD, [31])      # #4870 (fp 3b55f800): the #1910-path check fails closed too, naming the head
+    assert HD[:7] in _w and "could not be read" in _w, (_bad, _w)
 R.gh = _gh1
+assert R.approver_head_rejected_why(7, HB, [31]) == ""      # a head without its own approver run: nothing to refuse
 # only a harmless main merge and NO verdict on the current head: still carries (the #4806 case above with HB)
 assert R._approver_carried(7, HB, [31]) == HA
 mechsync.only_main_moved = _real_omm
 print("ok #4806 approver APPROVE carries across main-only merges")
+
+# #4962: an OWNER-ONLY approver REJECT of head H also stands for a new head that only merged main: no new Opus run (20 Dec: 5 of 18 runs re-judged an unchanged diff)
+RA, RB, RC = "5" * 40, "6" * 40, "7" * 40
+rej = lambda h, flag="yes": {"body": f"אני לא מאשר.\napprover PR #9 head {h} REJECT {K}\nOWNER-ONLY: {flag}\nCHECKS: acceptance=ok tests=ok blockers=ok", "author": {"login": "x"}}
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: (o, n) == (RA, RB)) == RA
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: False) == ""                      # the PR's own diff changed: the approver judges the new diff
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: 1 / 0) == ""                      # cannot tell: it runs
+assert A.rejected_from(9, RB, [rej(RA, "no")], [K], lambda o, n: True) == ""                 # a fixable REJECT goes to the worker, never carried
+assert A.rejected_from(9, RB, [ap(9, RA)], [K], lambda o, n: True) == ""                     # an APPROVE is carried_from's business
+assert A.rejected_from(8, RB, [rej(RA)], [K], lambda o, n: True) == ""                       # another PR
+assert A.rejected_from(9, RB, [rej(RA)], [K2], lambda o, n: True) == ""                      # not this runner's code
+assert A.rejected_from(9, RB, [{**rej(RA), "includesCreatedEdit": True}], [K], lambda o, n: True) == ""   # an edited comment
+assert A.rejected_from(9, RB, [rej(RA)], [K], lambda o, n: True, trusted=lambda c: False) == ""
+assert A.rejected_from(9, RA, [rej(RA)], [K], lambda o, n: True) == "" and A.rejected_from(9, "x", [rej(RA)], [K], lambda o, n: True) == ""
+_cs9 = {"v": [rej(RA)]}
+R.gh = lambda *a, **k: (0, json.dumps({"comments": _cs9["v"], "headRefName": "lane/41", "body": "Fixes #41", "labels": []})) if a[:2] == ("pr", "view") else (0, "")
+R.run = lambda cmd, **k: (0, "")
+R.pr_issues = lambda body: [41]
+moved9 = {"v": True}
+mechsync.only_main_moved = lambda git, old, new, ref: moved9["v"] and old == RA
+m9 = R._approver_mark(9, RA, [41]); m9.parent.mkdir(parents=True, exist_ok=True); m9.write_text(K, encoding="utf-8")
+started.clear(); R.remote.start = lambda n, task, cwd, **kw: started.append(n) or {"ok": True}
+assert R._approver_ask(9, RB, [41], {"labels": []}, None) is False and started == [], "no new approver run for the carried REJECT"
+assert R._approver_rcarry_of(9, RB, [41]) == RA and not R._approver_mark(9, RB, [41]).exists()
+rows9 = [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_reject_carry" and r.get("pr") == 9]
+assert len(rows9) == 1 and rows9[0]["head"] == RB and rows9[0]["carried_from"] == RA, rows9
+assert R._approver_ask(9, RB, [41], {"labels": []}, None) is False and started == [] and len([r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_reject_carry"]) == 1   # remembered, logged once
+assert R.APPROVER_STUCK(9, RB, [41]) == "rejected"                                           # the owner card path (mergegap / the sweep) sees a rejected head
+import merge_ok as _MO4962
+assert _MO4962.approver_rejected(9, RB, [41]) is True
+assert _MO4962.rejection_reason(9, RB, [41]) == A.reason_sentence(rej(RA)) and _MO4962.rejection_reason(9, RB, [41]), "the card carries the older head's reason"
+assert R._approver_ok(9, RB, {"labels": [], "body": "Fixes #41"}) is False and R._approved_for(9, RB, [41]) is False
+assert RB[:7] in R.approver_head_rejected_why(9, RB, [41]) or RA[:7] in R.approver_head_rejected_why(9, RB, [41])      # the merge guard refuses it, naming the rejecting head
+# an older APPROVE never carries over a carried REJECT
+_cs9["v"] = [ap(9, RA), rej(RA)]
+assert R._approver_carried(9, RB, [41]) == ""
+# the PR's own diff changed (a worker fix): the approver runs on the new head, as before
+moved9["v"] = False
+started.clear()
+_files_real = R._approver_files; R._approver_files = lambda pr, log=None: (["tools/owner_scripts/x.py"], {}); R.skip_model_run = lambda *a, **k: ""
+_cs9["v"] = [rej(RA)]
+assert R._approver_reject_carried(9, RC, [41]) == "" and R._approver_rcarry_of(9, RC, [41]) == ""
+R._approver_ask(9, RC, [41], {"labels": []}, None)
+assert started == [41], started      # the approver of the new head started (name approver-9, issue 41)
+R._approver_files = _files_real
+mechsync.only_main_moved = _real_omm
+print("ok #4962 an OWNER-ONLY approver REJECT carries across main-only merges: no new approver run")
+
+# #5267: the carried REJECT posts exactly ONE rejection card, with the approver's reason, from the sweep and from the held-head check
+import owner_q as OQ5267
+_cards = []
+_saved = (OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST)
+OQ5267.post = lambda target, text, **kw: _cards.append(text) or "url-%d" % len(_cards)
+OQ5267.question_comments = lambda *a, **k: []
+_MO4962.pr_live = lambda pr, repo=None: ("OPEN", RB); _MO4962.pr_conflicting = lambda pr, repo=None: False
+_MO4962.FINAL = lambda pr, head: ""; _MO4962.log_verdict = lambda *a, **k: "VERDICT: PASS"; _MO4962.auto_carry_live = lambda *a, **k: None
+R.MERGE_OK = lambda pr, head, issues: "closed"
+R.MERGE_OK_POST = R.merge_ok_post_if_green
+mechsync.only_main_moved = lambda git, old, new, ref: old == RA
+_cs9["v"] = [rej(RA), {"body": f"VERDICT: PASS head {RB[:7]}", "author": {"login": "x"}}]
+_checks = json.dumps([{"name": "t", "bucket": "pass"}])
+_view = lambda *a, **k: (0, _checks) if a[:2] == ("pr", "checks") else (0, json.dumps({"comments": _cs9["v"], "headRefName": "lane/41", "headRefOid": RB, "body": "Fixes #41", "labels": [], "title": "t", "mergeable": "MERGEABLE"}))
+R.gh = _view
+_pr9 = {"number": 9, "title": "t", "labels": [{"name": "no-automerge"}], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": RB, "body": "Fixes #41",
+        "statusCheckRollup": [{"name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}], "comments": _cs9["v"], "commits": [{"oid": RB}], "files": [{"path": "tools/x.py"}]}
+def _forget():
+    st = OQ5267._state(); st.get("merge_ok", {}).pop(f"9:{RB}", None); OQ5267._save(st); _cards.clear()
+def _one_card(path):
+    assert len(_cards) == 1 and _MO4962.is_rejection(_cards[0]) and A.reason_sentence(rej(RA)).rstrip(".") in _cards[0], (path, _cards)
+for first in (True, False):      # an approver-first kind and any other Tier R PR
+    R.APPROVER_FIRST = lambda *a, **k: first
+    _forget()
+    R.merge_ok_sweep([_pr9], issue_labels=lambda n: []); R.merge_ok_sweep([_pr9], issue_labels=lambda n: [])
+    _one_card(("sweep", first))
+    _forget()
+    hold = R._resume_file(41, "merge_ok_hold"); hold.parent.mkdir(parents=True, exist_ok=True)
+    hold.write_text(json.dumps({"pr": 9, "sha": RB, "issues": [41]}), encoding="utf-8")
+    assert R.held_merge_ok(41, {"sha": RB}) is True and R.held_merge_ok(41, {"sha": RB}) is True
+    _one_card(("held", first))
+    R.merge_ok_sweep([_pr9], issue_labels=lambda n: [])
+    _one_card(("held then sweep", first))
+    hold.unlink()
+(OQ5267.post, OQ5267.question_comments, _MO4962.pr_live, _MO4962.pr_conflicting, _MO4962.FINAL, _MO4962.log_verdict, _MO4962.auto_carry_live, R.APPROVER_FIRST, R.MERGE_OK, R.MERGE_OK_POST) = _saved
+mechsync.only_main_moved = _real_omm
+print("ok #5267 a carried REJECT gets exactly one rejection card (sweep and held head)")
 
 # #4840: the approver reports its real tokens: the prompt asks for the TOKENS line; reading its verdict writes ONE approver_done row with the tokens;
 # the owner's plain words never show the TOKENS line

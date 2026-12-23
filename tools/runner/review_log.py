@@ -17,13 +17,16 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None):
-    """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
-    #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them."""
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why=""):
+    """Append one line. #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+    #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
+    #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
     try:
         d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
         row = {"ts": int(now or time.time()), "pr": int(pr), "head": head, "kind": kind, "model": model, "effort": effort, "verdict": verdict}
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
+        if level: row["level"] = str(level).upper()
+        if why: row["why"] = str(why)[:200]
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         try:
@@ -42,19 +45,30 @@ def rows(runs=None):
         if isinstance(r, dict): out.append(r)
     return out
 
+def _review_rows(pr, rs, head=None, passes=False):
+    """#3902: the review / rereview rows of this PR in `rs` (only EXACTLY `head` when given; only PASS / PASS-NOTES rows when passes). The one filter."""
+    return [r for r in rs if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and (head is None or r.get("head") == head)
+            and (not passes or r.get("verdict") in PASSES)]
+
 def _full_before(pr, rs):
     """#2901: True when a qualifying, NOT narrowed model review of this PR (any head, any verdict) exists in `rs`."""
     return any(r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and not r.get("narrow") and qualifies(r.get("model"), r.get("effort")) for r in rs)
 
 def had_pass(pr, runs=None):
     """#3699: any earlier review PASS / PASS-NOTES row (any head) of this PR."""
-    return any(r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES for r in rows(runs))
+    return bool(_review_rows(pr, rows(runs), passes=True))
+
+def last_on_head(pr, head, runs=None):
+    """#3902: the LATEST review / rereview row of EXACTLY this head (any verdict), None when there is none."""
+    got = _review_rows(pr, rows(runs), head) if head else []
+    return got[-1] if got else None
 
 def pass_on_head(pr, head, runs=None):
-    """#3494: the log verdict of a review PASS / PASS-NOTES on EXACTLY this head ('pass' / 'notes'), '' when there is none (any model, any head but this one: no)."""
-    if not head: return ""
-    got = [r.get("verdict") for r in rows(runs) if r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES]
-    return got[-1] if got else ""
+    """#3494: 'pass' / 'notes' when the LATEST review verdict on EXACTLY this head is a PASS / PASS-NOTES, else '' (#3902: PASS then FIX on one head = '').
+    Deliberately looser than opus_pass (#2901): any model and a narrowed (delta) PASS count too. It only stops a SECOND review of the same head;
+    the merge itself still asks opus_pass, so such a head goes to the approver / owner card, never straight to an auto-merge."""
+    r = last_on_head(pr, head, runs)
+    return r["verdict"] if r and r.get("verdict") in PASSES else ""
 
 def logged(pr, head, runs=None):
     """#4914: True when the log has any row (review, rereview, approver, gate, carry) for EXACTLY this head of the PR."""
@@ -75,15 +89,15 @@ def opus_pass(pr, head, runs=None):
     if not head: return False
     rs = rows(runs)
     for i, r in enumerate(rs):
-        if (r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES
+        if (_review_rows(pr, [r], head, passes=True)
                 and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i]))): return True
     return False
 
 def last_opus_pass_head(pr, runs=None):
     """#4611: the newest head of this PR that has a qualifying Opus medium+ review PASS (a carried row counts), '' when none."""
     seen = []
-    for r in rows(runs):
-        if r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES and r.get("head"): seen.append(r["head"])
+    for r in _review_rows(pr, rows(runs), passes=True):
+        if r.get("head"): seen.append(r["head"])
     for h in reversed(seen):
         if opus_pass(pr, h, runs): return h
     return ""
@@ -92,8 +106,8 @@ def carry(pr, old, new, runs=None):
     """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head
     (kind review, same model + effort, `carried_from`). Only when the old head has one; the caller proves the move is main-only. -> True when a row was written."""
     if not old or not new or old == new or opus_pass(pr, new, runs) or not opus_pass(pr, old, runs): return False
-    src = [r for r in rows(runs) if r.get("pr") == int(pr) and r.get("head") == old and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES and qualifies(r.get("model"), r.get("effort"))][-1]
-    return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs) and _mark_carried(pr, new, old, runs)
+    src = [r for r in _review_rows(pr, rows(runs), old, passes=True) if qualifies(r.get("model"), r.get("effort"))][-1]
+    return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs, level=src.get("level", "")) and _mark_carried(pr, new, old, runs)
 
 def _mark_carried(pr, new, old, runs):
     try:
@@ -117,6 +131,14 @@ def approver_carry(pr, old, new, runs=None):
     try:
         d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_carry", "carried_from": old}) + "\n")
+        return True
+    except (OSError, ValueError, TypeError): return False
+
+def approver_reject_carry(pr, old, new, runs=None):
+    """#4962: one `approver_reject_carry` row: the OWNER-ONLY approver REJECT of head `old` also stands for `new` (only main moved; no model run). Never raises."""
+    try:
+        d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
+        with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "approver_reject_carry", "carried_from": old}) + "\n")
         return True
     except (OSError, ValueError, TypeError): return False
 

@@ -30,9 +30,10 @@ class Bad:
 sent, now = [], [1000.0]
 br = B.Bridge("U1", send=lambda r, t: sent.append((r, t)) or 0, flag=lambda r: None, names=("zz",), clock=lambda: now[0], api_topics=Bad("name_taken"), post=lambda c, t: "1")
 def say(n): br.outbox({"by": "inspector", "op": "post", "topic": "inspector", "text": f"hello {n}"})      # #3370 a topic post whose channel cannot be made
-say(1); br.flush(); assert len(sent) == 1 and "name_taken" in sent[0][1] and sent[0][0] == "inspector", sent
-say(2); br.flush(); assert len(sent) == 1, "one alarm per hour"
-now[0] += 4000; br.api_topics = Bad("channel_not_found"); say(3); br.flush(); assert len(sent) == 2 and "channel_not_found" in sent[1][1]
-br.api_topics = Bad("ratelimited"); now[0] += 4000; say(4); br.flush(); assert len(sent) == 2, "other errors: no topic alarm"
+def held(): return (br.noise.st.get("alarm_hold") or {}).get("items", [])      # #5038 SLACK TOPIC POST FAILED waits for the inspector's 3 h dot digest
+say(1); br.flush(); assert sent == [] and len(held()) == 1 and "name_taken" in held()[0], (sent, held())
+say(2); br.flush(); assert len(held()) == 1, "one alarm per hour"
+now[0] += 4000; br.api_topics = Bad("channel_not_found"); say(3); br.flush(); assert len(held()) == 2 and "channel_not_found" in held()[1]
+br.api_topics = Bad("ratelimited"); now[0] += 4000; say(4); br.flush(); assert len(held()) == 2 and sent == [], "other errors: no topic alarm"
 
 print("ok slack private")

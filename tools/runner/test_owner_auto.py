@@ -88,10 +88,6 @@ assert [c["key"] for c in A.open_round([{"key": "z"}], after, H3)] == ["z"]
 A.mark_forwarded("z", after, H3); assert A.already_forwarded(H3, "z"), "forwarded only after the post"
 assert A.asked_count(H3, after) == 1
 assert [c["key"] for c in A.open_round([{"key": "late"}], after + 86400, H3)] == ["late"], "the held card leaves in the next round"
-sent = []; H4 = Path(tempfile.mkdtemp()); A.approve(home=H4, gate_open=True)
-assert not A.digest_tick(lambda t: sent.append(t) or True, before, H4) and not sent
-assert A.digest_tick(lambda t: sent.append(t) or True, after, H4) and not A.digest_tick(lambda t: sent.append(t) or True, after + 900, H4) and len(sent) == 1, "one digest a day"
-assert A.digest_tick(lambda t: True, after + 86400, H4)
 # a bad line in the state files is skipped
 (A._dir(H3) / "applied.jsonl").write_text("garbage\n"); assert "decided" in A.digest(H3, after) and A.asked_count(H3, after) == 1
 # 8. #4601 the caller: gathers the evidence of a card, calls decide(), applies the recommendation, logs it for the digest

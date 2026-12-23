@@ -343,7 +343,8 @@ assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than th
 assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
 b, out, clk = mki()      # #4022 a scrub-dropped instant post is told to the inspector (rule only, never the text), like a rate refusal
 assert b.outbox({"op": "post", "topic": "alarms", "text": f"hello {KID}", "by": "inspector"}) == "dropped" and out.posted == []
-assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "alarms" in out.sent[0][1] and KID not in out.sent[0][1], "the inspector hears of the scrub drop, without the text"
+hd = b.noise.st["alarm_hold"]["items"]      # #5038 a SLACK DROP waits for the inspector's 3 h dot digest
+assert out.sent == [] and len(hd) == 1 and "alarms" in hd[0] and KID not in hd[0], "the inspector hears of the scrub drop (in the digest), without the text"
 b, out, clk = mki()
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
 assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"
@@ -357,11 +358,10 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-# #3370 news is the owner channel only: with it, a post with his mention; without it, refused (no factory-news fallback)
-b, out, clk = mki(); b.owner_channel = "COWN"
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("COWN", f"<@{OWNER}> noise")], out.posted
-b, out, clk = mki(); b.owner_channel = ""
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-channel-missing" in out.flags, "no owner channel: not posted anywhere else"
+# #5270 no news to Slack, with or without the owner channel
+for chan in ("COWN", ""):
+    b, out, clk = mki(); b.owner_channel = chan
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [], out.posted
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
