@@ -103,6 +103,22 @@ rc, out, err = cli("upload"); assert rc == 1 and "connect" in err and g.log == [
 rc, out, err = cli("connect", answers=["y"]); assert rc == 1 and "new-key" in err and g.log == [], (out, err)
 assert backup.main(["new-key", str(key)]) == 0
 rc, out, err = cli("connect", answers=["n"]); assert rc == 1 and "MB" in out and g.log == [] and not drive.token_file().exists(), (out, err)
+# 2b. #5493: the first line comes before the files are walked, progress follows, and the size is from file sizes only: no file is scanned
+for i in range(1500): put(pc["runs"] / f"many/{i}.txt", "x" * 1000)
+put(pc["runs"] / "77/worker1.log", "x" * 5_000_000)          # left out by its path: not counted
+def no_read(*a, **k): raise AssertionError("file content read for a size")
+said, at_walk, real = io.StringIO(), [], (backup.by_content, Path.read_bytes, os.walk)
+def walk(*a, **k): at_walk.append(said.getvalue()); return real[2](*a, **k)
+backup.by_content, Path.read_bytes, os.walk = no_read, no_read, walk
+drive.ask = lambda prompt: "n"
+try:
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()): assert drive.main(["connect"]) == 1
+finally: backup.by_content, Path.read_bytes, os.walk = real
+lines = said.getvalue().splitlines()
+assert at_walk and at_walk[0].strip(), "something is printed before the first folder is walked"
+assert [x for x in lines if "1000 files" in x] and all(any(x.strip().startswith(f"{n}:") for x in lines) for n in pc), lines
+assert "up to 1.5 MB" in said.getvalue(), said.getvalue()
+import shutil; shutil.rmtree(pc["runs"] / "many"); shutil.rmtree(pc["runs"] / "77")
 import owner_todo as OT
 ctx = OT.Ctx(now=NOW, cfg={})
 assert OT.run_check("drive-connected", "o/a", ctx) is False

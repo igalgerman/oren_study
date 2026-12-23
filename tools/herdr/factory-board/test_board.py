@@ -1456,6 +1456,42 @@ class Snapshot3397(unittest.TestCase):
         self.assertNotIn(3, w["no_card"])
         self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["blocked"]["items"]}[3])
 
+    def blocked_task(self, extra_labels=("blocked",)):
+        """#5458: #10 has a PR held for a merge OK, no card, and is 'Blocked by' the open #3 (the 23 Dec case)."""
+        d = self.fixture(extra=[self.issue(10, list(extra_labels), "Blocked by: #3")]); self.held_owner(d, [10]); self.cards(d, [])
+        return d
+
+    def part_of_10(self, w):
+        return next((k, x["why"]) for k, p in w["parts"].items() for x in p["items"] if x["n"] == 10)
+
+    def test_5458_an_open_blocker_hides_the_missing_card(self):
+        for labels in (("blocked",), ("in-progress",)):
+            w = B.build(self.blocked_task(labels), NOW)["work"]
+            k, why = self.part_of_10(w)
+            self.assertEqual(k, "blocked"); self.assertIn("#3", why); self.assertNotIn(10, w["no_card"])
+            self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+
+    def test_5458_a_blocker_the_runner_does_not_hold_on_does_not_hide_the_missing_card(self):
+        for name, body in (("merge_ok_hold", {"pr": 8, "sha": "abc"}), ("stacked_on", {"3": {"pr": 8, "sha": "abc"}})):
+            d = self.blocked_task(); n = "3" if name == "merge_ok_hold" else "10"
+            (d / n).mkdir(exist_ok=True); (d / n / name).write_text(json.dumps(body), encoding="utf-8")
+            self.assertIn(10, B.build(d, NOW)["work"]["no_card"], name)
+
+    def test_5458_a_model_hold_or_a_chained_waiting_blocker_still_holds(self):
+        """runner.owner_waiting / _unchained: the Opus approver's wait is not the owner's, and a waiting blocker stacked on an open issue is not stacked on."""
+        d = self.blocked_task(); (d / "3").mkdir(exist_ok=True)
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc", "model": True}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc"}), encoding="utf-8")
+        (d / "3" / "stacked_on").write_text(json.dumps({"4": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+
+    def test_5458_no_open_blocker_or_ready_for_human_stays_in_the_no_card_list(self):
+        d = self.fixture(extra=[self.issue(10, ["blocked"], "Blocked by: #999"), self.issue(11, ["ready-for-human"], "Blocked by: #3")])
+        self.held_owner(d, [10]); self.cards(d, [])
+        w = B.build(d, NOW)["work"]
+        for n in (10, 11, 6): self.assertIn(n, w["no_card"])
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
