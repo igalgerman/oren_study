@@ -260,6 +260,7 @@ STATE_FILES = {
     "ci_gate.json": _read_json("ci_gate.json"),
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
+    "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),

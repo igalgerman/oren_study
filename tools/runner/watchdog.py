@@ -1489,6 +1489,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
         al = alarms_once()
         print("could not read GitHub" if al is None else "\n".join(t for _, t in al) or "nothing idle or stuck"); return
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return      # #5326
     try: lock = R.FileLock("watchdog", note="watchdog loop").__enter__()   # #229: one live loop only
     except R.Blocked:
         print(f"watchdog already running (pid {(R.FileLock('watchdog').info() or ('?',))[0]}); not starting a second loop", file=sys.stderr); sys.exit(1)
@@ -1503,6 +1504,7 @@ def loop(once):
     st, seen = stamps(), set()                # #345: the per-file stamps of the LAST clean reload
     if not once: start_fast()                 # #3747: lane count and board on their own thread, whatever a slow step does
     while True:
+        if freeze.moved(R.RUNS): log(freeze.why_off(R.RUNS)); return      # #5326
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
