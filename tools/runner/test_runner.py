@@ -1110,9 +1110,11 @@ assert "#64" in r.gate_refusal("Refs #64", _gs.get) and "CLOSED" in r.gate_refus
 assert r.gate_refusal("Fixes #65\nFixes #66", _gs.get) == "" and r.gate_refusal("no refs", _gs.get) == ""
 assert r.gate_refusal("Fixes #67", _gs.get), "unreadable gate: refuse"
 assert "#64" in r.gate_refusal("Fixes #66\nFixes #64", _gs.get), "a batch PR: one closed member gate refuses"
-_g0 = r.GATE
+import owner_q as _OQ
+_g0, _n0 = r.GATE, _OQ.gate_no_owner_ok
 try:
     r.GATE = _gs.get
+    _OQ.gate_no_owner_ok = lambda n, pr, head: _gs.get(n)      # #5428: the second read of a closed gate
     for _bad in ('{"isDraft":false,"labels":[{"name":"owner-merge"}],"body":"Fixes #66"}',      # fake: owner-merge label -> no merge
                  '{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Fixes #66"}',          # fake: blocked label -> no merge
                  '{"isDraft":false,"labels":[],"body":"Refs #64"}'):                            # fake: gate CLOSED -> no merge
@@ -1120,7 +1122,7 @@ try:
         assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c), (_bad, _res)
     _res, _c = _ci_int('{"isDraft":false,"labels":[],"body":"Fixes #65"}')                    # gate OPEN -> merges
     assert _res[0] == 0, _res
-finally: r.GATE = _g0
+finally: r.GATE, _OQ.gate_no_owner_ok = _g0, _n0
 # only the runner merges: no session prompt lets a Claude merge, and local agents may not run `gh pr merge`
 _ps = [r.remote_worker_prompt(64, "pack"), r.worker_prompt(64, "pack"), r.remote_review_prompt(64, 557), r.review_prompt(64, 557),
        r.remote_fix_prompt(64, "FIX x"), r.ci_fix_prompt(64, []), r.resolve_prompt(64, []), r.remote_resolve_prompt(64, []),
@@ -1144,10 +1146,11 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
-    _M.R.gh, _g1, _G1 = g, _M.R.gh, _M.R.GATE
+    _M.R.gh, _g1, _G1, _N1 = g, _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok
     _M.R.GATE = lambda n: gate
+    _OQ.gate_no_owner_ok = lambda n, pr, head: gate
     try: rc = _M.main(["557"])
-    finally: _M.R.gh, _M.R.GATE = _g1, _G1
+    finally: _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
