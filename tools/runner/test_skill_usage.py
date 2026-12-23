@@ -120,7 +120,7 @@ ev = [start(rv), use("e1", "mattpocock-skills:code-review"), res("e1")]
 assert S.row_for(ev, "session_c")["missing"] == []
 # the runner wiring: cloud reviewer and cloud worker both record a row
 import remote as RM
-seen = []; R.note_skills = lambda task, bodies, session: seen.append((S.role_of(task), bodies, session))
+seen = []; R.note_skills = lambda task, bodies, session, new_pr=None, code=None: seen.append((S.role_of(task), bodies, session))
 R.remote_review(1, 2, "", lambda *a, **k: {"ok": True, "url": "u"}, lambda: {"state": "done", "line": "VERDICT: PASS", "body": "SKILLS-USED: code-review\nVERDICT: PASS"}, lambda s_: None, lambda: 0)
 assert seen and seen[0][0] == "reviewer" and "SKILLS-USED" in seen[0][1][0], seen
 
@@ -209,11 +209,11 @@ assert S.row_for(_fix, "L1", 10**7)["missing"] == [], "local fix round: no new P
 _new = [start(R.worker_prompt(1, "pack")), use("a", "mp-tdd"), res("a"), bash("b", "gh pr create --repo o/r --base main --head lane/1 --body-file x")]
 assert S.row_for(_new, "L2", 10**7)["missing"] == ["pr"], "local session that opened a PR without mp-pr still counts"
 assert S.row_for(_new + [use("c", "mp-pr"), res("c")], "L3", 10**7)["missing"] == []
-assert S.row_for([start(R.worker_prompt(1, "pack")), bash("b", "git status")], "L4", 10**7)["missing"] == ["tdd"], "a missing tdd still counts"
+assert S.row_for([start(R.worker_prompt(1, "pack")), bash("b", "git commit -m x")], "L4", 10**7)["missing"] == ["tdd"], "a missing tdd still counts"
 # (2) CLOUD: only a DRAFT PR counted as 'already open', so a worker on a reopened issue whose PR was open and ready
 #     reported that PR and was counted as opening a new one. Any PR open before the start (pr_open) is not new.
 _seen = []; _orig = R.note_skills
-R.note_skills = lambda task, bodies, session, new_pr=None: _seen.append(new_pr)
+R.note_skills = lambda task, bodies, session, new_pr=None, code=None: _seen.append(new_pr)
 _fs = lambda n, t, cwd: {"ok": True, "url": "u"}
 _done = lambda: {"state": "done", "line": "RESULT: DONE https://github.com/o/r/pull/5", "pr": {"number": 5}, "comments": ["RESULT: DONE"]}
 R.remote_worker(7, "pack", False, _fs, _done, lambda s: None, lambda: 0, 60, 30, has_draft=lambda: None, pr_open=lambda: 5)
@@ -225,7 +225,7 @@ print("OK skill usage #4630 round 2")
 # #4630 round 3 (20 Dec 22:10 alarm): a cloud worker ended by the quiet-PR rule (remote.BY_PR: its PR is quiet, no RESULT comment yet) was
 # recorded BEFORE the grace wait for its last comment, so its row said 'used nothing' (tdd and pr missing) although the RESULT comment
 # that came a minute later says SKILLS-USED: tdd, pr. Now the row is taken after the grace; when no comment came, nothing is recorded (no evidence).
-_seen = []; R.note_skills = lambda task, bodies, session, new_pr=None: _seen.append(list(bodies))
+_seen = []; R.note_skills = lambda task, bodies, session, new_pr=None, code=None: _seen.append(list(bodies))
 _polls = [0]; _clk = [0]
 def _byp():
     _polls[0] += 1
@@ -245,4 +245,48 @@ R.remote_worker(8, "pack", False, _fs, _done, lambda s: None, lambda: 0, 60, 30,
 assert _seen == [["RESULT: DONE"]], "a normal RESULT end is still recorded (a missing SKILLS-USED line still counts as used nothing)"
 R.note_skills = _orig
 print("OK skill usage #4630 round 3")
+# ---- #5233: tdd only when the run pushed code commits (code run, fix round, verify-only, no-code run) ----
+_tdd_only = lambda rows: S.row_for(rows, "T", 10**7)["missing"]
+_w = start(R.worker_prompt(1, "pack"))
+# local code run and local fix round: a commit without the tdd skill still counts
+assert _tdd_only([_w, bash("c", 'git add -A && git commit -m "x"')]) == ["tdd"]
+assert _tdd_only([start(R.worker_prompt(1, "pack", review_text="FIX: x")), bash("c", "git -C ../wt-1 commit -am fix")]) == ["tdd"]
+# local verify-only / no-code run: nothing committed, or only main merged
+assert _tdd_only([_w, bash("s", "git log --grep commit"), bash("g", "gh issue comment 1 --body 'RESULT: DONE'")]) == []
+assert _tdd_only([_w, bash("m", "git merge --no-edit origin/main")]) == []
+
+# cloud: the runner reads the run's PR (createdAt + commits) after the session
+def _cloud(pr, line="RESULT: DONE https://github.com/o/r/pull/5", pr_open=None, skills="RESULT: DONE"):
+    rows = []; orig = R.note_skills
+    R.note_skills = lambda task, bodies, session, new_pr=None, code=None: rows.append(S.row_from_comments("worker", bodies, session, 10**7, new_pr, code))
+    try:
+        R.remote_worker(9, "pack", False, _fs, lambda: {"state": "done", "line": line, "pr": None, "comments": [skills]}, lambda s: None, lambda: 0, 60, 30,
+                        has_draft=lambda: None, pr_open=lambda: pr_open, pr_info=lambda l: pr)
+    finally: R.note_skills = orig
+    return rows[0]
+_c = lambda date, msg="Add x": {"committedDate": date, "messageHeadline": msg}
+OLD, NEW = "2000-01-01T00:00:00Z", "2999-01-01T00:00:00Z"
+assert _cloud({"createdAt": NEW, "commits": [_c(NEW)]})["missing"] == ["tdd", "pr"], "code run"
+assert _cloud({"createdAt": OLD, "commits": [_c(OLD), _c(NEW)]}, pr_open=5)["missing"] == ["tdd"], "fix round on an open PR"
+assert _cloud({"createdAt": OLD, "commits": [_c(OLD)]}, pr_open=5)["missing"] == [], "verify-only on an open PR"
+assert _cloud({"createdAt": OLD, "commits": [_c(OLD), _c(NEW, "Merge branch 'main' into lane/9")]}, pr_open=5)["missing"] == [], "only main merged"
+_v = _cloud({"createdAt": OLD, "commits": [_c(OLD)]})
+assert _v["missing"] == [] and _v["new_pr"] is False, ("verify-only on an already MERGED PR", _v)
+assert _cloud({}, line="RESULT: DONE re-specced, no PR needed")["missing"] == [], "no-code run"
+assert _cloud(None)["missing"] == ["tdd", "pr"], "PR unreadable: required as before"
+
+# the runner's PR read: any state, no start-time filter; no PR = {}; refused read = None
+import remote as RM2
+_orig_find = RM2.find_pr_repo
+_asked = []
+RM2.find_pr_repo = lambda n, run=None, state="open", line=None, fields="", **k: (_asked.append((state, line, fields, k)), ({"number": 5}, "o/r"))[1]
+assert R.run_pr(9, "L") == {"number": 5} and _asked == [("all", "L", "number,createdAt,commits", {})], _asked
+RM2.find_pr_repo = lambda *a, **k: (None, None)
+assert R.run_pr(9, "L") == {}
+def _refused(*a, **k): raise RM2.ReadRefused("no")
+RM2.find_pr_repo = _refused
+assert R.run_pr(9, "L") is None
+RM2.find_pr_repo = _orig_find
+assert "pr_info=lambda line: run_pr(n, line)" in (ROOT / "tools/runner/runner.py").read_text(encoding="utf-8"), "wired into the real run"
+print("OK skill usage #5233")
 print("OK skill usage")
