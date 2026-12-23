@@ -71,7 +71,7 @@ def _real_hc(*a, timeout=30):
     def run(argv, timeout=None):
         testguard.run("hc " + " ".join(map(str, argv[1:3])))      # #2802
         env = dict(os.environ)
-        env["PATH"] = cfg.get("extra_path", "").replace("/c/", "C:/", 1) + os.pathsep + env.get("PATH", "")
+        env["PATH"] = localcfg.native_path(cfg.get("extra_path", "")) + os.pathsep + env.get("PATH", "")
         try: p = utf8run.run(list(map(str, argv)), env=env, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired: return 124, f"timed out after {timeout:.0f} s"
         return p.returncode, (p.stdout or "") + (p.stderr or "")
