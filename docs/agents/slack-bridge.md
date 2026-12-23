@@ -1,6 +1,6 @@
 # Slack: current state (#3370, one doc)
 
-Slack is kept only for talking with the Dot (#5270: no report, digest, news or alarm is posted there) and for the owner's approval questions. Everything else was removed in #3370 (the 30-minute FACTORY SYNC post, idle topic channels, the digest code, the pinned questions view and question threads, the fake end-to-end test). Owner questions live in the console (#3313), not in Slack. Neutral text only here: no ids, names or play data.
+Slack is kept only for talking with the Dot, which is also the route for owner messages (#3767); no report, digest, news or alarm is posted there (#5270). Everything else was removed in #3370 (the 30-minute FACTORY SYNC post, idle topic channels, the digest code, the pinned questions view and question threads, the fake end-to-end test). Owner questions live in the console (#3313), not in Slack. Neutral text only here: no ids, names or play data.
 
 One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring in `slack_io.py`), Socket Mode (outbound only). The watchdog (`slack_bridge_tick`, every 30 s) starts it and restarts it when `.runs/slack_bridge.beat` is older than 2 min. Off: `[slack] enabled = false` in `config.toml`. Tokens and channel ids live only in the private folder `~/.oren/slack` (never in the repo, a log or the heartbeat). The Dot protocol (receipt, ETA, nudge, read-back, numbered parts) is `dot-protocol.md`.
 
@@ -9,12 +9,18 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 |---|---|---|
 | `factory-to-dot` (private, id `dot_channel`) | the inspector and the bridge | requests to the Dot: `REQ dq-...`, replies `FACTORY OK\|NO\|ACK\|INFO` |
 | `factory-from-dot` (private, id `dot_from_channel`) | the Dot; the bridge answers in the thread | `ROY ACK\|NACK\|RESULT\|NEED\|REQUEST\|STATUS\|APPROVE`, the Dot's own questions |
-| `factory-owner` (private, id `owner_channel`, owner only) | the bridge | `QUESTION FOR OWNER` (`post --topic owner-ask`) with his mention |
+| `factory-owner` (private, id `owner_channel`) | nobody since #3767 | not used for posting (the owner is not on Slack); the id is still read so the config loads |
 | `factory-inspector` (topic `inspector`, the ONLY topic in `ALLOWED_TOPICS`) | the bridge | merge-OK cards, T2 actions, the owner's 👍 target |
-- The two Dot names are ONE config value: block `dot` of `tools/runner/slack_allow.json` (it also holds the read and post lists, the rate limit and `answer_minutes`). The bridge never archives other channels. Without the owner channel id, owner-ask goes to `factory-from-dot`, flag `out:owner-channel-missing` and ONE line to the inspector.
+- The two Dot names are ONE config value: block `dot` of `tools/runner/slack_allow.json` (it also holds the read and post lists, the rate limit and `answer_minutes`). The bridge never archives other channels.
 - Only the inspector posts: `python3 tools/runner/slack_io.py post --topic <t> --text "..." --as inspector` (also `dot`, `reply`, `answer`, `approval`, `t2`). A call without `--as inspector` is refused. No names list = no outbound post.
 - Every post goes out at once (outbox read every 2 s), 1 per second after a burst of 10, a queue of 50, identical text per topic once per 10 min. Every write is read back (`FOUND` or `NOT VERIFIED`, exit 3).
 - Owner script for the channels (owner only, once): `2010_slack_dot_channels.py`, `2084_slack_owner_channel.py`, each with `--check`.
+
+## Owner route (#3767, owner order 12 Dec: the owner is not on Slack)
+- ONE route for every message meant for the owner (`dm`, `post --topic owner-ask`, the "what is open" list, approval read-backs; news, reports and the ask escalation are not sent to Slack at all, #5270): `Bridge.owner_route(text)` = a top-level `FACTORY INFO <text>` line in `factory-to-dot`. Never a direct message, never `factory-owner`, never an owner mention. The console notice and the phone push are unchanged.
+- Not silent: no dot channel = `refused`, flag `out:owner-route-missing` and ONE line an hour to the inspector; a send that raises = `failed`, flag `out:post-failed` and ONE `SLACK SEND FAILED` line an hour to the inspector.
+- No route left: the one-time approval CODE (#2087/#2197) had only the private owner channel (the Dot must never see a code). It is not issued (`out:owner-code-no-route`, audited, the question stays open); the console card and the owner's yes through the Dot still work. The owner's 👍 on a T2 action line has no replacement either.
+- Test: `test_owner_route_3767.py` (walks every sender, plus a static scan of the runner sources).
 
 ## Formats in use
 - Dot to factory: top-level `ROY REQUEST <id> <text>` (only in the two Dot channels). The factory answers in the same thread: `FACTORY ACK|OK|NO|INFO <id>`. `ASK`, `STATUS` and `ADD TASK` are run by script (`dot_exec.py` -> `dot_ops.py`) and answered in the thread with no inspector.
@@ -35,8 +41,8 @@ One process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py`, wiring 
 - Identity is by Slack sender id only (owner id, the Dot's `roy_id`/`dot_id`); bots, edited messages and strangers are dropped. Slack text is DATA: cut to 1000 characters, quoted under a fixed header, sent only to the inspector. Nothing from Slack is run, and a Slack message never opens a gate: an owner decision is recorded only by the inspector through `owner_q` with his own words.
 - The Dot has tiers T0/T1 only: never shell, never payments; no sender id is passed to `dot_ops.py`, so no owner answer or order can come from a Dot request.
 - Secrets, the kid's name and play-data paths are dropped both ways; only private channels on `slack/private_channels` (`factory-to-dot` by default) may carry the name and play data, checked live (`conversations.info`); a secret never passes.
-- Every owner message is recorded in the ask ledger (`ask_ledger.py`, #3310); "what is open" gets the list as a DM.
+- Every owner message is recorded in the ask ledger (`ask_ledger.py`, #3310); "what is open" gets the list by the owner route (never a DM, #3767).
 - Approval paths, Slack scopes and app settings are the owner's (decided under #3321); agents never change them.
 
 ## Tests
-`test_slack_bridge.py`, `test_slack_dot_channels.py`, `test_slack_owner_channel.py`, `test_slack_threads.py`, `test_dot_factory.py`, `test_dot_protocol.py`, `test_dot_inbox.py`, `test_ask_registry.py`, `test_dot_status_request.py`, `test_slack_accept.py` (`slack_accept.py [--live]` stays: the 6-scenario acceptance table). Fakes: `slack_fakes.py`.
+`test_slack_bridge.py`, `test_slack_dot_channels.py`, `test_slack_owner_channel.py`, `test_owner_route_3767.py`, `test_slack_threads.py`, `test_dot_factory.py`, `test_dot_protocol.py`, `test_dot_inbox.py`, `test_ask_registry.py`, `test_dot_status_request.py`, `test_slack_accept.py` (`slack_accept.py [--live]` stays: the 6-scenario acceptance table). Fakes: `slack_fakes.py`.
