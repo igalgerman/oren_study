@@ -111,10 +111,21 @@ reg = OR.load_registry(); by = {e["file"]: e for e in reg}
 for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"): assert f"../split/{f}.py" in by, f
 assert OR.problems(reg) == [], OR.problems(reg)
 assert by["../split/owner_archive_old_repo.py"]["kind"] == "owner-only" and by["../split/owner_archive_old_repo.py"]["reason"] in OR.KEEP
-for f in ("owner_create_repo", "owner_switch_remote", "owner_archive_old_repo"):   # PR 3660: agents can never run any of the three; making one agent-run is the owner's call
-    assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
-    assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
+# #4666 (owner order in PR 4661): create-repo and switch-remote go through script_gate (Opus approver); only the archive/privatise step (T5) stays owner-only
+for f in ("owner_create_repo", "owner_switch_remote"):
+    assert by[f"../split/{f}.py"]["kind"] == "agent", f
+    assert not G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never:"), f
+f = "owner_archive_old_repo"
+assert by[f"../split/{f}.py"]["kind"] == "owner-only" and by[f"../split/{f}.py"]["reason"] in OR.KEEP, f
+assert G.eligible(str(Path(C.__file__).with_name(f + ".py"))).startswith("never: owner-only"), f   # #3978: the gate names the hard stop
 print("ok #3366 registry")
+
+# #5140: each docstring states the same rule as its registry.json note
+for mod in (C, W):
+    rule = by[f"../split/{mod.__name__}.py"]["note"].split("; ")[1]
+    doc = " ".join(mod.__doc__.split())
+    assert rule in doc and "never run" not in doc, (mod.__name__, rule)
+print("ok #5140 docstrings")
 # #5085 (#5140): the approver reads the docstring, so it states the three-repos rule, not "agents never run it"
 for m in (C, W):
     d = " ".join(m.__doc__.split())

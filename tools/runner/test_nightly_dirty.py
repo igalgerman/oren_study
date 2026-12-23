@@ -68,9 +68,22 @@ def api2(path):
 (N.R.RUNS / "conflict_skips.json").write_text(_j.dumps({"game:21": OWNER}), encoding="utf-8")
 got = N.dirty_lines_now(api2)
 assert got.splitlines() == ["DIRTY PRs with no resolve run (symptom, #4817): 1 (#21)", f"DIRTY PRs held on purpose (not counted): #21 {OWNER}"], got
+# 7b. #4870 (fp fd0ba1cd): parked issues are per repo: a parked INFRA issue #210 does not hold the GAME PR on lane/210, a parked GAME issue does
+(N.R.RUNS / "conflict_skips.json").unlink()
+def api3(path, parked_in):
+    if path == f"repos/{parked_in}/issues?state=open&labels=later&per_page=100": return [{"number": 210}]
+    return [] if "/issues?" in path else api2(path)
+got = N.dirty_lines_now(lambda p: api3(p, "o/i"))
+assert got.splitlines()[0] == "DIRTY PRs with no resolve run (symptom, #4817): 2 (#21, #21)", got
+got = N.dirty_lines_now(lambda p: api3(p, "o/g"))
+assert got.splitlines() == ["DIRTY PRs with no resolve run (symptom, #4817): 1 (#21)", "DIRTY PRs held on purpose (not counted): #21 issue parked"], got
+sym, held = N.dirty_split([pr(5, issue=50, repo="o/g")], {}, parked={50})
+assert sym == [5] and held == [], "a plain number is an infra issue; a game PR needs ('o/g', n)"
+sym, held = N.dirty_split([pr(5, issue=50, repo="o/g")], {}, parked={("o/g", 50)})
+assert sym == [] and held == [(5, "issue parked")], (sym, held)
 P.repo_for = lambda name, reg=None: "o/i"; seen.clear(); N.dirty_lines_now(api2)
 assert sum(x.endswith("pulls?state=open&per_page=100") for x in seen) == 1, seen
-P.repo_for = _rf; (N.R.RUNS / "conflict_skips.json").unlink()
+P.repo_for = _rf
 def broken(path): raise RuntimeError(path)
 assert N.dirty_lines_now(broken) == ""
 print("test_nightly_dirty: OK")

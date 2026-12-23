@@ -44,5 +44,6 @@ assert len(reg) == 1 and reg[0]["kind"] == "owner-only" and reg[0]["file"] == sc
 seed = [x for x in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8")) if x.get("issue") == 3361]
 assert len(seed) == 1 and 1 <= len(seed[0]["steps_he"]) <= 3 and "/plugin" in seed[0]["steps_he"][-1] and seed[0]["check"] == "script-done:3317_inspector_slim.py", seed
 FULL = "C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/owner_run.py --only 3317"
-assert seed[0]["steps_he"][0].endswith(FULL), "#3361 review: full python and owner_run.py paths, no repo-folder step"
+sys.path.insert(0, str(HERE / "runner")); import owner_todo      # #5315: the seed holds tokens, the card gets the paths of the settings
+assert owner_todo.expand_steps(seed[0]["steps_he"])[0].endswith(FULL), "#3361 review: full python and owner_run.py paths, no repo-folder step"
 print("ok #3361 inspector-slim owner script")

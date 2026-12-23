@@ -28,6 +28,13 @@ def wired():
     br = IO.make_bridge(conf, send=send, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotch-"))
     br.flag = flags.append; flags.clear(); return br, hc, slack, flags
 br, hc, slack, flags = wired()
+# #5224 no private bot_id file: the dot link takes our own user id from auth.test (nobody has to type it)
+_c = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, "", TO, FROM)
+_mk = lambda auth: IO.make_bridge(_c, send=lambda r, t: 0, msgs=E.FakeSlack(), topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotch-"), auth=auth)
+_b = _mk(lambda: {"user_id": E.BOT, "bot_id": "B0BOT"}); assert _b.dot is not None and _b.dot.bot_id == E.BOT and _b.bot_id == E.BOT
+_f0, IO._flag = IO._flag, lambda w: None
+assert _mk(lambda: {}).dot is None, "auth.test says nothing: still no dot link"
+IO._flag = _f0
 assert br.dot_channel == TO and br.dot_from_channel == FROM, "both ids reach the bridge"
 assert br.roy_channels() == {TO, FROM}, "the dot's requests count ONLY in the two dot channels (not the owner channel, questions or tasks)"
 
@@ -36,13 +43,13 @@ br.handle(E.EV(E.OWNER, "dot, how is the build?", channel=TO, ts="1.1"))
 assert any(r == "inspector" and "how is the build" in t for r, t in hc), "owner post in factory-to-dot reaches the inspector"
 
 # 2 the factory posts to the dot in to-dot; the dot's ROY ACK (top-level, from-dot) closes the ack
-rid = br.factory.create("check", "is the page up", "inspector"); posted = [p for p in slack.posts if p[1].startswith("FACTORY TASK")]
+rid = E.old_task(br, "check", "is the page up", "inspector"); posted = [p for p in slack.posts if p[1].startswith("FACTORY TASK")]
 assert posted and posted[-1][0] == TO and posted[-1][2] is None, f"the factory's task is posted top-level in factory-to-dot (posts {slack.posts})"
 dot_post = lambda text, ch, ts: E.EV(E.ROY, text, channel=ch, ts=ts, bot_id="B0ROY", subtype="bot_message")
 br.handle(dot_post(f"ROY ACK {rid}", FROM, "2.1")); assert br.factory.acks[rid]["state"] == "acked", "ROY ACK from factory-from-dot counts"
 br.handle(dot_post(f"ROY RESULT {rid} page is up", FROM, "2.2")); assert not any(t["id"] == rid for t in br.factory.open_tasks()), "ROY RESULT from factory-from-dot counts"
-rid2 = br.factory.create("check", "second", "inspector"); br.handle(dot_post(f"ROY ACK {rid2}", TO, "2.3")); assert br.factory.acks[rid2]["state"] == "acked", "an ACK in the to-dot thread channel still counts"
-rid3 = br.factory.create("check", "third", "inspector"); br.handle(dot_post(f"ROY ACK {rid3}", "CELSEWHERE", "2.4")); assert br.factory.acks[rid3]["state"] != "acked", "another channel does not"
+rid2 = E.old_task(br, "check", "second", "inspector"); br.handle(dot_post(f"ROY ACK {rid2}", TO, "2.3")); assert br.factory.acks[rid2]["state"] == "acked", "an ACK in the to-dot thread channel still counts"
+rid3 = E.old_task(br, "check", "third", "inspector"); br.handle(dot_post(f"ROY ACK {rid3}", "CELSEWHERE", "2.4")); assert br.factory.acks[rid3]["state"] != "acked", "another channel does not"
 
 # 3 the dot asks the factory in from-dot: reaches the inspector, answer goes in that thread; elsewhere it is ignored
 hc.clear(); br.handle(E.REQ("req-1", "is the build green?", "3.1", channel=FROM))
@@ -50,8 +57,8 @@ assert any("is the build green" in t for _, t in hc), "ROY REQUEST in factory-fr
 for ch in ("CMAIN", "CQ", "CTASKS"):
     hc.clear(); br.handle(E.REQ("req-x" + ch, "hello", "3.2", channel=ch)); assert not any("hello" in t for _, t in hc), f"a dot request in {ch} is not read"
 
-# 4 a for-dot issue is one thread in factory-to-dot; the dot's reply there reaches the inspector
-n0 = len(slack.posts); br.tasks.open_task(7, ["for-dot"], "summarize"); assert slack.posts[n0][0] == TO and slack.posts[n0][2] is None, "task thread in factory-to-dot"
+# 4 an old for-dot task thread: the dot's reply there reaches the inspector
+n0 = len(slack.posts); br.tasks.s["7"] = {"thread": "7.1", "at": br.tasks.t.clock(), "last": br.tasks.t.clock(), "state": "open"}      # a thread opened before #5270
 
 # 5 without the from-dot id the link still works and says so
 conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, TO)

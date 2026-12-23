@@ -1,4 +1,4 @@
-"""#2084 ONE private channel factory-owner for the owner only: owner-ask and news land there (top-level, owner mention, read back FOUND), nothing in a public channel;
+"""#2084 ONE private channel factory-owner for the owner only: owner-ask lands there (top-level, owner mention, read back FOUND), nothing in a public channel;
 the owner script creates it private with exactly the owner and the bot; a missing scope gives the script path, not a crash. Fakes only (fake ids, no token, dummy kid name).
 Run: python3 tools/runner/test_slack_owner_channel.py"""
 import importlib.util, os, subprocess, sys, tempfile
@@ -28,11 +28,11 @@ def item(topic, text): return {"op": "post", "topic": topic, "text": text, "by":
 br, hc, slack, flags, log = wired()
 assert br.owner_channel == OWN, "the owner channel id reaches the bridge"
 
-# ---- 2 owner-ask and news land in factory-owner: top-level, owner mention, read back FOUND ----
+# ---- 2 owner-ask lands in factory-owner: top-level, owner mention, read back FOUND; news is refused (#5270) ----
 assert br.outbox(item("owner-ask", "Is the test ok?")) == "posted"
-assert br.outbox(item("news", "A merge landed")) == "posted"
-assert slack.posts == [(OWN, f"<@{E.OWNER}> QUESTION FOR OWNER: Is the test ok?", None), (OWN, f"<@{E.OWNER}> A merge landed", None)], f"both top-level in the owner channel with the mention: {slack.posts}"
-assert sum("FOUND 1 of 1" in l for l in log) == 2, f"every write is read back and says FOUND: {log}"
+assert br.outbox(item("news", "A merge landed")) == "refused"
+assert slack.posts == [(OWN, f"<@{E.OWNER}> QUESTION FOR OWNER: Is the test ok?", None)], f"top-level in the owner channel with the mention: {slack.posts}"
+assert sum("FOUND 1 of 1" in l for l in log) == 1, f"every write is read back and says FOUND: {log}"
 
 # ---- 3 nothing of it lands in a public channel; other topics unchanged ----
 assert not [p for p in slack.posts if p[0] in PUBLIC | {FROM, DOTC}], "nothing in a public (or dot) channel"
@@ -41,10 +41,10 @@ assert br.outbox({"op": "instant", "topic": "dot", "text": "status please", "by"
 
 # ---- 4 the guards of every post still hold in the owner channel ----
 n = len(slack.posts)
-assert br.outbox(item("news", f"hi {E.NAMES[0]}")) == "dropped" and br.outbox(item("news", "token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(slack.posts) == n, "kid name and secrets are dropped"
-assert br.outbox(item("news", "hey <@U0BOT> @here")) == "posted" and slack.posts[-1][1] == f"<@{E.OWNER}> hey", "only the owner is mentioned"
+assert br.outbox(item("owner-ask", f"hi {E.NAMES[0]}")) == "dropped" and br.outbox(item("owner-ask", "token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(slack.posts) == n, "kid name and secrets are dropped"
+assert br.outbox(item("owner-ask", "hey <@U0BOT> @here")) == "posted" and slack.posts[-1][1] == f"<@{E.OWNER}> QUESTION FOR OWNER: hey", "only the owner is mentioned"
 
-# ---- 5 not set up yet: owner-ask keeps its old private channel; news is NOT sent public by this feature; the inspector learns the script path ----
+# ---- 5 not set up yet: owner-ask keeps its old private channel; news is refused (#5270); the inspector learns the script path ----
 br, hc, slack, flags, log = wired(owner_channel="")
 assert br.outbox(item("owner-ask", "q?")) == "posted" and slack.posts[-1][0] == FROM, "no owner channel yet: owner-ask still goes to the private from-dot channel"
 assert "out:owner-channel-missing" in flags and any("2084_slack_owner_channel.py" in t for r, t in hc if r == "inspector"), "the missing channel is flagged and the inspector gets the script path"

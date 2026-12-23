@@ -71,7 +71,7 @@ assert body("remote_worker").index("token_grace(") < body("remote_worker").index
 # 7. (#4976) token_grace_min is in config.toml, and a by-PR end never blocks the worker thread longer than the cap, whatever the setting
 import tomllib
 assert "token_grace_min" in tomllib.loads((Path(__file__).parent / "config.toml").read_text(encoding="utf-8")), "token_grace_min must be in config.toml"
-assert R.TOKEN_GRACE_CAP_S == 300 and R.TOKEN_GRACE_S <= R.TOKEN_GRACE_CAP_S
+assert R.TOKEN_GRACE_CAP_S == 300      # #4870: TOKEN_GRACE_S is the raw setting; token_grace applies the cap (checked below)
 clock[0] = 0; polls[0] = -10**6
 assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=3 * 3600, poll_s=70) is byp
 assert clock[0] <= 300, f"a 3 h setting blocked the worker {clock[0]} s (cap 300 s)"

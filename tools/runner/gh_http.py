@@ -8,7 +8,7 @@ Test: test_5068_gh_http.py (a fake connection; no network)."""
 import gzip, http.client, os, re, ssl, subprocess, sys, threading, time
 
 HOST = "api.github.com"
-TIMEOUT_S = 15             # then the real gh gets its own full time
+TIMEOUT_S = 15             # then the real gh gets the time that is left (first)
 BAD_MAX, BAD_S = 3, 300
 _tl, _bad = threading.local(), {"n": 0, "until": 0.0}
 _ctx = []
@@ -67,3 +67,8 @@ def get(argv, env, timeout=None, connect=None, now=time.time):
         _bad["n"] += 1
         if _bad["n"] >= BAD_MAX: _bad.update(n=0, until=now() + BAD_S)
         return None
+
+def first(argv, env, to, plain, real, clock=time.monotonic):
+    """runner.run's one call: get() for a plain read, else (or when it has no answer) real(seconds) = the real program with the time that is LEFT of `to`, so a read never runs past its budget. None = no limit."""
+    t0 = clock(); p = get(argv, env, to) if plain else None
+    return p if p is not None else real(None if to is None else max(1, to - (clock() - t0)))

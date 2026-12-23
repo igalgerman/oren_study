@@ -358,11 +358,10 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-# #3370 news is the owner channel only: with it, a post with his mention; without it, refused (no factory-news fallback)
-b, out, clk = mki(); b.owner_channel = "COWN"
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("COWN", f"<@{OWNER}> noise")], out.posted
-b, out, clk = mki(); b.owner_channel = ""
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-channel-missing" in out.flags, "no owner channel: not posted anywhere else"
+# #5270 no news to Slack, with or without the owner channel
+for chan in ("COWN", ""):
+    b, out, clk = mki(); b.owner_channel = chan
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [], out.posted
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)

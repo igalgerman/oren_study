@@ -55,9 +55,9 @@ assert size <= CN.MAX_BYTES, size
 assert body["project"] == "now" and body["repo"] == "o/x"
 assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") and s["frozen"] is False
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
-assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
+assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith(("מחכה ל-#1", "הריצה שלה נגמרה")) for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 0, "blocked": 60, "waiting": 180, "ready": 120}, s["counts"]   # #3727: the 60 ready-for-human issues have NO open card here (console_qs is empty): they are parked with their real reason, not "needs you". The 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 0, "blocked": 120, "waiting": 120, "ready": 120}, s["counts"]   # #3727: the 60 ready-for-human issues have NO open card here (console_qs is empty): they are parked with their real reason, not "needs you". The 10 Dec fixture: the lane line says 0 working (their workers are over); the finished runs wait for their merge (blocked), later stays parked (#5344)
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
 # #3410 the work screen gives every task row its own reason (w), the health screen gets the fixed rows of the snapshot and the folded agent-alarm count
@@ -116,6 +116,17 @@ rb = {"counts": {"working": 2, "allowed": 3, "can_start": 1},
 rp = CN.payload("o/x", rb, "", False, "")["state"]
 assert [(x["n"], x["lane"], x["pr"]) for x in rp["running"]] == [(7, "pack", 70), (8, None, None)], rp["running"]
 assert rp["counts"]["allowed"] == 3 and rp["counts"]["running"] == 2, rp["counts"]
+# ---- #5278 a row that only waits (board #5272 'waits') is passed on, and the workers numbers are the number of rows that do not wait
+wr = {"projects": [{"name": "alpha"}, {"name": "beta"}], "counts": {"working": 1, "extra": 1, "allowed": 3, "can_start": 0},
+      "running": [{"n": 20 + i, "title": "waits", "state": "ci", "waits": True, "project": "alpha"} for i in range(CN.MAX_RUNNING)]
+      + [{"n": 7, "title": "lane", "state": "running", "waits": False, "project": "alpha"}, {"n": 8, "title": "mine", "state": "running", "waits": False, "own": True, "project": "beta"}]}
+ws = CN.payload("o/x", wr, "", False, "")["state"]
+busy = [x for x in ws["running"] if not x["waits"]]
+assert [x["n"] for x in busy] == [7, 8], "the cut of the list never drops a working row for a waiting one"
+assert len(busy) == ws["counts"]["running"] + wr["counts"]["extra"], (ws["counts"], busy)
+assert {p: x["working"] for p, x in ws["by_project"].items()} == {p: sum(x["project"] == p for x in busy) for p in ("alpha", "beta")}, ws["by_project"]
+assert len(ws["running"]) == CN.MAX_RUNNING and all(x["waits"] for x in ws["running"][2:]), ws["running"]
+
 # a source that is old is 'unknown since <time>' in the payload too, never a number
 d2, _ = mkruns(1); (d2 / "usage.json").write_text(json.dumps({"at": NOW - 9000}), encoding="utf-8")
 wk = {x["key"]: x for x in CN.payload("o/x", BD.build(d2, NOW), "", False, "")["state"]["tiles"]}["week"]

@@ -37,27 +37,22 @@ import time as _t
 conflicts.tick([], lambda n: set(), lambda *a: (0, json.dumps([dirty2, {**other, "headRefName": "lane/11", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"}])), lambda a: True, lambda t: None, os.path.join(os.environ["RUNNER_RUNS"], "conflicts2.json"), now=1000)
 assert churn.read()[-1]["files"] == ["tools/x.py"], churn.read()
 
-# intake: overlapping open issue -> Blocked by added automatically
+# intake: an overlapping open issue is named (a note only, #5268)
 opens = [{"number": 5, "title": "Fix talents", "body": "edit oren2/talents.js"}, {"number": 6, "title": "other", "body": "tools/zzz.py"},
          {"number": 7, "title": "built only", "body": "oren2/index.html"}]
-body, bl = churn.with_blocked_by("New", "change oren2/talents.js and oren2/index.html", opens)
-assert bl == [5] and body.startswith("Blocked by: #5\n\n"), (bl, body)
-assert churn.with_blocked_by("New", "no files here", opens) == ("no files here", [])
-assert churn.with_blocked_by("New", "Blocked by: #6\nedit oren2/talents.js", opens)[1] == []     # already declared
-# file.py intake applies it end to end
+assert churn.overlaps("New", "change oren2/talents.js and oren2/index.html", opens) == [5]
+assert churn.overlaps("New", "no files here", opens) == []
 class R_:
     returncode = 0; stdout = json.dumps(opens); stderr = ""
-b, bl = F.add_blocked_by("o/r", "New", "see oren2/talents.js", run=lambda *a, **k: R_)
-assert bl == [5] and "Blocked by: #5" in b
+assert F.overlap_note("o/r", "New", "see oren2/talents.js", run=lambda *a, **k: R_) == [5]
 class Bad:
     returncode = 1; stdout = ""; stderr = ""
-assert F.add_blocked_by("o/r", "New", "see oren2/talents.js", run=lambda *a, **k: Bad)[1] == []
+assert F.overlap_note("o/r", "New", "see oren2/talents.js", run=lambda *a, **k: Bad) == []
 print("ok")
 
 # #2916: issues that name no file are compared by their title words
 t_opens = [{"number": 20, "title": "Owner task: make the rocket mission sound louder", "body": "no files"},
            {"number": 21, "title": "Fix the shop coin counter overflow", "body": ""}]
-assert churn.overlap_blockers("Owner task: rocket mission sound louder", "none", t_opens) == [20]
-assert churn.overlap_blockers("Add dragon sticker album page", "none", t_opens) == []
-assert churn.with_blocked_by("Make rocket mission sound louder please", "x", t_opens)[1] == [20]
+assert churn.overlaps("Owner task: rocket mission sound louder", "none", t_opens) == [20]
+assert churn.overlaps("Add dragon sticker album page", "none", t_opens) == []
 print("ok title overlap")

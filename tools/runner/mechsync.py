@@ -73,17 +73,26 @@ def _own_lines(diff):
     return out
 
 def only_clean_merges(git, old_head, new_head, main_ref):
-    """Pure decision over git(args) -> (rc, stdout) (#3596 review): every commit on the PR's own line (first parent) between old_head and new_head is a two-parent merge of main_ref (its
-    second parent is already in main) whose tree is EXACTLY what git's own
-    merge of its two parents gives (`git merge-tree --write-tree`): nothing was typed into it by hand (no conflict resolution, no edit while merging) and no plain commit is
-    in between (a plain commit can move or reorder a PR line without changing the set of +/- lines). Anything unreadable, an octopus merge, none = False."""
+    """Pure decision over git(args) -> (rc, stdout) (#3596 review): every commit on the PR's own line (first parent) between old_head and new_head is what the mechanical main merge
+    (sync) makes. A two-parent merge of main_ref (its second parent is already in main) whose tree is git's own merge of its two parents (`git merge-tree --write-tree`), or
+    differs from it only in BUILT files and budget.txt, with conflicts only there (#5149): nothing else was typed into it by hand. Or a one-parent commit that changes only those
+    files (#5149: 'Rebuild index.html after merging main'; CI is red when a built file differs from a fresh build). Any other plain commit can move or reorder a PR line without
+    changing the set of +/- lines. Anything unreadable, an octopus merge, none = False."""
     rc, revs = git(["rev-list", "--first-parent", "--parents", f"{old_head}..{new_head}"])
     rows = [r.split() for r in revs.split("\n") if r.strip()]
     if rc or not rows: return False
+    mech = {*BUILT, BUDGET}
     for r in rows:
+        if len(r) == 2:
+            rc1, files = git(["diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", r[0]])
+            if rc1 or not files.strip() or not set(files.split("\n")) - {""} <= mech: return False
+            continue
         if len(r) != 3: return False
-        rc1, mt = git(["merge-tree", "--write-tree", r[1], r[2]]); rc2, tree = git(["rev-parse", r[0] + "^{tree}"])
-        if rc1 or rc2 or not mt.strip() or mt.split()[0] != tree.strip(): return False
+        rc1, mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", r[1], r[2]])
+        lines = [x for x in mt.split("\n") if x.strip()]                            # the tree, then the conflicted files
+        if rc1 not in (0, 1) or not lines or not set(lines[1:]) <= mech: return False
+        rc2, changed = git(["diff", "--name-only", "--no-renames", lines[0].strip(), r[0]])
+        if rc2 or not {x for x in changed.split("\n") if x} <= mech: return False
         if git(["merge-base", "--is-ancestor", r[2], main_ref])[0]: return False       # the merged-in side is not main
     return True
 

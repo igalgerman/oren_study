@@ -6,6 +6,7 @@ The cut log .runs/usage_cuts.jsonl ({ts, entity, promised_pct}) is appended by r
 Usage: python3 usage_monitor.py [screen|report|alarm]"""
 import json, os, re, sys, time
 from pathlib import Path
+from usage_entities import NO_MODEL_VIA      # #4870: imported once, not per event
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -110,9 +111,9 @@ def token_coverage(events, since=0):
 COV_TARGET = 90      # #2051: % of the cloud run lines per role that must carry real numbers, 2 days in a row
 
 def coverage_target(events, now):
-    """pure (#2051): ONE line: per role the coverage of the last 24 h / the 24 h before, met when both reach COV_TARGET. Cloud runs only: a local run carries
+    """pure (#2051): ONE line: per role the coverage of the last 24 h / the 24 h before, met when both reach COV_TARGET; NOT met names the runs without tokens. No-model runs (`via`) are left out. Cloud runs only: a local run carries
     a total only (the hooks), so a role with such runs says so instead of failing silently."""
-    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and now - 2 * DAY <= e.get("ts", 0) <= now]
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and now - 2 * DAY <= e.get("ts", 0) <= now and e.get("via") not in NO_MODEL_VIA]
     if not runs: return "Token coverage target: no runs"
     got = lambda e: all(isinstance(e.get(k), int) for k in TOK_FIELDS) and sum(e[k] for k in TOK_FIELDS) > 0
     per, local = [], False
@@ -125,7 +126,12 @@ def coverage_target(events, now):
         for d in (day(now - DAY, now), day(now - 2 * DAY, now - DAY)):
             pc.append(None if not d else 100 * sum(map(got, d)) // len(d))
         met = all(p is None or p >= COV_TARGET for p in pc) and any(p is not None for p in pc)
-        per.append(f"{role} {'/'.join('-' if p is None else f'{p}%' for p in pc)} {'met' if met else 'NOT met'}")
+        why = ""
+        if not met:
+            miss = [e for e in day(now - 2 * DAY, now) if not got(e)]
+            names = ", ".join(f"#{e.get('issue')} {e['event']}" for e in miss[:3])
+            why = f" ({len(miss)} run{'' if len(miss) == 1 else 's'} without tokens: {names})" if miss else " (no cloud runs)"
+        per.append(f"{role} {'/'.join('-' if p is None else f'{p}%' for p in pc)} {'met' if met else 'NOT met'}{why}")
     return (f"Token coverage target ({COV_TARGET}% per role, 2 days in a row, cloud runs; today/yesterday): " + ", ".join(per)
             + ("; local runs carry a total only (hooks), so they are not counted" if local else ""))
 
@@ -134,7 +140,7 @@ ZERO_MAX = 2.0     # #4337: % of the run lines that may carry zero tokens
 def zero_token_check(events, since=0):
     """pure (#4337): -> (ok, text). A run line with a real model call (not the script pre-check, the API credit or no call at all, `via`, #4884) and zero tokens is a gap:
     over ZERO_MAX percent of the run lines the named check ZERO-TOKEN-RUNS fails and names the runs; never a silent zero."""
-    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in __import__("usage_entities").NO_MODEL_VIA and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in NO_MODEL_VIA and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
     zero = [e for e in runs if not all(isinstance(e.get(k), int) for k in TOK_FIELDS) or sum(e[k] for k in TOK_FIELDS) == 0]
     pct = 100.0 * len(zero) / len(runs) if runs else 0.0
     if pct < ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
