@@ -49,10 +49,12 @@ def drop_lane_push(cmd):
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
 HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
-BEFORE_OK = re.compile(r"(?:cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?|(?:echo|mkdir|ls)(?: .*)?|python[\d.]* [\w./-]+\.py(?: .*)?|gh (?:pr|issue) .*|"
-                       r"git (?:add|commit|status|diff|log|show|switch|checkout)(?: .*)?|" + LANE_PUSH.pattern + ")")     # nothing that can run the text later or change what `cat` is;
-                                                                                              # no fetch, and only the written-out lane push: --upload-pack, --receive-pack and --exec run a program
-AFTER_OK = re.compile(r"git (?:add|status|diff)(?: .*)?")
+# What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
+# runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
+QUIET = re.compile(r"(?:echo|mkdir|ls)(?: .*)?|cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?")
+GIT_ARGS = rf"(?: (?:-[Aamqs]+|(?!['\"]*-){WORD}))*"
+BEFORE_OK = re.compile(QUIET.pattern + r"|python3? tools/name_guard\.py(?: origin/main\.\.HEAD)?|git (?:add|commit|status)" + GIT_ARGS + "|" + LANE_PUSH.pattern)
+AFTER_OK = re.compile(r"git (?:add|status)" + GIT_ARGS)
 REDIRECT = re.compile(r"(?<=\bcat)[ \t]*>>?[ \t]*[\w./-]+[ \t]*$")                             # `cat > x.md <<'EOF'`
 TO_DOC = re.compile(r"[ \t]*>>?[ \t]*[\w./-]+\.(?:md|txt)[ \t]*")                            # a document: nothing here runs it
 GH_TEXT = r"gh (?:pr|issue) (?:create|comment|edit)\b"
@@ -106,7 +108,8 @@ def drop_data_heredoc(cmd):
     redirect = None if text else REDIRECT.search(head)
     before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
     if rest or not before or before[-1][1]: return cmd                                                 # not plain up to the marker
-    if any(s == "|" or (squeeze(c) and not BEFORE_OK.fullmatch(squeeze(c))) for c, s in before[:-1]): return cmd
+    moved = any(squeeze(c).startswith("cd ") for c, _ in before[:-1])                                  # in another folder tools/name_guard.py and the git hooks are other programs
+    if any(s == "|" or (squeeze(c) and not (QUIET if moved else BEFORE_OK).fullmatch(squeeze(c))) for c, s in before[:-1]): return cmd
     last = squeeze(before[-1][0])
     if text:
         ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
@@ -116,7 +119,7 @@ def drop_data_heredoc(cmd):
     elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
     else: ok = BODY_FILE.fullmatch(last)
     then, rest = plain_commands(follow)
-    if not ok or rest or any(s == "|" or (squeeze(c) and not AFTER_OK.fullmatch(squeeze(c))) for c, s in then): return cmd
+    if not ok or rest or any(s == "|" or (squeeze(c) and (moved or not AFTER_OK.fullmatch(squeeze(c)))) for c, s in then): return cmd
     return cmd[:m.start()] + tail + after
 
 '''
@@ -136,7 +139,7 @@ OK_STILL += [
                          "Path(\"docs/agents/providers.md\").write_text(\"\"\"Before the push: merge main.\ngit push origin main is blocked.\n\"\"\")"),
     "git commit -m x && python3 tools/name_guard.py origin/main..HEAD && git push -u origin claude/x && gh pr create --draft --base main --head claude/x --title t "
     "--body \"$(cat <<'EOF'\nBefore the push: merge main. Never `gh pr merge`.\nEOF\n)\"",
-    "python3 tools/x.py && cat > docs/notes.md <<'EOF'\nbefore the push: merge main\n`gh pr merge` is refused\nEOF\ngit add docs/notes.md",
+    "python3 tools/name_guard.py && cat > docs/notes.md <<'EOF'\nbefore the push: merge main\n`gh pr merge` is refused\nEOF\ngit add docs/notes.md",
     "cat <<'EOF' >> docs/notes.md\ngit push origin main\nEOF", "gh pr create --head claude/x --body-file - <<'EOF'\nrun python3 before the push to main\nEOF",
     "git commit -m \"$(cat <<'EOF'\nguard: gh pr merge stays refused\n\ngit push origin main too\nEOF\n)\"",
     # #5311: an edit of a test file whose text names the merge command
@@ -189,7 +192,16 @@ BYPASS += [
 ] + [f"{c} && cat > x.md <<'EOF'\n{_TEXT}\nEOF" for c in (
     "git fetch --upload-pack='bash x.sh' origin", "git fetch --upload-pack 'bash x.sh' origin main", "git fetch origin --upload-pack=./x.sh", "git fetch --upl=./x.sh origin",
     "git push --receive-pack='bash x.sh' origin lane/1", "git push --receive-pack 'bash x.sh' origin lane/1", "git push origin lane/1 --receive-pack=./x.sh", "git push --rec=./x.sh origin lane/1",
-    "git push --exec='bash x.sh' origin lane/1", "git push --exec 'bash x.sh' origin lane/1", "git push -u origin lane/1 --exec=./x.sh", "git push 'ext::bash x.sh' lane/1")
+    "git push --exec='bash x.sh' origin lane/1", "git push --exec 'bash x.sh' origin lane/1", "git push -u origin lane/1 --exec=./x.sh", "git push 'ext::bash x.sh' lane/1",
+    # a script that runs its arguments, a script outside the repo (by its path or after a cd), any other script, and name_guard.py with other arguments (they reach `git log`)
+    "python3 tools/runner/quiet.py bash -c '(sleep 1; bash x.md) >/dev/null 2>&1 &'", "python3 tools/runner/quiet.py bash x.sh", "python3 /usr/lib/python3.11/timeit.py 'import x'",
+    "python3 /tmp/x.py", "python3 ../x/tools/name_guard.py", "python3 /tmp/tools/name_guard.py", "cd /tmp/x && python3 tools/name_guard.py", "python3 tools/x.py", "python3 tools/pre_push_rules.py",
+    "python3 tools/name_guard.py --output=.githooks/pre-push", "cd /tmp/x && git commit -m x", "cd /tmp/x && git push origin lane/1",
+    # a command that writes a file with any text, or brings in another version of the allowed script
+    "git log -1 --format='bash x.md' --output=tools/name_guard.py && python3 tools/name_guard.py", "git show --output=.githooks/pre-push", "git diff --outpu=.githooks/pre-push",
+    "git status '--output=x'", "git checkout other", "git switch other", "gh pr checkout 5", "gh issue list")
+] + [
+    "cd /tmp/x && cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\ngit add x.md", "cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\ngit diff --output=.githooks/pre-push",
 ] + [
     # the second hole: a separator that still belongs to the push (inside a substitution or quotes)
     _PY % "import os\nos.system('git push origin HEAD:$(true; git rev-parse --abbrev-ref main)')", _INLINE + "git push origin lane/1 $(true; gh api x) -f",
