@@ -3,7 +3,7 @@ their time limit in one runner pass (#2294): time_limit, timed_lookup;
 the picks that limit left unread (load_unread, save_unread) and the kept answer of a held pick (held_cached, held_stamp).
 runner.py re-exports every name here (`from runner_spent import *`). Runner's names are read through _R() at call time, so a fake set on runner
 reaches this code (test_runner_split.py checks it)."""
-import json, sys
+import contextlib, json, sys
 from time import monotonic as _clock      # tests swap in a fake clock
 _wall = lambda: _R().time.time()      # tests swap in a fake; the stamp in a hold file outlives the process
 
@@ -14,23 +14,33 @@ __all__ = ['spent_fresh', 'local_refuse', 'live_elsewhere', 'cache_fresh', 'time
 START_CHECK_S = 150        # #2294: per step (start checks, resume look-ups) of one pass; both together stay well under pass_lock_max_min (10 min), where the watchdog ends the pass with nothing started
 
 def time_limit(step, seconds=None):
-    """#2294: -> up() for one step of one pass: True when `seconds` have gone since its first call. The checks ran one after another with no limit and the picks start only after
-    all of them, so a slow GitHub left the lanes empty for many minutes. Asked BEFORE a check, never inside one (a cut read could look like 'free'). One log line."""
-    s, t0 = START_CHECK_S if seconds is None else seconds, []
+    """#2294: -> up() for one step of one pass: True when its checks have used `seconds`. The checks ran one after another with no limit and the picks start only after
+    all of them, so a slow GitHub left the lanes empty for many minutes. Asked BEFORE a check, never inside one (a cut read could look like 'free'). One log line.
+    #5417: run each check inside `with up.spending():`: only that time counts. It was wall time since the first check, so the look-ups and starts between two checks
+    used the limit up and the refill of a dropped pick's lane checked nothing."""
+    s, spent = START_CHECK_S if seconds is None else seconds, [0.0]
     def up():
-        if not t0: t0.append(_clock())
-        if _clock() - t0[0] < s: return False
+        if spent[0] < s: return False
         if step not in _R().TIMED:
             _R().TIMED.append(step)
             if step not in _R().SKIPPED: _R().SKIPPED.append(step)
             _R().log_line(f"{_R().now()} pass step {step}: time limit ({s} s) reached, the rest is not read this pass (#2294)")
         return True
+    @contextlib.contextmanager
+    def spending():
+        t0 = _clock()
+        try: yield
+        finally: spent[0] += _clock() - t0
+    up.spending = spending
     return up
 
 def timed_lookup(step, look):
     """#2294: a look-up that answers None (unknown: the issue stays as it is, as for a refused read) once the step's time limit is reached."""
     up = time_limit(step)
-    return lambda n: None if up() else look(n)
+    def f(n):
+        if up(): return None
+        with up.spending(): return look(n)
+    return f
 
 HELD_CACHE_S = 600         # #2294: how long "held for the owner's merge-OK" is kept; accepted cost: an OK can be seen this much late
 
