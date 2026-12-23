@@ -3521,6 +3521,23 @@ def drop_over(chosen, state=None):
         keep.append(c)
     return keep
 
+def fill_lanes(pairs, repick, checks):
+    """#5402: checks(issues) -> kept runs AFTER the lanes were filled (closed, open PR with no step, fresh work), so a pick it drops left its lane empty.
+    repick(out) = pass_now without the dropped numbers: the next startable task takes the lane, is checked too, and so on until nothing new is picked.
+    pairs = the first picks [(issue, where)]; each issue is checked once. -> (kept issues, {n: where}, every number picked)."""
+    kept, where, seen, out = [], {}, [], set()
+    new = list(pairs)
+    while new:
+        cs = [c for c, _ in new]
+        where.update({c["number"]: w for c, w in new})
+        seen += [c["number"] for c in cs]
+        ok = checks(cs); kept += ok
+        lost = {c["number"] for c in cs} - {c["number"] for c in ok}
+        if not lost: break
+        out |= lost
+        new = [(c, w) for c, w in repick(out) if c["number"] not in seen]
+    return kept, where, seen
+
 def issue_state_live(n):
     """OPEN / CLOSED of issue n from a plain `gh issue view` (not the conditional REST cache), '' when unreadable."""
     rc, out = gh("issue", "view", str(n), "--json", "state")
@@ -7428,7 +7445,11 @@ def run_pass():
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
     early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
-    pairs = pass_now(issues, gv, _rf := held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    _rf0, _asked = held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), {}
+    def _rf(n):      # #5402: one check per issue and pass, also when the lanes are filled again
+        if n not in _asked: _asked[n] = _rf0(n)
+        return _asked[n]
+    pairs = pass_now(issues, gv, _rf)   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
         for m, step in auto_resume(issues, timed_lookup('resume', resume_lookup_safe), set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
@@ -7437,10 +7458,13 @@ def run_pass():
     chosen = [c for c, _ in pairs]
     picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
     if not DRY:
-        chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped, fresh=cache_fresh, local=_local)     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped, fresh=cache_fresh, local=_local)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        def checks(cs):
+            before = [c["number"] for c in cs]
+            cs = drop_over(cs)                           # #1662: closed issue / merged PR: no run
+            dropped.update({n: "closed" for n in before if n not in {c["number"] for c in cs}})
+            cs = read_ok_each('open-pr', cs, lambda x: open_pr_resumes(x, resume_lookup), dropped, fresh=cache_fresh, local=_local)     # #295; #2185: an issue with an open PR resumes; never a second worker
+            return read_ok_each('fresh-work', cs, hold_fresh, dropped, fresh=cache_fresh, local=_local)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        chosen, wmap, picked = fill_lanes(pairs, lambda out: pass_now(issues, gv, lambda n: n in out or _rf(n)), checks)      # #5402: a dropped pick's lane goes to the next task in this pass
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)
