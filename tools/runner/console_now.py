@@ -29,6 +29,9 @@ MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
+AREA_KEYS = ("open", "working", "waits", "blocked", "done_24h", "done_7d")      # #5333 the six numbers of a status-table row (the panel's columns)
+AREA_WORDS = {"panel": "הלוח הזה (herdr)", "factory": "המפעל (הרצה ומיזוג)", "none": "בלי תג"}      # the panel's row names (board.js AREA_WORDS; a test keeps them equal)
+MAX_AREAS = 12
 MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
 PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
@@ -110,6 +113,11 @@ def plain_health(text):
     for pat, to in HEALTH_PLAIN: text = re.sub(pat, to, text)
     return text
 
+def area_table(a, scrub):
+    """#5333 the snapshot's `areas` -> the status table: per row the name and the six numbers (no task lists, sub rows or goals). None = unknown, never zeros."""
+    if not isinstance(a, dict) or not a.get("rows"): return None
+    return {"rows": [{"name": CS.cut(scrub(AREA_WORDS.get(r["key"]) or r["name"]), 40), **{k: r[k] for k in AREA_KEYS}} for r in a["rows"][:MAX_AREAS]], "partial": bool(a.get("partial"))}
+
 def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, prov=None, rec=None):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
@@ -154,6 +162,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
          "providers": provider_rows(prov) or None,      # #5061 one row per enabled provider (the panel's rows)
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None,
+         "areas": area_table(b.get("areas"), scrub),
          "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "gh_at": b.get("gh_at"), "usage": usage, "credit": credit, "topics": topics}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         for k in ("tasks", "blocked", "running", "prs", "topics"):
@@ -162,6 +171,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
             if work and any(v["reasons"] for v in work["parts"].values()):
                 for v in work["parts"].values():
                     if v["reasons"]: v["reasons"].pop(); break
+            elif s["areas"]: s["areas"] = None      # #5333 last resort: the whole table goes (a cut row would make its total wrong)
             else: break
     return {"project": PROJECT, "repo": repo, "state": s}
 
