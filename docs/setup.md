@@ -28,8 +28,11 @@ From a checkout:
     bash tools/setup/setup.sh --install   # also installs what apt / npm can give
 
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
-- Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` and writes its `tools/runner/config.local.toml` once (never overwritten).
-- Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and no service.
+- Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` (the game and data repos next to it) with the git e-mail and, when the machine has none, a git user name, and writes its `tools/runner/config.local.toml` once (never overwritten). The owner's override keys are in it, commented out.
+- Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
+- Writes the autostart timers (`factory-recover`, `factory-beatcheck`) but does not switch them on: the first move here does, or `tools/recover.sh --install`.
+- Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: they stay on the PC.
+- Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and switches on no service.
 
 ## Move the factory to another machine, and back (#5326)
 
@@ -42,5 +45,5 @@ Run it from a plain terminal on the machine that runs the factory now. The machi
 - It waits up to 3 hours for running work to end (`--wait-min`). If a step fails, the factory runs again where it was.
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
-- Copied: the allow list in `tools/move/switch.py`. Play data, secrets and transcripts stay, and so do uncommitted changes in work folders and private role notes. What a copy replaced is kept once, in `.runs/before_move`.
+- Copied: the allow list in `tools/move/switch.py`, and from outside the checkout: private role notes and reports under `~/.oren/`, Claude memory of the work folder, the work folder's `*.md` notes and the reports folder. These are only added to: a newer file replaces an older one, nothing is deleted. Play data, secrets, keys and transcripts stay, and so do uncommitted changes in work folders. What a copy replaced is kept once, in `.runs/before_move`.
 - While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.

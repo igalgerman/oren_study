@@ -1516,7 +1516,7 @@ def gov_hold(gv, now, g=None):
     except Exception: return None
 
 def GOV_FIX_FLOOR():
-    """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
+    """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's remote_lanes."""
     return int(CFG.get("governor_floor", 1))
 
 # #239 usage governor; #705: lanes follow the remaining WEEK budget evenly (re-planned every pass); the 5h window is only a cap
