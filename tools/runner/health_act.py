@@ -112,7 +112,8 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
     #4037: a closed one is reopened only after the metric's own window has passed since it closed (the merged change cannot show in the metric earlier): -> ('wait', number).
     #4343 row 6: rule = {"since", "reopened": {issue: count}, "line": fn(id, n, text)} (production only; flag `health`): an answered reading does not reopen (-> 'wait'), one
     automatic reopen per issue, after that one line in the rolling health list (-> 'line').
-    #5276: one card per red metric: with an open `Health:` card, a `Health regression:` finding is a comment there."""
+    #5276: one card per red metric: with an open `Health:` card, a `Health regression:` finding is a comment there.
+    #5388: and the other way round: with an open `Health regression:` card, a red reading is a comment there (made express P1)."""
     now = time.time() if now is None else now
     if key != "Health: ":
         card = next((i for i in _titled(gh, repo, "Health: ", id) if str(i.get("state", "")).lower() == "open"), None)
@@ -120,6 +121,12 @@ def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "
             gh(f"repos/{repo}/issues/{card['number']}/comments", "POST", {"body": body})
             return "commented", card["number"]
     found = _titled(gh, repo, key, id)
+    if key == "Health: " and not any(str(i.get("state", "")).lower() == "open" for i in found):      # #5388: an open regression card takes the red reading
+        card = next((i for i in _titled(gh, repo, "Health regression: ", id) if str(i.get("state", "")).lower() == "open"), None)
+        if card:
+            gh(f"repos/{repo}/issues/{card['number']}/labels", "POST", {"labels[]": ["express", "P1"]})     # red is as urgent as its own card would be
+            gh(f"repos/{repo}/issues/{card['number']}/comments", "POST", {"body": body})
+            return "commented", card["number"]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"

@@ -429,6 +429,7 @@ OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for o
 OTHER["guess_files_would.json"] = "#5068 g4: {at, lacking, script, unfilled, items: [{issue, roles, files, how}]} the would-be file guesses of flag guess-files=log, rewritten at every groom run, read by people only; a missing or bad file means nothing"
 OTHER["headless_starts.jsonl"] = APPEND_LOG
 OTHER["health.beat"] = LOCK_BEAT
+OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review reminder skips, rewritten by orch_idle_tick and only shown by startup.py state (older than 1 h is not shown); a missing or bad file means no held line until the next tick"
 OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read with a default; a missing or bad file means the built-in defaults"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
