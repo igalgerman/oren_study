@@ -65,3 +65,42 @@ assert sweep(later_fix) == [] and "no review PASS" in refusal(later_fix), R.pr_r
 alien = live(MERGED); alien["comments"][1]["author"] = {"login": "stranger"}
 assert sweep(alien) == [] and "no review PASS" in refusal(alien)
 print("ok #5149 main-only head keeps the review PASS; a real change, a later FIX or a stranger's PASS does not")
+
+# 4. #5149 cause 1: main merged in, then the runner's own 'Rebuild index.html' commit (mechsync.sync): a one-parent commit of built files only
+BUILT = R.mechsync.BUILT
+G(origin, "checkout", "-q", "lane/1"); G(origin, "reset", "-q", "--hard", MERGED)
+(origin / "oren2" / "cf" / "public").mkdir(parents=True)
+def rebuild(day_, text, files=BUILT):
+    day(day_)
+    for f in files: (origin / f).parent.mkdir(parents=True, exist_ok=True); (origin / f).write_text(text, encoding="utf-8", newline="\n")
+    G(origin, "add", "-A"); G(origin, "commit", "-qm", "Rebuild index.html after merging main (#594, #840)"); return G(origin, "rev-parse", "HEAD")
+def clean_since(new): return R.mechsync.only_clean_merges(lambda a: R.run(["git", *a], cwd=str(origin))[:2], TESTED, new, "main")
+REBUILT = rebuild(3, "built\n")
+assert clean_since(REBUILT), "a commit of the built files only is part of a main-only move"
+G(origin, "reset", "-q", "--hard", MERGED); MIXED = rebuild(3, "built\n", (*BUILT, "b.txt"))
+assert not clean_since(MIXED), "a plain commit that also changes another file is a real change"
+print("ok #5149 a rebuild commit of the built files is main-only; with any other file it is not")
+
+# 5. #5149 cause 2: a newer pre-check FIX (no review was started) does not hide the carried review PASS
+BOUNCE = R.precheck.verdict_text(["CI check failed: x"])
+for at in ("2030-01-02T02:00:00Z", "2030-01-03T01:00:00Z"):      # posted on the old head / on the merged head
+    p = live(MERGED, later=[comment(BOUNCE, at)])
+    assert sweep(p) == [(7, MERGED)] and refusal(p) == "", (at, R.pr_resume_info(p))
+p = live(CHANGED, later=[comment(BOUNCE, "2030-01-04T01:00:00Z")])      # a real change: the bounce stays the head's verdict
+assert sweep(p) == [] and R.pr_resume_info(p)["verdict"].startswith("VERDICT: FIX pre-check"), R.pr_resume_info(p)
+p = live(MERGED, later=[comment(f"head {TESTED}\nVERDICT: FIX 5 button dead", "2030-01-02T02:00:00Z"), comment(BOUNCE, "2030-01-02T03:00:00Z")])
+assert sweep(p) == [] and "no review PASS" in refusal(p), R.pr_resume_info(p)
+print("ok #5149 a pre-check bounce is no review: it hides no carried PASS and no real FIX")
+
+# 6. #5149 cause 1: sync() solves a built-file conflict in the merge commit itself (checkout --ours), then commits the rebuild: still a main-only move
+def built_conflict(extra=None):
+    G(origin, "checkout", "-q", "main"); G(origin, "reset", "-q", "--hard", "main"); G(origin, "checkout", "-qB", "lane/2")
+    old = rebuild(2, "lane build\n"); G(origin, "checkout", "-qB", "main2", "main"); rebuild(3, "main build\n"); G(origin, "checkout", "-q", "lane/2")
+    subprocess.run(["git", "merge", "--no-edit", "main2"], cwd=origin, capture_output=True)
+    for f in BUILT: (origin / f).write_text("lane build\n", encoding="utf-8", newline="\n")
+    if extra: (origin / extra).write_text("typed by hand\n", encoding="utf-8", newline="\n")
+    G(origin, "add", "-A"); G(origin, "commit", "-qm", "merge")
+    return R.mechsync.only_clean_merges(lambda a: R.run(["git", *a], cwd=str(origin))[:2], old, G(origin, "rev-parse", "HEAD"), "main2")
+assert built_conflict(), "a conflict only in the built files, solved by the mechanical merge, is a main-only move"
+assert not built_conflict("a.txt"), "a hand edit in another file inside the merge commit is a real change"
+print("ok #5149 a built-file conflict solved by sync() is main-only; a hand edit in the merge is not")

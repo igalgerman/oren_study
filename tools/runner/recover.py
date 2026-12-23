@@ -1,4 +1,5 @@
-"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window).
+"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window);
+on Linux the user timer factory-recover runs it 1 minute after the machine starts (#5317, linux_units.py; `tools/recover.sh --install`).
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
@@ -8,14 +9,17 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
-Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
+Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
+  Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
 import json, os, re, shutil, sys, time, uuid
-import repos, localcfg   # #1837
+import repos, localcfg, linux_units as LU   # #1837, #5317
 import model_pins
 from pathlib import Path
 
 TASK = "Oren recover"
+UNIT = "factory-recover"       # #5317: its Linux name
+LAUNCHER = "tools\\recover.cmd" if os.name == "nt" else "tools/recover.sh"
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
 FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
              "(docs/agents/free-to-talk.md).")
@@ -255,7 +259,7 @@ def tab_mismatches(ts):
 
 def mismatch_line(tr, cr, addr):
     """#1208: the ONE alarm line for a wrong tab (to the orchestrator, never an owner question)."""
-    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it (recover.cmd --open)"
+    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it ({LAUNCHER} --open)"
 
 SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
 
@@ -394,7 +398,7 @@ def recover(d):
     issues = d["issues"]()
     restarted = []
     if issues is None:
-        lines.append("GitHub not reachable: no issue was reset (run tools/recover.cmd again)")
+        lines.append(f"GitHub not reachable: no issue was reset (run {LAUNCHER} again)")
     else:
         d["unfreeze"]()                               # a runner started while frozen exits at once
         cloud = {i["number"] for i in issues if "cloud" in i["labels"]}
@@ -424,6 +428,31 @@ def battery_cmd():
     return ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; "
             f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
             f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null"]
+
+def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=False):
+    """Idempotent. Windows: the 'at logon' task. Linux (#5317): a user service + timer, from the next start of the machine on (never at once, as the
+    Windows task). Prints what happened. -> rc (2 = a Linux-only switch on Windows: nothing done)"""
+    script = str(Path(__file__).resolve())
+    if (os_name or os.name) != "nt":
+        d = Path(unit_dir or LU.unit_dir(env))
+        if remove:
+            rc = LU.remove(R.run, d, UNIT); print(f"removed: {UNIT}" if rc == 0 else f"remove: the files are gone, but systemctl could not switch {UNIT}.timer off")
+            return rc
+        LU.write(d, UNIT, "Factory: recover after a restart", sys.executable, script, "OnStartupSec=1min", env)
+        if write_only: print(f"written, not switched on: {d / UNIT}.timer"); return 0
+        rc = LU.enable(R.run, UNIT, now=False)
+        if rc: print(f"install failed: systemctl could not switch {UNIT}.timer on"); return rc
+        if R.run(["loginctl", "enable-linger"], timeout=60)[0]: print("installed, but it will wait for a login after a restart: run `sudo loginctl enable-linger <user>` once")
+        print(f"installed: {UNIT}.timer runs tools/runner/recover.py 1 minute after the machine starts"); return 0
+    if write_only or remove: print("--write-only and --remove are for Linux only"); return 2
+    user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
+    rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), script, user), timeout=60)
+    print(out.strip())
+    if rc == 0:
+        brc, bout = R.run(battery_cmd(), timeout=60)
+        if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
+    print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
+    return rc
 
 # ---------- real wiring ----------
 def boot_time():
@@ -475,12 +504,14 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
 
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
+    import freeze
+    if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
     if name == "inspector":
-        try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
+        try: ensure_handoff(R.CFG["inspector_handoff"], Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
@@ -874,24 +905,18 @@ def refresh_cmd(role):
     print(("REFRESH OK: " if rc == 0 else f"REFRESH FAILED (rc {rc}): ") + line, flush=True); return rc
 
 def main():
-    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     R = _R()
-    if "--install" in sys.argv:
-        user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
-        rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
-        print(out.strip())
-        if rc == 0:
-            brc, bout = R.run(battery_cmd(), timeout=60)
-            if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
-        print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
-        return rc
+    if "--install" in sys.argv or "--remove" in sys.argv: return install(R, **LU.flags(sys.argv))
     import freeze, subprocess, sounds
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: also at the start of the machine
+    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
     def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
     def start_herdr():
+        if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
         try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server

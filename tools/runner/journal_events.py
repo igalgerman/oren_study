@@ -449,7 +449,7 @@ def why_kind(why):
         if w.startswith(k): return v
     return "unknown"
 
-PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
+PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "TIME-LIMIT": "no start", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
             "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
 
 def why_of_pass(kind, runs, now):
@@ -608,6 +608,13 @@ def main(argv=None):
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
     if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        wait = "--wait" in a; a = [x for x in a if x != "--wait"]
+        import jobq      # #5283: queued while the watchdog drains; a refusal is still told at once
+        if not wait and jobq.alive():
+            try: J.check_text("note", _short(" ".join(a[2:]), 100)); ok = bool(J.ID_RE.match(a[1]))
+            except J.Refused: ok = False
+            if not ok: print("refused (looks private or too long)"); return 1
+            print("queued " + jobq.enqueue("note", {"source": a[1], "text": " ".join(a[2:])})); return 0
         e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
     print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 

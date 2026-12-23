@@ -227,12 +227,13 @@ def reason(i, issues, prs, qs, bm, now):
     if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
+    if not NL.is_task(i): return "not a task"      # #5344
     return None
 
 def reasons(issues, prs, qs, now):
     bm = batch_map(issues)
     return [(i["number"], reason(i, issues, prs, qs, bm, now)) for i in sorted(_open(issues), key=lambda i: i["number"])
-            if "ready-for-agent" not in i["labels"]]
+            if "ready-for-agent" not in i["labels"] and NL.is_task(i)]      # #5344: non-tasks are not waiting work
 
 def night_report(issues, prs, qs, now):
     rs = reasons(issues, prs, qs, now)
@@ -253,8 +254,9 @@ def owner_q_ref(q):
     import owner_q
     return owner_q.issue_ref(q.get("window") or q.get("source"))
 
-def fetch(gh):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+def fetch(gh, state="all"):
+    """-> (issues, open PRs) or None. #4587: state "open" when closed issues do not matter (the gh cache answers it: no live read)."""
+    rc, out = gh("issue", "list", "--state", state, "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
     rc2, out2 = gh("pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName")
     if rc or rc2: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
@@ -272,7 +274,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": _polish_at(st, disk)}))   # #4343 row 11: the per-lane promotion times live in the same file; #4495: read them first, a restart must not erase them
     except OSError: pass
 
 def _id(out, pat):
@@ -426,7 +428,7 @@ def _promote(gh, polish, i, lane, head, rest, api, body=None):
                 others = [x for x in _live_lists(gh, polish, lane) if x["number"] != i["number"]]
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
-            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST,
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST, *(["--remove-label", NL.NOT_TASK] if NL.NOT_TASK in (i.get("labels") or []) else []),
                        *[x for k, v in (("model:", "model:sonnet"), ("effort:", "effort:medium")) if not any(l.startswith(k) for l in i.get("labels") or []) for x in ("--add-label", v)],   # #3525: a ready list always has model + effort, an existing one is kept
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
                        "--body-file", "-", input=with_acceptance(head or body or i.get("body"), len(_notes(head)) if head else None))

@@ -451,5 +451,20 @@ assert _tick(82, H_MAIN) == (set(), ["pr82"]), "no owner answer: a blocked PR st
 MO.note_answer(83, H_OLD, "not now"); MO.note_answer(83, H_MAIN, "yes")
 assert _tick(83, H_MAIN) == (set(), ["pr83"]), "a later yes: not held"
 assert _tick(80, H_MAIN, gate=lambda r: "open", labels=["owner-merge"]) == (set(), ["pr80"]), "the gate opened: alarms again"
+
+# the other paths to the same symptom (reopened): a failed gate read never erases the recorded 'not now', and one with no local record is found on an older head's card
+def _row(num, sha): return {"pr": num, "n": num, "sha": sha, "held": "tier-r", "untested": False, "since": NOW, "body": f"Fixes #{num}", "title": "t", "labels": ["owner-merge"]}
+def _sweep(num, sha, state, declined, older=lambda r: ""):
+    MG.tier_r_step([_row(num, sha)], state, lambda k: (1, "no"), lambda *a, **k: None, NOW, card=lambda r: None, gate=lambda r: "closed", rejected=lambda r: False,
+                   first=lambda r: "", card_open=lambda r: True, declined=declined, older=older)
+    return state[str(num)]
+assert _sweep(84, H_WORK, {"84": {"declined": H_OLD}}, lambda r: None)["declined"] == H_OLD, "one failed read (None) keeps the recorded 'not now'"
+assert "notnow" not in _sweep(85, H_WORK, {"85": {"notnow": H_OLD}}, lambda r: True), "a newer 'not now' replaces the carried one"
+_st = {"86": _sweep(86, H_MAIN, {}, lambda r: False, older=lambda r: H_OLD)}
+MG.carry_not_now([pr(86, head=H_MAIN)], _st)
+assert ST.declined_prs([pr(86, head=H_MAIN)], _st) == {86}, ("no local record: the older head's 'not now' carries over the merge of main", _st)
+_st = {"87": {"declined": H_OLD}}; MO.note_answer(87, H_OLD, "not now"); MO.note_answer(87, H_OLD, "yes")
+MG.carry_not_now([pr(87, head=H_MAIN)], _st)
+assert ST.declined_prs([pr(87, head=H_OLD)], _st) == set(), "a later yes clears the recorded 'not now'"
 MG.R._pr_git = _pr_git_was
 print("ok #3952 'not now' survives a merge of main")

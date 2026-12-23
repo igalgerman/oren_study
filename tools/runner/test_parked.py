@@ -70,7 +70,7 @@ rs = dict(P.reasons(issues, prs, qs, now))
 assert 216 not in rs and 71 not in rs and 51 not in rs                                # ready-for-agent issues are not listed
 assert rs[95] == "batch #216" and rs[60] == "manual, waiting for owner question" and rs[63] == "later until 2026-12-01"
 assert rs[65] == "PR #400" and rs[66] == "running" and rs[73] == "waits for #71" and rs[72] == "blocked (needs-orchestrator)"
-assert rs[193] == "owner questions list" and rs[247].startswith("polish list")
+assert rs[193] == "owner questions list" and 247 not in rs      # #5344: a polish list is no task, so it is not listed as waiting
 assert rs[50] is None and rs[61] is None and rs[70] is None and rs[74] is None, rs  # closed batch / no question / untriaged / date passed
 # #4231: an open followup issue waits on purpose for a budget surplus: a reason, no alarm
 assert dict(P.reasons([I(95, ["followup", "P3"])], [], set(), now))[95] == "follow-up (waits for budget surplus)"
@@ -436,3 +436,28 @@ try: assert P._merge_twin(w["gh"], {"number": 381}, I(380, ["core"], title="Poli
 finally: P.HF.on = _on
 assert writes(w, ("issue", "comment"))[0][-1] == "- keepme", w["calls"]
 print("ok #5225 done notes are not re-served")
+
+# --- #4495 (reopened 22 Dec): the lane's promotion time survives a watchdog restart ---
+P.AT_FILE = P.R.RUNS / "parked-at-test.json"; P._st.clear()
+P.AT_FILE.write_text(json.dumps({"at": now - 2 * 3600, "polish_at": {"core": now - 2 * 3600}}))   # promoted 2 h ago, then the process restarted
+full = {390: [cm(1, f"- n{k}") for k in range(8)]}
+for t in range(2):                                                 # the first tick after the restart, then the next one
+    P.AT_FILE.write_text(json.dumps({**json.loads(P.AT_FILE.read_text()), "at": now - 2 * 3600})); P._st.clear()
+    w = world([due(390, "core", ["rolling-list"], c=2)], full); run_tick(w, st=None)
+    assert not writes(w, ("issue", "edit")) and not writes(w, ("issue", "create")), (t, w["calls"])
+assert json.loads(P.AT_FILE.read_text())["polish_at"] == {"core": now - 2 * 3600}, P.AT_FILE.read_text()
+# a list whose oldest note is 24 h old still becomes ready once the lane's last promotion is over 24 h old, also right after a restart (flag off)
+P.AT_FILE.write_text(json.dumps({"at": now - 2 * 3600, "polish_at": {"core": now - 25 * 3600}})); P._st.clear()
+w = world([due(391, "core", ["rolling-list"], c=25)], {}); _on = P.HF.on; P.HF.on = lambda name: False if name == "polish" else _on(name)
+try: run_tick(w, st=None)
+finally: P.HF.on = _on
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["391"], w["calls"]
+# notes posted in between go to the lane's one open list: post_polish comments on it and creates no second list
+w = world([I(392, ["core", "rolling-list"], title="Polish backlog (core)", body="Rolling list...\n\n- a", c=1),
+           due(393, "core", ["ready-for-agent"], c=30)], {})
+_gh = P.R.gh; P.R.gh = w["gh"]
+try: P.R.post_polish(7, "core", 5, "first note; second note")
+finally: P.R.gh = _gh
+assert [a[2] for a in writes(w, ("issue", "comment"))] == ["392"] and not writes(w, ("issue", "create")), w["calls"]
+P.AT_FILE.unlink(missing_ok=True)
+print("ok #4495 promotion time survives a restart")

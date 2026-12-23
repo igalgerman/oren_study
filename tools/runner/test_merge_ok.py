@@ -616,7 +616,14 @@ assert M.declined(7, H1, [5], read=lambda n: ([rec(k1, M.LATER)], [q1])) is True
 assert M.declined(7, H2, [5], read=rd([q1, q2])) is False, "a new head is a new question, as today"
 loc({k1: {"answer": M.OK, "final": True}})
 assert M.declined(7, H1, [5], read=rd([q1])) is False, "a yes is no decline"
-assert M.declined(7, H1, [5], read=lambda n: (None, None)) is False, "unreadable: decide nothing"
+assert M.declined(7, H1, [5], read=lambda n: (None, None)) is None, "unreadable: decide nothing (#3952: never read as no refusal)"
+# #3952: the older head's card the owner answered 'not now' (no local record): the sweep records it and carries it over a merge of main
+loc({k1: {"answer": M.LATER, "final": True}})
+assert M.refused_card_head(7, H2, [5], read=rd([q1, q2])) == H1, "the newest ANSWERED card is a refusal"
+assert M.refused_card_head(7, H1, [5], read=rd([q1])) == "", "only older heads count"
+loc({k1: {"answer": M.OK, "final": True}})
+assert M.refused_card_head(7, H2, [5], read=rd([q1, q2])) == "", "a yes is no refusal"
+assert M.refused_card_head(7, H2, [5], read=lambda n: (None, None)) is None, "unreadable: ask again later"
 assert M.declined(7, H1, [], read=rd([q1])) is False, "no issue named: nothing to read"
 OQ.CHAT_STATE = _cs
 print("ok #3451 merge_ok.declined")

@@ -199,3 +199,19 @@ t = M.send("watchdog", "executor", "TASK", "report x", runs=W, hc=ok_hc, now=T)
 r = M.send("executor", "watchdog", "RESULT", "done", re=t["id"], runs=W, hc=lambda *a, **k: (1, "no such window"), now=T + 60)
 assert r["rc"] == 0 and t["id"] not in M.load(W)["open"] and len(calls) == 1, (r, M.load(W), calls)
 print("ok #5203 reply to watchdog")
+
+# #5411: the real hc rewrites any Git Bash drive in extra_path (not only /c/) before it starts herdr
+import localcfg, term_adapter as TA, testguard
+envs = []
+keep = (localcfg.load, TA.Herdr, TA.gated, TA.raw, testguard.run, M.utf8run.run)
+try:
+    localcfg.load = lambda *a: {"extra_path": "/d/tools/bin"}
+    TA.Herdr = lambda hc, run: run; TA.gated = lambda a, fn, runs, timeout=None: fn(*a)
+    TA.raw = lambda a, back, runs, timeout=None: back(["hc", *a], timeout=timeout)
+    testguard.run = lambda *a: None
+    M.utf8run.run = lambda argv, env=None, **k: (envs.append(env), subprocess.CompletedProcess(argv, 0, "", ""))[1]
+    assert M._real_hc("send", "x", "y") == (0, "")
+finally:
+    localcfg.load, TA.Herdr, TA.gated, TA.raw, testguard.run, M.utf8run.run = keep
+assert envs[0]["PATH"].startswith("D:/tools/bin" + os.pathsep), envs[0]["PATH"].split(os.pathsep)[:2]
+print("ok #5411 drive path")
