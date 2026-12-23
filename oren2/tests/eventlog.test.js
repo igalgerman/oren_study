@@ -189,10 +189,10 @@ function fakeD1() {
     ok('#5391 raw: the caller name comes from the closed list, never the user-agent text', JSON.stringify(Object.entries(counts()).sort()) === JSON.stringify(Object.entries(want).sort()), JSON.stringify(counts()));
     const broken = { prepare: q => { if (/VALUES\(\?,'1'\)/.test(q)) throw new Error('count fails'); return D1.prepare(q); }, exec: D1.exec };
     ok('#5391 raw: a failed count does not fail the read', (await read('n=1', 'curl/8', { ...env, DB: broken })).status === 200);
-    const dayAgo = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+    const later = Date.now() + 3 * 36e5, dayAgo = d => new Date(later - d * 864e5).toISOString().slice(0, 10); // days count from the prune's clock, also across UTC midnight
     wipe(); for (const d of [20, 15, 14, 1]) D1.db.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('raw:' + dayAgo(d) + ':curl:new', '1');
     D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%'");
-    { const real = Date.now, later = real() + 3 * 36e5; Date.now = () => later; try { await f('/api/log/summary?days=1', H); } finally { Date.now = real; } }
+    { const real = Date.now; Date.now = () => later; try { await f('/api/log/summary?days=1', H); } finally { Date.now = real; } }
     const left = Object.keys(counts()).map(k => k.slice(4, 14)).sort(); ok('#5391 prune: raw: counters older than 14 days are deleted', JSON.stringify(left) === JSON.stringify([dayAgo(14), dayAgo(1)]), JSON.stringify(left));
     wipe(); D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%'"); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
