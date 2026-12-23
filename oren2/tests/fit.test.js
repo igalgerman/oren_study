@@ -100,6 +100,24 @@ const { WINDOWS, ZOOMS, ZOOM_BASE, MIN, MEASURE, windowRule, zoomRule } = requir
     const c = await p.evaluate(async () => { const t = document.querySelector('#sHome .door, #sHome .bigbtn'); window.TAL.S().coach = {}; window.TAL.coach(t, 'x', 'z5271', 9); await new Promise(r => setTimeout(r, 450));
       const a = t.getBoundingClientRect(), h = document.querySelector('.chand'); if (!h) return null; const r = h.getBoundingClientRect(); return { dx: r.left - a.left - a.width / 2, dy: r.top - a.bottom, up: h.classList.contains('up'), k: h.currentCSSZoom }; });
     ok('zoom ' + Math.round(z * 100) + '%: the pointing hand stays on its button', !!c && Math.abs(c.dx / c.k + 22) < 6 && (c.up || Math.abs(c.dy / c.k + 8) < 14), JSON.stringify(c));
+    // #5307 the other overlays placed from element rects: the tour spotlight, the flying gems, the trio bubble's tail (layout px = rect / the CSS zoom on it)
+    const sp = await p.evaluate(async () => { document.querySelectorAll('.coach').forEach(e => e.remove()); window.TAL.S().coach = { tour: 1 }; window.TAL.tour(); await new Promise(r => setTimeout(r, 700));
+      const t = document.querySelector('#sHome .hpair'), s = document.querySelector('.tour .tspot'); if (!t || !s) return null; const a = t.getBoundingClientRect(), r = s.getBoundingClientRect(), k = s.currentCSSZoom;
+      const out = { dx: (r.left - a.left) / k, dy: (r.top - a.top) / k, dw: (r.width - a.width) / k, dh: (r.height - a.height) / k }; document.querySelector('.tour')._end(); return out; });
+    ok('zoom ' + Math.round(z * 100) + '%: the tour spotlight frames its target', !!sp && Math.abs(sp.dx + 8) < 4 && Math.abs(sp.dy + 8) < 4 && Math.abs(sp.dw - 16) < 5 && Math.abs(sp.dh - 16) < 5, JSON.stringify(sp));
+    const gm = await p.evaluate(async () => { window.__fast = false; const from = document.querySelector('#sHome .door, #sHome .bigbtn'), app = document.querySelector('#app');
+      window.OREN.addGems(1, from); const g = document.querySelector('.gemfly'); if (!g) return null; const k = g.currentCSSZoom, a = app.getBoundingClientRect(), s = from.getBoundingClientRect(), t = document.querySelector('#gemc').getBoundingClientRect();
+      const left = parseFloat(g.style.left), top = parseFloat(g.style.top), from_ = [left - ((s.left + s.width / 2 - a.left) / k - 13), top - ((s.top + s.height / 2 - a.top) / k - 13)];
+      await new Promise(r => setTimeout(r, 150)); const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(g.style.transform); window.__fast = true;
+      return { from: from_, to: m && [left + +m[1] - (t.left - a.left) / k, top + +m[2] - (t.top - a.top) / k] }; });
+    ok('zoom ' + Math.round(z * 100) + '%: a gem flies from its button to the gem counter', !!gm && !!gm.to && Math.abs(gm.from[0]) <= 21 && Math.abs(gm.from[1]) < 2 && Math.abs(gm.to[0]) <= 45 && Math.abs(gm.to[1]) <= 30, JSON.stringify(gm));
+    const tt = await p.evaluate(async () => { window.__trioAuto = 60000; window.__fast = false; const O = window.OREN; O.hush(); O.showMap(); delete window.TAL.S().set.noTrio; O.save.trio = { met: 1, due: 0 };
+      if (window.TRIO.visit(() => {}) !== true) return 'no visit';
+      for (let i = 0; i < 300 && !document.querySelector('.trio.ask'); i++) await new Promise(r => setTimeout(r, 50));
+      await new Promise(r => setTimeout(r, 500)); const b = document.querySelector('.trio .tbub'); if (!b || b.hidden) return 'no bubble';
+      const e = document.querySelector('.trio .tch.' + ['g', 'b', 'r'].find(c => b.classList.contains(c))), br = b.getBoundingClientRect(), er = e.getBoundingClientRect(), k = b.currentCSSZoom;
+      const want = Math.max(18, Math.min(br.width / k - 18, (er.left + er.width / 2 - br.left) / k)), got = parseFloat(b.style.getPropertyValue('--tx')); window.TRIO.skip(); window.__fast = true; return { got, want, w: br.width / k }; });
+    ok('zoom ' + Math.round(z * 100) + '%: the trio bubble\'s tail points at who speaks', !!tt && Math.abs(tt.got - tt.want) < 6, JSON.stringify(tt));
     ok('zoom ' + Math.round(z * 100) + '%: no script error', p.errs.length === 0, p.errs.join('|'));
     const app = await p.evaluate(() => { const r = document.querySelector('#app').getBoundingClientRect(); return { w: r.width - innerWidth, h: r.height - innerHeight }; });
     ok('zoom ' + Math.round(z * 100) + '%: the game still fills the window exactly', Math.abs(app.w) < 2 && Math.abs(app.h) < 2, JSON.stringify(app));

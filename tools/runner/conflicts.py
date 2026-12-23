@@ -160,6 +160,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     set action["why"]); say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone.
+    #5461: a GAME list that fails (None, not []) is no "PR closed": every `game:*` entry of the three state files is kept as it is.
     #3807: main() -> the sha of main (a refused resolve run is asked again only when the PR head or main moved; none = the PR head alone).
     #3808: find = the runner's PR lookup for a dirty claude/* or lane/* (#4816) PR that names no issue; one that still maps to none is told to the orchestrator once.
     #4587: read_game = the loop's own snapshot of the GAME repo's open PRs (the watchdog shares it with the stall alarm): no second list, and no `gh pr view` per PR after a refused list."""
@@ -170,8 +171,10 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     if game and not read_game and in_repo:             # a caller without a loop snapshot: list the GAME repo in its own context
         def read_game():
             with in_repo(game): return list_prs(gh)
+    unread_game = False
     if game and read_game:                             # #4587: ONE way to the list (the watchdog passes its loop snapshot only)
         gp = read_game()
+        unread_game = gp is None
         prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
@@ -181,18 +184,23 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
             import remote
             try: p["issue"] = lookup(p, find)
             except remote.ReadRefused: p["unread"] = UNREAD               # unknown is not absent: no alarm on a refused read
+    def unseen(d): return {k: v for k, v in d.items() if unread_game and k.startswith("game:")}   # #5461: kept as they are this tick
     state = _load(path)
+    kept = unseen(state)
+    for k in kept: state.pop(k)
     nums = {n for p in prs for n in [issue_of(p)] if n}
     skips = {}
     rp = path.parent / "conflict_refused.json"                             # #3807
     live = {key_of(p) for p in prs if is_dirty(p) or (p.get("mergeable") or "").upper() != "MERGEABLE"}   # GitHub still computing (UNKNOWN) keeps the record
     refused = {k: v for k, v in _load(rp).items() if k in live}            # merged / closed / clean: the record goes
+    refused.update(unseen(_load(rp)))
     try: main_sha = (main() if main else "") or ""
     except Exception: main_sha = ""
     acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now, skips=skips, refused=refused, main=main_sha, declined=owner_declined)
     for a in acts: skips.pop(("game:" if a.get("repo") else "") + str(a["pr"]), None)
     sp = path.parent / "conflict_skips.json"                               # #3808: one visible line per PR and reason, again only when the reason changes
     old = _load(sp)
+    skips.update(unseen(old))
     for p in prs:                                                          # GitHub still computing: keep the line, do not say it again
         k = key_of(p)
         if k in old and not is_dirty(p) and (p.get("mergeable") or "").upper() != "MERGEABLE": skips[k] = old[k]
@@ -228,6 +236,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
             say(f"CONFLICT (watchdog #262): {why} Issue #{a['n']} is blocked + needs-orchestrator.")
     for k, w in skips.items():
         if old.get(k) != w and note: note(f"#262 PR {k} conflicts with main, no resolve run: {w}")
+    state.update(kept)
     try: sp.write_text(json.dumps(skips), encoding="utf-8"); rp.write_text(json.dumps(refused), encoding="utf-8")
     except OSError: pass
     try:

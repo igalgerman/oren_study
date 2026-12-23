@@ -5,7 +5,7 @@ from pathlib import Path
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['body_file', 'followup_write']
+__all__ = ['body_file', 'followup_write', 'followup_create']
 
 @contextlib.contextmanager
 def body_file(text):
@@ -22,3 +22,12 @@ def followup_write(pr, lines, *args, body):
     R = _R()
     with body_file(body) as path: rc, out = R.gh(*args, "--body-file", path)
     if rc: R.log_line(f"follow-up write for PR #{pr}: gh {args[0]} {args[1]} failed (rc {rc}), lines not filed: {str(out)[:200]}: " + " | ".join(lines))
+
+def followup_create(write, title, area, lines):
+    """A new rolling follow-up issue for `area`, holding `lines`; `write` is the caller's body-file writer."""
+    R = _R(); sev = R.severity; own = R.creator.label("followup")
+    R.gh("label", "create", sev.FOLLOWUP_LABEL, "--color", "ededed", "--force")
+    R.gh("label", "create", own, "--color", "ededed", "--force")
+    lane = "core" if area == "game" else "pack"      # #3988: filed already triaged (lane, model, effort, ready-for-agent): no needs-triage, no owner intake window
+    write("issue", "create", "--title", title, "--label", ",".join([sev.FOLLOWUP_LABEL, "P3", lane, "model:sonnet", "effort:medium", "ready-for-agent", own]),
+          body=(f"Rolling list of low-priority review findings (levels 3-5) for the {area} area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than {sev.FOLLOWUP_DAYS} days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(lines)))

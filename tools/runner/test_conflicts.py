@@ -459,3 +459,41 @@ finally:
     W.log, W.tell, W._pl_read, _remote.pr_where, W.R.RUNS, W.R.gh, _repos.GAME = _old
 assert looked == [70, 70, 70] and reads.count(3962) == 1, (looked, reads)
 print("ok #5196 a PR number mentioned in a body is read once and dropped")
+
+# #5461: a failed read of the GAME list keeps every game:* record (rounds, cooldown, refusal, skip line); it is not "no open GAME PR"
+def _game_run(prs_infra, prs_game, now, start=lambda a: True):
+    """One tick on _d: prs_game None = the GAME list is unreadable. -> [(repo, pr, do)]"""
+    acts = C.tick(set(), lambda ns: set(), lambda *a: (0, ""), start, said.append, _d / "conflicts.json", now=now, read_prs=lambda: prs_infra,
+                  game=GAME_REPO, read_game=lambda: prs_game, note=notes.append, main=lambda: "m1")
+    return [(a["repo"], a["pr"], a["do"]) for a in acts]
+def _files(): return {f: json.loads((_d / f"{f}.json").read_text()) for f in ("conflicts", "conflict_refused", "conflict_skips")}
+_d = Path(tempfile.mkdtemp()); said, notes = [], []
+_g = [pr(5, "lane/60", auto=True), lab(pr(6, "lane/62", comments=["VERDICT: PASS"]), "owner-merge"), pr(7, "lane/63", auto=True), pr(8, "claude/x", auto=True), pr(9, "lane/64")]
+_game_run([], [_g[1]], 1000)                                                          # game:6 held, round 1
+_game_run([], _g[:2], 1000 + 60, start=lambda a: a["pr"] != 5)                        # nothing yet refused
+(_d / "conflicts.json").write_text(json.dumps({**_files()["conflicts"], "game:7": {"n": 63, "rounds": 2, "head": "a1", "told": False, "at": -100000}}))
+_game_run([], _g, 1000 + 120, start=lambda a: (a.update(why="LIMIT: x"), False)[1] if a["pr"] == 5 else True)
+(_d / "conflict_refused.json").write_text(json.dumps({"game:5": {"head": "a1", "main": "m1", "reason": C.REFUSED + "LIMIT: x"}}))
+(_d / "conflicts.json").write_text(json.dumps({k: v for k, v in _files()["conflicts"].items() if k != "game:5"}))
+_game_run([], _g, 1000 + 180)
+before = _files()
+assert set(before["conflicts"]) == {"game:6", "game:7"} and before["conflicts"]["game:7"]["told"], before
+assert set(before["conflict_refused"]) == {"game:5"} and set(before["conflict_skips"]) == {"game:5", "game:6", "game:7", "game:8", "game:9"}, before
+said.clear(); notes.clear()
+assert _game_run([], None, 1000 + 240) == []
+assert _files() == before, _files()                                                   # all three files unchanged
+assert _game_run([], _g, 1000 + 300) == [] and said == [] and notes == [], (said, notes)   # inside the cooldown: no run, nothing said again
+print("ok #5461 failed GAME list keeps the game records")
+
+# #5461: the same tick serves INFRA as usual: a dirty INFRA PR starts, one that left the list loses its record
+(_d / "conflicts.json").write_text(json.dumps({**before["conflicts"], "77": {"n": 70, "rounds": 1, "head": "a1", "told": False, "at": 0}}))
+assert _game_run([pr(5, "lane/50", auto=True)], None, 1000 + 360) == [("", 5, "start")]
+assert set(_files()["conflicts"]) == {"game:6", "game:7", "5"}, _files()
+assert set(_files()["conflict_skips"]) == set(before["conflict_skips"])
+# a readable GAME list without the PR (also an empty one) still drops its records
+_game_run([], [_g[3]], 1000 + 420)
+assert set(_files()["conflicts"]) == set() and _files()["conflict_refused"] == {} and set(_files()["conflict_skips"]) == {"game:8"}, _files()
+_game_run([], [_g[0]], 1000 + 480, start=lambda a: (a.update(why="LIMIT: x"), False)[1])
+_game_run([], [], 1000 + 540)
+assert _files() == {"conflicts": {}, "conflict_refused": {}, "conflict_skips": {}}, _files()
+print("ok #5461 a readable GAME list still drops records; INFRA unaffected")
