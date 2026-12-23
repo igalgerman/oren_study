@@ -6,7 +6,7 @@ Keys and url: ~/.oren/console.json {"url", "push_key", "read_key"}, never in the
 #977: several repos: every console project (config.toml `[console.projects]`, console.json "projects"; owner_q.console_projects) is mirrored with its
 own repo + project name, and a pull takes the answered rows of every configured repo (the answer is written on the question's own repo). Every HTTP call is bounded (#365);
 a failure is logged and retried next tick, it never raises into the tick."""
-import hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request
+import hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request, contextlib
 from datetime import datetime
 from pathlib import Path
 import runner as R
@@ -436,13 +436,14 @@ def close_gone(opens, c, st, rows=None):
     return False
 
 _SHORT_FAIL = re.compile(r"timed out|timeout|deadline exceeded", re.I)
+RETRY_S = 40      # #5331: the retry's whole GitHub budget: with the first read's OQ.LONG_S it ends inside the console_tick step limit, so the alarm is still sent
 
 def read_open():
     """#5331 -> (open questions, '') or (None, why). One short GitHub read failure (a timeout) is retried once in the same pass; inside a watchdog tick the
     timeout marked GitHub as down, so that mark is cleared for the retry (a second timeout sets it again). A 'skipped:' answer is no read and is not retried."""
     for first in (True, False):
         OQ.LAST_WHY = ""                                  # never the reason of an older read
-        qs = OQ.open_list()
+        with contextlib.nullcontext() if first else R.ghcache.quick(RETRY_S): qs = OQ.open_list()
         if qs is not None: return qs, ""
         why = " ".join(OQ.LAST_WHY.split())
         if not first or why.startswith("skipped:") or not _SHORT_FAIL.search(why): break

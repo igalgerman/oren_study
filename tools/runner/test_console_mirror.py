@@ -51,6 +51,19 @@ reset(); calls = reads(TIMEOUT, TIMEOUT)
 assert CM.tick(now=NOW, answers=False) is True and len(calls) == 2, (calls, logs)
 assert any("alpha" in l and TIMEOUT in l for l in logs), logs
 
+# the retry is bounded: both reads together end inside the console_tick step limit, else the watchdog abandons the step and the alarm send is cancelled
+import watchdog as W
+reset(); left = []
+def open_list(gh=None):
+    with ghcache.quick(OQ.LONG_S):                   # as the real open_list: nested quick(), the earlier deadline wins
+        left.append(ghcache.quick_left())
+    OQ.LAST_WHY = TIMEOUT; return None
+OQ.open_list = open_list
+CM.tick(now=NOW, answers=False)
+assert len(left) == 2 and OQ.LONG_S - 1 < left[0] <= OQ.LONG_S and left[1] <= CM.RETRY_S, left
+assert OQ.LONG_S + CM.RETRY_S < W.STEP_LIMITS.get("console_tick", W.STEP_LIMIT_S), (OQ.LONG_S, CM.RETRY_S)
+assert ghcache.quick_left() is None
+
 # not a timeout (rate limit; a read skipped because GitHub already failed this tick): no retry
 for why in ("GitHub GraphQL limited, retry in 90 s (tick skips the read)", "skipped: gh timed out earlier in this watchdog tick"):
     reset(); calls = reads(why)
