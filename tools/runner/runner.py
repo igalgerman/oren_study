@@ -6854,7 +6854,7 @@ def process_locked(issue, where="local"):
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
-            clear_pass(n); hold_rules.reviewed(n, rv, text)      # #5280; #1219: a fix is worker time again
+            hold_rules.reviewed(n, rv, text); clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
             _pbr = run_branch(n, pr)   # #4033: the head branch of THIS run's PR, read by PR number
