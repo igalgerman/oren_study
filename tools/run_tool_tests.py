@@ -6,6 +6,7 @@ Runs tools/runner/test_*.py, tools/split/test_*.py, tools/move/test_*.py, tools/
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
 At the end the 8 slowest files are listed.
+#5547: a file over FILE_BUDGET_S seconds fails the run.
 #2453: a PR run leaves out NIGHTLY_ONLY (tools/runner/test_bench.py: its own bench.yml gates runner PRs); `--all` (the nightly and weekly runs) runs every file.
 `--game-readers` runs only the files that name the game tree (the second run with the tree removed: the others cannot read it); the weekly run does the full second run.
 """
@@ -14,15 +15,22 @@ from concurrent.futures import ThreadPoolExecutor
 
 PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/move/test_*.py", "tools/test_*.py"]
 NIGHTLY_ONLY = ("tools/runner/test_bench.py",)
+NOT_TESTS = ("tools/test_garden.py",)   # #5547: the test gardener script, named like a test; it reads GitHub and can open an issue
 GAME_WORDS = (bytes((111, 114, 101, 110, 50)).decode(), "game_tree")   # game-tree-ok: the game folder name, spelled in bytes so this file does not carry it
 JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
+# #5547: a file slower than this fails the run. The usual cause is a real retry sleep against a fake gh: stub it in the test (owner_q.GATE_BACKOFF = (), remote._sleep).
+FILE_BUDGET_S = 90
+
+
+def over_budget(times):
+    return [path for secs, path in times if secs > FILE_BUDGET_S]
 
 
 def files(all_files=False, game_readers=False):
     # --game-readers looks only at the test file's own text: a test that reaches the game tree through an imported module is caught by the weekly full run (#2453)
     out = []
     for p in PATTERNS:
-        out += sorted(glob.glob(p))
+        out += sorted(f for f in glob.glob(p) if f.replace(os.sep, "/") not in NOT_TESTS)
     if not all_files: out = [f for f in out if f not in NIGHTLY_ONLY]
     if game_readers:
         def reads(f):
@@ -66,6 +74,9 @@ def main(argv):
     print("slowest files:")
     for secs, path in sorted(times, reverse=True)[:8]:
         print("  %6.1fs %s" % (secs, path))
+    for path in over_budget(times):
+        fails.append(path)
+        print("OVER BUDGET: %s took more than %ds (FILE_BUDGET_S)" % (path, FILE_BUDGET_S))
     print("total %.0fs wall, %.0fs summed, %d files, %d failed" % (time.time() - t0, sum(s for s, _ in times), len(times), len(fails)))
     return 1 if fails else 0
 
