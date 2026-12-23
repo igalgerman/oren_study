@@ -44,17 +44,19 @@ def gate_text(why, n, since):
     v = (why or {}).get(f"pr-{n}")
     return str(v.get("text") or "") if isinstance(v, dict) and float(v.get("at") or 0) >= float(since or 0) else ""
 
+def stats_state(W):
+    """mergegap's state file ({} when missing or torn)."""
+    try: return json.loads((W.R.RUNS / "mergegap.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
-    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap
+    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap, stats
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() if isinstance(q, dict)]
     except Exception: cards = None      # not readable: no claim about a card
-    owner_prs, held = [m[0] for m in cards or [] if m], set()
+    owner_prs = [m[0] for m in cards or [] if m]
+    held = stats.owner_no_prs(gh.get("prs") or [], stats_state(W))      # #3952: also a 'not now' carried over a merge of main
     def card(p): return None if cards is None else (p["number"], p.get("headRefOid")) in {tuple(m) for m in cards if m}
-    for p in gh.get("prs") or []:
-        try:
-            if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.add(p["number"])
-        except Exception: pass
     def labels(p): return [l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []]
     def last(p):      # when the PR became ready or red: the last of its head commit, the verdict on it and the tester's PASS (a PR reviewed a minute ago is not stuck since its old commit)
         t = max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
