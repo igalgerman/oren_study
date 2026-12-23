@@ -385,6 +385,17 @@ def refuse_unreadable(refuse, key="check_lanes", budget_s=None, clock=time.monot
         return asked[n]
     return f
 
+def note_all_refused(issues, now=None):
+    """#5056: this check found nothing to start, so no pass starts: record its refusals in pass.json for ALL-PICKS-REFUSED. A stop or a 0-lane hold is no refusal;
+    a live pass writes its own result (its issue locks are no refusal either)."""
+    try:
+        now = time.time() if now is None else now
+        if R.FileLock("pass").held_by_other(): return
+        gv = _gov_file()
+        held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
+        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+    except Exception as e: log(f"all-refused note failed: {e!r}")
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
@@ -395,7 +406,12 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
-    ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
+        w = R.pr_waits(n); R.REFUSED.pop(n, None)
+        if w: R.REFUSED[n] = "pr-wait"
+        return w
+    ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -1237,6 +1253,10 @@ def gh_stale_tick(now=None):
 
 def idle_tick(now=None):
     """#2438, #3373: THE one idle alarm (idle_kind.check, kind A): running lanes < allowed while startable work waits 10 min -> ONE alarm per episode (orchestrator) with the reason. Never raises."""
+    try:      # #5056: every pick refused for 30+ min: name the rule per pick (deduped by the alarm path; its own step, before the counts can return)
+        t = __import__("reason").refused_alarm(R.RUNS, now)
+        if t: alarm("ALL-PICKS-REFUSED", "runner", t)
+    except Exception as e: log(f"all-refused check failed: {e!r}")
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
@@ -3407,9 +3427,16 @@ def _windows_or_none():
     except Exception: return None   # #1802: no herdr window list = the board counts locks and lanes.json only
 
 _bd = {"last": 0.0}
+def nocard_send(text):
+    """#5056: the missing owner cards are made first, then the alarm says what was done per issue."""
+    import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text))
+
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
-    if text.startswith("WAITS-NO-CARD"): alarm("WAITS-NO-CARD", "board", text); return   # #3727: for the orchestrator only
+    if text.startswith("WAITS-NO-CARD"):      # #3727: for the orchestrator only; #5056: the cards are made first, the alarm says what was done per issue
+        import alerts
+        if alerts.due("WAITS-NO-CARD", "board"): fast_bg("nocard_fix", lambda: nocard_send(text))      # it reads GitHub: at most once per 15 min (the alarm's own clock), never in the fast thread
+        return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     alarm(rule, "board", text)      # repeats follow the alert_repeat_minutes dedupe
 def board_tick():
