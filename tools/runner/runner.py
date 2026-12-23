@@ -43,6 +43,7 @@ from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
+from runner_fill import *   # #5402: once, start_checks, as_running, fill_lanes
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -2163,13 +2164,14 @@ def fix_due_cached(lookup):
 
 _DUE_CACHED_ONLY = [False]      # #4638: set by stall_counts for its one pass_now call (the tests replace pass_now with 3-argument lambdas)
 
-def pass_now(issues, gv=None, refuse=None):
+def pass_now(issues, gv=None, refuse=None, where=None, kept=()):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state(issues)
+    fx = set(fx) | set(kept)      # #5402: a pick this pass already keeps holds its lane, also when an earlier worker of it reads as finished
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), gv["lanes"] if gv.get("provider") else lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), where=where, refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state(issues=None):
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -7352,20 +7354,16 @@ def run_pass():
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
     early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
-    pairs = pass_now(issues, gv, _rf := held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, _rf := once(held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)))   # #5402: once; #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137, #293, #269)
     pick_drops = {**PICK_REFUSED, **PICK_DROPPED}      # #5293: read now: a second pass_choice (other provider) clears both
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
         for m, step in auto_resume(issues, timed_lookup('resume', resume_lookup_safe), set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
-    wmap = {c["number"]: w for c, w in pairs}
-    chosen = [c for c, _ in pairs]
+    wmap, chosen = {c["number"]: w for c, w in pairs}, [c for c, _ in pairs]
     picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
     if not DRY:
-        chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped, fresh=cache_fresh, local=_local)     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped, fresh=cache_fresh, local=_local)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        chosen, wmap, picked = fill_lanes(pairs, lambda out, run: (pass_now(as_running(issues, run), gv, lambda n: n in out or _rf(n), where=lambda n: run.get(n) or where_of(n), kept=run), pick_drops.update({**PICK_REFUSED, **PICK_DROPPED, **pick_drops}))[0], lambda cs: start_checks(cs, dropped, _local))      # #5402: a dropped pick's lane goes to the next task
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)

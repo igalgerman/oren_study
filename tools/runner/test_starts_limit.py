@@ -66,7 +66,7 @@ assert [c["number"] for c in kept] == [1576, 653, 1600, 1601], kept   # reopened
 assert "merged" not in inspect.signature(r.drop_over).parameters, "an old merged PR must never drop an open issue"
 def boom(k): raise OSError("gh down")
 assert [c["number"] for c in r.drop_over([{"number": 5}], state=boom)] == [5], "an error never drops an issue"
-assert "drop_over(chosen)" in inspect.getsource(r.run_pass)
+assert "start_checks(cs" in inspect.getsource(r.run_pass) and "drop_over(cs)" in inspect.getsource(r.start_checks)      # #5402: the start checks moved to runner_fill.py
 
 # --- the handlers in process_locked really settle (waiting exits) and a real fix round is marked
 src = inspect.getsource(r.process_locked)
