@@ -409,12 +409,13 @@ assert not hasattr(r, "show")                                                   
 
 _orig_run_w, _orig_app = W.R.run, W.R.HERDR_APP
 W.R.run = _mock_run(""); W.R.HERDR_APP = sys.executable
+import quiet as _quiet; _has = _quiet.has_desktop; _quiet.has_desktop = lambda *a, **k: True      # #5318: with no desktop nothing is pinned
 _ran.clear(); W.pin({"address": "t:1"}, True)
 assert _ran[-1][1:] == ["do", "terminal.pin", "--terminal", "t:1", "--pinned", "true"], _ran
 W.pin({"address": "t:1"}, False); assert _ran[-1][-1] == "false"
 n = len(_ran); W.pin({}, True); assert len(_ran) == n                                         # no address: nothing to pin
 W.R.HERDR_APP = r"C:\no\such\herdr-app.exe"; W.pin({"address": "t:1"}, True); assert len(_ran) == n   # app missing: nothing
-W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app
+W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app; _quiet.has_desktop = _has
 assert W.needs_you_line("issue-16", "QUESTION: a or b?", "tail") == "NEEDS YOU: #16 a or b?"
 assert W.needs_you_line("review-7", "", "x\nlast line") == "NEEDS YOU: #7 (waiting for an answer) last line"
 assert W.needs_you_line("intake", "QUESTION: ok?", "") == "NEEDS YOU: intake ok?"

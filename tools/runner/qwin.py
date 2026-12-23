@@ -236,16 +236,17 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
 
-def walk_chain(start, query, limit=32):
+def walk_chain(start, query, limit=32, same_tick=False):
     """Pure (#907): the parent chain from `start` -> [(pid, info)], info = query(pid) = {'ppid', 'ctime', ...} or None.
     It goes through a parent that has exited but is still held by its own parent (Git Bash replaces a shell that way, and a
     snapshot of running processes misses it). It stops at a parent that cannot be opened, at a missing creation time, and
-    at a parent created after its child (a reused pid). At most `limit` steps."""
+    at a parent created after its child (a reused pid). At most `limit` steps.
+    same_tick (Linux, #5318): a parent of the same creation time counts: the clock there has 10 ms steps, and the kernel always names a live parent."""
     out, seen, pid, child_ct = [], set(), start, None
     while pid and len(out) < limit and pid not in seen:
         info = query(pid)
         if not info or not info.get("ctime"): break
-        if child_ct is not None and not info["ctime"] < child_ct: break
+        if child_ct is not None and not (info["ctime"] < child_ct or same_tick and info["ctime"] == child_ct): break
         out.append((pid, info)); seen.add(pid); child_ct, pid = info["ctime"], info.get("ppid")
     return out
 
@@ -279,14 +280,19 @@ def _proc(pid):
                 "alive": code.value == 259, "name": name}
     finally: k.CloseHandle(h)
 
+def _proc_linux(pid):
+    """#5318: the same facts from /proc (ctime = seconds since boot); None when the process is gone."""
+    import procs
+    r = procs.row(pid)
+    return r and {"ppid": r["ppid"], "ctime": r["start"], "alive": True, "name": r["name"]}
+
 def _chain_info(limit=32):
-    """Our own parent chain [(pid, info)] on Windows; [] elsewhere or on any failure."""
-    if os.name != "nt": return []
-    try: return walk_chain(os.getpid(), _proc, limit)
+    """Our own parent chain [(pid, info)]; [] on any failure."""
+    try: return walk_chain(os.getpid(), _proc if os.name == "nt" else _proc_linux, limit, same_tick=os.name != "nt")
     except Exception: return []
 
 def chain_pids(limit=32):
-    """Our own parent-process chain on Windows (pids, walk_chain over _proc); [] elsewhere or on any failure."""
+    """Our own parent-process chain (pids, walk_chain); [] on any failure."""
     return [p for p, _ in _chain_info(limit)]
 
 def live_terminals():
