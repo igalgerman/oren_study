@@ -9,6 +9,7 @@ HAND = "hand"
 LIST = "rolling-list"      # a rolling list (polish backlog, follow-ups, health readings, intake lists): collects notes, is never worked as one task, never blocks
 MAILBOX = "standing"       # a pinned system mailbox (owner questions, desk links, observer feed): never a task. Both are SYSTEM markers: outside every task count, never startable, never a blocker, never flagged
 SYSTEM = frozenset((LIST, MAILBOX))
+OWNER_Q_TITLE = "Questions for the owner"   # #5160: the owner-questions mailbox by title, also when its label is missing
 NO_LANE = frozenset((OWNER_STEP, HAND))      # labels that keep a lane away from an issue (a set: `labels & NO_LANE`, or `{...} | NO_LANE` for a bigger skip set)
 
 def _set(labels): return {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
