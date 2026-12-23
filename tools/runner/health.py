@@ -240,7 +240,7 @@ def f8(c):
 
 @metric("T1", "THROUGHPUT", "merges per hour, last 6 h", dir="high", th=(2, 1), unit="/h")
 def t1(c):
-    n = len({e.get("issue") for e in c.get("events") or [] if e.get("event") == "merged" and c["now"] - 6 * HOUR < e.get("ts", 0) <= c["now"]})
+    n = stats.merged_count(c.get("events") or [], c["now"] - 6 * HOUR, c["now"])      # #5275: PRs, not issues (as C6, #3557)
     v = n / 6
     return v if len(c.get("ready") or []) >= 3 else (v, "g")          # judged only while work waits
 
