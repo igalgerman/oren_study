@@ -10,7 +10,9 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 - #4679: a reply (ANSWER/RESULT) without `--re` closes the ONE open ask/task of that pair (receiver -> sender); with two or more open it closes none and prints their ids. tick() raises no alarm for an ask the journal shows as answered by the receiver after it; the alarm text says to run `--re <id>`.
 - #5203: an ANSWER/RESULT to "watchdog" is not sent (it has no window): it closes the ask and is journaled.
 - #4549: an ASK/TASK whose text starts with NEEDS OWNER or NEEDS YOU waits on the owner: no alarm (one `msg_waits_owner` journal line instead; the open ones are listed in the owner round via owner_cards.py list, kept 7 days); an ask with a done_at is never alarmed.
-State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed", "waits_owner"?, "done_at"?}}}. Only ids, role names, times and that flag, never text."""
+- #5322: a receiver that lives on another machine (link.where: the `sessions` lists of [machines] in the settings): the message is stored for that machine and shows as waiting
+  (`jobq.py list`) until it has stored it (link.py). Its ask is open on both machines: here with `machine`, there with `origin`; only the sender's machine alarms.
+State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed", "waits_owner"?, "done_at"?, "machine"?, "origin"?}}}. Only ids, role and machine names, times and that flag, never text."""
 import atomic_io as AW
 import json, os, sys, time, secrets
 from pathlib import Path
@@ -76,34 +78,53 @@ def _real_hc(*a, timeout=30):
     back = TA.Herdr(lambda: cfg.get("hc", ""), run)
     return TA.gated(a, lambda *x, timeout=300: TA.raw(x, back, runs, timeout=timeout), runs, timeout=timeout)
 
-def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None):
-    """-> {"id", "rc", "header", "skipped"?}. Delivered (rc 0) ASK/TASK opens an ask; ANSWER/RESULT with re closes that ask. Never raises on bookkeeping."""
+def _pair(o, frm, to): return sorted((m for m, a in o.items() if a.get("from") == to and a.get("to") == frm and not a.get("done_at")), key=lambda m: o[m].get("at", 0))
+
+def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, cfg=None, origin=None):
+    """-> {"id", "rc", "header", "skipped"?, "waiting"? (#5322: the other machine it is stored for)}. origin: the machine a message that is delivered here came from. Delivered (rc 0) ASK/TASK opens an ask; ANSWER/RESULT with re closes that ask. Never raises on bookkeeping."""
     kind = str(kind).upper()
     if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
     now = time.time() if now is None else now
-    mid = mid or new_id(); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}
+    away = "" if origin or (hc is None and os.environ.get("OREN_TEST") == "1") else _away(to, frm, re, runs, cfg)
+    pair = _pair(load(runs)["open"], frm, to) if away and kind in CLOSES and not re else []
+    if len(pair) == 1: re = pair[0]      # the id travels along, so the ask closes on the asker's machine too
+    mid = mid or (new_id() if not away else "m" + secrets.token_hex(6)); head = header(frm, to, kind, mid, re, now); out = {"id": mid, "header": head}      # longer: unique over all machines
+    if len(pair) == 1: out["closed"] = pair
     if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
-    if to == "watchdog" and kind in CLOSES: res = (0, "")      # #5203: a script, no window: the reply only closes the ask; nobody is woken
+    if away:
+        import link
+        try: link.put({"id": mid, "origin": link.machines(link.load_cfg() if cfg is None else cfg)[0], "dest": away, "at": now, "from": frm, "to": to, "kind": kind, "text": str(text), "re": re}, runs, own=True); out["waiting"] = away; res = (0, "")
+        except OSError as e: res = (1, str(e))
+    elif to == "watchdog" and kind in CLOSES: res = (0, "")      # #5203: a script, no window: the reply only closes the ask; nobody is woken
     else: res = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)
     rc = res[0]; out["rc"] = rc
     if rc == 124 and len(res) > 1 and str(res[1]).startswith("skipped:"): return {**out, "not_sent": True}      # #5283: herdr was not called (term_adapter.raw)
     try:
         import journal_events
-        journal_events.note(_runs(runs), "messages", "msg_sent", "info" if rc == 0 else "warn", detail={"from": frm, "to": to, "kind": kind, "id": mid, "re": re, "rc": rc}, ts=now)
+        journal_events.note(_runs(runs), "messages", "msg_sent", "info" if rc == 0 else "warn", detail={"from": frm, "to": to, "kind": kind, "id": mid, "re": re, "rc": rc, "machine": away or origin or None}, ts=now)
     except Exception: pass
     try:
         st = load(runs); o = st["open"]; ch = False
         if rc == 0 and kind in OPENS:
             o[mid] = {"from": frm, "to": to, "kind": kind, "at": now, "alarmed": False}; ch = True
+            if away: o[mid]["machine"] = away
+            if origin: o[mid]["origin"] = origin
             if str(text).lstrip().upper().startswith(OWNER_WAIT): o[mid]["waits_owner"] = True      # #4549: only the flag is kept, never the text
         if rc == 0 and kind in CLOSES and re and re in o: o.pop(re); ch = True
         elif rc == 0 and kind in CLOSES and not re:      # #4679: a reply without --re closes the ONE open ask/task of the pair (receiver -> sender); two open: none, the ids go back to the caller
-            pair = sorted((m for m, a in o.items() if a.get("from") == to and a.get("to") == frm and not a.get("done_at")), key=lambda m: o[m].get("at", 0))
+            pair = _pair(o, frm, to)
             if len(pair) == 1: o.pop(pair[0]); ch = True; out["closed"] = pair
             elif len(pair) > 1: out["open"] = pair
         if ch: save(st, runs)
     except Exception: pass
     return out
+
+def _away(to, frm, re, runs, cfg=None):
+    """#5322: the other machine `to` lives on, "" = this one (also when the settings cannot be read: as before)."""
+    try:
+        sys.path.insert(0, str(HERE)); import link
+        return link.where(to, frm, re, load(runs)["open"], cfg)
+    except Exception: return ""
 
 def reply_hint(r):
     """#4679: the line msg.py prints when a reply without --re left two or more asks open: which ids, and what to run. '' when nothing is ambiguous."""
@@ -121,6 +142,13 @@ def _answered(runs, a, mid, pair_open):
             if d.get("re") == mid or (not d.get("re") and pair_open == 1): return True
     except Exception: pass
     return False
+
+def _not_arrived(runs, a, mid):
+    if not a.get("machine"): return ""
+    try:
+        import link
+        return f" It has not arrived on machine {a['machine']} yet." if mid in [w["id"] for w in link.waiting(runs)] else ""
+    except Exception: return ""
 
 def _note_waits(runs, a, mid, now):
     try:
@@ -143,6 +171,7 @@ def tick(runs, alarm, now=None):
         for mid in [m for m, a in st["open"].items() if now - a.get("done_at", a.get("at", now)) > (DROP_OWNER_S if a.get("waits_owner") else DROP_S)]: st["open"].pop(mid); ch = True     # forget an alarmed id after a day, and an alarm that could not be delivered for a day
         due = {}
         for mid, a in sorted(st["open"].items(), key=lambda kv: kv[1].get("at", 0)):
+            if a.get("origin"): continue      # #5322: the asker's machine alarms
             if a.get("alarmed") or a.get("done_at") or now - a.get("at", now) < ALARM_S: continue      # #4549: done_at = already handled
             if a.get("waits_owner"):      # #4549: waits on the owner's answer, the receiver is alive: no alarm, one journal line instead; the open ones are listed by waiting_owner() in the owner round list
                 a["alarmed"] = True; ch = True; _note_waits(runs, a, mid, now); continue
@@ -154,7 +183,7 @@ def tick(runs, alarm, now=None):
             for mid, a in asks:
                 mins = int((now - a["at"]) // 60); want = "ANSWER" if a.get("kind") == "ASK" else "RESULT"
                 parts.append(f"{a.get('kind')} {mid} to the {a.get('to')} has no {want} with --re {mid} after {mins} min. "
-                             f"If it was answered, the answer must name it: python3 tools/runner/msg.py send {sender} {want} <text> --re {mid} (run by the {a.get('to')}).")
+                             f"If it was answered, the answer must name it: python3 tools/runner/msg.py send {sender} {want} <text> --re {mid} (run by the {a.get('to')})." + _not_arrived(runs, a, mid))
             try: r = alarm(sender, asks[0][0], " ".join(parts) + " Else ask again or check its window.")
             except Exception: r = False
             if r is False or (isinstance(r, dict) and r.get("rc") != 0): continue          # not delivered: the next tick tries again (still ONE alarm per id)
@@ -180,7 +209,7 @@ def main(argv):
     if why: print(why, file=sys.stderr); return 2
     import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog
     import recover
-    if not wait and to in recover.CONTROL and jobq.alive():      # only the fixed roles: an unknown receiver is told at once (exit 1)
+    if not wait and to in recover.CONTROL and jobq.alive() and not _away(to, opts["--from"], opts["--re"], None):      # only the fixed roles: an unknown receiver is told at once (exit 1)
         mid = new_id(); frm = opts["--from"]
         jobq.enqueue("msg", {"from": frm, "to": to, "kind": kind, "text": text, "re": opts["--re"]}, jid=mid)
         print(f"queued {mid} {header(frm, to, kind, mid, opts['--re'])}")
@@ -189,6 +218,7 @@ def main(argv):
         return 0
     r = send(opts["--from"], to, kind, text, re=opts["--re"])
     print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else ""))
+    if r.get("waiting"): print(f"waiting: stored for machine {r['waiting']}, delivered once it has it (python3 tools/runner/jobq.py list)")      # #5322
     if r.get("closed"): print(f"closed the open ask {r['closed'][0]}")      # #4679
     if reply_hint(r): print(reply_hint(r))
     return 0 if r["rc"] == 0 else 1
