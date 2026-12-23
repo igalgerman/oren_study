@@ -33,7 +33,7 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 | Desktop popups and sounds | they are the PC's desktop; server sessions reach it through the relay above |
 
 ## What does not work after the first move
-- **Codex** (#5324): off on a Linux machine by itself (`providers.for_machine`). No Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
+- **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): not built.
@@ -53,6 +53,7 @@ Before the switch:
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
 - [ ] The daily backup runs on the other machine before it becomes the only home.
+- [ ] Codex, if wanted there: the setup of `codex.md` "On Linux", then `codex_launch.py check` says PASS and `codex_task.py dry` passes.
 
 Right after the switch:
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
