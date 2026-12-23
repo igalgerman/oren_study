@@ -35,6 +35,6 @@ Once at turn end, not per decision: update `tools/runner/.runs/roles/executor-st
 
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md; no usage analysis on your own, only the daily report line; deeper: governor issue, Sonnet.
-To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (owner must act, or an answer), or `OWNER REPORT:` when the TASK says so (#5203); else `journal_events.py note executor <text>` (#3357).
+To the inspector only `NEEDS OWNER:`/`NEEDS YOU:` (owner must act, or an answer), or `OWNER REPORT:` if the TASK says so; else `journal_events.py note executor <text>` (#3357).
 
 - Lane, restart, credit, task-history questions: run `python3 tools/runner/journal_events.py status` or `task <n>` FIRST; open logs only if it says unknown (#3449).
