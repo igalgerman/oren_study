@@ -40,7 +40,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
-from runner_resume import *   # #5149: pr_resume_info, carried_test
+from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 
@@ -3387,84 +3387,6 @@ def resume_sha_ok(stored, head):
 def _count(n, name):
     try: return int(_resume_file(n, name).read_text().strip() or 0)
     except (OSError, ValueError): return 0
-
-def auto_resume(issues, lookup, set_labels, comment, tell):
-    """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
-    -> unblock and store the step (lookup(n) -> pr_resume_info or None). Max AUTO_RESUMES per issue, then it stays with the
-    orchestrator (told once). Updates the labels in `issues` so select() can start them in this pass. -> [(n, step)]."""
-    out = []
-    for i in issues:
-        n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
-        cap = run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
-        if NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
-        info = lookup(n)
-        if not info or not info.get("pr"): continue
-        if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
-        step, red = resume_of(info)
-        if not step: continue
-        if stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
-        if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
-        if starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
-        if step == "fix" and run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
-        k = _count(n, "resumes")
-        if k >= AUTO_RESUMES and not (cap and (NL.no_lane(L) or "parked-final" in L)):   # #5279: the hold of a limit is left for a PR step whatever the resume count
-            if not _resume_file(n, "resume_capped").exists():
-                _resume_file(n, "resume_capped").write_text("1")
-                comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
-                tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
-            continue
-        if cap: run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
-        hold = ["blocked", "needs-orchestrator"] + (sorted(NL.NO_LANE) + ["parked-final"] if cap else [])
-        set_resume(n, step, red, info.get("sha", ""))
-        _resume_file(n, "resumes").write_text(str(k + 1))
-        set_labels(n, add=["ready-for-agent"], remove=hold)
-        comment(n, f"Runner (#5279): out of the limit hold for the {step} step of PR #{info['pr']} (head {info.get('sha', '')[:7]})." if cap
-                   else f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
-        i["labels"] = [l for l in L if l not in hold] + ([] if "ready-for-agent" in L else ["ready-for-agent"])
-        out.append((n, step))
-    return out
-
-# #1209: after a PC reboot a cloud run that died mid-flight stays in-progress with no run behind it (the lanes poller only takes ready issues).
-ORPHAN_GRACE_S = 300         # an issue must look runless for this long before it is picked up (a run between two steps is not an orphan)
-MAX_ORPHAN_RESUMES = 3
-
-def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, where=None, tell=None, grace=ORPHAN_GRACE_S):
-    """#1209, each watchdog tick: OPEN issues labelled in-progress (cloud, not manual) with NO live run (not in `live` = the poller's lanes and run-<n> windows,
-    no issue lock) whose lane PR is open and not a draft -> store the right step (review / fix / resolve / merge, same rule as #264) and hand the issue to the lanes
-    poller (queue(issue)): no new worker, no new label, and it goes before any new work. Only after `grace` s of being seen runless (seen = {str(n): first time}, kept
-    by the caller), at most MAX_ORPHAN_RESUMES per issue, then it stays with the orchestrator (told once). Every pickup is one log line. -> [(n, step)]"""
-    locked, where = locked or (lambda n: False), where or where_of
-    out, now_orph = [], set()
-    for i in issues:
-        n, L = i["number"], i["labels"]
-        if "in-progress" not in L or NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
-        info = lookup(n)
-        if _resume_file(n, "merge_ok_hold").exists():
-            try: h = json.loads(_resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
-            except (OSError, ValueError): h = {}
-            if not red_releases(h, info): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red; #4870: not when only main is red, the held_merge_ok rule)
-            _resume_file(n, "merge_ok_hold").unlink(missing_ok=True)
-        if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
-        step, red = resume_of(info)
-        if not step: continue                                              # a PURPLE owner question: never auto-resumed
-        now_orph.add(str(n))
-        first = seen.setdefault(str(n), now)
-        if now - first < grace: continue
-        k = _count(n, "orphans")
-        if k >= MAX_ORPHAN_RESUMES:
-            if not _resume_file(n, "orphan_capped").exists():
-                _resume_file(n, "orphan_capped").write_text("1")
-                if tell: tell(f"#{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
-            continue
-        set_resume(n, step, red, info.get("sha", ""))
-        _resume_file(n, "orphans").write_text(str(k + 1))
-        queue({kk: i[kk] for kk in ("number", "labels", "title", "createdAt") if kk in i})
-        seen.pop(str(n), None)
-        log(f"#{n}: in-progress with no live run, PR #{info['pr']} open -> resumed at {step} ({k + 1}/{MAX_ORPHAN_RESUMES}, #1209)")
-        out.append((n, step))
-    for k in [k for k in seen if k not in now_orph and k not in {str(n) for n, _ in out}]: seen.pop(k, None)    # not runless any more: forget it
-    return out
 
 # #364: watchdog safety net: a run waiting on a worker whose PR is quiet NET_QUIET_MIN with no VERDICT resumes at review.
 NET_QUIET_MIN = 20
