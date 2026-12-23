@@ -69,7 +69,7 @@ def main(root=None, check=False, diff=False, open_pr=None, tmp=None):
             if rc:
                 print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {branch}" + (f" and git push origin --delete {branch}" if step[0] == "push" else "")); return 2
     finally: H.git(root, "worktree", "remove", "--force", str(wt))
-    if (open_pr(root, branch) if open_pr else subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode):
+    if (open_pr(root, branch) if open_pr else subprocess.run([sys.executable, "tools/file.py", "pr", "--wait", "--path", "CLAUDE.md", "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode):
         print(f"The branch {branch} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {branch}"); return 2
     print(f"PR opened from {branch}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {branch} (after the merge: revert it). Done."); return 0
 

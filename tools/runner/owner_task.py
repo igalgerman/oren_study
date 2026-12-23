@@ -4,7 +4,7 @@ Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_sp
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
-import no_lane as NL
+import localcfg, no_lane as NL
 import model_pins
 import term_adapter as TA
 import json, os, re, sys, time
@@ -22,7 +22,7 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 
 def term_name(issue): return f"owner-task-{issue}"
 
-PROGRESS_DIR = "C:/work/Oren_study/reports"
+PROGRESS_DIR = localcfg.load(HERE)["reports_dir"]      # #5315
 def progress_path(issue): return f"{PROGRESS_DIR}/owner-task-{issue}-progress.md"
 
 def progress_note(issue):
@@ -622,7 +622,7 @@ def main(argv=None):
         except SystemExit: return 2
         import runner as R, fast_path as F
         def mk(title, body, labels):
-            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner",
+            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner", "--wait",
                              *[x for l in labels if l.startswith(("model:", "effort:")) for x in ("--label", l)]], timeout=120)      # #5130: at filing, so no default is added
             m = re.search(r"/issues/(\d+)", out or "")
             if rc != 0 or not m: raise SystemExit(f"issue not created ({rc}): {(out or '')[-200:]}")

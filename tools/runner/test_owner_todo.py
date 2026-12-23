@@ -528,8 +528,8 @@ assert len([u for u in fk.log if "/todos" in u]) == 1, ("seed must read the list
 assert T.POLL_MIN_S >= 60
 # the SQL: both reads are bounded (read from the worker source)
 js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
-assert "WHERE answered_at IS NULL OR answered_at>?" in js and "WHERE status=\\'open\\' OR done_at>?" in js, "conQuestions reads every row"
-assert "st==='all'?\" WHERE status='open' OR done_at>?\"" in js, "state=all is not bounded"
+assert "'FROM questions INDEXED BY idx_questions_answered WHERE answered_at>?'" in js and "env.DB.prepare(conTodoSince(" in js, "conQuestions reads every row"   # #4989 indexed branches
+assert "st==='all'?conTodoSince(cols,400)" in js and "WHERE done_at>? AND status<>'open'" in js, "state=all is not bounded"
 print("ok")
 # #2634: app-key-present = the file named by github_app_key is a PEM private key (fake value)
 import ghauth as _GA

@@ -12,6 +12,7 @@ import calendar, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import no_lane as NL   # #5344: tasks only
 
 STALL_MIN = 60
 TOLERANCE, TARGET_DAYS = 0.15, 3
@@ -287,9 +288,10 @@ def done_ledger(prev, cache, now, known):
     since = from this time on every closed issue is in it (0 = all of them)."""
     prev = prev if isinstance(prev, dict) else {}
     rows = [i for i in cache.get("closed") or [] if isinstance(i, dict) and _iso(i.get("closedAt"))]
+    counted = [i for i in rows if NL.is_task(i)]
     at = cache.get("ts") if isinstance(cache.get("ts"), (int, float)) else now
     closed = {str(n): v for n, v in (prev.get("closed") or {}).items() if isinstance(v, list) and len(v) >= 2 and v[0] >= now - DONE_KEEP_S}
-    for i in rows:
+    for i in counted:
         if _iso(i["closedAt"]) >= now - DONE_KEEP_S:
             sub = next((x[len(SUB):] for x in _names(i) if x.startswith(SUB)), "")
             closed[str(i["number"])] = [_iso(i["closedAt"]), area_of(i.get("labels"), known) or "", sub]
@@ -313,6 +315,7 @@ def area_rows(cache, part_of, ledger, now, known, goals=None, subs=None):
         u = under.get(key)
         return [rows[key]] + ([u[sub if sub in u else UNTAGGED]] if u else [])
     for i in cache.get("open") or []:
+        if not NL.is_task(i): continue      # #5344: tasks only
         key, part = area_of(i.get("labels"), known) or UNTAGGED, part_of.get(i.get("number"))
         item = {"n": i.get("number"), "title": str(i.get("title") or "")[:70], "part": part}
         for r in both(key, sub_of(i.get("labels"), subs.get(key))):

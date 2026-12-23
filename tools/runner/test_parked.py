@@ -70,7 +70,7 @@ rs = dict(P.reasons(issues, prs, qs, now))
 assert 216 not in rs and 71 not in rs and 51 not in rs                                # ready-for-agent issues are not listed
 assert rs[95] == "batch #216" and rs[60] == "manual, waiting for owner question" and rs[63] == "later until 2026-12-01"
 assert rs[65] == "PR #400" and rs[66] == "running" and rs[73] == "waits for #71" and rs[72] == "blocked (needs-orchestrator)"
-assert rs[193] == "owner questions list" and rs[247].startswith("polish list")
+assert rs[193] == "owner questions list" and 247 not in rs      # #5344: a polish list is no task, so it is not listed as waiting
 assert rs[50] is None and rs[61] is None and rs[70] is None and rs[74] is None, rs  # closed batch / no question / untriaged / date passed
 # #4231: an open followup issue waits on purpose for a budget surplus: a reason, no alarm
 assert dict(P.reasons([I(95, ["followup", "P3"])], [], set(), now))[95] == "follow-up (waits for budget surplus)"
