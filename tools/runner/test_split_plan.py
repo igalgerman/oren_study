@@ -98,4 +98,12 @@ models = (root / "docs/agents/models.md").read_text(encoding="utf-8")
 assert "~200 changed lines" in models and "split_plan.py" in models
 for f in ("desks.py", "recover.py"):
     assert "200 lines" in (root / "tools/runner" / f).read_text(encoding="utf-8"), f
+# #5282: a task expected to change more than 10 files is split too, or says why not
+parts = SP.split("t", ["a", "b", "c"], 100, est_files=25)
+assert len(parts) == 3 and all(p["est_files"] <= 10 for p in parts), parts
+assert len(SP.split("t", ["a"], 100, est_files=10)) == 1
+assert SP.split("t", ["a"], 100, "one rename", est_files=40)[0]["cannot_split"] == "one rename"
+try: SP.split("t", ["a"], 100, est_files=11); raise AssertionError("11 files and one point must ask for a reason")
+except ValueError as e: assert "Cannot split" in str(e)
+
 print("test_split_plan: OK")
