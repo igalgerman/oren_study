@@ -496,7 +496,7 @@ def _save(s):
     path = _state_path()
     if not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
