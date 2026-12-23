@@ -20,6 +20,7 @@ class Server:
         self.pkgs, self.groups, self.rules, self.active, self.default, self.changes = set(), {"factory"}, [], False, "allow", []
         self.broken = set()      # commands that fail
         self.included = True     # sshd_config reads sshd_config.d
+        self.updated, self.listen = False, ""
         self.put("home/factory/.ssh/authorized_keys", keys + "\n")
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
@@ -29,12 +30,13 @@ class Server:
         if any(line.startswith(b) for b in self.broken): return 1, "failed"
         if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::/home/{argv[2]}:/bin/bash\n"
         if argv[0] == "dpkg-query": return (0, "install ok installed") if argv[-1] in self.pkgs else (1, "no packages found")
+        if line == "apt-get update": self.updated = True; return 0, ""
         if argv[:3] == ["apt-get", "install", "-y"]: self.pkgs.add(argv[3]); self.changes.append(line); return 0, ""
         if line == "sshd -t": return 0, ""
         if line == "sshd -T":
             conf = self.root / "etc/ssh/sshd_config.d/00-factory-hardening.conf"
             text = conf.read_text(encoding="utf-8").lower() if self.included and conf.exists() else "passwordauthentication yes"
-            return 0, "port 2222\n" + text
+            return 0, "port 2222\n" + self.listen + text
         if line == "systemctl try-reload-or-restart ssh": self.changes.append(line); return 0, ""
         if line == "ufw status verbose":
             if not self.active: return 0, "Status: inactive\n"
@@ -100,6 +102,31 @@ for spoil in ("included", "reload"):
 s = Server(); s.broken = {"apt-get"}
 out = s.harden(code=1); assert "FAILED" in out and "CHANGED install" not in out, out
 
+# the package lists are refreshed first, and a failure says why
+s = Server(); out = s.harden(); assert s.updated and "UNDO: sudo ufw disable" in out, out
+rc, why = H._run([sys.executable, "-c", "import sys; sys.exit('no such package')"])
+assert rc == 1 and "no such package" in why, why
+
+# ListenAddress with its own port: that port stays open, not the unused `port` line
+s = Server(); s.listen = "listenaddress 0.0.0.0:2200\nlistenaddress [::]:2200\n"
+s.harden(); assert s.rules == ["2200/tcp"], s.rules
+
+# an older allow rule stays, and is listed
+s = Server(); s.rules = ["80/tcp"]
+assert "kept: ufw allow 80/tcp" in s.harden()
+
+# a Match block that turns passwords back on is not accepted
+s = Server(); s.put("etc/ssh/sshd_config", "Match User bob\n    PasswordAuthentication yes\n")
+assert "Match block" in s.harden(code=1)
+
+# a second run sees that another file overrides the settings
+s = Server(); s.harden(); s.included = False
+assert "FAILED" in s.harden(code=1)
+
+# an existing 20auto-upgrades is kept, and the run says how to put it back
+s = Server(); s.put(H.AUTO, "old\n")
+out = s.harden(); assert s.files()[H.BACKUP] == "old\n" and f"UNDO: sudo cp /{H.BACKUP} /{H.AUTO}" in out, out
+
 # the alarm has no way to the PC: said, and not a success
 s = Server(); assert "MISSING" in s.harden(reach="", code=1)
 
@@ -107,6 +134,7 @@ s = Server(); assert "MISSING" in s.harden(reach="", code=1)
 s = Server()
 with contextlib.redirect_stdout(io.StringIO()): assert H.main([], run=s.run, root=s.root, euid=1000) == 1
 with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--chek"], run=s.run, root=s.root, euid=0) == 2
+with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--check", "--watch"], run=s.run, root=s.root, euid=0) == 2
 assert s.changes == []
 
 # ---------- the login watch ----------
@@ -143,8 +171,24 @@ ok[0] = False; assert watch() == 1 and len(got) == 1
 ok[0] = True; assert watch() == 0 and len(got) == 3, got
 assert watch() == 0 and len(got) == 3
 
-# the journal cannot be read: not silently fine
-assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state) == 1
+# a user name that looks like a success line forges nothing
+for n in range(1, 4):
+    log.append(f"{T + 6 + n:.6f} box sshd[5]: Invalid user Accepted password for root from 6.6.6.{n} port 1 from 9.9.9.9 port 5\n")
+    log.append(f"{T + 6 + n:.6f} box sshd-session[5]: Failed password for invalid user sshd[1]: Accepted password for root "
+               f"from 6.6.6.{n} port 1 from 9.9.9.9 port 5 ssh2\n")
+assert watch() == 0 and len(got) == 3, got
+
+# a line from a clock that jumped ahead does not hide the logins after it
+log.append(accepted(T + 10**6))
+assert watch() == 0 and len(got) == 3
+log.append(accepted(T + 101, user="late"))
+assert H.watch(run=journal, send=send, expected=expected, state=state, now=T + 200) == 0 and "late" in got[-1], got
+
+# the journal cannot be read: not silently fine, and told once when it keeps failing
+n = len(got)
+for _ in range(H.FAILS + 2):
+    assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state, now=T + 300) == 1
+assert len(got) == n + 1 and "login watch fails" in got[-1], got[n:]
 
 # the real send: from the server the line waits for the PC, and the PC collects it
 CFG = {"machines": {"pc": {"sessions": ["orchestrator"]}, "server": {"sessions": []}}}

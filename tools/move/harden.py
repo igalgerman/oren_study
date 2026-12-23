@@ -4,8 +4,8 @@
 On the server, from the checkout, as the factory user:
     sudo python3 tools/move/harden.py --check      dry run: changes nothing, prints what a run would do
     sudo python3 tools/move/harden.py              does it, prints what it changed; a second run prints `nothing to change`
-It turns off password and root logins over SSH, closes every incoming port but SSH, turns on automatic security updates
-and starts the login watch (cron, every minute: `harden.py --watch`).
+It turns off password and root logins over SSH, closes incoming ports but SSH (older ufw allow rules stay and are listed),
+turns on automatic security updates (prints how to undo) and starts the login watch (cron, every minute: `harden.py --watch`).
 Expected logins = this user with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
 so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
 The alarm travels as a role message (msg.py, link.py #5322): [machines.pc] `sessions` must name `orchestrator`, and the PC's
@@ -23,20 +23,26 @@ STATE = "harden_watch.json"
 EXPECTED = "etc/factory-harden/expected_logins"
 SSHD_CONF = "etc/ssh/sshd_config.d/00-factory-hardening.conf"      # 00: sshd keeps the FIRST value it reads
 SSHD = ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PubkeyAuthentication yes",
-        "PermitRootLogin no", "X11Forwarding no", "MaxAuthTries 3")
+        "PermitRootLogin no", "X11Forwarding no")
 UPDATES = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
 PACKAGES = ("ufw", "unattended-upgrades", "cron")
+AUTO = "etc/apt/apt.conf.d/20auto-upgrades"
+BACKUP = "etc/factory-harden/20auto-upgrades.before"
+GUARDED = {"passwordauthentication": "no", "kbdinteractiveauthentication": "no", "challengeresponseauthentication": "no",
+           "permitrootlogin": "no"}      # no Match block may turn these back on
+FAILS = 5                # the watch runs every minute: this many failures in a row are told to the PC
 AGAIN_S = 24 * 3600      # the same stranger is told once a day, not at every knock
 CMD_S = 600
-LOGIN = re.compile(r"Accepted (\S+) for (\S+) from (\S+) port \d+(?: ssh2)?(?:: \S+ (SHA256:\S+))?")
+# only at the start of sshd's own message (short-unix: time host ident[pid]:): a user name a stranger types is logged inside it
+LOGIN = re.compile(r"\S+ \S+ sshd(?:-session)?\[\d+\]: Accepted (\S+) for (\S+) from (\S+) port \d+(?: ssh2)?(?:: \S+ (SHA256:\S+))?")
 
 def _run(argv):
     """-> (rc, output)."""
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=CMD_S,
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=CMD_S,
                            env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired): return 127, ""
-    return p.returncode, p.stdout.decode("utf-8", "replace")
+    return p.returncode, (p.stdout + (p.stderr if p.returncode else b"")).decode("utf-8", "replace")
 
 def fingerprints(text):
     """authorized_keys -> the SHA256 fingerprints as sshd writes them in its log."""
@@ -54,11 +60,11 @@ class Failed(Exception): pass
 
 class Hardening:
     def __init__(self, user, check, run, root):
-        self.user, self.check, self._run, self.root, self.changed = user, check, run, Path(root), 0
+        self.user, self.check, self._run, self.root, self.changed, self.undo = user, check, run, Path(root), 0, []
 
     def ok(self, argv):
         rc, out = self._run(argv)
-        if rc != 0: raise Failed(" ".join(argv))
+        if rc != 0: raise Failed(" ".join(argv) + "".join(f"\n  {l}" for l in out.strip().splitlines()[-3:]))
         return out
 
     def say(self, what):
@@ -81,49 +87,92 @@ class Hardening:
         f = self.ok(["getent", "passwd", self.user]).strip().split(":")
         return fingerprints(self.read(f"{f[5].lstrip('/')}/.ssh/authorized_keys") or "")
 
+    def match_blocks(self):
+        """`sshd -T` does not show Match blocks: read them in the files."""
+        files = [self.root / "etc/ssh/sshd_config", *sorted((self.root / "etc/ssh/sshd_config.d").glob("*.conf"))]
+        for f in files:
+            inside = False
+            for line in (self.read(f.relative_to(self.root)) or "").splitlines():
+                w = line.replace("=", " ").replace('"', "").lower().split()
+                if not w or w[0].startswith("#"): continue
+                if w[0] == "match": inside = w[1:] != ["all"]
+                elif inside and w[0] in GUARDED and w[1:2] != [GUARDED[w[0]]]:
+                    raise Failed(f"a Match block in /{f.relative_to(self.root).as_posix()} sets `{line.strip()}`: remove it and run again")
+
+    def effective(self):
+        now = set(self.ok(["sshd", "-T"]).lower().splitlines())
+        if not all(l.lower() in now for l in SSHD): raise Failed("sshd does not take the settings (another file sets them first?)")
+
     def sshd(self):
+        self.match_blocks()
         text = "# written by tools/move/harden.py\n" + "".join(l + "\n" for l in SSHD)
-        if self.read(SSHD_CONF) == text: return
+        if self.read(SSHD_CONF) == text: return self.effective()      # the file being there is not enough
         if not self.check:
             self.write(SSHD_CONF, text)
             try:
                 self.ok(["sshd", "-t"])
-                now = set(self.ok(["sshd", "-T"]).lower().splitlines())
-                if not all(l.lower() in now for l in SSHD): raise Failed("sshd does not take the settings (another file sets them first?)")
+                self.effective()
                 self.ok(["systemctl", "try-reload-or-restart", "ssh"])
             except Failed:
                 (self.root / SSHD_CONF).unlink()      # the next run tries again; sshd keeps its old settings
                 raise
+        self.undo.append(f"sudo rm /{SSHD_CONF} && sudo systemctl reload ssh")
         self.say(f"ssh: no password or root logins ({SSHD_CONF})")
 
+    def ports(self):
+        """The ports sshd listens on: `ListenAddress host:port` does not show in the `port` lines."""
+        lines = [l.split() for l in self.ok(["sshd", "-T"]).splitlines()]
+        listen = [w[1].rsplit(":", 1)[1] for w in lines if len(w) > 1 and w[0] == "listenaddress" and ":" in w[1]]
+        return list(dict.fromkeys(listen or [w[1] for w in lines if len(w) > 1 and w[0] == "port"])) or ["22"]
+
     def firewall(self):
-        ports = [l.split()[1] for l in self.ok(["sshd", "-T"]).splitlines() if l.startswith("port ")] or ["22"]
+        ssh = [f"ufw allow {p}/tcp" for p in self.ports()]
         added = self._run(["ufw", "show", "added"])[1].splitlines()
-        for port in ports:
-            if f"ufw allow {port}/tcp" not in added: self.do(f"ufw: allow SSH port {port}", ["ufw", "allow", f"{port}/tcp"])
+        for rule in ssh:
+            if rule not in added:
+                port = rule.split()[-1]
+                self.do(f"ufw: allow SSH port {port.split('/')[0]}", ["ufw", "allow", port])
+        for rule in added:
+            if rule.startswith(("ufw allow", "ufw limit")) and rule not in ssh:
+                print(f"NOTE also open, an older rule that is kept: {rule}")
         status = self._run(["ufw", "status", "verbose"])[1]
         if "Status: active" in status and "deny (incoming)" in status: return
-        self.do("ufw: on, incoming closed except SSH", ["ufw", "default", "deny", "incoming"],
-                ["ufw", "default", "allow", "outgoing"], ["ufw", "--force", "enable"])
+        self.do("ufw: on, incoming closed except what ufw allows (SSH and any rule listed above)",
+                ["ufw", "default", "deny", "incoming"], ["ufw", "default", "allow", "outgoing"], ["ufw", "--force", "enable"])
+        self.undo.append("sudo ufw disable")
 
-    def file(self, rel, text, what):
+    def file(self, rel, text, what, undo=None):
         if self.read(rel) == text: return
         if not self.check: self.write(rel, text)
+        self.undo.append(undo or f"sudo rm /{rel}")
         self.say(f"{what} ({rel})")
+
+    def auto_upgrades(self):
+        old = self.read(AUTO)
+        if old == UPDATES: return
+        undo = None
+        if old is not None:
+            if not self.check and self.read(BACKUP) is None: self.write(BACKUP, old)
+            undo = f"sudo cp /{BACKUP} /{AUTO}"
+        self.file(AUTO, UPDATES, "unattended-upgrades: security updates install by themselves", undo)
 
     def apply(self):
         keys = self.keys()
         if not keys: raise Failed(f"{self.user} has no SSH key in authorized_keys: passwords off would lock you out. Nothing changed.")
+        missing = []
         for pkg in PACKAGES:
             rc, out = self._run(["dpkg-query", "-W", "-f=${Status}", pkg])
-            if rc != 0 or "install ok installed" not in out: self.do(f"install {pkg}", ["apt-get", "install", "-y", pkg])
+            if rc != 0 or "install ok installed" not in out: missing.append(pkg)
+        if missing and not self.check: self.ok(["apt-get", "update"])      # a fresh image has empty package lists
+        for pkg in missing: self.do(f"install {pkg}", ["apt-get", "install", "-y", pkg])
         self.sshd()
         self.firewall()
-        self.file("etc/apt/apt.conf.d/20auto-upgrades", UPDATES, "unattended-upgrades: security updates install by themselves")
+        self.auto_upgrades()
         if self.read(EXPECTED) is None:      # written once: a key added later is a stranger until the owner says otherwise
             self.file(EXPECTED, "".join(f"{self.user} {k}\n" for k in keys), f"expected logins: {self.user} {' '.join(keys)}")
         if "systemd-journal" not in self.ok(["id", "-nG", self.user]).split():
             self.do(f"{self.user} may read the login log", ["usermod", "-aG", "systemd-journal", self.user])
+            self.undo.append(f"sudo gpasswd -d {self.user} systemd-journal")
         watch = f"{shlex.quote(sys.executable or '/usr/bin/python3')} {shlex.quote(str(HERE / 'harden.py'))} --watch 2>&1 | logger -t factory-login-watch"
         self.file("etc/cron.d/factory-login-watch", f"# written by tools/move/harden.py\n* * * * * {self.user} {watch}\n", "login watch: every minute")
 
@@ -141,37 +190,53 @@ def send(text, cfg=None, runs=None, hc=None):
 def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None):
     """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again."""
     now = time.time() if now is None else now; state = Path(state or RUNS / STATE)
-    try: known = set(expected.read_text(encoding="utf-8").splitlines()); start = expected.stat().st_mtime
-    except OSError: print(f"no {expected}: run harden.py first"); return 1
     try: st = json.loads(state.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
-    since = st.get("since", start)
     told = {k: t for k, t in st.get("told", {}).items() if now - t < AGAIN_S}
+
+    def save(**more):
+        state.parent.mkdir(parents=True, exist_ok=True)
+        atomic_io.write_text(state, json.dumps({**st, **more, "told": told}))
+
+    def broken(why):
+        print(why)
+        fails = st.get("fails", 0) + 1
+        if fails >= FAILS and "watch" not in told and send(
+                f"NEEDS YOU (#5335): the server's login watch fails, logins are not checked: {why}. "
+                "Next: on the server run `sudo python3 tools/move/harden.py`."):
+            told["watch"] = now
+        save(fails=fails)
+        return 1
+
+    try: known = set(expected.read_text(encoding="utf-8").splitlines()); start = expected.stat().st_mtime
+    except OSError: return broken(f"no {expected}: run harden.py first")
+    since = min(st.get("since", start), now)      # a clock that jumped ahead must not hide what comes after
     rc, out = run(["journalctl", "-q", "--no-pager", "-o", "short-unix", "-t", "sshd", "-t", "sshd-session", f"--since=@{int(since)}"])
-    if rc != 0: print("the login log cannot be read"); return 1
-    code = 0
+    if rc != 0: return broken("the login log cannot be read")
+    code, read = 0, since
     for line in out.splitlines():
-        m = LOGIN.search(line)
+        m = LOGIN.match(line)
         try: at = float(line.split()[0])
         except (IndexError, ValueError): continue
         if at <= since: continue
         if m:
             method, user, ip, key = m.groups()
-            who = f"{user}|{ip}|{method}|{key}"
-            if not (method == "publickey" and f"{user} {key}" in known) and who not in told:
+            who = f"{user}|{ip}|{method}|{key or ''}"      # a password login has no key
+            if not (method == "publickey" and key and f"{user} {key}" in known) and who not in told:
                 how = f"{method}, key {key}" if key else method
-                if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). (login #{int(at)})"):
-                    print("the alarm could not be sent to the PC"); code = 1; break      # `since` stays before this line
+                if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
+                            f"Next: ask the owner if it was them; if not, cut the server off and remove that key or account. (login #{int(at)})"):
+                    print("the alarm could not be sent to the PC"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
                 told[who] = now
-        since = at
-    state.parent.mkdir(parents=True, exist_ok=True)
-    atomic_io.write_text(state, json.dumps({"since": since, "told": told}))
+        read = max(read, min(at, now))
+    save(since=read, fails=0)
     return code
 
 def main(argv, run=_run, root="/", euid=None, reach=reach):
     ap = argparse.ArgumentParser(prog="harden.py", allow_abbrev=False, description="harden a factory server")
-    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    ap.add_argument("--watch", action="store_true", help="tell the PC about logins that are not expected (cron)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    mode.add_argument("--watch", action="store_true", help="tell the PC about logins that are not expected (cron)")
     ap.add_argument("--user", default=os.environ.get("SUDO_USER"), help="the factory user (default: who ran sudo)")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
@@ -182,6 +247,9 @@ def main(argv, run=_run, root="/", euid=None, reach=reach):
     h = Hardening(a.user, a.check, run, root)
     try: h.apply()
     except Failed as e: print(f"FAILED {e}"); return 1
+    finally:
+        if not a.check:
+            for u in h.undo: print(f"UNDO: {u}")
     if not h.changed: print("nothing to change")
     if not reach():
         print("MISSING the login alarm cannot reach the PC: add \"orchestrator\" to [machines.pc] sessions (config.local.toml)"); return 1
