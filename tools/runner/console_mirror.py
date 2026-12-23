@@ -435,15 +435,31 @@ def close_gone(opens, c, st, rows=None):
         log(f"closed {repo}|{k}" + (f" (#{r['issue']})" if r.get("issue") else "") + ": no longer open locally")
     return False
 
-def alarm_if_stuck(st, failed, now):
-    """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it."""
+_SHORT_FAIL = re.compile(r"timed out|timeout|deadline exceeded", re.I)
+
+def read_open():
+    """#5331 -> (open questions, '') or (None, why). One short GitHub read failure (a timeout) is retried once in the same pass; inside a watchdog tick the
+    timeout marked GitHub as down, so that mark is cleared for the retry (a second timeout sets it again). A 'skipped:' answer is no read and is not retried."""
+    for first in (True, False):
+        OQ.LAST_WHY = ""                                  # never the reason of an older read
+        qs = OQ.open_list()
+        if qs is not None: return qs, ""
+        why = " ".join(OQ.LAST_WHY.split())
+        if not first or why.startswith("skipped:") or not _SHORT_FAIL.search(why): break
+        log(f"question list read timed out, retried once: {why}")
+        R.ghcache._TICK.gh_down, R.OUTAGE["until"] = False, 0.0
+    return None, why or "no reason given"
+
+def alarm_if_stuck(st, failed, now, why=()):
+    """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it. #5331: `why` = the projects whose question list was not read, each with its reason."""
     if not failed: st["ok_at"], st["alarmed"] = now, False; return
     st.setdefault("ok_at", now)
     if PD.up_age(st["ok_at"], now, PD.load()) >= SYNC_ALARM_S and not st.get("alarmed"):
         st["alarmed"] = True
-        QW._hc("send", "orchestrator", f"console sync with D1 has failed for {SYNC_ALARM_S // 60}+ min (see the qwin log): "
+        cause = f" [{'; '.join(why)}]" if why else ""
+        QW._hc("send", "orchestrator", f"console sync with D1 has failed for {SYNC_ALARM_S // 60}+ min (see the qwin log){cause}: "
                "owner questions are not on the chat card; check ~/.oren/console.json, the Pages secrets and the network", timeout=30)
-        log("ALARM: no good sync for 30 min")
+        log("ALARM: no good sync for 30 min" + cause)
 
 def tick(now=None, answers=None):
     """One watchdog pass. Returns True when something failed (the caller's backoff counts it); never raises."""
@@ -451,14 +467,16 @@ def tick(now=None, answers=None):
     c = conf()
     if not c: return False
     st = _load()
+    unread = []                                  # #5331: "project: reason" of each question list not read
     try:
         SC.require()                            # #876: no names list, nothing is sent
         failed, opens = False, {}
         lat = later_keys(c, st, now)                         # #4443
         listed, held_cards = [], []                          # #3726: the console's list over every console project
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
-            with OQ.in_repo(repo): qs = OQ.open_list()
-            if qs is None: failed = True; continue
+            with OQ.in_repo(repo): qs, why = read_open()
+            if qs is None:
+                failed = True; unread.append(f"{project}: {why}"); log(f"questions of {project} not read: {why}"); continue
             remember_cards(st, qs, repo)                    # #2869: the head of each merge card, kept after the card closes (a late stale tap is then refused with a receipt)
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
@@ -485,7 +503,7 @@ def tick(now=None, answers=None):
         if not failed and (R.CFG.get("console_answers", False) if answers is None else answers): failed = receipts(c, st)    # #2869
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); failed = True
-    try: alarm_if_stuck(st, failed, now)
+    try: alarm_if_stuck(st, failed, now, unread)
     except Exception as e: log(f"alarm failed: {type(e).__name__}: {e}")
     _save(st)
     return failed
