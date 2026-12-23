@@ -50,7 +50,8 @@ owner_apply/approved.json owner_apply/changed.json
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
-                "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "projects.local.toml", "private_projects.txt")
+                "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "projects.local.toml", "private_projects.txt",
+                "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 

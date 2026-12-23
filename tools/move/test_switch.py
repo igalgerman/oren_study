@@ -221,6 +221,8 @@ def mem(f, suffix="-a"): return f.claude / "projects" / (re.sub(r"[^A-Za-z0-9]",
 def put(p, text, at=1000): p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); os.utime(p, (at, at))
 w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
 goes = {("home", "roles/inbox-private.md"): "my note", ("home", "relay/records.jsonl"): "{}", ("home", "reports/usage/week.md"): "w",
+        ("home", "ask_ledger.json"): '{"items": []}', ("home", "intake_trace.json"): "{}", ("home", "dot_reminders.json"): "{}",
+        ("home", "relay/askback.json"): "{}", ("home", "audit/actions.jsonl"): "{}", ("home", "audit/dot_ops.jsonl"): "{}",
         ("work", "NOTES.md"): "n", ("reports", "vps-move.md"): "r", ("reports", "sub/a.txt"): "a"}
 stays = {("home", "app.pem"): "k", ("home", "anthropic_key"): "k", ("home", "cf_read.token"): "k", ("home", "console.json"): "{}", ("home", "diag.key"): "k",
          ("home", "private_names.txt"): "Zorblat", ("home", "playlog/2026-01-01.json"): "[]", ("home", "digest/d.txt"): "d", ("home", "slack/bot_token"): "x",

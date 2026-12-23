@@ -197,6 +197,10 @@ want "owner question cards on the console" console.json
 want "Slack bridge" slack/bot_token slack/bot_token.txt slack-poc/token.txt
 want "Slack bridge" slack/app_token slack/app_token.txt app-token.txt
 want "Slack bridge" slack/owner_id slack/owner_id.txt
+want "Slack bridge" slack/dot_id slack/dot_id.txt
+want "Slack bridge" slack/dot_channel slack/dot_channel.txt
+want "Slack bridge" slack/dot_from_channel slack/dot_from_channel.txt
+want "Slack bridge" slack/owner_channel slack/owner_channel.txt
 want "backup" backup.toml
 want "backup (made by backup.py new-key)" backup.pub
 want "daily backup upload (drive.py connect)" drive_token.json

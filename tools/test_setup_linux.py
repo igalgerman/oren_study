@@ -186,7 +186,8 @@ assert (units / "factory-recover.timer").exists() and (units / "factory-beatchec
 assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c)
 
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
-NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
+NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
+         "slack/dot_from_channel", "slack/owner_channel", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
          "vapid_backup.json", "projects.local.toml", "private_projects.txt")
 out = m.run(code=1)
 for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name in out, name
