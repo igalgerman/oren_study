@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Owner script (owner 9 Dec 2026; #1486, #1673). Agents never run it. Adds ONE line, the Talk rule, to the role rules: (1) the JARVES master copy
-~/.claude/jarves-flow.md and every JARVES CLAUDE.local.md copy, line at the end of '## JARVES: one manager, the workflow ledger decides'; (2) the kid roles of THIS
-repo: CLAUDE.md ('Be proactive', read by every role: inbox, workers, reviewers, observer, governor too), ORCHESTRATOR.md ('Your job, always'),
-docs/roles/EXECUTOR.md ('How you work') and docs/roles/INSPECTOR_HANDOFF.template.md ('How to work'). The list is TARGETS (16 files). It edits CLAUDE.md and instruction
-files, so it is NEVER auto-run (owner to-do card only). The kid files are tracked: after the run they show as changed in the checkout; commit them through a PR.
+"""Owner script (owner 9 Dec 2026; #1486, #1673). Agents never run it. Adds ONE line, the Talk rule, to the JARVES role rules only: the master copy
+~/.claude/jarves-flow.md and every JARVES CLAUDE.local.md copy, line at the end of '## JARVES: one manager, the workflow ledger decides'. The list is TARGETS (12 files).
+This repo's role files are not touched: they already have the rule (FREE TO TALK, #3205) and have no room under their size caps (#3690, owner answer 22 Dec).
+It edits instruction files, so it is NEVER auto-run (owner to-do card only).
 Rules: backup of every file first (outside the repo, ~/factory_backups/talk-rule-<time>/, path printed); changes nothing if any file is missing, unreadable or
 unexpected (the section is not found exactly once, or the file already has a half copy of the line); a file that already has the line stays as it is (no duplicate);
 verifies every file reads back as the old text plus exactly that one line before it says Done; if a check fails all files are restored; prints the undo.
@@ -18,15 +17,10 @@ MARKER = "Talk rule (owner 9 Dec 2026)"
 LINE = ("- Talk rule (owner 9 Dec 2026): every role (orchestrator, executor, governor, inspector) stays free to talk; all work (scans, checks, fixes, PR steps) "
         "runs in background sub-agents; reply to any message within 2 minutes.")
 JHEAD, JNEXT = "## JARVES: one manager, the workflow ledger decides", "## PRs"
-ROOT = Path(__file__).resolve().parents[2]      # the repo checkout this script lives in
 # (file, heading of the section that gets the line as its last bullet, the heading right after that section)
 TARGETS = [(Path.home() / ".claude" / "jarves-flow.md", JHEAD, JNEXT)] + [(Path("C:/work") / d / "CLAUDE.local.md", JHEAD, JNEXT) for d in (
     "jarves-main", "jarves-rules", "jarves-unlock", "jarvis", "jarvis-wfreview", "wt/plan-336", "wt-cloud-perms",
-    "wt-deprecate-legacy", "wt-flake", "wt-gh71", "wt-sqlite")] + [
-    (ROOT / "CLAUDE.md", "## Be proactive (every role; owner, 26 Nov 2026)", "## Owner load (owner, 28 Nov 2026; audit `reports/10-owner-load.md`, #906)"),
-    (ROOT / "ORCHESTRATOR.md", "## Your job, always", "## Owner questions: ONE place (#193)"),
-    (ROOT / "docs" / "roles" / "EXECUTOR.md", "## How you work", "## How you report"),
-    (ROOT / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md", "## How to work", "## UPDATE")]
+    "wt-deprecate-legacy", "wt-flake", "wt-gh71", "wt-sqlite")]
 
 def edit(text, HEAD=JHEAD, NEXT=JNEXT):
     """Pure: text with LINE added as the last bullet of the HEAD section (default: the JARVES one). -> (new_text, 'add'|'have') or (None, reason)."""
