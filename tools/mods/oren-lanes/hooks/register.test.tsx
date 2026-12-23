@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   finishedRuns, parseBlockers, parseWindows, usageJson, rereadAskedMs, refreshAction, withTimeout, STUCK_REFRESH_MS, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
 } from './lanes'
-import { machineOf, watchdogArgv, workFolder } from './lanes'
+import { machineOf, watchdogArgv, watchdogMissing, workFolder } from './lanes'
 import type { PanelIn, Pr } from './lanes'
 
 const L = (...n: string[]) => n.map(name => ({ name }))
@@ -235,6 +235,14 @@ test('#5315 a missing watchdog is started with the paths of the settings', () =>
   const argv = watchdogArgv(machineOf(PC, LINUX, '/x/a/tools/mods/oren-lanes'))
   expect(argv.slice(0, 2)).toEqual(['/usr/local/bin/hc', 'run'])
   expect(argv.slice(argv.indexOf('--name'))).toEqual(['--name', 'watchdog', '--cwd', '/srv/factory/a', '/usr/bin/python3', 'tools/runner/watchdog.py'])
+})
+
+test('#5326 the panel starts no watchdog while the factory is on another machine', () => {
+  const none = '{"terminals":[{"name":"inbox"}]}', live = '{"terminals":[{"name": "watchdog"}]}'
+  expect(watchdogMissing(none, '')).toBe(true)
+  expect(watchdogMissing(live, '')).toBe(false)
+  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}')).toBe(false)
+  expect(watchdogMissing(none, '{torn')).toBe(false)
 })
 
 test('#305 every process call goes through pythonw + quiet.py', () => {

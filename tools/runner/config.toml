@@ -233,6 +233,7 @@ owner_weekly_push = true
 #   [machines.server]
 #   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
 #   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
+#   switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]      # #5326: to move the whole factory there and back
 #   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
 [machines.pc]
 sessions = []
