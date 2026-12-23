@@ -341,6 +341,21 @@ def _edited(c):
     if c.get("includesCreatedEdit"): return True
     return bool(c.get("updated_at") and c.get("created_at") and c["updated_at"] != c["created_at"])
 
+def lost_answered(R, pr, sha, issues, log=None):
+    """#5114 (R = the runner): True = do not start an approver for this head: the run whose start reported a failure (approver_lost_<sha12>, #4391)
+    has posted its verdict (its code becomes this head's marker, so it counts as the one run), or the comments cannot be read now (next pass)."""
+    import review_log
+    try: code = R._approver_lost(pr, sha, issues).read_text(encoding="utf-8").strip()
+    except OSError: return False
+    cs = R._pr_comments(pr, log) if code else []
+    if cs is None: return True
+    if not code or approval_state(pr, sha, cs, code, R._trusted) == "none": return False
+    mark = R._approver_mark(pr, sha, issues)
+    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(code, encoding="utf-8")
+    review_log.record(pr, sha, "opus", "medium", "approver", "", R.RUNS)
+    R.log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the start was reported as failed but the run has answered: no second run")
+    return True
+
 def approver_comment(code, comments, trusted=lambda c: True):
     """Pure: the FIRST comment that shows the one-time code (only the approver session knew it before), or None. Untrusted or edited -> None."""
     if not re.fullmatch(r"[0-9a-f]{16}", code or ""): return None
