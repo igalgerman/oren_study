@@ -237,6 +237,9 @@ def _open(run, st, now, why, log):
     st.pop("queued", None); st.pop("queued_at", None)
     if roll:
         n = roll["number"]
+        for k in ("resume", "resume_sha", "resume_verdict"):   # #5507: a resume stored by the run before would start this one at merge; removed before the issue is ready again
+            try: R._resume_file(n, k).unlink(missing_ok=True)
+            except OSError as e: log(f"canary #{n} {k} not removed: {e}")
         if roll.get("state") != "OPEN": run(["gh", "issue", "reopen", str(n), "--repo", R.REPO])
         rc, out = run(["gh", "issue", "edit", str(n), "--repo", R.REPO, "--body", issue_body(stamp), "--add-label", LABELS,
                        "--remove-label", "in-progress,blocked,manual,hand,parked-final"])   # #3866: a run the cap parked must not hold the next one

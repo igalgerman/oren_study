@@ -1724,6 +1724,7 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
+    start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
     for name, fn in globals()["FAST_STEPS"]: step(name, fn)
 
 def _fast_module():
@@ -1748,6 +1749,26 @@ def stop_fast(timeout=5):
     _fast["stop"].set()
     t = _fast["thread"]
     if t is not None: t.join(timeout)
+
+# #5374: pass_lock_tick was one step of a tail group and ran 11-29 min apart behind slow steps. It has its own thread, so no other step can delay it.
+PASS_LOCK_THREAD = f"{FAST_THREAD}-pass-lock"   # FAST_THREAD prefix: its step never moves the loop's beat
+PASS_LOCK_EVERY_S = 30
+
+def _pass_lock_loop():
+    while True:
+        try: m = _fast_module(); m.step("pass_lock_tick", m.pass_lock_tick)      # the newest loaded code
+        except Exception as e: log(f"pass lock check error: {e!r}")
+        time.sleep(PASS_LOCK_EVERY_S)
+
+def start_pass_lock():
+    """#5374: start the pass-lock thread. Found by its name, not a module global: __main__ and the reloaded 'watchdog' module must not start one each."""
+    if any(t.name == PASS_LOCK_THREAD for t in threading.enumerate()): return
+    threading.Thread(target=_pass_lock_loop, name=PASS_LOCK_THREAD, daemon=True).start()
+
+def owner_q_steps(ts):
+    """#4587: the two owner-question steps on ONE background thread, one after the other: they work on the same state and must never run beside each other. Each keeps its own step() limit, log line and alarms."""
+    step("answers_tick", lambda: OQ.answers_tick(tell, alarm=lambda t: alarm("OWNER-ANSWER", "late", t)))
+    step("qwin_tick", qwin_tick, ts)
 
 def _bg_alive(name):
     t = _bg.get(name)
@@ -1821,11 +1842,10 @@ def tick():
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
-        step("answers_tick", lambda: OQ.answers_tick(tell, alarm=lambda t: alarm("OWNER-ANSWER", "late", t)))
-        step("qwin_tick", qwin_tick, ts)
+        bg_run("owner_q", owner_q_steps, ts)   # #4587: answers + qwin off the main loop (30 of 31 slow passes waited for them)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
-        step("topics_tick", topics_tick)  # #949
+        bg_step("topics_tick", topics_tick)  # #949, #4587: off the main loop (20-83 s)
         step("console_state_tick", console_state_tick)  # #888
         bg_step("console_views_tick", console_views_tick)  # #880 + #2760 off the main loop (console_now took 34-49 s)
         step("journal_merges_tick", journal_merges_tick)  # #2895
@@ -2222,6 +2242,34 @@ def held_prs(prs, parked, passed):
         if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
     return out
 
+def blocked_prs(prs, parked):
+    """Pure (#5216): -> {PR numbers} whose issue or the PR itself is labelled blocked: it waits for something no review gives, with or without a PASS."""
+    return {p["number"] for p in prs if "blocked" in _labels(p) or _gap_issue(p) in parked}
+
+def owner_rejected_prs(prs, nums):
+    """#5216: -> {PR numbers} among `nums` whose current head has an approver OWNER-ONLY REJECT: its own, or an older head's with only main merged since (#4962).
+    Only the owner can move it: no review does. The comments come from the list snapshot when it holds them all. Any doubt = not held."""
+    import approver, severity
+    by = {p["number"]: p for p in prs}
+    out = set()
+    for n in nums:
+        p = by.get(n) or {}
+        sha, i = p.get("headRefOid") or "", _gap_issue(p) if p else None
+        issues = [i] if i is not None else []
+        try:
+            if not sha: continue
+            cs = p.get("comments")
+            cs = cs if isinstance(cs, list) and len(cs) < COMMENTS_PAGE else None
+            code = R._approver_code(n, sha, issues)
+            if not code:
+                if R._approver_reject_carried(n, sha, issues, cs=cs): out.add(n)
+                continue
+            if cs is None: cs = R._pr_comments(n)
+            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
+                out.add(n)
+        except Exception as e: log(f"owner reject read of PR #{n}: {e!r}")
+    return out
+
 def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     """Pure (#471): -> {PR numbers} whose issue has a LIVE run-<n> window that is not parked (issue labelled blocked).
     Such a PR is the runner's (it reviews and merges it): the #225 nudge must not send the orchestrator to it (race #464/#245/#302).
@@ -2343,7 +2391,7 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: passed = None
     parked = set()
     live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
-    if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
+    if locked or live_run or nums:       # #2633: skip the gh call only when nothing needs `parked` (run_owned, held_prs #1165, blocked_prs #5216)
         parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
     owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
     try: held = held_prs(prs, parked, passed)
@@ -2356,12 +2404,17 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     labels_of = _issue_labels_reader()                                                                                  # #5068: ONE reader for all PRs: the labels come from the one open-issue list, not an `issue view` per PR
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, labels_of)}   # #1708, #2002
-    waiting = nudge_list(prs, now, tier_r, owned, held, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
+    blocked = blocked_prs(prs, parked)
+    waiting = nudge_list(prs, now, tier_r, owned, held | blocked, carded, review_running(prs, ts))   # #4290: a review already running is not nudged
     rej = approver_rejected_prs(prs, waiting)                                              # #3662: PASS + approver REJECT on this head: waits for the owner/rebase, not a review
     waiting = [n for n in waiting if n not in rej]
     qf = queued_fix_prs(prs)
     fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
-    waiting += [n for n in fixing if n not in waiting]; waiting.sort()
+    waiting += [n for n in fixing if n not in waiting]
+    owner_no = owner_rejected_prs(prs, [p["number"] for p in prs if not p.get("isDraft")])      # #5216
+    waiting = sorted(n for n in waiting if n not in owner_no); fixing = [n for n in fixing if n not in owner_no]
+    try: (R.RUNS / "held_prs.json").write_text(json.dumps({"at": time.time(), "prs": {str(n): why for why, ns in (("task blocked", blocked), ("approver: owner only", owner_no)) for n in sorted(ns)}}), encoding="utf-8")
+    except OSError: pass
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
@@ -2552,16 +2605,21 @@ def _kill_pid(pid):
 def pass_lock_tick(now=None, kill=None, say=None):
     """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
     the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
-    now = now or time.time()
-    lk = R.FileLock("pass"); info = lk.info()
-    d = pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, float(R.CFG.get("pass_lock_max_min", 10)))
-    if d == "ok": return "ok"
-    if d == "clear": lk.path.unlink(missing_ok=True); log("pass lock held by a dead process: removed"); return "cleared"
-    mins = int((now - info[2]) / 60)
-    try: (kill or _kill_pid)(info[0])
-    except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
-    lk.path.unlink(missing_ok=True)
-    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {mins} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    now, limit = now or time.time(), float(R.CFG.get("pass_lock_max_min", 10))
+    lk = R.FileLock("pass")
+    def look(): info = lk.info(); return info, pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, limit)
+    if look()[1] == "ok": return "ok"
+    try:
+        with R.FileLock("pass_end", note="pass_lock_tick"):      # #5374: one check ends a pass; a parallel one leaves it alone
+            info, d = look()                                     # again: the other check may have just ended it
+            if d == "ok": return "ok"
+            if d == "end":
+                try: (kill or _kill_pid)(info[0])
+                except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
+            if lk.info() == info: lk.path.unlink(missing_ok=True)      # not the lock of a new pass that already took over
+    except R.Blocked: return "ok"
+    if d == "clear": log("pass lock held by a dead process: removed"); return "cleared"
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
     log(msg); (say or alarm)("PASS-LOCK", "", msg)
     return "ended"
 
@@ -3202,7 +3260,8 @@ def owner_order_tick():
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
-    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none()))
+    import merge_ok
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def startable_tick():
@@ -3558,7 +3617,10 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def nocard_send(text):
     """#5056: the missing owner cards are made first, then the alarm says what was done per issue."""
-    import nocard_fix; alarm("WAITS-NO-CARD", "board", nocard_fix.handle(text))
+    import nocard_fix
+    said = nocard_fix.handle(text)
+    R.ghcache._TICK.cancel = None      # #5300: past its step limit this step may run no command: the card reads stay cut off, the alarm itself must still go
+    alarm("WAITS-NO-CARD", "board", said)
 
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
@@ -3674,7 +3736,7 @@ def _tail_steps():
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
-                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
+                         ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
 def _split_tail():

@@ -337,9 +337,15 @@ def git_run(args, timeout=60):
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
 
-def branch_heads(pre, git=None):
-    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails."""
-    rc, out = (git or git_run)(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
+def branch_heads(pre, git=None, once=False):
+    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails.
+    once (#5417, the start checks): inside a pass or tick, ALL heads are read once (the 90 s memo) and filtered here, not one ls-remote per issue and prefix."""
+    g = git or git_run
+    if once and ghcache.memo_on():
+        every = ["ls-remote", "--heads", "origin"]
+        rc, out = ghcache.memoed((("git", *every), "app"), lambda: g(every))
+        out = out if rc != 0 else "".join(l + "\n" for l in out.splitlines() if l.partition("\t")[2].startswith(f"refs/heads/{pre}"))
+    else: rc, out = g(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
     if rc != 0: raise OSError(f"git ls-remote: {out[:100]}")
     heads = []
     for line in out.splitlines():
@@ -364,7 +370,7 @@ def branch_dates(n, run=sh, git=None):
     Raises OSError when git fails (`run` is kept for callers, unused)."""
     git = git or git_run; out = []
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
-        for ref, sha in branch_heads(pre, git):
+        for ref, sha in branch_heads(pre, git, once=True):
             name = ref.removeprefix("refs/heads/")
             rc, d = git(["show", "-s", "--format=%cI", sha])
             if rc != 0:
@@ -468,7 +474,12 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
+        if state != "open" or not ghcache.memo_on(): return False
+        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
+        prs = _json(rc, out, None) if rc == 0 else None
+        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
+    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
