@@ -629,6 +629,15 @@
    "reason": "settings",
    "added": "2026-12-23T14:30:00Z",
    "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
+   "id": "5494",
+   "file": "5494_guard_continued_lines.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T23:45:00Z",
+   "note": "#5494: the command guard judges continued lines (backslash, PowerShell backtick) as one command, on main via branch + PR; needs 5449 merged first, else changes nothing; agents never run it; --check changes nothing"
   }
  ]
 }
