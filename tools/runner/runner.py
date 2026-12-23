@@ -43,6 +43,7 @@ from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
+from runner_fill import *   # #5402: once, start_checks, as_running, fill_lanes
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -2159,13 +2160,14 @@ def fix_due_cached(lookup):
 
 _DUE_CACHED_ONLY = [False]      # #4638: set by stall_counts for its one pass_now call (the tests replace pass_now with 3-argument lambdas)
 
-def pass_now(issues, gv=None, refuse=None):
+def pass_now(issues, gv=None, refuse=None, where=None, kept=()):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
     fx, fin = lane_fix_state(issues)
+    fx = set(fx) | set(kept)      # #5402: a pick this pass already keeps holds its lane, also when an earlier worker of it reads as finished
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), gv["lanes"] if gv.get("provider") else lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other() or issue_held(n), where=where, refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin, due=fix_due_cached(resume_lookup) if _DUE_CACHED_ONLY[0] else fix_due_lookup(resume_lookup, has_pr=open_pr_checker()))
 
 def lane_fix_state(issues=None):
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -2815,7 +2817,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
@@ -4653,7 +4655,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
              f"{CFG['shots_dir']}/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
              f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `{GIT_PUSH} -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
-             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Closes {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
+             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `{precheck.close_word(n, gh, 'Closes')} {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
              "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
     if review_text:
@@ -5839,7 +5841,7 @@ def add_fixes_line(n, pr):
     try: body = (json.loads(out).get("body") or "") if rc == 0 else None
     except (ValueError, AttributeError): body = None
     if body is None or remote.fixes(body, n, cur_repo()): return
-    gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\nFixes {fixes_ref(n)}\n")
+    gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\n{precheck.close_word(n, gh)} {fixes_ref(n)}\n")
 
 def pr_is_open(pr):
     """#2303: True only when `gh pr view` says the PR is OPEN (merged, closed or unreadable: False)."""
@@ -5878,7 +5880,7 @@ def ensure_pr_ready(n, line=""):
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
     if rc or not out.strip(): return None
     rc, out = gh("pr", "create", "--base", BRANCH, "--head", f"lane/{n}", "--title", f"#{n} (opened by the runner)",
-                 "--body", f"Fixes #{n}\n\nOpened by the runner: the worker said DONE and pushed lane/{n} but opened no PR.")
+                 "--body", f"{precheck.close_word(n, gh)} #{n}\n\nOpened by the runner: the worker said DONE and pushed lane/{n} but opened no PR.")
     return find_pr(n) if rc == 0 else None
 
 def branch_of(n):
@@ -7345,28 +7347,24 @@ def run_pass():
         return n in REFUSED
     _local = lambda n: local_refuse(n, issues, HH.refuse, _lg_hold)      # #4707: the read-free start checks still run when a spent budget skips the reads
     early = __import__("canary_first").start(sys.modules[__name__], issues, gv, refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local), _local)      # #5096: the canary starts before the reads about the other tasks
-    _rf = held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)      # #4707: a spent budget does not refuse a cache-fresh issue
-    if not DRY: _rf.first = load_unread()      # #2294
-    pairs = pass_now(issues, gv, _rf)   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    _in = held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local)      # #4707: a spent budget does not refuse a cache-fresh issue
+    if not DRY: _in.first = load_unread()      # #2294
+    pairs = pass_now(issues, gv, _rf := once(_in))   # #5402: once; #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137, #293, #269)
     pick_drops = {**PICK_REFUSED, **PICK_DROPPED}      # #5293: read now: a second pass_choice (other provider) clears both
-    if not DRY: save_unread(_rf, REFUSED)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
         for m, step in auto_resume(issues, timed_lookup('resume', resume_lookup_safe), set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
-    wmap = {c["number"]: w for c, w in pairs}
-    chosen = [c for c, _ in pairs]
+    wmap, chosen = {c["number"]: w for c, w in pairs}, [c for c, _ in pairs]
     picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
     if not DRY:
-        chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped, fresh=cache_fresh, local=_local)     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped, fresh=cache_fresh, local=_local)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        chosen, wmap, picked = fill_lanes(pairs, lambda out, run: (pass_now(as_running(issues, run), gv, lambda n: n in out or _rf(n), where=lambda n: run.get(n) or where_of(n), kept=run), pick_drops.update({**PICK_REFUSED, **PICK_DROPPED, **pick_drops}))[0], lambda cs: start_checks(cs, dropped, _local))      # #5402: a dropped pick's lane goes to the next task
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)
                 if st: log_line(f"{now()} #{c['number']}: started stacked on " + ", ".join(f"#{b} (PR {v['pr']})" for b, v in sorted(st.items())) + " (waits for the owner, #3047)")
             except Exception as e: log_line(f"{now()} #{c['number']}: stack note failed: {e!r}")
+        save_unread(_in, REFUSED)      # #2294: after the refills, so their unread picks are kept too
         dedupe_open_prs(); __import__("provider_run").unpicked(RUNS, picked, chosen)      # #843: two PRs for one issue: keep one, draft the other; #5113: a dropped pick frees the extra slot
     cutoff = CFG["stuck_hours"] * 3600
     import lanes

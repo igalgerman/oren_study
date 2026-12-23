@@ -39,10 +39,10 @@ assert [f(n) for n in range(1, 7)] == [{"pr": 1}, {"pr": 2}, {"pr": 3}, None, No
 assert len([m for m in LOG if "time limit" in m]) == 1
 # picks left unread by the time limit are checked first on the next pass (the same first ones must not use the time every pass)
 def one_pass(nums, lanes, check):
-    rf = R.refuse_safe("start-checks", check); rf.first = SP.load_unread()
+    inner = R.refuse_safe("start-checks", check); inner.first = SP.load_unread(); rf = R.once(inner)      # as run_pass wraps it (#5402)
     asked.clear(); R.REFUSED.clear(); R.SKIPPED.clear(); clock[0] += 1000
     picks = R.pass_choice([mk(n) for n in nums], 0, lanes, {"lanes": lanes, "stop": False, "pace_far": False}, 0, lambda n: False, refuse=rf, off=lambda n: False)
-    SP.save_unread(rf, R.REFUSED)
+    SP.save_unread(inner, R.REFUSED)
     return [c["number"] for c, _ in picks]
 assert one_pass(range(1, 9), 4, slow(set(range(1, 8)))) == [] and asked == [1, 2, 3], asked
 assert SP.load_unread() == [4, 5, 6, 7, 8], SP.load_unread()
@@ -83,5 +83,5 @@ assert held() is True and "lookup" in reads, reads                # a wait for t
 # run_pass really uses it
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read()
 assert "auto_resume(issues, timed_lookup('resume', resume_lookup_safe)" in src
-assert "_rf.first = load_unread()" in src and "save_unread(_rf, REFUSED)" in src
+assert "_in.first = load_unread()" in src and "once(_in)" in src and "save_unread(_in, REFUSED)" in src
 print("ok #2294")
