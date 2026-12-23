@@ -196,6 +196,9 @@ mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
 assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
 assert val("T1", {**base, "events": mer(3), "ready": [1, 2, 3]})[1] == "r"
 assert val("T1", {**base, "events": mer(3), "ready": [1]})[1] == "g", "not judged without ready work"
+# #5275: T1 is per merged PR (stats.merged_count), not per issue: one issue with two merged PRs in the window counts as two
+two_prs = [ev(T0 - HR + i * 60, 900, "merged", pr=5000 + i) for i in range(2)]
+assert val("T1", {**base, "events": mer(10) + two_prs, "ready": [1, 2, 3]}) == (2.0, "g"), "10 merges + two PRs of one issue = 12"
 # T2 closed minus created, 3 days; never red
 iss = lambda **k: {"number": 1, "labels": lab("P1"), **k}
 c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(createdAt=iso(T0 - 20 * 86400), closedAt=iso(T0 - HR)) for _ in range(1)]}
