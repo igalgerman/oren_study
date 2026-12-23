@@ -275,6 +275,7 @@ jobs:
           KID_NAME_REQUIRED: '1'
         run: python3 build_talents.py
       - name: Restore pregen state (done texts + today's count)
+        id: pgstate
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/oren-pregen
@@ -284,7 +285,15 @@ jobs:
         env:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: pregen's own sentences with the name; it refuses a dummy build
         run: node oren2/cf/tools/pregen.js
+      # #5350: saved right here, so a cancel in a later step keeps what this run recorded; never over a state that was not restored
+      - name: Save pregen state
+        if: always() && steps.pgstate.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/oren-pregen
+          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Restore voice check state (#405)
+        id: vcstate
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/oren-voicecheck
@@ -294,7 +303,7 @@ jobs:
         # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
         # (Gemini via the site, no Gemini key here) and ends with the findings list in the job summary; never fails the job
         # #570: the sweep runs once a day and keeps a reserve of Gemini calls for --pages (summary: 'sweep skipped' / 'reserve kept')
-        if: always()
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 50
         env:
@@ -303,7 +312,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # #3967: changed audio = it adds 1 to the audio version in the site's database; header only, never printed
         run: node oren2/cf/tools/voicecheck.js
       - name: Save voice check state
-        if: always()
+        if: always() && steps.vcstate.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/oren-voicecheck
@@ -319,9 +328,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TEXT: ${{ steps.voicemiss.outputs.text }}
         run: gh api "repos/${{ github.repository }}/statuses/${{ needs.plan.outputs.sha }}" -f state=success -f context=voice-missing -f description="$TEXT" >/dev/null || echo "could not post the voice-missing status"
-      - name: Save pregen state
-        if: always()
+      - name: Save the daily voice line   # voicemissing adds daily.json to the pregen folder after the state was saved above
+        if: always() && steps.pgstate.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/oren-pregen
-          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pregen-state-${{ github.run_id }}-${{ github.run_attempt }}-end
