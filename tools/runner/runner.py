@@ -38,6 +38,7 @@ REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
 import term_adapter                                  # #4647: the terminal seam (8 verbs, herdr the only backend)
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
+from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
@@ -3033,24 +3034,6 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def new_pr_of(pr_was_open, st, pr=None, since=""):
-    """pure (#3836): did this cloud worker session open a NEW PR? No when lane/<n> already had a PR before it started (a resume / verify-only round),
-    and no when its result names no PR (a task that needs no PR); else yes. Only then is the mp-pr skill required.
-    #5233: nor when the run's PR (`pr`, run_pr) was created before the session started (`since`): a verify-only round on a MERGED PR."""
-    if pr_was_open or "" < str((pr or {}).get("createdAt") or "") < since: return False
-    return bool((st or {}).get("pr")) or "/pull/" in str((st or {}).get("line") or "")
-
-def run_pr(n, line):
-    """#5233: the PR of a finished cloud run, any state and age: {number, createdAt, commits}; {} = no PR; None = unreadable (skills stay required)."""
-    try: return remote.find_pr_repo(n, run, "all", line, "number,createdAt,commits")[0] or {}
-    except (remote.ReadRefused, ValueError) as e: log_line(f"#{n}: skill check could not read the PR: {e}"); return None
-
-def note_skills(task, bodies, session, new_pr=None, code=None):
-    """#1597: cloud sessions never leave a transcript here; their comment is the evidence. Records the row, never raises, no play data."""
-    try:
-        import skill_usage; skill_usage.note_comments(task, bodies, session, new_pr=new_pr, code=code)
-    except Exception as e: log_line(f"skill usage note: {e!r}")
-
 def _tools_issue(n):
     """#4354: is issue n a tools task (is_tools_task)? Any error -> False (the full prompt)."""
     try:
@@ -5750,23 +5733,7 @@ def block(n, why, log):
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
 REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' | 'same-file' | ... (refused by the start checks in this pass)
-class _PerThread:
-    """#5300: a list or dict with one copy per thread: a pick pass in another thread (the stall alarm, the canary) never clears what this thread's pass recorded."""
-    def __init__(self, make): self._make, self._local = make, threading.local()
-    def _v(self):
-        if not hasattr(self._local, "v"): self._local.v = self._make()
-        return self._local.v
-    def __getattr__(self, k): return getattr(self._v(), k)
-    def __getitem__(self, k): return self._v()[k]
-    def __setitem__(self, k, v): self._v()[k] = v
-    def __delitem__(self, k): del self._v()[k]
-    def __len__(self): return len(self._v())
-    def __iter__(self): return iter(self._v())
-    def __contains__(self, k): return k in self._v()
-    def __eq__(self, other): return self._v() == other
-    def __repr__(self): return repr(self._v())
-
-PICK_WHY, PICK_REFUSED, PICK_DROPPED = _PerThread(list), _PerThread(dict), _PerThread(dict)    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
+PICK_WHY, PICK_REFUSED, PICK_DROPPED = (__import__("reason").PerThread(t) for t in (list, dict, dict))    # #4098: the one step that emptied this pass's picks (pass_choice); #5056: {issue: rule that refused it}; #5293: {issue: later step that removed it}
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 TIMED = []       # #5417: those of SKIPPED skipped by the step's time limit (runner_spent.time_limit): the reason says 'time limit', not 'read refused'
 
