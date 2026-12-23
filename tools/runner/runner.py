@@ -2021,7 +2021,7 @@ def _refuse_why(c, locked, refuse, gv):
     n = c["number"]
     if locked(n): return "lock (another run holds the issue)"
     if refuse and refuse(n):
-        if REFUSED.get(n) == "budget-spent": return "start check (budget spent: the GitHub read was skipped, retried next pass, #4643)"
+        if REFUSED.get(n) == "budget-spent": return "start check (budget spent: the read budget or the time limit of this pass, not read, retried next pass, #4643, #2294)"
         return "start check" + (f" ({REFUSED[n]})" if REFUSED.get(n) else " (PR waits, fresh work or stale session)")
     if run_cap.refused(n, c.get("labels", [])): return "run cap"
     if __import__("loops").retry_stopped(n): return "rule 11 (3 failed worker attempts: stopped, waits for the groomer's decision)"
@@ -5851,9 +5851,12 @@ def read_ok_each(step, chosen, fn, dropped=None, fresh=None, local=None):
 def refuse_safe(step, refuse, fresh=None, local=None):
     """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once.
     #4707: fresh(n) True (cache_fresh) = the read budget is spent but the gh cache shows no PR and no branch: not refused (a fresh issue starts),
-    unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule, claude branch, cached live session) refuses it; one rule: spent_fresh."""
+    unless local(n) (local_refuse: start gate, quality gate, issue lock, same-file rule, claude branch, cached live session) refuses it; one rule: spent_fresh. #2294: the same once the step's time limit is up."""
+    up = time_limit(step)
     def f(n):
-        try: return refuse(n)
+        try:
+            if not up(): return refuse(n)
+            raise remote.ReadRefused("start-check time limit")
         except remote.ReadRefused as e:
             skip_step(step, e)
             ok, why = spent_fresh(n, fresh, local)
@@ -7429,7 +7432,7 @@ def run_pass():
     pairs = pass_now(issues, gv, _rf := held if DRY else refuse_safe('start-checks', _refuse, fresh=cache_fresh, local=_local))   # #4707: a spent budget does not refuse a cache-fresh issue   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     if not DRY:
         pairs = __import__("provider_run").after_pass(sys.modules[__name__], issues, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
-        for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
+        for m, step in auto_resume(issues, timed_lookup('resume', resume_lookup_safe), set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
