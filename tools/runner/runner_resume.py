@@ -52,11 +52,11 @@ def carried_test(pj):
 
 def carried_verdict(pj):
     """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since), else ('', '').
-    Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped."""
+    Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped. A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
     R = _R()
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
-        if not line: continue
+        if not line or R.precheck.is_bounce(line): continue
         new = pj.get("headRefOid", "")
         ok = R.parse_verdict(line)[0] in ("pass", "notes") and bool(new) and _head_carries(body, c.get("createdAt", ""), new)
         return (line, body) if ok else ("", "")
@@ -70,7 +70,9 @@ def pr_resume_info(pj):
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     since = [c.get("body", "") for c in R.trust.only(pj.get("comments") or []) if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = R.remote.verdict_from(since)
-    if not line: line, body = carried_verdict(pj)
+    if not line or R.precheck.is_bounce(line):      # #5149: a bounce started no review: a carried PASS beats it, else it stands
+        kept = carried_verdict(pj)
+        if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
             "sha": pj.get("headRefOid", ""), "review": body, "test": R.tester.result_from(since)[0] or carried_test(pj), **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due

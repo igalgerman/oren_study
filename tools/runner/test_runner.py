@@ -175,6 +175,9 @@ print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
+# #3952: a blocked issue whose PR the owner holds with 'not now' raises no blocked alarm either; without that answer it does
+_bl = [{"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-20T00:00:00Z"}]
+assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["bl9"]
 assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
 # #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
@@ -406,12 +409,13 @@ assert not hasattr(r, "show")                                                   
 
 _orig_run_w, _orig_app = W.R.run, W.R.HERDR_APP
 W.R.run = _mock_run(""); W.R.HERDR_APP = sys.executable
+import quiet as _quiet; _has = _quiet.has_desktop; _quiet.has_desktop = lambda *a, **k: True      # #5318: with no desktop nothing is pinned
 _ran.clear(); W.pin({"address": "t:1"}, True)
 assert _ran[-1][1:] == ["do", "terminal.pin", "--terminal", "t:1", "--pinned", "true"], _ran
 W.pin({"address": "t:1"}, False); assert _ran[-1][-1] == "false"
 n = len(_ran); W.pin({}, True); assert len(_ran) == n                                         # no address: nothing to pin
 W.R.HERDR_APP = r"C:\no\such\herdr-app.exe"; W.pin({"address": "t:1"}, True); assert len(_ran) == n   # app missing: nothing
-W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app
+W.R.run, W.R.HERDR_APP = _orig_run_w, _orig_app; _quiet.has_desktop = _has
 assert W.needs_you_line("issue-16", "QUESTION: a or b?", "tail") == "NEEDS YOU: #16 a or b?"
 assert W.needs_you_line("review-7", "", "x\nlast line") == "NEEDS YOU: #7 (waiting for an answer) last line"
 assert W.needs_you_line("intake", "QUESTION: ok?", "") == "NEEDS YOU: intake ok?"
@@ -3314,18 +3318,6 @@ _got = r.read_ok_each("fresh-work", [{"number": 1}, {"number": 2}, {"number": 3}
 assert [c["number"] for c in _got] == [1, 3] and r.SKIPPED == ["fresh-work"]
 r.SKIPPED.clear()
 print("ok #2185 read_ok_each")
-# #2329: the idle-lane alarm is pushed to Slack + Dot through the existing path (dot_digest.slack_post); fake sender proves it
-_sent = []
-assert W.push_idle_slack(["2 lane(s) free for 20 min while work is ready"], post=lambda t: _sent.append(t) or True) is True
-assert len(_sent) == 1 and "IDLE ALARM" in _sent[0] and "2 lane(s) free" in _sent[0], _sent
-assert W.push_idle_slack(["x"], post=lambda t: False) is False                    # a refused post is reported, never raises
-assert W.push_idle_slack(["x"], post=lambda t: 1 / 0) is False                    # a crashing sender never breaks the alarm tick
-_real = []; _w_run = W.R.run; W.R.run = lambda cmd, timeout=0: (_real.append(cmd), (0, ""))[1]
-try:
-    assert W.push_idle_slack(["y"]) is True and "slack_io.py" in " ".join(map(str, _real[0])) and "dot" in _real[0] and "--as" in _real[0], _real
-finally: W.R.run = _w_run
-print("ok #2329 idle alarm pushed to Slack/Dot")
-
 # #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
 _did = []

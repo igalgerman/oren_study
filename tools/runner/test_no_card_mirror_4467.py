@@ -44,5 +44,5 @@ br = Br(); f = DF.FactoryTasks.__new__(DF.FactoryTasks); f.br = br; f.clock = br
 br.state["factory_acks"] = f.acks
 f._tick_acks()
 assert f.acks["oq-x-1"]["state"] == "closed" and all("CONFIRM" not in p for p in br.posted), br.posted
-assert any("FACTORY TASK" in p for p in br.posted), "other Dot messages still repost"
+assert f.acks["dt-1"]["state"] == "closed" and not br.posted, "#5270 an old task is never sent again"
 print("test_no_card_mirror_4467: all ok")

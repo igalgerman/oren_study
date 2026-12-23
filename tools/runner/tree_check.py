@@ -23,23 +23,23 @@ import blocker_hygiene as BH, label_rules as LR, batch_lists as BL, no_lane as N
 
 STATE = "tree_state.json"
 CLASSES = ("system", "running", "hand", NL.OWNER_STEP, "later", "batch", "blocked", "ready", "waiting", "pr", "no-state")
-FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old", "no-files")
+FAULTS = ("no-state", "blocker-closed", "blocker-missing", "cycle", "dead-root", "ready-unpickable", "batch-orphan", "batch-duplicate", "manual-no-card", "later-old", "no-files", "blocked-bare")
 COUNT_ONLY = ("dead-root", "manual-no-card", "later-old", "no-files")      # alarmed by stuck_ladder's `held` / `chain` / `labels`: the tree only counts them
 TEXT = {"no-state": "has no state label", "blocker-closed": "names a closed blocker", "blocker-missing": "names a blocker that does not exist", "cycle": "is in a Blocked-by cycle",
         "dead-root": "is a root blocker nobody owns", "ready-unpickable": "is ready but no lane takes it", "batch-orphan": "is a batch orphan", "batch-duplicate": "is listed by two open batches",
-        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days", "no-files": "is a blocked task or a blocker that names no file"}
+        "manual-no-card": "is manual with no owner card", "later-old": "has been later for over 7 days", "no-files": "is a blocked task or a blocker that names no file",
+        "blocked-bare": "is marked blocked with no live blocker, no written reason and nothing waiting on it"}
 NOT_OUTSIDE = ("no-files",)      # a weakness of the text, not a lost issue: the board's "outside the tree" number stays as it was
 LADDER = {"no-state": ("tree_fix", "line"), "blocker-closed": ("tree_fix", "line"), "blocker-missing": ("tree_fix", "line"), "ready-unpickable": ("tree_fix", "line"),
-          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",)}      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
+          "cycle": ("line",), "batch-orphan": ("line",), "batch-duplicate": ("line",), "blocked-bare": ("line",)}      # blocked-bare: the daily groomer owns the label (review of 5089)      # which edge or batch member is wrong is a judgement: ONE line to the orchestrator, never an automatic edit
 NEXT = {"no-state": "give it a state label (the inbox triages `needs-triage`)", "blocker-closed": "remove the closed number from its 'Blocked by' line", "blocker-missing": "remove or correct the number in its 'Blocked by' line",
         "ready-unpickable": "give it a lane and a model label, or take off the label that holds it", "cycle": "decide which Blocked-by line is wrong and edit it by hand",
-        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch"}
+        "batch-orphan": "put the member back to ready-for-agent or into a live batch, or close the dead batch entry", "batch-duplicate": "keep the member in ONE batch",
+        "blocked-bare": "write its reason (Hold: ...) or take the `blocked` label off"}
 TRIAGE = "needs-triage"      # docs/agents/triage-labels.md: the inbox gives it a P-level, an Acceptance list and a lane, then swaps it for ready-for-agent
 STATE_LABELS = frozenset(("ready-for-agent", "blocked", "later", "in-progress", "owner-worker", NL.HAND, NL.OWNER_STEP))
 WAIT_LABELS = ("needs-triage", "needs-info", "ready-for-human", "needs-orchestrator", "parked-final")
-EPIC = re.compile(r"^Epic\b")
 OWNER_TASK = re.compile(r"(?i)^Owner task:.*?\bissue #?(\d+)")      # 'Owner task: Do issue 5067 ...': a running owner worker holds issue 5067, which has no label of its own
-SYSTEM_LABELS = frozenset(("retro",))      # the standing daily retro issue collects comments and never closes
 FRESH_S, LIVE_S, READS_MAX = 600, 3600, 5
 PRIO = re.compile(r"^P[0-3]$")
 
@@ -104,7 +104,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     held = {int(m[1]) for n, i in by.items() if L[n] & set(BH.RUNS_NOW) for m in [OWNER_TASK.match(_title(i))] if m}
     for n, i in by.items():
         l = L[n]
-        if NL.system_item(l) or l & SYSTEM_LABELS or _title(i).startswith(BH.ROLLING) or EPIC.match(_title(i)): c = "system"
+        if not NL.is_task(i): c = "system"
         elif l & set(BH.RUNS_NOW) or (n in held and not l & STATE_LABELS and not edges[n]): c = "running"
         elif NL.HAND in l: c = "hand"
         elif NL.OWNER_STEP in l: c = NL.OWNER_STEP
@@ -120,6 +120,8 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
     # ---- faults
     for n in sorted(by):
         if cls[n] == "no-state": add("no-state", n, "no state label, no Blocked-by, no batch, no open PR")
+        if cls[n] == "blocked" and "blocked" in L[n] and "ready-for-agent" not in L[n] and not edges[n] and not BH.has_reason(by[n]) and not by[n].get("comments_cut") and not any(n in edges[m] for m in by):
+            add("blocked-bare", n, "the `blocked` label alone: no live blocker, no written reason, nothing waits on it")      # review of 5089: the tree called it clean
         l, i = L[n], by[n]
         if "ready-for-agent" in l and cls[n] not in ("system", "running"):
             hold = sorted(l & {"blocked", "later", NL.OWNER_STEP, NL.HAND})
@@ -182,7 +184,7 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         if n not in seen and n not in alone: roots.append({**node(n), "cycle": n in ring})
     pr = raises if raises is not None else _raises(open_issues, cards)
     prio = {n: {"from": v.get("from"), "to": v.get("to"), "why": v.get("why")} for n, v in pr.items() if n in by and isinstance(v, dict)}
-    return {"unknown": False, "total": len(by), "counts": counts, "class_of": cls, "faults": faults, "outside": outside, "unconfirmed": unconfirmed,
+    return {"unknown": False, "total": len(by) - counts["system"], "open": len(by), "counts": counts, "class_of": cls, "faults": faults, "outside": outside, "unconfirmed": unconfirmed,
             "tree": {"roots": roots, "standalone": alone}, "prio": prio, "files": files_info, "carded": sorted(cards & set(by)) if cards else [], "own_p": {n: _prio(L[n]) for n in by}, "titles": {n: _title(by[n])[:80] for n in by}}
 
 def _pline(r, n):
@@ -201,7 +203,7 @@ def split_line(runs, now):
 def render(r, extra=""):
     """The whole tree as text: the counts per class, the faults, then every issue once (root -> children, indented); an issue with several blockers is a child of the first and referenced under the others."""
     if r.get("unknown"): return f"Task tree: UNKNOWN ({r.get('why')}); nothing is claimed."
-    out = [f"Task tree: {r['total']} open issues, {len(r['outside'])} outside the tree", "Per class: " + ", ".join(f"{c} {r['counts'][c]}" for c in CLASSES if r["counts"].get(c))]
+    out = [f"Task tree: {r['total']} open tasks, {len(r['outside'])} outside the tree", "Per class: " + ", ".join(f"{c} {r['counts'][c]}" for c in CLASSES if r["counts"].get(c))]
     out += [f"Fault {f} ({len(v)}{', counted only' if f in COUNT_ONLY else ''}): " + ", ".join(f"#{e['n']}" for e in v[:12]) + (f" +{len(v) - 12} more" if len(v) > 12 else "") for f, v in r["faults"].items()]
     fi = r.get("files")
     if fi: out.append(f"Names no file (counted only): {fi['blocked']} blocked task(s), {fi['blockers']} open blocker(s); {fi['guessed']} of the tasks in a block chain hold a groomer-guessed file list")
@@ -258,6 +260,19 @@ def tick(now, runs, gh, cards, read_state, since=None, open_prs=None, log=lambda
     try: p = Path(runs) / STATE; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(state_of(r, now, memo)), encoding="utf-8")
     except OSError: pass
     return r
+
+# ---------- #5344: the one "not a task" mark ----------
+MARKS_MAX = 10      # per pass
+
+def unmarked(open_issues):
+    """The open issues that are not a task and do not carry `not-a-task` yet."""
+    return sorted(i["number"] for i in open_issues or [] if not NL.is_task(i) and NL.NOT_TASK not in BH.names(i))
+
+def mark(open_issues, gh, repo, limit=MARKS_MAX, log=lambda t: None):
+    """gh(*args) -> (rc, out). Adds the label by REST (GitHub creates a missing label). -> the numbers marked."""
+    done = [n for n in unmarked(open_issues)[:limit] if gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={NL.NOT_TASK}")[0] == 0]
+    if done: log(f"tree: marked {NL.NOT_TASK}: " + ", ".join(f"#{n}" for n in done))
+    return done
 
 # ---------- by hand and CI: read only ----------
 def _gh_json(args):

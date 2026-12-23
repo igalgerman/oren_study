@@ -63,4 +63,9 @@ assert UP.raises(base + [T(65, "P1", "#60")])[60]["to"] == 1, "no author in the 
 wsrc = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
 assert 'UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))' in wsrc, "the watchdog passes the open owner questions"
 assert "log_line(msg)" in (Path(__file__).resolve().parent / "runner_rungs.py").read_text(encoding="utf-8"), "a failed raise is one line in runner.log"
+# review of 5093: the pick order skips the same carded tasks as the watchdog's log: the cards of the last pass are kept in the state file and read back
+runs2 = Path(os.environ["RUNNER_RUNS"]); UP.tick(300, runs2, q, cards={1})
+assert UP.cards_seen(runs2) == {1} and order(q, pool) == [50, 1], "a task with an open owner card is not raised in the pick order either"
+UP.tick(360, runs2, q); assert UP.cards_seen(runs2) == set() and order(q, pool) == [1, 50], "card answered: raised again"
+(runs2 / UP.STATE).write_text("not json", encoding="utf-8"); assert UP.cards_seen(runs2) == set() and order(q, pool) == [1, 50], "a bad file = no cards"
 print("ok: test_5068_unblock_priority")

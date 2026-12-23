@@ -43,9 +43,9 @@ def queue_key(i, eff=None):
 
 def order_key(issues):
     """#5068 (i): queue_key with the effective priority: a task that blocks others is as urgent as what it blocks (unblock_priority.py; never above P1). Unreadable = the plain order, said in the log.
-    No owner cards are passed: a task that waits for an owner step carries `manual` (label_rules: manual = an open card), which is never raised and never picked."""
+    review of 5093: the open owner cards come from the watchdog's last pass (UP.cards_seen), so a task with an open owner question is raised neither here nor in its log."""
     try:
-        import unblock_priority as UP; eff = UP.effective(issues)
+        import unblock_priority as UP; runs = getattr(sys.modules.get("runner"), "RUNS", None) or __import__("os").environ.get("RUNNER_RUNS"); eff = UP.effective(issues, UP.cards_seen(runs) if runs else set())
     except Exception as e:      # review of 5086: one line in the runner's log too, so a rule that is off is seen
         eff = {}; msg = f"#5068 pick order: the priority raise failed ({e!r:.120}), plain order used"
         try: _R().log_line(msg)      # runner.log + the screen

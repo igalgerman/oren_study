@@ -44,17 +44,19 @@ def gate_text(why, n, since):
     v = (why or {}).get(f"pr-{n}")
     return str(v.get("text") or "") if isinstance(v, dict) and float(v.get("at") or 0) >= float(since or 0) else ""
 
+def stats_state(W):
+    """mergegap's state file ({} when missing or torn)."""
+    try: return json.loads((W.R.RUNS / "mergegap.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def pr_rows(W, gh, now, mem=None, terms=None):
     """The PR rows the rules read: green and reviewed (stall_alarm.waiting + its reason) and red (red_stale.red_of), from the cache only."""
-    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap
+    import stall_alarm as SA, red_stale, merge_ok, owner_q, conflicts, mergegap, stats
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() if isinstance(q, dict)]
     except Exception: cards = None      # not readable: no claim about a card
-    owner_prs, held = [m[0] for m in cards or [] if m], set()
+    owner_prs = [m[0] for m in cards or [] if m]
+    held = stats.owner_no_prs(gh.get("prs") or [], stats_state(W))      # #3952: also a 'not now' carried over a merge of main
     def card(p): return None if cards is None else (p["number"], p.get("headRefOid")) in {tuple(m) for m in cards if m}
-    for p in gh.get("prs") or []:
-        try:
-            if p.get("state") == "OPEN" and (n := merge_ok.noted(p.get("number"), p.get("headRefOid") or "")) and owner_q.refusal(n.get("answer")): held.add(p["number"])
-        except Exception: pass
     def labels(p): return [l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []]
     def last(p):      # when the PR became ready or red: the last of its head commit, the verdict on it and the tester's PASS (a PR reviewed a minute ago is not stuck since its old commit)
         t = max([SA.iso(p.get("createdAt"))] + [SA.iso(c.get("committedDate")) for c in p.get("commits") or []])
@@ -162,6 +164,9 @@ def sources(W, now, mem):
             "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
             "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}
 
+TREE_RETRY_S = 3600      # the second repair of one issue only after an hour
+_TRIED = {}      # used only when the caller keeps no memory (W.mem): a test, or a hand run
+
 def acts(W, now):
     """rung name -> fn(finding) -> (ok, one line). ok None = could not act safely."""
     R = W.R; hc = R.HC
@@ -240,7 +245,18 @@ def acts(W, now):
     def tree_fix(f):
         """The automatic part of the tree rule: a closed / missing blocker number off its line (blocker_hygiene.clean, its live read of every number), a missing lane or model label (the filing rule's defaults), `needs-triage` on an issue with no state."""
         import blocker_hygiene as BH, tree_check as TC
-        fix, fault = f.get("fix") or [], f.get("fault")
+        fault = f.get("fault")
+        tried = (getattr(W, "mem", None) if isinstance(getattr(W, "mem", None), dict) else _TRIED).setdefault("tree_tried", {})      # review of 5089: {"fault:n": [tries, last]}: at most 2 per issue, 1 h apart
+        for k in [k for k, t in tried.items() if now - (t[1] if isinstance(t, list) and len(t) > 1 else 0) > 86400]: tried.pop(k)      # review of 5332: a fault back after a day gets its repairs again
+        def may(e):
+            t = tried.get(f"{fault}:{e['n']}") or [0, 0]
+            return t[0] < 2 and (not t[0] or now - t[1] >= TREE_RETRY_S)
+        fix = [e for e in f.get("fix") or [] if may(e)][:5]
+        if not fix:
+            if any((tried.get(f"{fault}:{e['n']}") or [0])[0] < 2 for e in f.get("fix") or []): return None, "every issue left was just tried: its second repair waits for its hour", "wait"      # review of 5332: no try of the item
+            return None, "every issue of this fault had its repairs (2 each): nothing left to try"
+        for e in fix: t = tried.setdefault(f"{fault}:{e['n']}", [0, 0]); t[0] += 1; t[1] = now
+        def progress(res): return (*res, "progress") if res[0] else res      # a repair that changed something is no try of the class item: the rest of the class gets its turn
         def read(n):
             rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
             try: return json.loads(out) if rc == 0 else None
@@ -251,10 +267,13 @@ def acts(W, now):
             gone = {b for e in fix for b in e.get("blockers") or []} if fault == "blocker-missing" else set()
             def read2(n): return {"state": "CLOSED", "body": "", "labels": []} if n in gone else read(n)      # a number a live read already found missing counts as gone
             def write(n, body):
-                p = Path(tempfile.mkdtemp(prefix="tree-")) / "body.md"; p.write_text(body, encoding="utf-8", newline="\n")
-                return R.gh("issue", "edit", str(n), "--body-file", str(p))[0] == 0
-            done = BH.clean({e["n"]: e.get("blockers") or [] for e in fix}, read2, write, lambda n, t: say(n, t), W.log)
-            return bool(done), f"cleaned the 'Blocked by' line of {', '.join(f'#{n}' for n in done)}" if done else "nothing was cleaned (the live read says not closed, the issue is `blocked` (ticket_groom owns it), or the edit failed)"
+                with tempfile.TemporaryDirectory(prefix="tree-") as d:      # review of 5093: the folder goes with the edit
+                    p = Path(d) / "body.md"; p.write_text(body, encoding="utf-8", newline="\n")
+                    return R.gh("issue", "edit", str(n), "--body-file", str(p))[0] == 0
+            def note(n, t):      # review of 5089: a number GitHub does not know is "no such issue", never "closed"
+                say(n, t.replace(" closed, so removed", " is no such issue (GitHub: not found or deleted), so removed") if fault == "blocker-missing" else t)
+            done = BH.clean({e["n"]: e.get("blockers") or [] for e in fix}, read2, write, note, W.log)
+            return progress((bool(done), f"cleaned the 'Blocked by' line of {', '.join(f'#{n}' for n in done)}" if done else "nothing was cleaned (the live read says not closed, the issue is `blocked` (ticket_groom owns it), or the edit failed)"))
         add = {}
         for e in fix:
             if fault == "no-state": add[e["n"]] = [TC.TRIAGE]
@@ -268,8 +287,20 @@ def acts(W, now):
         done = []
         for n, labs in sorted(add.items())[:5]:
             if R.gh("issue", "edit", str(n), "--add-label", ",".join(labs))[0] == 0: say(n, f"added {', '.join(labs)} (the tree check found it outside the tree; the labels are the filing rule's defaults, remove them if wrong)."); done.append(n)
-        return bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"
-    return {"tree_fix": tree_fix, "continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
+        return progress((bool(done), f"labels added to {', '.join(f'#{n}' for n in done)}" if done else "gh edit failed"))
+    def tree_fix_cut(f):      # review of 5351 round 2 (live 23 Dec 02:20): a repair cut with the watchdog step (its commands skipped) is no try of any issue
+        store = (getattr(W, "mem", None) if isinstance(getattr(W, "mem", None), dict) else _TRIED).setdefault("tree_tried", {}); before = {k: list(v) for k, v in store.items()}
+        res = tree_fix(f); after = {k: list(v) for k, v in store.items()}
+        tried_now = [k for k, v in after.items() if not k.startswith("cut|") and before.get(k) != v]
+        if not res[0] and getattr(R, "step_cancelled", lambda: False)():
+            store.clear(); store.update(before)
+            for k in tried_now:      # review of 5351 round 3: the first cut is no try of the issue; cut again in a row, that try stays (an issue always cut still runs out of tries)
+                if "cut|" + k in before: store[k] = after[k]; store.pop("cut|" + k, None)
+                else: store["cut|" + k] = [1, now]
+            return None, "the watchdog step was cut while it ran: no try, it runs again on the next pass", "wait"
+        for k in tried_now: store.pop("cut|" + k, None)
+        return res
+    return {"tree_fix": tree_fix_cut, "continue": cont, "status": status, "restart": restart, "merge_gate": merge_gate, "fix_round": fix_round, "pass": run_pass, "unpark": unpark, "line": line, "remind": remind, "reply": reply}
 
 def note_on_item(W):
     """The one line ON the item: a comment on its issue / PR (gh write, at most 2 per item)."""

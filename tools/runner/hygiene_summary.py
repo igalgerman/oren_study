@@ -121,7 +121,7 @@ def _save(runs, st):
 
 def default_board(now):
     """Best effort from GitHub and the event log; keys it cannot read are left out."""
-    import runner as R, creator, stats
+    import runner as R, creator, stats, no_lane as NL
     b = {}
     try:
         iss = creator._gh_issues(now - 86400)
@@ -130,7 +130,7 @@ def default_board(now):
         b["machine"] = sum(1 for i in iss if i["created"] and i["created"] >= now - 86400 and any(l.startswith("creator:") and l != "creator:agent" for l in i["labels"]))
     except Exception: pass
     try:
-        rc, out = R.run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{R.REPO} is:issue is:open", "--jq", ".total_count"], timeout=60)
+        rc, out = R.run(["gh", "api", "-X", "GET", "search/issues", "-f", f"q=repo:{R.REPO} is:issue is:open " + " ".join(f"-label:{x}" for x in sorted(NL.NOT_TASK_LABELS)), "--jq", ".total_count"], timeout=60)
         if rc == 0: b["open"] = int(out.strip())
     except Exception: pass
     try: b["merged"] = len({e["issue"] for e in stats.read_events() if e.get("event") == "merged" and e.get("ts", 0) >= now - 86400})

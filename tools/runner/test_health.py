@@ -196,6 +196,9 @@ mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
 assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
 assert val("T1", {**base, "events": mer(3), "ready": [1, 2, 3]})[1] == "r"
 assert val("T1", {**base, "events": mer(3), "ready": [1]})[1] == "g", "not judged without ready work"
+# #5275: T1 is per merged PR (stats.merged_count), not per issue: one issue with two merged PRs in the window counts as two
+two_prs = [ev(T0 - HR + i * 60, 900, "merged", pr=5000 + i) for i in range(2)]
+assert val("T1", {**base, "events": mer(10) + two_prs, "ready": [1, 2, 3]}) == (2.0, "g"), "10 merges + two PRs of one issue = 12"
 # T2 closed minus created, 3 days; never red
 iss = lambda **k: {"number": 1, "labels": lab("P1"), **k}
 c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(createdAt=iso(T0 - 20 * 86400), closedAt=iso(T0 - HR)) for _ in range(1)]}
@@ -401,6 +404,10 @@ assert FR.names == ["pass"] and cl["lock_min"] == 12.0 and val("C3", cl) == (12.
 assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (3.0, "g")
 (R0.RUNS / "pass.lock").unlink(); (R0.RUNS / "integrate.lock").unlink()
 assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (0.0, "g"), "no lock = 0"
+# #3120: the verdict on the C3 alerts stands next to the metric, with the limits it keeps
+_src = Path(H.__file__).read_text(encoding="utf-8"); _note = _src[:_src.index('@metric("C3"')].rsplit("\n\n", 1)[-1]
+assert "# #3120 verdict" in _note and "runner_spent.START_CHECK_S" in _note, "C3 must record the #3120 verdict"
+assert H.SPECS["C3"]["th"] == (3, 10) and H.SPECS["C3"]["incl"] is True, "#3120: C3 limits unchanged"
 assert val("C4", {**base, "budget_level": "normal", "crit_ticks": []}) == (0.0, "g")
 assert val("C4", {**base, "budget_level": "slow", "crit_ticks": []})[1] == "y"
 assert val("C4", {**base, "budget_level": "critical", "crit_ticks": [T0 - i * 300 for i in range(2)]})[1] == "y"

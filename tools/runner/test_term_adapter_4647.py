@@ -108,17 +108,60 @@ try:
 finally:
     R.hc_raw = real_hc_raw
 
+# 6c (#4998 group d) the watchdog's owner-task restart / close: the argv goes to runner.hc (skip, marker, journal), not to a subprocess hc
+import watchdog as W
+seen = []
+real_hc = R.hc
+R.hc = lambda *a, timeout=300: (seen.append((a, timeout)), (7, "x"))[1]
+try:
+    assert W._seam_run(60)([TA.CMD, "kill", "owner-task-9"]) == 7 and seen == [(("kill", "owner-task-9"), 60)], seen
+finally:
+    R.hc = real_hc
+
+# 6d (#4996 group b) owner_task (close, spawn, follow-up, move, ls) and gov_agent.talk: the argv goes to runner.hc, herdr-app still to runner.run
+import owner_task as OT, gov_agent as GA, fast_path as FP
+seen, ran = [], []
+real_hc, real_run, real_finish = R.hc, R.run, FP.finish
+R.hc = lambda *a, timeout=300: (seen.append((a, timeout)), (0, "owner-task-9"))[1]
+R.run = lambda c, **kw: (ran.append(c), (0, ""))[1]
+FP.finish = lambda *a, **k: "merged"
+try:
+    assert OT._run(["herdr-app", "ls"]) == (0, "") and ran == [["herdr-app", "ls"]] and not seen
+    assert OT._run(OT.spawn_cmd(TA.CMD, 9, "t", "local", "."))[0] == 0 and seen[-1][0][:2] == ("run", "--bg"), seen
+    assert OT._run([TA.CMD, "ls"]) == (0, "owner-task-9") and seen[-1] == (("ls",), 30), seen
+    assert OT.main(["follow-up", "9", "--same-task", "more"]) == 0 and seen[-1][0][:2] == ("send", "owner-task-9"), seen
+    R.gh = lambda *a, **k: (0, "")
+    del seen[:]; assert OT.main(["move", "9", "10"]) == 0 and [a[:2] for a, _ in seen] == [("send", "owner-task-9")], seen
+    del seen[:]; OT.end(9, "DONE u", None, "local", "d", "t", [], ".", logpath=str(RUNS / "ot.log"))
+    assert seen == [(("kill", "owner-task-9"), 30), (("rm", "owner-task-9"), 30)], seen
+    import recover
+    recover.spaces = lambda r: []; recover.pick_space = lambda *a: ""; recover.control_space = lambda r: ""
+    del seen[:]; assert GA.talk("talk", RUNS, {}, page="PAGE")[0] and seen[0][0][:2] == ("run", "--bg") and "governor" in seen[0][0], seen
+finally:
+    R.hc, R.run, FP.finish = real_hc, real_run, real_finish
+assert ran == [["herdr-app", "ls"]], "no hc call may reach runner.run"
+
+# 6e (#4997 group c) remote.py's cloud start (rm, run, wait, read) through its default command runner: every argv goes to runner.hc
+import remote as RM
+seen = []
+real_hc, real_take = R.hc, RM.starts.take
+R.hc = lambda *a, timeout=300: (seen.append(a), (0, "Created cloud session https://claude.ai/code/session_ab" if a[0] == "read" else ""))[1]
+RM.starts.take = lambda *a: None
+try:
+    assert RM.start(9, "t", ".", sleep=lambda s_: None)["session"] == "session_ab"
+    assert [a[0] for a in seen] == ["rm", "run", "wait", "read"], seen
+    assert seen[0] == ("rm", "remote-9") and seen[1][1] == "--bg" and seen[2] == ("wait", "remote-9", "--timeout", "180", "--json"), seen
+finally:
+    R.hc, RM.starts.take = real_hc, real_take
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
-    "tools/runner/runner.py": 7,          # (e) HERDR_APP default path, space ls, 4 hc run cmds; tab.settle UI mod
-    "tools/runner/owner_task.py": 5,      # (b) spawn, follow-up, move, close, restart_tab
-    "tools/runner/gov_agent.py": 1,       # (b)
-    "tools/runner/recover.py": 2,         # (c) herdr-app ls of spaces, app start (UI)
-    "tools/runner/remote.py": 4,          # (c)
-    "tools/runner/watchdog.py": 5,        # (d) run cmd, owner-task restart/close; terminal.pin UI mods
+    "tools/runner/runner.py": 6,          # (e) space ls, 4 hc run cmds; tab.settle UI mod
+    "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
+    "tools/runner/watchdog.py": 2,        # (d) done (#4998); terminal.pin UI mods stay herdr-only
 }
 found = {}
 for p in sorted((ROOT / "tools").rglob("*.py")):

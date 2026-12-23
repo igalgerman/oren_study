@@ -86,28 +86,28 @@ print("ok #2747 reason codes")
 
 # the watchdog's idle_tick passes the saved code into the alarm text
 import watchdog as W, idle_kind, runner as R
-runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now)
+runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, R.governor_now)
 try:
     R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
-    W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); W.push_idle_slack = lambda m: None; R.governor_now = lambda now=None: {"lanes": 3}
+    W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); R.governor_now = lambda now=None: {"lanes": 3}
     sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
     assert sent and "PR-WAIT" in sent[0][2] and "#11" in sent[0][2], sent
 finally:
-    R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
+    R.RUNS, W.live_idle_data, W.alarm, R.governor_now = sv
 print("ok #2747 stall alarm reads the saved code")
 
 # #3206 Acceptance 3: lanes below allowed with startable work for 10 min -> ONE alarm to the orchestrator AND Slack + Dot (and not before 10 min)
 assert idle_kind.STARVE_MIN == 10
 try:
     R.RUNS = runs
-    W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); W.push_idle_slack = lambda m: sent.append(("slack-dot", m)); R.governor_now = lambda now=None: {"lanes": 1}
+    W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); R.governor_now = lambda now=None: {"lanes": 1}
     sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
     assert not sent, sent
     W.idle_tick(now=10 * 60 + 1)
-    assert [k for k, _ in sent] == ["alarm", "slack-dot"], sent
+    assert [k for k, _ in sent] == ["alarm"], sent
 finally:
-    R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
-print("ok #3206 idle alarm at 10 min reaches the orchestrator and Slack/Dot")
+    R.RUNS, W.live_idle_data, W.alarm, R.governor_now = sv
+print("ok #3206 idle alarm at 10 min reaches the orchestrator")
 
 # the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
 assert X.refine(Path("/nonexistent"), "other") == "other" and X.refine(Path("/nonexistent"), "disk-stop") == "disk-stop"

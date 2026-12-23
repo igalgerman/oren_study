@@ -96,7 +96,7 @@ def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: No
 def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
 def _pool_wait():
     job = {"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 600)), "started_at": None}     # a 10-min wait: decide() uses the saved streak
-    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
+    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
 def _d1_tick():
@@ -130,9 +130,17 @@ def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
     O.governor_tick(NOW, {}, [], runs=RUNS, alarm=lambda *a, **k: None)          # the watchdog tick reads the old state, then rewrites it
 
+def _alive():
+    """#5336: the PC's server state (down mark, told logins) reads the old shape: a marked outage recovers once, a told login stays quiet."""
+    sys.path.insert(0, str(HERE.parent / "move")); A = m("alive"); sent = []
+    A.tick({"alive": {"machines": {"server": ["x"]}}}, NOW, probe=lambda a: {"beat_age": 1, "tools": {"Claude": "expired"}},
+           alarm=lambda rule, *a: sent.append(rule) or "told", state=RUNS / "alive.json")
+    assert sent == ["SERVER-UP"], sent
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
+    "inspector_queue.jsonl": lambda: m("inspector_queue").read(RUNS),          # #5286
     "gh_limited.json": _limited,
     "governor.json": _gov_hold,
     "override.json": _override,
@@ -264,6 +272,7 @@ STATE_FILES = {
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
+    "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
@@ -282,7 +291,6 @@ STATE_FILES = {
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
     "credit_budget.json": _credit_budget,
-    "dot_digest.json": lambda: m("dot_digest").tick(now=NOW, post=lambda t: None, state=RUNS / "dot_digest.json", cfg={}),
     "pc_fail.json": _pc_tick,
     "pc_alarm.json": _pc_tick,
     "behind_fix.json": _read_json("behind_fix.json"),
@@ -321,13 +329,13 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
-OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}} rewritten on a change; a missing or bad file means at worst one repeated log line"
+OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
+OTHER["jobq.beat"] = "#5283: one epoch in plain text; a missing or bad file means writes are posted by the caller, as before"
+OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}, cards: [numbers]} rewritten on a change; read by runner_rungs.order_key via cards_seen; a missing or bad file means at worst one repeated log line and no card skip in the pick order"
 OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
 OTHER["label_first_seen.json"] = "#5068: {\"<issue>|<label>\": first epoch} (label_rules.first_seen); a missing or bad file starts the 7-day clock of `later` again"
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
-OTHER["stuck_ladder.json"] = "#5068: {items: {key: {first, tries, last, alarmed, told, dry, log}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
-OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}} rewritten on a change; a missing or bad file means at worst one repeated log line"
-OTHER["unblock_priority.jsonl"] = "#5068: append-only history of the raises, read by people only"
+OTHER["stuck_ladder.json"] = "#5068: {at (the last pass), items: {key: {first, tries, last, alarmed, told, dry, log, issues, cut}}} read field by field; a missing or bad file starts the clocks again (at worst one more automatic try)"
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
 OTHER["tree_state.json"] = "#5068 h: {at, total, outside, counts, faults, unconfirmed, live} or {at, unknown, why}: written by tree_check.tick, read field by field by the board and the stuck ladder (a file older than 10 min or unknown = no claim); a missing or bad file starts again (one more live read of a blocker number)"
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
@@ -439,7 +447,7 @@ NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked)
 def used_names():
     """Every file name the non-test sources of tools/ and tools/runner/ mention in quotes."""
     out = {}
-    for p in sorted(list((HERE).glob("*.py")) + list(HERE.parent.glob("*.py"))):
+    for p in sorted(list((HERE).glob("*.py")) + list(HERE.parent.glob("*.py")) + list((HERE.parent / "move").glob("*.py"))):
         if p.name.startswith("test_"): continue
         for n in NAME_RE.findall(p.read_text(encoding="utf-8", errors="replace")): out.setdefault(n, p.name)
     return out
