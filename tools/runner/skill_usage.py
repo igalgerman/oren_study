@@ -52,11 +52,19 @@ def scan(rows):
     bad = {n for i, n in calls.items() if i in errs and n}
     return sorted(ok), sorted(bad - ok)
 
-def check(role, used, new_pr=None):
+def check(role, used, new_pr=None, code=None):
     """pure: -> required skills that were never loaded (empty = fine).
     #3836: `pr` (the PR body skill) is only required when the run opened a NEW PR; new_pr False (a verify-only round on an open PR, a task that needs no PR) never misses it.
-    None = unknown (a local transcript, an old row) = required as before. Every other skill (tdd, diagnosing-bugs, code-review) is counted whatever new_pr says."""
-    return [s for s in REQUIRED.get(role, []) if s not in used and not (s == "pr" and new_pr is False)]
+    #5233: `tdd` is only required when the run wrote code commits (fix rounds too); code False (verify-only, re-spec, label-only) never misses it.
+    None = unknown (an old row, an unreadable PR) = required as before. diagnosing-bugs and code-review are counted whatever new_pr / code say."""
+    off = {"pr": new_pr, "tdd": code}
+    return [s for s in REQUIRED.get(role, []) if s not in used and off.get(s) is not False]
+
+def pushed_code(pr, since):
+    """pure (#5233, cloud): did the run add code commits to its PR? pr = the run's PR dict ({} = no PR, None = unreadable), since = ISO UTC session start.
+    A merge commit (main into the lane) is no code. -> True | False | None (unknown)."""
+    if pr is None or (pr and "commits" not in pr): return None
+    return any((c.get("committedDate") or "") >= since and not str(c.get("messageHeadline") or "").startswith("Merge ") for c in pr.get("commits") or [])
 
 PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b|\bfile\.py\s+pr\b|\bgh\s+api\b[^|;&\n]*?\brepos/[^/\s]+/[^/\s]+/pulls(?=[\s'\"]|$)[^|;&\n]*?\s-[fF]\s")      # #4870: also a PR opened by REST (gh api .../pulls -f ...)
 
@@ -68,6 +76,17 @@ def opened_pr(rows):
         if not isinstance(c, list): continue
         for b in c:
             if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash" and PR_CREATE.search(str((b.get("input") or {}).get("command") or "")): return True
+    return False
+
+COMMIT = re.compile(r"(?<![\w-])git(?:\s+-[Cc]\s+\S+)*\s+commit(?![\w-])")
+
+def committed_code(rows):
+    """pure (#5233, local): did this transcript run `git commit`? (A `git merge` of main is no code commit.)"""
+    for d in rows:
+        c = (d.get("message") or {}).get("content") if isinstance(d, dict) else None
+        if not isinstance(c, list): continue
+        for b in c:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash" and COMMIT.search(str((b.get("input") or {}).get("command") or "")): return True
     return False
 
 def first_prompt(rows):
@@ -94,7 +113,7 @@ def row_for(rows, session="", now=None):
     role = role_of(first_prompt(rows))
     if not role: return None
     used, failed = scan(rows)
-    return {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed, "missing": check(role, used, opened_pr(rows))}   # #4630: pr only when it ran `gh pr create`; #3836: the FULL session id (a cut id made two sessions share a row)
+    return {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed, "missing": check(role, used, opened_pr(rows), committed_code(rows))}   # #5233: tdd only after a commit; #4630: pr only when it ran `gh pr create`; #3836: the FULL session id (a cut id made two sessions share a row)
 
 MARK = r"^[\s>*_`#-]*"   # #2830: a bullet, quote, bold or backtick before the label still counts
 USED = re.compile(MARK + r"SKILLS-USED[\s*_`]*:[\s*_`]*(.*)$", re.M)
@@ -102,7 +121,7 @@ FAILED = re.compile(MARK + r"SKILL-LOAD-FAILED[\s*_`]*:[\s*_`]*(.*)$", re.M)
 
 def nobr(m): return re.sub(r"\([^)]*\)", " ", m)   # drop bracket remarks
 
-def row_from_comments(role, bodies, session="", now=None, new_pr=None):
+def row_from_comments(role, bodies, session="", now=None, new_pr=None, code=None):
     """pure (#1597, cloud): the session's own comment bodies -> the record line. SKILLS-USED lines = used (a name also on a
     SKILL-LOAD-FAILED line is failed, not used); no SKILLS-USED line = nothing used. None when the role is not checked."""
     if role not in REQUIRED: return None
@@ -118,8 +137,9 @@ def row_from_comments(role, bodies, session="", now=None, new_pr=None):
     f_raw, u_raw = raw(FAILED) - pre, raw(USED)
     failed = sorted({short(x) for x in f_raw | pre}); used = sorted({short(x) for x in u_raw - f_raw})
     row = {"ts": int(now or time.time()), "session": str(session), "role": role, "used": used, "failed": failed,
-           "missing": check(role, used, new_pr), "src": "comment"}
+           "missing": check(role, used, new_pr, code), "src": "comment"}
     if new_pr is not None: row["new_pr"] = bool(new_pr)      # #3836: False = this run opened no new PR (mp-pr not required)
+    if code is not None: row["code"] = bool(code)            # #5233: False = no code commit (mp-tdd not required)
     return row
 
 LEGACY_ID = 40   # #3836: rows written before the fix hold the session id cut to 40 chars
@@ -145,11 +165,11 @@ def record(line, runs=None):
     f.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
     return line
 
-def note_comments(task_or_role, bodies, session, runs=None, now=None, new_pr=None):
+def note_comments(task_or_role, bodies, session, runs=None, now=None, new_pr=None, code=None):
     """runner hook (cloud): task prompt (or a role name) + the session's comment bodies -> record the row. Never raises."""
     try:
         role = task_or_role if task_or_role in REQUIRED else role_of(task_or_role)
-        return record(row_from_comments(role, bodies, session, now, new_pr), runs)
+        return record(row_from_comments(role, bodies, session, now, new_pr, code), runs)
     except Exception: return None
 
 def alarm_text(lines, now=None, since=DAY):
