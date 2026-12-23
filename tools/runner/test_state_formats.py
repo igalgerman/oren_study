@@ -137,6 +137,15 @@ def _alive():
            alarm=lambda rule, *a: sent.append(rule) or "told", state=RUNS / "alive.json")
     assert sent == ["SERVER-UP"], sent
 
+def _harden():
+    """#5335: the login watch's state (where it read to, the logins told) keeps a told stranger quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); H = m("harden"); sent = []
+    (RUNS / "expected_logins").write_text("factory SHA256:ok\n", encoding="utf-8")
+    line = f"{NOW:.6f} box sshd[1]: Accepted password for root from 203.0.113.9 port 1 ssh2\n"
+    assert H.watch(run=lambda a: (0, line), send=lambda t: sent.append(t) or True, expected=RUNS / "expected_logins",
+                   state=RUNS / "harden_watch.json", now=NOW) == 0
+    assert sent == [], sent
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
@@ -273,6 +282,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
     "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
+    "harden_watch.json": _harden,                                             # #5335 (written by tools/move/harden.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
