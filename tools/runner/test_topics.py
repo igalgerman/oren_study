@@ -157,7 +157,7 @@ gh = GH(PRS); T.STATE.unlink(missing_ok=True); CM.http = http
 tick(NOW)
 assert gh.calls and all(c[:2] == ["gh", "api"] and "search/issues" in c for c in gh.calls), "the only external call is the REST search"
 wd = (Path(T.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
-assert 'step("topics_tick", topics_tick)' in wd, "the watchdog runs the topics refresh"
+assert 'bg_step("topics_tick", topics_tick)' in wd, "the watchdog runs the topics refresh"
 import nightly as N
 assert "TOPICS:" in N.topics_line() and "{topics}" in N.PROMPT, "the night report shows refresh count and 0 tokens"
 
