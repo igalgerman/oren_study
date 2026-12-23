@@ -150,7 +150,8 @@ if a[0] in ('get', 'wait'): print(json.dumps({{'state': 'finished' if os.path.ex
     note = got["argv"][-1].removeprefix("Read ").removesuffix(" and follow it exactly."); assert prompt in Path(note).read_text(encoding="utf-8"), "the window's prompt file holds the whole prompt"
     assert not any(x.lower().endswith((".exe", ".cmd")) for x in R.worker_run_cmd("w", wt, 7, "worker")[1:] + [R.pythonw()]), "no Windows program in it"
 
-# ---- 8. Codex is off on Linux until #5324: no pick, no reading, no run, no alarm
+# ---- 8. Codex is off on Linux while its settings file is missing (#5324): no pick, no reading, no run, no alarm (with the file: test_codex_linux.py)
+os.environ["CODEX_SETTINGS"] = str(Path(tempfile.mkdtemp()) / "none.json")
 import codex_auto, providers as P, tool_update as TU
 conf = {"providers": {"codex": {"enabled": True, "local": True}, "claude": {"enabled": True, "online": True}}}
 off = P.for_machine(conf, "posix")
