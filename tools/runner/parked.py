@@ -32,22 +32,8 @@ def epoch(s):
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
-def is_batch(i): return (i.get("title") or "").startswith("Batch:")
-def is_polish(i): return (i.get("title") or "").startswith("Polish backlog (")
-
-def members(b):
-    """Member numbers of a batch issue: the '(#a, #b)' in its title + its '- [ ] #n' list lines."""
-    t = re.search(r"\(([^)]*)\)\s*$", b.get("title") or "")
-    out = {int(x) for x in re.findall(r"#(\d+)", t[1])} if t else set()
-    out |= {int(x) for x in re.findall(r"(?m)^\s*-\s*\[[ xX]\]\s*#(\d+)", b.get("body") or "")}
-    return out
-
-def batch_map(issues):
-    """member number -> its batch issue (the newest batch that lists it)."""
-    out = {}
-    for b in sorted((i for i in issues if is_batch(i)), key=lambda i: i["number"]):
-        for n in members(b) - {b["number"]}: out[n] = b
-    return out
+import batch_lists as BL      # #5068: the pure batch readers live in batch_lists.py (the tree check reads them too, without importing the runner)
+is_batch, is_polish, members, batch_map = BL.is_batch, BL.is_polish, BL.members, BL.batch_map
 
 def batch_safe(b):
     return b is not None and b["state"] == "OPEN" and bool({"ready-for-agent", "in-progress"} & set(b["labels"]))
@@ -241,12 +227,13 @@ def reason(i, issues, prs, qs, bm, now):
     if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
+    if not NL.is_task(i): return "not a task"      # #5344
     return None
 
 def reasons(issues, prs, qs, now):
     bm = batch_map(issues)
     return [(i["number"], reason(i, issues, prs, qs, bm, now)) for i in sorted(_open(issues), key=lambda i: i["number"])
-            if "ready-for-agent" not in i["labels"]]
+            if "ready-for-agent" not in i["labels"] and NL.is_task(i)]      # #5344: non-tasks are not waiting work
 
 def night_report(issues, prs, qs, now):
     rs = reasons(issues, prs, qs, now)
@@ -440,7 +427,7 @@ def _promote(gh, polish, i, lane, head, rest, api, body=None):
                 others = [x for x in _live_lists(gh, polish, lane) if x["number"] != i["number"]]
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
-            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST,
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST, *(["--remove-label", NL.NOT_TASK] if NL.NOT_TASK in (i.get("labels") or []) else []),
                        *[x for k, v in (("model:", "model:sonnet"), ("effort:", "effort:medium")) if not any(l.startswith(k) for l in i.get("labels") or []) for x in ("--add-label", v)],   # #3525: a ready list always has model + effort, an existing one is kept
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
                        "--body-file", "-", input=with_acceptance(head or body or i.get("body"), len(_notes(head)) if head else None))

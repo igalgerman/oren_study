@@ -45,7 +45,11 @@ def mark_since(runs=None, now=None):
     """The switch time (the first narrow round): the line between 'before' and 'after' for measure() and guard(). Written once. Never raises."""
     try:
         if "since" not in read_guard(runs): write_guard(runs, off=False, why="first narrow fix round", since=int(now or time.time()))
-    except Exception: pass
+    except Exception as e: _alarm("mark_since", e)
+
+def _alarm(where, e):
+    """#4870: a failing guard step is never silent: one line on stderr (the runner's log)."""
+    print(f"[narrow_fix] #4338 {where} failed: {e!r}", file=sys.stderr)
 
 # ---------- the prompt
 def _has_points(text):
@@ -102,13 +106,21 @@ def apply_wording(text, old, new):
     k = text.count(old)
     return (text.replace(old, new), k) if k else (text, 0)
 
-def body_with_fixes(body, issue, repo=""):
-    """Pure: the PR body with a `Fixes <repo>#n` line at the end."""
+def body_with_fixes(body, issue, repo="", word="Fixes"):
+    """Pure: the PR body with a `Fixes <repo>#n` line (or `Refs`, #4870) at the end."""
     b = (body or "").rstrip("\n")
-    return (b + "\n\n" if b else "") + f"Fixes {repo}#{issue}\n"
+    return (b + "\n\n" if b else "") + f"{word} {repo}#{issue}\n"
 
-def run_actions(actions, wt, git, br, remote="origin", rebuild=None, get_body=None, set_body=None, repo=""):
-    """Run the script actions in worktree `wt` (on the PR branch). git(args) -> (rc, out); rebuild() -> (rc, out); get_body() -> str; set_body(str) -> ok.
+def _link_word(issue, info=None, repo=""):
+    """#4870: `Refs` when precheck.needs_refs gives a reason (main-red, a live or owner Acceptance step, #4037), else `Fixes`.
+    info(issue) -> {labels, body} or None (default precheck.issue_info); unreadable = `Fixes` (the old rule)."""
+    import precheck
+    d = info(issue) if info else precheck.issue_info(issue, repo=repo)
+    return "Refs" if d and precheck.needs_refs(d.get("labels"), d.get("body")) else "Fixes"
+
+def run_actions(actions, wt, git, br, remote="origin", rebuild=None, get_body=None, set_body=None, repo="", info=None):
+    """Run the script actions in worktree `wt` (on the PR branch). git(args) -> (rc, out); rebuild() -> (rc, out); get_body() -> str; set_body(str) -> ok;
+    info(issue) -> {labels, body} of the issue (default precheck.issue_info), for the `Fixes` / `Refs` choice.
     -> {done, failed: [why], pushed}. A wording text not found, a failed rebuild or body edit = that action failed (the model round gets it). Never raises."""
     done, failed, changed = 0, [], False
     for a in actions:
@@ -122,7 +134,7 @@ def run_actions(actions, wt, git, br, remote="origin", rebuild=None, get_body=No
                 if rebuild is None or rebuild()[0]: failed.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both"); continue   # game-tree-ok: message text only
                 done += 1; changed = True
             elif a["kind"] == "fixes_line":
-                if not (get_body and set_body and set_body(body_with_fixes(get_body(), a["issue"], repo))): failed.append(f"the PR body has no `Fixes #{a['issue']}` line"); continue
+                if not (get_body and set_body and set_body(body_with_fixes(get_body(), a["issue"], repo, _link_word(a["issue"], info, repo)))): failed.append(f"the PR body has no `Fixes #{a['issue']}` line"); continue
                 done += 1
         except Exception as e:
             failed.append(f"{a.get('kind')}: {e!r}")
@@ -174,12 +186,13 @@ def measure(events, since, until):
         if st and any(x.get("event") == "review_fix" for x in iss): cycles.append((e.get("ts", 0) - min(st)) / 3600)
     return {"rounds": len(done), "model_rounds": len(model), "script_rounds": len(done) - len(model),
             "weighted_m_per_round": (sum(_wm(e) for e in model) / len(model)) if model else 0.0,
+            "weighted_m_per_fix_round": (sum(_wm(e) for e in model) / len(done)) if done else 0.0,   # #4870: script rounds count too (the 0.7-0.8 baseline)
             "median_cycle_h_with_fix": round(statistics.median(cycles), 2) if cycles else 0.0,
             "second_fix_share": (100 * sum(sec.get(id(e), False) for e in fixes) / len(fixes)) if fixes else 0.0}
 
 def measure_line(m, label=""):
     return (f"FIX-NARROW{(' ' + label) if label else ''}: {m['rounds']} fix rounds ({m['script_rounds']} by script), "
-            f"weighted {m['weighted_m_per_round']:.2f} M per model round, median cycle with a fix {m['median_cycle_h_with_fix']} h, "
+            f"weighted {m['weighted_m_per_fix_round']:.2f} M per fix round ({m['weighted_m_per_round']:.2f} per model round), median cycle with a fix {m['median_cycle_h_with_fix']} h, "
             f"second FIX after {m['second_fix_share']:.0f} percent of rounds (#4338)")
 
 def guard(events, since, rounds=GUARD_ROUNDS, points=GUARD_POINTS):
@@ -203,7 +216,7 @@ def check_guard(runs=None):
         if res["decision"] == "revert":
             write_guard(runs, off=True, why=f"second-FIX share rose from {res['before']:.0f} to {res['after']:.0f} percent over {GUARD_ROUNDS} rounds (#4338)")
         return res
-    except Exception: return None
+    except Exception as e: _alarm("check_guard", e); return None
 
 def main(argv):
     args = list(argv)
@@ -214,6 +227,8 @@ def main(argv):
         if k not in opts or not rest: print(f"unknown or incomplete flag: {k}"); return 2
         opts[k] = rest.pop(0)
     runs = opts["--runs"]
+    try: float(opts["--days"])
+    except ValueError: print(f"--days must be a number: {opts['--days']}"); return 2
     if cmd == "guard":
         res = check_guard(runs); print(f"FIX-NARROW guard: {res['decision'] if res else 'not started or already off'}" + (f" (before {res['before']:.0f}, after {res['after']:.0f} percent)" if res else "")); return 0
     import stats

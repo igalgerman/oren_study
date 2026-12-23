@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import scrub
+import localcfg, scrub
 
 SETTINGS, LOCK, CHECK_LOG = "codex.json", "codex.lock", "codex_check.log"
 NEED = ("user", "credential", "codex", "work", "sandbox", "deny")
@@ -37,8 +37,12 @@ UI_LIMITS = 0xBF      # job UI limits: all but CreateDesktop (Codex's sandbox ru
 
 class Refused(Exception): pass
 
+def settings_path(path=None):
+    """The Codex settings file: `path`, else CODEX_SETTINGS, else <private home>/codex.json (the one rule; tool_update uses it too, #4870)."""
+    return Path(path or os.environ.get("CODEX_SETTINGS") or scrub.HOME / SETTINGS)
+
 def load_settings(path=None):
-    p = Path(path or os.environ.get("CODEX_SETTINGS") or scrub.HOME / SETTINGS)
+    p = settings_path(path)
     try: d = json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError): raise Refused("the Codex settings file is missing or unreadable (run the owner setup first)")
     missing = [k for k in NEED if not (isinstance(d, dict) and d.get(k))]
@@ -71,7 +75,7 @@ def off_features(cfg):
     return list(OFF) + [x for x in cfg.get("disable") or [] if x not in OFF]
 
 def system32(name):
-    return str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / name)
+    return str(Path(os.environ.get("SystemRoot") or localcfg.load()["system_root"]) / "System32" / name)
 
 def inside(path, root):
     p, r = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))

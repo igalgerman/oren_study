@@ -83,14 +83,15 @@ def draft_comment(n, keep, why):
 PATH_RE = r"(?<![\w/.])((?:[\w.-]+/)+[\w.-]+\.(?:js|css|html|py|md|json|toml|sh|yml|yaml))\b"
 
 def files_of(text):
-    """Pure: the file paths an issue text names (dir/file.ext)."""
-    return set(re.findall(PATH_RE, text or ""))
+    """Pure: the file paths an issue text names (dir/file.ext). #5068 (g4): the groomer's guessed Files line is not read here: a guess never makes a task wait."""
+    import churn
+    return set(re.findall(PATH_RE, churn.strip_guess(text)))
 
 SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
 
 def overlap_why(n, body, others):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
-    `rule` words (the Acceptance title is not compared, only named files). The caller holds n (Blocked by) so only one runs."""
+    `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line)."""
     mine = files_of(body)
     if not mine: return ""
     for m, b in others:

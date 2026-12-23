@@ -89,7 +89,7 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="
     if lanes > 0 or raw <= 0: st["idle_since"] = None
     elif st.get("idle_since") is None: st["idle_since"] = now
     if st.get("killed_pid") is not None and not same_killed(st, poller) and now - st.get("killed_at", now) >= 2 * KILL_GRACE_MIN * 60:
-        for k in ("killed_pid", "killed_at", "killed_started"): st.pop(k, None)     # #4667: an old record for another process (a reused pid) is dropped
+        for k in ("killed_pid", "killed_at", "killed_started"): st.pop(k, None)     # #4667: an old record that does not prove the same process (another pid, a reused pid, a legacy record with no start time) is dropped: the intended superset
     if stale(poller, code_mtime) and same_killed(st, poller) and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
         return f"the lanes poller (pid {poller[0]}) is older than the code it runs and is still up {int((now - st['killed_at']) / 60)} min after the watchdog killed it"
     if drain: return drain
@@ -104,10 +104,13 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="
 def day_limit_hold(gv):
     """#4031: 'day limit used' when the governor plans 0 lanes because today's room is used up (auto.room <= 0), else None. A deliberate daily cap, not a stall:
     the watchdog takes the ready work out of the SOS counts (budget_zero.quiet_counts) and the lanes line names the day limit (lane_count.factor). Pure, never raises."""
-    try:
-        a = (gv or {}).get("auto") or {}
-        return "day limit used" if isinstance(a, dict) and a.get("room") is not None and float(a["room"]) <= 0 and int((gv or {}).get("lanes", 1)) <= 0 else None
+    try: return "day limit used" if room_used(gv) and int((gv or {}).get("lanes", 1)) <= 0 else None
     except (TypeError, ValueError, AttributeError): return None
+
+def room_used(gv):
+    """#4031/#4870: the ONE 'today's day room is used up' check (the governor's auto.room <= 0), shared with gap_check.day_limit. Raises on a bad value (callers catch)."""
+    a = (gv or {}).get("auto") or {}
+    return isinstance(a, dict) and a.get("room") is not None and float(a["room"]) <= 0
 
 def started_since(rows, since):
     """-> True when a start succeeded at or after since."""

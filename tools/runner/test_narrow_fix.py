@@ -60,10 +60,23 @@ def git(args):
     return (0, "abc1234\n") if args[:1] == ["rev-parse"] else (0, "")
 body = {}
 res = NF.run_actions([{"kind": "wording", "path": "tools/runner/a.py", "old": "recieve", "new": "receive"}, {"kind": "fixes_line", "issue": 7}],
-                     str(wt), git, "lane/7", remote="origin", rebuild=lambda: (0, ""), get_body=lambda: "Summary", set_body=lambda b: body.setdefault("b", b) and True)
+                     str(wt), git, "lane/7", remote="origin", rebuild=lambda: (0, ""), get_body=lambda: "Summary", set_body=lambda b: body.setdefault("b", b) and True,
+                     info=lambda i: {"labels": [], "body": ""})
 assert (wt / "tools/runner/a.py").read_text(encoding="utf-8") == "x = 'receive'\n"
 assert any("commit" in c for c in calls) and ["push", "origin", "HEAD:lane/7"] in calls, calls
 assert body["b"].endswith("Fixes #7\n") and res["done"] == 2 and not res["failed"], res
+# #4870: a main-red issue (or a live/owner Acceptance step) gets `Refs #n`, never `Fixes #n` (#4037)
+body.clear()
+res = NF.run_actions([{"kind": "fixes_line", "issue": 7}], str(wt), git, "lane/7", get_body=lambda: "Summary", set_body=lambda b: body.setdefault("b", b) and True,
+                     repo="o/r", info=lambda i: {"labels": ["main-red"], "body": ""})
+assert body["b"] == "Summary\n\nRefs o/r#7\n" and res["done"] == 1, (body, res)
+body.clear()
+NF.run_actions([{"kind": "fixes_line", "issue": 7}], str(wt), git, "lane/7", get_body=lambda: "", set_body=lambda b: body.setdefault("b", b) and True,
+               info=lambda i: {"labels": [], "body": "## Acceptance\n- [ ] a live read shows the line\n"})
+assert body["b"] == "Refs #7\n", body
+body.clear()
+NF.run_actions([{"kind": "fixes_line", "issue": 7}], str(wt), git, "lane/7", get_body=lambda: "", set_body=lambda b: body.setdefault("b", b) and True, info=lambda i: None)
+assert body["b"] == "Fixes #7\n", "an unreadable issue keeps the old Fixes line"
 # a wording text that is not in the file: that action fails, nothing is pushed for it
 calls.clear()
 res = NF.run_actions([{"kind": "wording", "path": "tools/runner/a.py", "old": "NOT-THERE", "new": "y"}], str(wt), git, "lane/7")
@@ -91,6 +104,9 @@ assert abs(m["weighted_m_per_round"] - 0.25) < 1e-9, m
 assert m["median_cycle_h_with_fix"] == 4.0, m                       # issue 1: 3 h, issue 2: 5 h (issue 3 had no fix)
 assert abs(m["second_fix_share"] - 100 / 3) < 1e-6, m               # issue 2's first round was followed by a second FIX
 assert "0.25" in NF.measure_line(m) and "4.0" in NF.measure_line(m)
+# #4870: also per fix round (script rounds included), comparable with the 0.7-0.8 baseline: 0.5 M over 3 rounds
+assert abs(m["weighted_m_per_fix_round"] - 0.5 / 3) < 1e-9, m
+assert "0.17 M per fix round" in NF.measure_line(m), NF.measure_line(m)
 
 # the guard: 30 rounds before the switch with 10 percent second FIX, 30 after
 def rounds(t0, n, second, last=False):
@@ -113,4 +129,16 @@ runs2 = Path(tempfile.mkdtemp(prefix="nf-runs2-"))
 NF.write_guard(runs2, off=False, why="switched on", since=5_000)
 assert NF.main(["guard", "--runs", str(runs2)]) == 0 and not NF.on({}, runs2)
 assert NF.main(["--bogus"]) == 2
+import contextlib, io
+with contextlib.redirect_stdout(io.StringIO()): assert NF.main(["measure", "--days", "abc", "--runs", str(runs2)]) == 2, "#4870: a bad --days is exit 2, no traceback"
+# #4870: a broken guard is logged, never silently swallowed
+_g = NF.guard
+NF.guard = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("guard-broke"))
+NF.write_guard(runs2, off=False, why="on again", since=5_000)
+with contextlib.redirect_stderr(io.StringIO()) as err: assert NF.check_guard(runs2) is None
+assert "guard-broke" in err.getvalue(), err.getvalue()
+NF.guard = _g
+bad = Path(tempfile.mkdtemp(prefix="nf-bad-")) / "a-file"; bad.write_text("x")
+with contextlib.redirect_stderr(io.StringIO()) as err: NF.mark_since(bad)
+assert "mark_since" in err.getvalue(), err.getvalue()
 print("ok test_narrow_fix")

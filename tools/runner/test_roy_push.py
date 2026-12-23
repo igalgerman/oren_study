@@ -75,10 +75,10 @@ assert rk["qkey"] == "d1d2d3d4d5d6", rk
 ph = keep(key="e1e2e3e4e5e6"); ph["en"] = ""; ph["text"] = OP.CONSOLE_POINTER + " https://console"; assert OP.route_op(ph, "1", "oq-e1e2e3e4e5e6-111111") is None, "only the console pointer known: not registered"
 rm = OP.route_op(keep(), "1", "oq-a1b2c3d4e5f6-111111"); assert rm["cls"] == "B" and '"' not in rm["action"] and "$" not in rm["action"], rm
 ko = keep(extra="Which one? 1) monthly 2) yearly. "); assert OP.route_op(ko, "1", "oq-a1b2c3d4e5f6-111111") is None, "numbered options: console-only (a plain yes names no option)"
-import owner_q as _oq, slack_io as _sio, dot_digest as _dd, runner as _R
+import owner_q as _oq, slack_io as _sio, roy_push as _rp, runner as _R
 _q = []; _p = []
 _oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mk]
-_sio.queue_as = lambda op, who: _q.append(op); _dd.slack_post = lambda run, t: _p.append(t) or True
+_sio.queue_as = lambda op, who: _q.append(op); _rp.slack_post = lambda run, t: _p.append(t) or True
 OP._private = lambda: True; OP.tick(now=1000.0)
 assert len(_p) == 1 and [o["cls"] for o in _q if o.get("op") == "approval_expect"] == ["B"], "a KEEP card that mentions a PR head is pushed and registered as class B only"
 # ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----

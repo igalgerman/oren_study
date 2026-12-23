@@ -64,3 +64,21 @@ def one_context_text(acceptance, diff, cap=ONE_CONTEXT_CAP):
     body = f"\n=== ACCEPTANCE ===\n{(acceptance or '(none found: read the issue)')[:6000]}\n=== END ACCEPTANCE ==="
     if d and len(d) <= cap: body += f"\n=== DIFF ===\n{d}\n=== END DIFF ==="
     return head + body
+
+CARRY_PER_PASS = 6
+def carry_new_heads(prs, seen, skip, save, cancelled=lambda: False, log=lambda t: None, limit=CARRY_PER_PASS):
+    """#4633, pure (the watchdog's main_only_carry_tick): each open non-draft PR head is asked once (skip(pr, sha) -> reason or ''). seen = {pr: head} of the heads already asked.
+    #5068: saved after EVERY head and at most `limit` new heads a pass: before, the list was saved only at the end, so a pass cut at 120 s asked every PR again, pass after pass (64 and 98 GitHub calls).
+    A step that was cut off gets no answers any more: that head is not marked as asked, the next pass asks it. -> the numbers asked in this pass."""
+    nums, asked = {str(p["number"]) for p in prs}, []
+    for k in [k for k in seen if k not in nums]: del seen[k]
+    for p in prs:
+        n, sha = p["number"], p.get("headRefOid") or ""
+        if p.get("isDraft") or not sha or seen.get(str(n)) == sha: continue
+        if len(asked) >= limit or cancelled(): break
+        why = skip(n, sha)
+        if not why and cancelled(): break
+        seen[str(n)] = sha; asked.append(n); save(seen)
+        if why: log(f"#4633 main-only carry: PR #{n} head {sha[:7]}: {why}: no model run, the Opus PASS carries")
+    if not asked: save(seen)
+    return asked

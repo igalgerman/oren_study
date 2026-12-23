@@ -1,4 +1,4 @@
-"""#2468 Runner pool watch: job wait p90 over `pool_wait_p90_min` (5) minutes for `pool_wait_for_min` (30) minutes -> ONE alarm (Slack dot, no owner mention + orchestrator).
+"""#2468 Runner pool watch: job wait p90 over `pool_wait_p90_min` (5) minutes for `pool_wait_for_min` (30) minutes -> ONE alarm (orchestrator; never Slack, #5270).
 Why: since main runs are never cancelled (#2343) the 20-job pool filled up and jobs waited 16-27 min; nothing said so. Zero model tokens.
 Wait of a job = started_at - created_at; a job that has not started yet waits `now - created_at` (so a stuck queue shows at once, not after it drains).
 Samples = jobs of the newest tests.yml runs created in the last `sample_min` minutes. State (.runs/pool_wait.json): `since` (first breach of the current streak),
@@ -48,8 +48,8 @@ def text(p90_s, limit_min, for_min):
     return (f"Runner pool is full: job wait p90 is {round(p90_s / 60)} min (limit {limit_min}) for {for_min}+ min, so tests and deploy are late (#2468). "
             "Check queued runs: gh run list --workflow tests.yml --status queued")
 
-def tick(now, read, post, tell, state_file, limit_min=5, for_min=30, log=print):
-    """One check. read() -> job rows; post(text) -> Slack dot channel; tell(text) -> orchestrator. -> the decide() kind."""
+def tick(now, read, tell, state_file, limit_min=5, for_min=30, log=print):
+    """One check. read() -> job rows; tell(text) -> orchestrator. -> the decide() kind."""
     try: jobs = read()
     except Exception as e: log(f"pool_wait: read failed {e!r}"); return "unreadable"
     try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
@@ -57,9 +57,8 @@ def tick(now, read, post, tell, state_file, limit_min=5, for_min=30, log=print):
     k, st2 = decide(st, now, jobs, limit_min, for_min)
     if k == "alarm":
         t = text(st2["p90"], limit_min, for_min)
-        for f in (post, tell):
-            try: f(t)
-            except Exception as e: log(f"pool_wait: send failed {e!r}")
+        try: tell(t)
+        except Exception as e: log(f"pool_wait: send failed {e!r}")
         log("pool_wait: alarm")
     if k != "unreadable":
         try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st2), encoding="utf-8")
@@ -80,7 +79,7 @@ def default_read(R, limit=12):
         jobs += gh(f"repos/{R.REPO}/actions/runs/{r['id']}/jobs?per_page=100").get("jobs") or []
     return jobs
 
-def run(R, log, tell, now=None, state_file=None, read=None, post=None):
+def run(R, log, tell, now=None, state_file=None, read=None):
     """Watchdog entry: one read per MIN_GAP_S (gate time in the state file's sibling, so decide() state stays pure)."""
     if read is None and os.environ.get("OREN_TEST") == "1": return None
     now = now or time.time(); state_file = Path(state_file or RUNS / "pool_wait.json"); gate = state_file.with_suffix(".gate")
@@ -89,7 +88,5 @@ def run(R, log, tell, now=None, state_file=None, read=None, post=None):
     if now - last < MIN_GAP_S: return None
     try: gate.parent.mkdir(parents=True, exist_ok=True); gate.write_text(str(now), encoding="utf-8")
     except OSError: pass
-    if post is None:
-        import dot_digest; post = lambda t: dot_digest.slack_post(R.run, t)
-    return tick(now, read or (lambda: default_read(R)), post, tell, state_file,
+    return tick(now, read or (lambda: default_read(R)), tell, state_file,
                 float(R.CFG.get("pool_wait_p90_min", 5)), float(R.CFG.get("pool_wait_for_min", 30)), log)

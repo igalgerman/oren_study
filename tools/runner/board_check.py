@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "herdr" / "factory-board"))
-import board as B, journal_events as JE, owner_task as OT
+import board as B, journal_events as JE, owner_task as OT, no_lane as NL
 
 EVERY_S = 600
 PREVIEW = ("panel-preview", "panel", "board.json")      # a panel version installed for the owner's review (PR 3984) reads its own file
@@ -33,7 +33,8 @@ def workers(b, src):
     v = tile(b, "workers")
     if rows is not None and cn.get("working") is not None:
         n = cn["working"] + (cn.get("extra") or 0)
-        if n != len(rows): out.append(f"workers: the tile counts {n}, the work screen lists {len(rows)} rows")
+        busy = sum(not r.get("waits") for r in rows)      # #5272: a row that only waits uses no worker
+        if n != busy: out.append(f"workers: the tile counts {n}, the work screen lists {busy} working rows")
         if v is not None and not str(v).lstrip("≈").startswith(f"{cn['working']} "): out.append(f"workers: the tile says {v!r}, the count is {cn['working']}")
     own = {w.get("issue"): w for w in src["owner"].get("workers") or []}
     gone = {a.get("issue") for a in src["owner"].get("alarms") or [] if a.get("kind") == "stale"}
@@ -56,7 +57,7 @@ def work(b, src):
     p, out, cn = W["parts"], [], b.get("counts") or {}
     s = sum(x["n"] for x in p.values())
     if s != W["total"]: out.append(f"work: the parts add up to {s}, the total says {W['total']}")
-    have = sum(1 for i in src["gh"].get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int))
+    have = sum(1 for i in src["gh"].get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int) and NL.is_task(i))
     known = {i.get("number") for i in src["gh"].get("open") or [] if isinstance(i, dict)}
     extra = sum(1 for r in b.get("running") or [] if r.get("n") not in known)
     if src["same_gh"] and W["total"] != have + extra: out.append(f"work: {W['total']} open tasks shown, GitHub's list has {have}")
@@ -64,6 +65,9 @@ def work(b, src):
     for k, x in p.items():
         bp = x.get("by_project") or {}
         if bp and sum(bp.values()) != x["n"]: out.append(f"work: {k} is {x['n']}, its projects add up to {sum(bp.values())}")
+    if src.get("same_tree") and src.get("runs"):      # #5068 h: the tree line of the work screen is the state file's own numbers (compared only while the file is the version the board was built from)
+        tr, st = W.get("tree"), B._tree(src["runs"], b.get("at") or src["now"])
+        if tr != st: out.append(f"work: the task tree line says {tr}, tree_state.json says {st}")
     if tile(b, "can_start") is not None and cn.get("can_start") != tile(b, "can_start"): out.append(f"work: the can-start tile says {tile(b, 'can_start')}, the count is {cn.get('can_start')}")
     return out
 
@@ -106,7 +110,7 @@ def today(b, src):
 def projects(b, src):
     rows, out = b.get("projects") or [], []
     if not src["same_gh"] or not rows or any(r.get("issues") is None for r in rows): return []
-    n, have = sum(r["issues"] for r in rows), len(src["gh"].get("open") or [])
+    n, have = sum(r["issues"] for r in rows), sum(NL.is_task(i) for i in src["gh"].get("open") or [])
     if n != have: out.append(f"projects: the rows add up to {n} open issues, GitHub's list has {have}")
     return out
 
@@ -135,7 +139,7 @@ def console(b, src):
     rows = b.get("running") or []
     if len(s["running"]) != min(len(rows), CN.MAX_RUNNING): out.append(f"console: {len(s['running'])} working rows, the board lists {len(rows)}")
     bp = s.get("by_project")
-    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != len(rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {len(rows)}")
+    if bp and all(x["working"] is not None for x in bp.values()) and sum(x["working"] for x in bp.values()) != sum(not r.get("waits") for r in rows): out.append(f"console: the projects' workers add up to {sum(x['working'] for x in bp.values())}, the board lists {sum(not r.get('waits') for r in rows)} working rows")
     return out
 
 def installed(b, src):
@@ -163,7 +167,7 @@ def sources(runs, b, now):
         import factory_journal as J
         samples = J.read(since=now - JOURNAL_S, runs=runs, event="sample")
     except Exception as e: samples, samples_error = [], f"{type(e).__name__}: {e}"
-    return {"now": now, "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
+    return {"now": now, "runs": runs, "same_tree": old("tree_state.json"), "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
             "insp": _json(runs / "inspector_mod.json"), "same_insp": old("inspector_mod.json"), "journal": _json(runs / "journal_state.json"), "same_journal": old("journal_state.json"),
             "usage": _json(runs / "usage.json"), "same_usage": old("usage.json"), "samples": samples, "samples_error": samples_error, "preview": _json(runs.joinpath(*PREVIEW))}
 

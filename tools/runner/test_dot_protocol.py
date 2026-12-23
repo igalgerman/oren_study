@@ -7,6 +7,7 @@ os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(pref
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B, slack_io as IO, slack_fakes as E, dot_protocol as P
+import dot_approve as DA; DA.CARDS_TO_DOT = True      # #5270 only a mirrored card (CONFIRM) still waits for an ack; TASK / ACTION records are closed
 
 TO, FROM = "CTODOT01", "CFROMDOT1"
 STATE = """freeze: off
@@ -77,6 +78,14 @@ br.handle(thread("just a thanks", "3.1", "3.3")); assert br.roy["rq-3"]["state"]
 clk[0] += 1; br.handle(req("rq-4", "unrelated question", "4.1")); br.handle(thread("follow-up please", "4.1", "4.2")); br.flush()
 assert any(t.startswith("FACTORY ETA rq-4") for t in lines(slack, "4.1")), "a nudge on an unanswered request is answered with an ETA at once"
 assert any(r == "inspector" and "nudge" in t.lower() and "rq-4" in t for r, t in hc), "the inspector is told about the nudge"
+# #5244: a thread ROY NACK/ACK for ANOTHER id is that request's ack, not a nudge of the thread's request, whatever its reason says
+br.handle(req("rq-5", "please check the plan", "4.5")); answer(br, "rq-5", detail="plan checked: fine")
+for i, (verb, why) in enumerate((("NACK", "cannot find the page"), ("NACK", "no answer from the owner"), ("ACK", "still waiting"))):
+    pid = f"oq-abc12{i}"; br.factory.watch(f"FACTORY CONFIRM {pid} owner question, please review")
+    br.handle(thread(f"ROY {verb} {pid} {why}", "4.5", f"4.6{i}"))
+    assert br.factory.acks[pid]["state"] == verb.lower() + "ed", f"ROY {verb} {why!r}: the ack closes ({br.factory.acks[pid]})"
+    assert br.roy["rq-5"]["state"] == "answered", f"ROY {verb} {why!r} does not reopen the thread's request"
+br.handle(thread("ROY NACK rq-5 cannot find it", "4.5", "4.7")); assert br.roy["rq-5"]["state"] == "received", "a NACK of the thread's own request is still a nudge"
 # only Roy's id can nudge
 br.handle(E.EV("U0STRANGER", "nudge", channel=FROM, ts="4.3", thread_ts="4.1")); assert br.roy["rq-4"]["state"] == "eta-given"
 
@@ -126,19 +135,19 @@ assert "ETA" in IO_REFUSAL if (IO_REFUSAL := open(HERE / "slack_io.py", encoding
 
 # ---- 5 our own request without ROY ACK in 15 min raises one alarm ----
 clk = [50_000.0]; br, hc, slack, flags = wired(clk)
-rid = br.factory.create("check", "is the page up", "inspector"); assert rid
+rid = E.old_task(br, "check", "is the page up", "inspector", "CONFIRM"); assert rid
 clk[0] += 14 * 60; br.flush(); assert not [x for r, x in hc if "NO ROY ACK" in x], "no alarm before 15 min"
 clk[0] += 2 * 60; br.flush()
 own = [x for r, x in hc if "NO ROY ACK" in x]
 assert len(own) == 1 and rid in own[0], f"ONE alarm after 15 min naming the request ({hc})"
 clk[0] += 20 * 60; br.flush(); assert len([x for r, x in hc if "NO ROY ACK" in x]) == 1, "never a second alarm for the same request"
 clk2 = [60_000.0]; br2, hc2, slack2, _ = wired(clk2)
-r2 = br2.factory.create("check", "is the page up", "inspector")
+r2 = E.old_task(br2, "check", "is the page up", "inspector", "CONFIRM")
 br2.handle(E.EV(E.ROY, f"ROY ACK {r2}", channel=FROM, ts="11.1", bot_id="B0ROY", subtype="bot_message")); clk2[0] += 20 * 60; br2.flush()
 assert not [x for r, x in hc2 if "NO ROY ACK" in x], "an acked request raises nothing"
 br2.handle(E.EV(E.ROY, f"ROY NACK {r2} too big", channel=FROM, ts="11.2", bot_id="B0ROY", subtype="bot_message"))
 assert br2.factory.acks[r2]["state"] == "acked", "a late NACK on an acked id changes nothing"
-r3 = br2.factory.create("check", "second", "inspector"); br2.handle(E.EV(E.ROY, f"ROY NACK {r3} cannot do that", channel=FROM, ts="11.3", bot_id="B0ROY", subtype="bot_message"))
+r3 = E.old_task(br2, "check", "second", "inspector", "CONFIRM"); br2.handle(E.EV(E.ROY, f"ROY NACK {r3} cannot do that", channel=FROM, ts="11.3", bot_id="B0ROY", subtype="bot_message"))
 assert br2.factory.acks[r3]["state"] == "nacked" and br2.factory.acks[r3]["reason"] == "cannot do that", "a NACK keeps its reason on the record (answered by a changed request or this recorded reason)"
 
 # ---- 6 a long message is split into numbered parts, each under the cap, each read back (no [cut]) ----

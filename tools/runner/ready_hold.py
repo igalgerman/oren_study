@@ -3,6 +3,8 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   owner   - held by the owner: its own Tier R label (no-automerge / owner-merge) or an open PR of it with one, or the runner's merge_ok_hold file for it (#2730, no label needed) (waits for the owner's merge-OK),
   core    - a core issue while the core limit is full (max_core, core_held),
   pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
+  stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
+  run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
 import no_lane as NL
 import re
@@ -69,6 +71,27 @@ def _pr_wait_fn(prs, R, game=None):
         except Exception: return False
     return f
 
+def _stack_fn(prs, R, game=None):
+    """#5222: n -> '' or why the pass refuses n as stacked (runner.stack_why, the rule of pr_waits), from the cache."""
+    if prs is None or not (hasattr(R, "stack_why") and hasattr(R, "pr_resume_info")): return lambda n: ""
+    look = cached_lookup(prs, R, game)
+    def f(n):
+        try: return R.stack_why(n, look)
+        except Exception: return ""
+    return f
+
+def _cap_why(n, labels, R):
+    """#5222: '' or why run_cap.refused (the pass's own check) holds n: at the run cap, parked, over its token ceiling."""
+    cap = getattr(R, "run_cap", None)
+    try: return cap.refused(n, labels) if cap else ""
+    except Exception: return ""
+
+def startable_now(issues, max_core, core_held=0, runner=None):
+    """#5222: the start counters' number: split() over the CACHED open PRs (None when there is no cache: unknown, never an empty list)."""
+    try: import ghcache; cache = ghcache.load() or {}
+    except Exception: cache = {}
+    return len(split(issues, cache.get("prs"), max_core, core_held, runner=runner, game_prs=game_prs(cache))["startable"])
+
 def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=None):
     """issues: open issues with label NAMES (and body); prs: the cache's PR list. -> {"startable": [n], "owner": [n], "core": [n]}.
     #4408: only the owner really holds an issue in "owner". Extra keys, present only when used: "approver" (the hold is the Opus approver's, model: true: no owner card by design),
@@ -81,10 +104,13 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
     parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs)
+    stacked = _stack_fn(prs, R, game_prs)
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
         elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
+        elif _cap_why(i["number"], i["labels"], R): out.setdefault("run_cap", []).append(i["number"])      # #5222
         elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
+        elif stacked(i["number"]): out.setdefault("stacked", []).append(i["number"])      # #5222: before the owner bucket: a stacked PR's merge step leaves a hold file too
         elif waits(i["number"]) or i["number"] in held or (OWNER_LABELS & set(i["labels"]) and (with_pr is None or i["number"] in with_pr)):
             h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
             out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
@@ -142,7 +168,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -181,6 +207,8 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp.get("approver", []): out[n] = "held by the Opus approver (no owner card needed)"
         elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
         elif n in sp.get("pr_wait", []): out[n] = "its open PR waits (no resume step: an owner question on the PR)"
+        elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
+        elif n in sp.get("run_cap", []): out[n] = "held by the run cap: " + _cap_why(n, i["labels"], R)
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out

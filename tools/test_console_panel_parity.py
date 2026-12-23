@@ -10,14 +10,14 @@ GUIDE = (ROOT / "docs/console/DESIGN.md").read_text(encoding="utf-8")
 NOW = 1_800_000_000
 
 def panel_sections():
-    """The panel's section names: the keys of a fresh layout() minus the plain `view` flag, with `folds` replaced by the ids of its fold sections (topics, credit)."""
+    """The panel's section names: the keys of a fresh layout() minus the plain `view` flag, plus the parts of its `panel` (#3954: the new design) with `folds` replaced by the fold ids, plus the menu's sections (topics, credit)."""
     js = (f"import {{layout}} from '{PANEL.as_uri()}';"
           f"const l=layout({{at:{NOW}}},{NOW});"
-          "console.log(JSON.stringify({keys:Object.keys(l),folds:l.folds.map(f=>f.id),menu:l.sections.map(s=>s.id)}))")
+          "console.log(JSON.stringify({keys:Object.keys(l),panel:Object.keys(l.panel),folds:l.panel.folds.map(f=>f.id),menu:l.sections.map(s=>s.id)}))")
     out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True)
     assert out.returncode == 0, "node could not read the panel: " + out.stderr[-300:]
     d = json.loads(out.stdout)
-    return [k for k in d["keys"] if k not in ("view", "folds")] + d["folds"]
+    return [k for k in d["keys"] if k not in ("view", "panel")] + [k for k in d["panel"] if k not in ("folds", "laterOpen")] + d["folds"] + d["menu"]
 
 def console_screens():
     """The console page's own screens: the titles of its SCREENS table (plus the home, 'ראשי')."""

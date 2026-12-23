@@ -62,4 +62,12 @@ clock[0] += H.BAD_S + 1; assert H.get(CMD, ENV, connect=lambda t: Conn([R(200, b
 
 # 5. the command the cache really builds is one this module understands
 assert H.parse(G._page_cmd("repos/o/r/pulls?state=open", True, None, 2, ET)) == ("/repos/o/r/pulls?state=open&per_page=100&page=2", ET, False)
+# the real gh gets the time that is left, not the whole budget again; a call that is not a plain read, and one without a limit, stay as they were
+got, keep = [], H.get
+for name, answer, plain, to, want in (("slow miss", None, True, 60, [45]), ("nothing left", None, True, 10, [1]), ("no limit", None, True, None, [None]), ("not a read", "never", False, 60, [60]), ("answered", "text", True, 60, [])):
+    t = [0.0]; got.clear()
+    def fake_get(*a): t[0] += 15; return answer
+    H.get = fake_get; r = H.first(["gh"], {}, to, plain, lambda s: got.append(s) or "real", clock=lambda: t[0])
+    assert got == want and r == ("real" if want else "text"), (name, got, r)
+H.get = keep
 print("ok #5068 gh_http: same text as gh api -i, everything else left to gh")

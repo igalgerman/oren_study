@@ -159,15 +159,12 @@ for who, ts, em in ((DOT, ats, "+1"), (ROY, ats, "+1"), ("U0STRANGER", ats, "+1"
 assert not [t for _, t in hc if "approved" in t], "dot, Roy, a stranger, another message or a thumbs-down never approve"
 br.handle(rx(OWNER, ats)); ok = [t for _, t in hc if "approved" in t]; assert len(ok) == 1 and "restart_bridge" in ok[0] and ok[0].startswith(B.HEADER), "the owner's thumbs-up on that message: one line to the inspector"
 br.handle(rx(OWNER, ats)); assert len([t for _, t in hc if "approved" in t]) == 1, "one reaction = one approval"
-# DotTasks: a for-dot issue = one thread in factory-to-dot (#2010); the dot's reply with the number reaches the inspector as quoted data; idle alarms once
-hc.clear(); n0 = len(slack.posts)
-assert br.outbox({"op": "dot_task", "number": 7, "labels": ["bug"], "title": "x", "by": "inspector"}) == "dropped" and len(slack.posts) == n0, "no for-dot label, no thread"
-assert br.outbox({"op": "dot_task", "number": 7, "labels": ["for-dot"], "title": "research X", "by": "inspector"}) == "queued" and br.outbox({"op": "dot_task", "number": 7, "labels": ["for-dot"], "title": "research X", "by": "inspector"}) == "queued"
-assert len(slack.posts) == n0 + 1 and slack.posts[-1][0] == DOT_CH and slack.posts[-1][2] is None, "one top-level thread in factory-to-dot (#2010)"
-assert br.outbox({"op": "dot_task", "number": 8, "labels": ["for-dot"], "title": "tell דמיון", "by": "inspector"}) == "dropped", "the kid's name never goes to Slack"
-br.handle(EV(DOT, "#7 DONE the summary is ready", ts="5.1", channel=DOT_CH, thread_ts=slack.posts[-1][0] and "9.9"))
+# DotTasks: a thread opened before #5270: the dot's reply with the number reaches the inspector as quoted data; idle alarms once
+OLD = lambda br, k: br.tasks.s.__setitem__(k, {"thread": "9.9", "at": br.tasks.t.clock(), "last": br.tasks.t.clock(), "state": "open"})
+hc.clear(); OLD(br, "7")
+br.handle(EV(DOT, "#7 DONE the summary is ready", ts="5.1", channel=DOT_CH, thread_ts="9.9"))
 q = [t for r, t in hc if "dot result for #7" in t]; assert len(q) == 1 and q[0].startswith(B.HEADER) and "untrusted" in q[0], "the dot's result: quoted data to the inspector"
-hc.clear(); br.outbox({"op": "dot_task", "number": 9, "labels": ["for-dot"], "title": "idle one", "by": "inspector"}); clk[0] += 25 * 3600; br.flush(); br.flush()
+hc.clear(); OLD(br, "9"); clk[0] += 25 * 3600; br.flush(); br.flush()
 assert [t for _, t in hc].count([t for _, t in hc if "DOT TASK IDLE" in t][0]) == 1 and "#9" in "".join(t for _, t in hc if "IDLE" in t), "an idle task alarms the inspector once"
 # Roy's two-way requests: ROY REQUEST <id> <text> -> hc message -> FACTORY OK/NO <id> in the same thread
 hc.clear(); clk[0] += 3600; br, hc, slack, home = wired(lambda: clk[0]); lb = len(slack.posts)
@@ -301,10 +298,10 @@ try:
 finally: pr.kill(); pr.wait()
 # #1959 dot post ends in a posted/failed line, the dot's answer and the owner's DM reply are accepted, the bridge's own edits are no drop
 clk[0] += 3600; br, hc, slack, home = wired(lambda: clk[0]); lg, fl = [], []; br.outlog = lg.append; br.flag = fl.append
-assert br.outbox({"op": "dot", "text": "FACTORY ACTION t-1 hello", "by": "inspector"}) == "queued"; br.flush()
+assert br.outbox({"op": "dot", "text": "hello t-1", "by": "inspector"}) == "queued"; br.flush()
 assert any(l.startswith("out dot posted") and " ts=" in l for l in lg) and slack.posts[-1][0] == DOT_CH, "#1959 a dot post ends in a 'posted ts=' line, not only 'queued'"
 rid = next(iter(br.dot.pending)); rq_ts = br.dot.pending[rid]["ts"]
-slack.fail = 1; lg.clear(); br.outbox({"op": "dot", "text": "FACTORY ACTION t-2 again", "by": "inspector"}); br.flush()
+slack.fail = 1; lg.clear(); br.outbox({"op": "dot", "text": "again t-2", "by": "inspector"}); br.flush()
 assert any(l.startswith("out dot failed") and "RuntimeError" in l for l in lg) and br.dot.queue, "#1959 a failed dot post logs the reason and stays queued"
 hc.clear(); fl.clear(); br.handle(EV(OWNER, "ok", ts="95.1", channel="D0OWNERDM", channel_type="im")); assert len(hc) == 1 and hc[0][1].endswith("> ok") and fl == [], "#1959 the owner's DM reply 'ok' is accepted"
 hc.clear(); fl.clear(); br.handle(EV(DOT, f"FACTORY OK {rid}", ts="95.2", channel=DOT_CH, thread_ts=rq_ts, bot_id="B0DOTAPP", subtype="bot_message"))
@@ -319,7 +316,7 @@ print("OK #1867 slack wiring")
 import dot_reminder as RM_
 clk[0] += 3600; br, hc, slack, home = wired(lambda: clk[0]); fl3 = []; br.flag = fl3.append
 RM_.record("https://github.com/o/r/issues/31", home=home, now=clk[0])      # the reminder writes its state first ...
-br.outbox({"op": "dot_task", "number": 9, "labels": ["for-dot"], "title": "idle one", "by": "inspector"})      # ... then DotTasks writes its own
+br.tasks.s["9"] = {"thread": "9.9", "at": clk[0], "last": clk[0], "state": "open"}; br.tasks._save()      # ... then DotTasks writes its own
 RM_.record("https://github.com/o/r/issues/32", home=home, now=clk[0])      # ... and the reminder again
 clk[0] += 25 * 3600; hc.clear(); br.flush(); br.flush()
 assert "tasks:failed" not in fl3, f"#3367 no tasks:failed flag: {fl3}"
