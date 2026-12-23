@@ -111,9 +111,9 @@ def token_coverage(events, since=0):
 COV_TARGET = 90      # #2051: % of the cloud run lines per role that must carry real numbers, 2 days in a row
 
 def coverage_target(events, now):
-    """pure (#2051): ONE line: per role the coverage of the last 24 h / the 24 h before, met when both reach COV_TARGET. Cloud runs only: a local run carries
+    """pure (#2051): ONE line: per role the coverage of the last 24 h / the 24 h before, met when both reach COV_TARGET; NOT met names the runs without tokens. No-model runs (`via`) are left out. Cloud runs only: a local run carries
     a total only (the hooks), so a role with such runs says so instead of failing silently."""
-    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and now - 2 * DAY <= e.get("ts", 0) <= now]
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and now - 2 * DAY <= e.get("ts", 0) <= now and e.get("via") not in NO_MODEL_VIA]
     if not runs: return "Token coverage target: no runs"
     got = lambda e: all(isinstance(e.get(k), int) for k in TOK_FIELDS) and sum(e[k] for k in TOK_FIELDS) > 0
     per, local = [], False
@@ -126,7 +126,12 @@ def coverage_target(events, now):
         for d in (day(now - DAY, now), day(now - 2 * DAY, now - DAY)):
             pc.append(None if not d else 100 * sum(map(got, d)) // len(d))
         met = all(p is None or p >= COV_TARGET for p in pc) and any(p is not None for p in pc)
-        per.append(f"{role} {'/'.join('-' if p is None else f'{p}%' for p in pc)} {'met' if met else 'NOT met'}")
+        why = ""
+        if not met:
+            miss = [e for e in day(now - 2 * DAY, now) if not got(e)]
+            names = ", ".join(f"#{e.get('issue')} {e['event']}" for e in miss[:3])
+            why = f" ({len(miss)} run{'' if len(miss) == 1 else 's'} without tokens: {names})" if miss else " (no cloud runs)"
+        per.append(f"{role} {'/'.join('-' if p is None else f'{p}%' for p in pc)} {'met' if met else 'NOT met'}{why}")
     return (f"Token coverage target ({COV_TARGET}% per role, 2 days in a row, cloud runs; today/yesterday): " + ", ".join(per)
             + ("; local runs carry a total only (hooks), so they are not counted" if local else ""))
 
