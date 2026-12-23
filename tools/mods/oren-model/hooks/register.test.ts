@@ -9,6 +9,7 @@ const setup = (over: any = {}) => {
   let tick: any
   const files: Record<string, string> = over.files ?? {}
   const $ = {
+    plugin: { root: over.root ?? 'D:\\w\\a\\tools\\mods\\oren-model' },
     fs: { read: async (p: string) => { if (!(p in files)) throw new Error('nofile'); return files[p] } },
     clock: { now: async () => 1_800_000_000e3, every: (_: number, f: any) => { tick = f; return { cancel() {} } } },
     session: { id: async () => 's1', usage: async () => { if (over.usageThrows) throw new Error('x'); return { rateLimits: over.limits ?? [], ...(over.usageExtra ?? {}) } } },
@@ -19,7 +20,8 @@ const setup = (over: any = {}) => {
 const nextGen = async function* (e: any) { return e }
 const drain = async (g: any) => { let r = await g.next(); while (!r.done) r = await g.next(); return r.value }
 const wait = () => new Promise(r => setTimeout(r, 20))
-const R = 'C:/work/Oren_study/a/tools/runner/.runs'
+const R = 'D:/w/a/tools/runner/.runs'
+const CONF = 'D:/w/a/tools/runner/config'
 
 test('turn.step returns next(e) unchanged, also for subagents and odd input', async () => {
   const { hooks, $ } = setup()
@@ -48,6 +50,16 @@ test('status shows model + usage, ignores subagent steps, and never throws', asy
   await drain(hooks['turn.step']($, { agentId: 'a', model: 'claude-haiku-5-5', effort: 'low' }, nextGen))
   await wait()
   expect(status[status.length - 1]).toMatch('Opus 5.5 high')
+})
+
+test('#5315 the .runs folder is the one of main_checkout in the settings, config.local.toml first', async () => {
+  const share = JSON.stringify({ at: 1_800_000_000, sessions: { s1: { week_pct: 3 } } })
+  const last = async (files: Record<string, string>) => {
+    const s = setup({ files }); await s.hooks['session.start'](s.$, {}, async (e: any) => e); await wait(); return s.status[s.status.length - 1]
+  }
+  const toml = { [`${CONF}.toml`]: 'main_checkout = "D:/main"   # note\n' }
+  expect(await last({ ...toml, 'D:/main/tools/runner/.runs/usage_by_entity.json': share })).toMatch('3% of week')
+  expect(await last({ ...toml, [`${CONF}.local.toml`]: 'main_checkout = "/srv/factory/a"', '/srv/factory/a/tools/runner/.runs/usage_by_entity.json': share })).toMatch('3% of week')
 })
 
 test('nothing readable: n/a everywhere, no throw', async () => {
