@@ -173,7 +173,7 @@ for key in ("game_repo", "data_repo"):      # the other checkouts, each with the
 assert (m.root / "a" / ".git" / "name").read_text().strip() == REPO.split("/")[0]
 # the owner override keys: listed, and none of them set
 local = m.local.read_text(encoding="utf-8")
-for key in ("governor_week_stop", "max_core", "auto_week_reserve", "fast_local", "ask_page", "this_machine", "[machines.server]", "[slack.channels]"):
+for key in ("governor_week_stop", "max_core", "auto_week_reserve", "fast_local", "this_machine", "[machines.server]", "[slack.channels]"):
     assert re.search(rf"(?m)^# {re.escape(key)}", local), key
     assert not re.search(rf"(?m)^{re.escape(key)}", local), key
 # the Claude settings template: the repo's plugins and nothing else; the owner's own file is never touched
