@@ -264,6 +264,19 @@ finally: R.CFG.clear(); R.CFG.update(_cfg)
 import tomllib
 assert tomllib.loads((Path(CN.__file__).parent / "config.toml").read_text(encoding="utf-8")).get("console_msgs") is False, "shipped off: switching it on adds paid session spend, the owner decides (CLAUDE.md Owner load: money)"
 
+# ---- #5333 the status table per sub-project: the panel's `areas` rows, only the seven fields; unknown = None (the page draws no table), never zeros
+_row = lambda k, name, **n: {"key": k, "name": name, "open": 0, "working": 0, "waits": 0, "blocked": 0, "done_24h": 0, "done_7d": 0, "items": [{"n": 1, "title": "x", "part": "working"}], "subs": [{"key": "s"}], "goal": [1, 2], **n}
+_ar = {"areas": {"rows": [_row("game", "המשחק", open=5, working=1, waits=2, blocked=1, done_24h=3, done_7d=9), _row("panel", "Panel")], "since": 5, "partial": True}}
+_got = CN.payload("o/x", _ar, "", False, "")["state"]["areas"]
+assert _got == {"rows": [{"name": "המשחק", "open": 5, "working": 1, "waits": 2, "blocked": 1, "done_24h": 3, "done_7d": 9},
+                         {"name": "הלוח הזה (herdr)", "open": 0, "working": 0, "waits": 0, "blocked": 0, "done_24h": 0, "done_7d": 0}], "partial": True}, _got
+assert CN.payload("o/x", {}, "", False, "")["state"]["areas"] is None and CN.payload("o/x", {"areas": None}, "", False, "")["state"]["areas"] is None
+_js = (Path(CN.__file__).resolve().parent.parent / "herdr" / "factory-board" / "board.js").read_text(encoding="utf-8")
+assert all(f"{k}: '{v}'" in _js for k, v in CN.AREA_WORDS.items()), "the panel's row names"
+_full = {"areas": {"rows": [_row(f"k{i}", "ת" * 60, open=1000, done_7d=1000) for i in range(12)], "partial": False}}
+_body = CN.payload("o/x", {**big, **_full}, "g" * 1000, frozen=True, mode="m" * 500)
+assert len(json.dumps(_body["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "still within the limit"
+
 # ---- no console.json: nothing happens, never raises
 assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False
 print("ok: console_now")

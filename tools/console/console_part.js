@@ -949,6 +949,9 @@ function conNowClean(o){
  if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
   for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
    for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+ /* #5333 the status table per sub-project: per row the name and six numbers, plus the 'the 7-day count is partial' mark. Optional (an older push has none; null = unknown) */
+ if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
+  for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}
  /* #3410 the health screen: the fixed checks of #3401 (state word, one sentence, since) and the folded agent alarms (a number only); both optional, null = unknown */
  if(o.health!=null){if(!Array.isArray(o.health)||o.health.length>6)return null;out.health=[];
   for(const x of o.health){if(!x||!/^[a-z_]{1,20}$/.test(x.key||'')||!/^(ok|failing|unknown)$/.test(x.state)||!sx(x.label,40)||!sx(x.text,200)||!sx(x.since_local,12)||!pj(x.project))return null;out.health.push({key:x.key,label:x.label,state:x.state,text:x.text,since_local:x.since_local,project:x.project||''});}}
