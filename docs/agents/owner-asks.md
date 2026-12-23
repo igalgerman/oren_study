@@ -19,7 +19,7 @@
 | pushes: new to-do item at once, merge list 4 times a day, daily reminder, Sunday summary | `owner_todo.tick`, `merge_ok_slots` | **automated by the switch**: one a day at 09:00 Israel |
 
 ## The switch: one proposal, one command
-`python tools/owner_run.py --only 5487` (script `tools/owner_scripts/5487_self_managed.py`; `--check` dry run, `--undo`). Until he runs it nothing in the table marked "by the switch" changes. It also turns on the one-round hold of question cards (`owner-auto.md`, #4597). A card that cannot wait: `owner_q.py ask ... --urgent`.
+`python tools/owner_run.py --only 5487` (script `tools/owner_scripts/5487_self_managed.py`; `--check` dry run, `--undo`). Until he runs it nothing in the table marked "by the switch" changes. It also turns on the one-round hold of question cards (`owner-auto.md`, #4597). A card that cannot wait is asked with `owner_q.py ask --keep <kind> ... --urgent`.
 
 The plain wording of the rules is #5488.
 
