@@ -798,7 +798,7 @@ function fakeD1() {
     const UNK = FULL.map((t, i) => ({ key: t.key, value: null, why: i % 2 ? 'לא ידוע מאז 13:20: אין נתון עדכני מהקובץ' : 'לא ידוע: עוד אין נתון מהקובץ', unknown: true, at: i % 2 ? nowS - 3600 : null }));
     const mkT = (st, from, n, pre, p, w) => Array.from({ length: n }, (_, k) => ({ n: from + k, t: pre + ' ' + (k + 1), s: st, p, w }));
     const PW = { working: [2, 'סוכן עובד עליה'], can_start: [7, 'מוכנה, מחכה לנתיב פנוי'], waits_for_you: [3, 'מחכה להחלטה שלך'], blocked: [5, 'מחכה למשימה אחרת שתסתיים'], parked: [4, 'עוד לא מוכנה (צריכה מיון או מידע)'] };
-    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'לא בשבילך: הבדיקה של הליבה נכשלה בענף הראשי; משימת תיקון #3412 (בעבודה)', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
+    const HL = [{ key: 'main_tests', label: 'בדיקות הענף הראשי', state: 'failing', text: 'לא בשבילך: הבדיקה של הליבה נכשלה בענף הראשי; משימת תיקון #3412 (רצה)', since_local: '13:20' }, { key: 'deploy', label: 'הפריסה האחרונה', state: 'ok', text: 'הפריסה האחרונה ב-14:05 הצליחה', since_local: '14:05' },
       { key: 'this_pc', label: 'המחשב הזה', state: 'ok', text: 'המחשב הזה פעיל, השומר דופק', since_local: '09:00' }, { key: 'game_site', label: 'אתר המשחק', state: 'ok', text: 'האתר באוויר תואם לפריסה האחרונה', since_local: '09:00' },
       { key: 'usage', label: 'קריאת השימוש', state: 'unknown', text: 'אין קריאת שימוש עדכנית', since_local: '11:30' }];
     const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 2, allowed: 3, needs_you: 3, blocked: 5, waiting: 4, ready: 7 },
@@ -919,7 +919,8 @@ function fakeD1() {
     // #5278 a row that only waits uses no worker: it sits under its own heading, and the working rows are as many as the workers number says
     { const idle = { n: 14, t: 'בקשה שממתינה לבדיקות', step: 'CI רץ', min: null, waits: true };
       await pushNow({ ...nowRow, running: [...nowRow.running, idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
-      const head = async () => Number(((await np.locator('#h').innerText()).match(/^(\d+) עובדים, מתוך/) || [])[1]);
+      const runNum = t => /^עובד אחד/.test(t) ? 1 : Number((t.match(/^≈?(\d+) עובדים/) || [])[1]);      /* #5124 headline */
+      const head = async () => runNum(await np.locator('#h').innerText());
       const n = await head(), rows = await np.locator('.wrow').count();
       ok('#5278 work: the workers number and the working rows agree', n === 2 && rows === n, 'number ' + n + ', working rows ' + rows);
       const w = await np.locator('#widle').count() ? await np.locator('#widle').innerText() : '';
@@ -930,7 +931,7 @@ function fakeD1() {
       const one = { working: 1, can_start: 0, waits_for_you: 0, blocked: 0, parked: 0, prs: 1, done_today: 0, needs_you: 0 };
       await pushNow({ ...nowRow, running: [{ ...nowRow.running[0], project: 'alpha' }, { ...idle, project: 'alpha' }], projects: ['alpha'], by_project: { alpha: one }, tiles: FULL }); freshAt();
       await np.goto(BASE + '/console?p=alpha#/work'); await np.waitForSelector('#widle');
-      const ph = (await np.locator('#h').innerText()).trim(), pn = ph === 'עובד אחד' ? 1 : Number((ph.match(/(\d+) עובדים/) || [])[1]);
+      const pn = await head();
       ok('#5278 work: one project: its number is its working rows; the bar part counts the waiting one too', pn === 1 && (await np.locator('.wrow').count()) === 1 && (await np.locator('#widle .iwrow').count()) === 1 && (await np.locator('.bar5 button').first().innerText()).trim() === '2', 'number ' + pn);
       await np.goto(BASE + '/console#/work'); await np.waitForSelector('#app[data-screen=work]');
       await pushNow({ ...nowRow, running: [idle], tiles: FULL }); freshAt(); await reopen(); await screen(np, 'work');
@@ -950,7 +951,7 @@ function fakeD1() {
     ok('#3410 health: the headline names the problem ("בעיה אחת"), the five fixed checks in order, each with a mark, its sentence, since, and a pill נכשל / תקין / אין נתון', (await np.locator('#h').innerText()) === 'בעיה אחת, לא בשבילך' && JSON.stringify(await np.$$eval('.hr', e => e.map(r => r.dataset.k))) === '["main_tests","deploy","this_pc","game_site","usage"]'
       && JSON.stringify(await np.$$eval('.hr .pill', e => e.map(r => r.innerText.trim()))) === '["נכשל","תקין","תקין","תקין","אין נתון"]' && (await np.locator('.hr svg use').count()) === 5
       && /הבדיקה של הליבה נכשלה בענף הראשי/.test(ht) && /מאז 13:20/.test(ht) && /מאז 11:30/.test(ht) && /אין קריאת שימוש עדכנית/.test(ht), ht);
-    ok('#3842 health: a sentence with an issue number prints without it (the number only in details)', (await np.locator('.hr[data-k=main_tests]').innerText()).includes('משימת תיקון (בעבודה)') && !/#\d/.test(await np.locator('.hr').first().innerText()));
+    ok('#3842 health: a sentence with an issue number prints without it (the number only in details)', (await np.locator('.hr[data-k=main_tests]').innerText()).includes('משימת תיקון (רצה)') && !/#\d/.test(await np.locator('.hr').first().innerText()));
     ok('#3410 health: the week budget row with its bar ("62%", "בקצב")', /תקציב שבועי/.test(ht) && /62%/.test(ht) && /בקצב/.test(ht) && (await np.locator('#wkbar').getAttribute('aria-valuenow')) === '62');
     ok('#5061 health: the budget row opens the same provider rows as the work screen (same words, same numbers); closed until tapped', (await np.locator('#provb').count()) === 1 && (await np.locator('#provb[open]').count()) === 0 && (await np.locator('#provb .pvr').count()) === 2 && /Claude[\s\S]*28%/.test(await np.locator('#provb').textContent()) && /שבוע לא ידוע/.test(await np.locator('#provb').textContent()));
     ok('#3410 health: "לא בשבילך": the folded agent alarms, one row with their number and "הסוכנים מטפלים"', /לא בשבילך[\s\S]*4 התראות של סוכנים/.test(ht) && /הסוכנים מטפלים/.test(ht) && (await np.locator('#agal').count()) === 1);
@@ -1339,7 +1340,7 @@ ok('#3734 a project that has something open does not show the empty line', (awai
       const parts = { working: { n: 1, reasons: [{ w: 'סוכן עובד עליה', n: 1 }] }, can_start: { n: 7, reasons: [{ w: 'מוכנה', n: 7 }] }, waits_for_you: { n: 0, reasons: [] }, blocked: { n: 5, reasons: [{ w: 'מחכה למשימה אחרת', n: 5 }] },
         parked: { n: 12, reasons: [{ w: 'עבודה ידנית', n: 5 }, { w: 'עוד לא מוכנה', n: 4 }] } };
       const hr = (key, label, state, text, since_local) => ({ key, label, state, text, since_local });
-      const HL = [hr('main_tests', 'בדיקות הענף הראשי', 'failing', 'לא בשבילך: בדיקה נכשלה בענף הראשי; משימת תיקון #3412 (בעבודה)', '13:20'), hr('deploy', 'הפריסה האחרונה', 'ok', 'הפריסה האחרונה הצליחה', '14:05'), hr('this_pc', 'המחשב הזה', 'unknown', 'בשבילך: אין דופק עדכני', '11:30'),
+      const HL = [hr('main_tests', 'בדיקות הענף הראשי', 'failing', 'לא בשבילך: בדיקה נכשלה בענף הראשי; משימת תיקון #3412 (רצה)', '13:20'), hr('deploy', 'הפריסה האחרונה', 'ok', 'הפריסה האחרונה הצליחה', '14:05'), hr('this_pc', 'המחשב הזה', 'unknown', 'בשבילך: אין דופק עדכני', '11:30'),
         hr('game_site', 'אתר המשחק', 'failing', 'לא בשבילך: בדיקת האתר לא רצה מאז 12:00; השומר של המחשב הזה אחראי להריץ אותה והמתאם בודק', '12:00'), hr('usage', 'קריאת השימוש', 'failing', 'לא בשבילך: מספרי השימוש נקראו לאחרונה לפני שעה', '')];
       const CR = { status: 'behind', left: 123, per_day: 4.5, need_per_day: 6.25, days: 20, ends: '2027-01-04', unused: null, runs_out_days: 12.5 };
       const N2 = { ...NOW, tiles: WK('1 מתוך 3', '1 עובדים, 3 מותרים, נקבע ב־13:00 (לפי תקציב השבוע). אין עוד: ' + RSN + '.'), health: HL, credit: CR, agent_alarms: 2, deploy: { at: nowS, ok: true },
@@ -1368,11 +1369,11 @@ ok('#3734 a project that has something open does not show the empty line', (awai
       await at5(N2, 'health');
       ok('#5124 health: the order of the mockup: checks, weekly budget, API credit, "לא בשבילך", updates, weekly report', /^back,checks,week,credit,agal,upd,wkr0?$/.test(await kids()), await kids());
       const who = k => T5('.hr[data-k=' + k + '] .chips');
-      ok('#5124 health: a failed or missing row says who handles it and since when; what is not recorded says so', (await who('main_tests')) === 'מטפל: משימת תיקון, בעבודה מאז 13:20' && (await who('this_pc')) === 'מטפל: אתה מאז 11:30' && (await who('game_site')) === 'מטפל: השומר של המחשב מאז 12:00' && (await who('usage')) === 'מטפל: לא רשום מאז: לא רשום' && (await mp.locator('.hr[data-k=deploy] .chip').count()) === 0 && /תקין מאז 14:05/.test(await T5('.hr[data-k=deploy]')), [await who('main_tests'), await who('this_pc'), await who('game_site'), await who('usage')].join(' // '));
+      ok('#5124 health: a failed or missing row says who handles it and since when; what is not recorded says so', (await who('main_tests')) === 'מטפל: משימת תיקון, רצה מאז 13:20' && (await who('this_pc')) === 'מטפל: אתה מאז 11:30' && (await who('game_site')) === 'מטפל: השומר של המחשב מאז 12:00' && (await who('usage')) === 'מטפל: לא רשום מאז: לא רשום' && (await mp.locator('.hr[data-k=deploy] .chip').count()) === 0 && /תקין מאז 14:05/.test(await T5('.hr[data-k=deploy]')), [await who('main_tests'), await who('this_pc'), await who('game_site'), await who('usage')].join(' // '));
       ok('#5124 health: the API credit in the mockup\'s words', /קרדיט API 123 דולר ב-24 השעות האחרונות הוצאו 4\.50 דולר\. הקרדיט מתחדש ב-4\.1\. כדי שיספיק עד החידוש אפשר להוציא עד 6\.25 דולר ליום\. בקצב של היום הוא ייגמר בעוד כ-12\.5 ימים\. זו הערכה\./.test(await T5('#credit')), await T5('#credit'));
       const creditH = await T5('#credit .cr'); await mp.goto(BASE + '/console#/projects'); await mp.waitForSelector('#app[data-screen=projects]');
       ok('#5124 projects: the same credit words as the health screen', creditH.length > 20 && (await T5('#credit .cr')) === creditH, await T5('#credit'));
-      for (const [txt, want] of [['לא בשבילך: בדיקה נכשלה; אין משימת תיקון פתוחה', 'אף אחד לא מטפל: אין משימת תיקון'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (חסומה)', 'אף אחד לא מטפל כרגע: משימת התיקון חסומה'], ['לא בשבילך: בדיקה נכשלה; לא ידוע אם יש משימת תיקון פתוחה', 'מטפל: לא רשום'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (מצב לא ידוע)', 'מטפל: לא רשום']]) {
+      for (const [txt, want] of [['לא בשבילך: בדיקה נכשלה; אין משימת תיקון פתוחה', 'אף אחד לא מטפל: אין משימת תיקון'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (מחכה למשימה אחרת)', 'אף אחד לא מטפל כרגע: משימת התיקון מחכה למשימה אחרת'], ['לא בשבילך: בדיקה נכשלה; לא ידוע אם יש משימת תיקון פתוחה', 'מטפל: לא רשום'], ['לא בשבילך: בדיקה נכשלה; משימת תיקון #5 (מצב לא ידוע)', 'מטפל: לא רשום']]) {
         await at5({ ...N2, health: [{ ...HL[0], text: txt }] }, 'health'); ok('#5124 health: "' + want + '"', (await who('main_tests')) === want + ' מאז 13:20', await who('main_tests')); }
       await at5(N2, 'work'); }      // the walk below runs with this fuller state: a missing worker, failed checks, credit, a topic
     age(0);

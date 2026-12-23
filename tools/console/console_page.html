@@ -98,8 +98,8 @@ button.strip,button.daysum,button.golink{display:flex;flex-direction:column;gap:
 .chips{display:flex;flex-wrap:wrap;gap:4px}.chip{font-size:11.5px;color:var(--mute);background:var(--raise);border-radius:6px;padding:1px 7px;overflow-wrap:anywhere}.chip.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
 .hero{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}.hero .slots{display:flex;gap:6px}.hero .t{color:var(--mute)}.hero .pill{margin-inline-start:auto;min-block-size:26px;font-size:13px;border-radius:13px}.sq.lg.miss{background:color-mix(in srgb,var(--bad) 16%,transparent);box-shadow:inset 0 0 0 2.5px var(--bad)}.sq.miss{background:none;box-shadow:inset 0 0 0 2px var(--bad)}
 .why2{font-size:13.5px;color:var(--mute)}.why2 b{color:var(--text);font-weight:600}
-.wrow,.iwrow,#wmiss{display:grid;grid-template-columns:11px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border-radius:10px;padding:4px 11px}.wrow b,.iwrow b{font-weight:600}.wrow .more,.iwrow .more{padding-block-end:6px}#wmiss{grid-template-columns:11px minmax(0,1fr);align-items:start;padding-block:9px;background:color-mix(in srgb,var(--bad) 8%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 35%,transparent)}#wmiss .sq{margin-block-start:6px}#wmiss .chips{margin-block-start:4px}
-#widle{display:flex;flex-direction:column;gap:6px}#app>.wrow+.wrow,#app>.wrow+#wmiss{margin-block-start:-4px}
+.wrow,#wmiss{display:grid;grid-template-columns:11px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border-radius:10px;padding:4px 11px}.wrow b{font-weight:600}.wrow .more{padding-block-end:6px}#wmiss{grid-template-columns:11px minmax(0,1fr);align-items:start;padding-block:9px;background:color-mix(in srgb,var(--bad) 8%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 35%,transparent)}#wmiss .sq{margin-block-start:6px}#wmiss .chips{margin-block-start:4px}
+#app>.wrow+.wrow,#app>.wrow+#wmiss{margin-block-start:-4px}
 .row .row.t{background:none;padding:0;border-radius:0;border-block-start:1px solid var(--line)}.row>.row.t:first-child,#wrows>.row.t:first-child{border-block-start:0}.row.t .more{padding-block-end:8px}.row.t>.more{margin-block-start:0}
 .row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}.row.t summary .sm{font-weight:400}.row.trow summary{flex-flow:column nowrap;align-items:stretch;justify-content:center;gap:1px}.row.mrow summary{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;align-items:start}.mrow .ico{color:var(--done)}.mrow summary .sm{grid-column:2}
 .bar5{display:flex;gap:2px;block-size:44px}.bar5 button{min-inline-size:44px;border:0;border-radius:6px;font-weight:700;color:var(--onbar);padding:0}.bar5 button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
@@ -929,15 +929,14 @@ function heroHtml(w){
 const missN=n=>n===1?'חסר עובד אחד':'חסרים '+n+' עובדים';
 function missHtml(w){const f=w.sug-w.run;if(f<=0)return '';const at=cut(w.short,/:? מאז ((?:\d\d\.\d\d )?\d\d:\d\d)$/);      /* who handles a missing worker is not in the pushed data: said, not guessed */
  return '<div id="wmiss"><i class="sq miss"></i><div><b class="bad">'+missN(f)+'.</b> '+esc((at?w.short.replace(/:? מאז [\d.: ]+$/,''):w.short)||NOWHY)+'. '+chips(['מטפל: '+NOREC,at?'מאז '+at:'מאז: '+NOREC])+'</div></div>';}
-const runRow=(c,sq)=>x=>'<div class="'+c+'"><i class="sq'+sq+'"></i><details><summary><span><b class="tx">'+esc(noNum(x.t))+'</b>'+(x.min!=null?' <span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'</span> '+pvWho(x.who)+'</summary><div class="more sm">משימה '+num(x.n)+'</div></details><span class="pill st-blue">'+esc(x.step)+'</span></div>';
+const runRow=(c,ic)=>x=>rowH(c,'<svg class="ico" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+pvWho(x.who)+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n));
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
  const t=tileOf('workers'),wn=workersNow(),w=projWork(d),est=estNote(),run=busyRows();
  let h=OLD()+(wn?heroHtml(wn):t&&t.unknown&&!projFilter?'<p class="why2" id="wwhy">'+esc(t.why)+'</p>':'')+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')
-  +(run.length?run.map(runRow('wrow',' run')).join(''):'<p class="sm">אין עובדים עכשיו</p>')
-  +(wn?missHtml(wn):'')+(provRows()?'<section class="row" id="provsec">'+provRows()+'</section>':'');
- if(idleRows().length)h+='<section id="widle">'+idleHead(idleRows().length)+idleRows().map(runRow('iwrow','')).join('')+'</section>';
+  +(run.length?run.map(x=>'<div class="wrow"><i class="sq run"></i><details><summary><span><b class="tx">'+esc(noNum(x.t))+'</b>'+(x.min!=null?' <span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'</span> '+pvWho(x.who)+'</summary><div class="more sm">משימה '+num(x.n)+'</div></details><span class="pill st-blue">'+esc(x.step)+'</span></div>').join(''):'<p class="sm">אין עובדים עכשיו</p>')
+  +(wn?missHtml(wn):'')+(idleRows().length?'<section class="row" id="widle">'+idleHead(idleRows().length)+idleRows().map(runRow('iwrow','play')).join('')+'</section>':'')+(provRows()?'<section class="row" id="provsec">'+provRows()+'</section>':'');
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
   const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
@@ -974,7 +973,7 @@ function handler(t){t=String(t||'');
  if(/^בשבילך:/.test(t))return 'מטפל: אתה';
  if(/אין משימת תיקון פתוחה/.test(t))return '!אף אחד לא מטפל: אין משימת תיקון';
  const st=cut(t,/משימת תיקון (?:#\d+ )?\(([^)]+)\)/);
- if(st&&st!=='מצב לא ידוע')return st==='בעבודה'?'מטפל: משימת תיקון, בעבודה':'!אף אחד לא מטפל כרגע: משימת התיקון '+st;
+ if(st&&st!=='מצב לא ידוע')return st==='רצה'?'מטפל: משימת תיקון, רצה':'!אף אחד לא מטפל כרגע: משימת התיקון '+st;
  return /השומר של המחשב הזה אחראי|השומר ינסה שוב/.test(t)?'מטפל: השומר של המחשב':'מטפל: '+NOREC;}
 /* the API credit in the mockup's words, one text for the health and the projects screens; an estimate, not the provider's balance */
 function creditHtml(c,age){
