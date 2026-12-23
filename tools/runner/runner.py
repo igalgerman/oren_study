@@ -5774,7 +5774,8 @@ def refuse_safe(step, refuse, fresh=None, local=None):
         late = False
         try:
             late = up()
-            if not late: return refuse(n)
+            if not late:
+                with up.spending(): return refuse(n)
             raise remote.ReadRefused("start-check time limit")
         except remote.ReadRefused as e:
             skip_step(step, e)
