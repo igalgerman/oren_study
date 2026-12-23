@@ -90,7 +90,7 @@ sv = (r.remote.find_pr, r.run)
 try:
     ran = []
     r.run = lambda a, cwd=None, timeout=None, **k: (ran.append((a, cwd)), (0, "1:x"))[1]
-    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "x\nLIVE-CHECK: grep -n x tools/a.py\n", "author": {"login": r.trust.OWNER}}
+    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "x\nLIVE-CHECK: grep -n x tools/a.py\n", "author": {"login": r.trust.OWNER}, "mergeCommit": {"oid": "a" * 40}}
     okc, line = r.pr_live_check(7); assert okc is True and ran and ran[-1][1] == str(r.MAIN_CHECKOUT), (okc, line, ran)
     ran.clear(); r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "LIVE-CHECK: grep -n x tools/a.py", "author": {"login": "someone-else"}}
     assert r.pr_live_check(7)[0] is None and not ran, "an untrusted PR's line is never run"
@@ -99,6 +99,89 @@ try:
     r.remote.find_pr = refused; assert r.pr_live_check(7)[0] is None
 finally:
     r.remote.find_pr, r.run = sv
+
+# ---- #5376: the check runs only on a main checkout that holds the PR's merge commit (a temporary git repo)
+import subprocess
+def git(d, *a): return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], capture_output=True, text=True, check=True).stdout.strip()
+repo = tempfile.mkdtemp(prefix="main-livecmd-"); git(repo, "init", "-q")
+def commit(text):
+    pathlib.Path(repo, "a.txt").write_text(text); git(repo, "add", "a.txt"); git(repo, "commit", "-qm", text); return git(repo, "rev-parse", "HEAD")
+old_head = commit("old"); merge_sha = commit("fixed"); git(repo, "reset", "-q", "--hard", old_head)
+sv = (r.remote.find_pr, r.run, r.MAIN_CHECKOUT, dict(r.CFG))
+real_run = r.run
+try:
+    checks, naps = [], []
+    def run_spy(a, cwd=None, timeout=None, **k):
+        if a[0] == "git": return real_run(a, cwd=cwd, timeout=timeout, **k)
+        checks.append(a); return (0 if pathlib.Path(cwd, "a.txt").read_text() == "fixed" else 1), ""
+    r.run, r.MAIN_CHECKOUT = run_spy, pathlib.Path(repo)
+    r.CFG.update(live_merge_tries=4, live_merge_wait_s=7)
+    def pr(sha, **extra):
+        d = {"number": 5, "body": "LIVE-CHECK: grep -n fixed a.txt", "author": {"login": r.trust.OWNER}, **extra}
+        if sha: d["mergeCommit"] = {"oid": sha}
+        def find(*a, **k):
+            assert "mergeCommit" in k["fields"].split(","), k
+            return d
+        r.remote.find_pr = find
+    # behind (the merge is known, or not fetched yet): every try, then "not run", the command never runs
+    for sha in (merge_sha, "b" * 40):
+        pr(sha); checks.clear(); naps.clear()
+        okc, line = r.pr_live_check(7, sleep=naps.append)
+        assert okc is None and not checks and naps == [7, 7, 7], (okc, line, checks, naps)
+        assert line.startswith("LIVE-CHECK not run") and sha[:12] in line and old_head[:12] in line and "4 tries" in line, line
+    # catches up during the wait
+    pr(merge_sha); checks.clear(); naps.clear()
+    def catch_up(s):
+        naps.append(s)
+        if len(naps) == 2: git(repo, "reset", "-q", "--hard", merge_sha)
+    okc, line = r.pr_live_check(7, sleep=catch_up)
+    assert okc is True and line.startswith("LIVE: ") and naps == [7, 7] and len(checks) == 1, (okc, line, naps, checks)
+    # already holds it (HEAD is the merge, or later): no wait; a really failing command is still "failed"
+    def no_sleep(s): raise AssertionError("slept")
+    assert r.pr_live_check(7, sleep=no_sleep)[0] is True
+    commit("broken later"); checks.clear()
+    okc, line = r.pr_live_check(7, sleep=no_sleep)
+    assert okc is False and line.startswith("LIVE-CHECK failed") and len(checks) == 1, (okc, line)
+    # no / unreadable merge commit, or a git error: not run, with the reason
+    for sha, extra in ((None, {}), (None, {"mergeCommit": None}), ("--help", {})):
+        pr(sha, **extra); checks.clear()
+        okc, line = r.pr_live_check(7, sleep=no_sleep)
+        assert okc is None and not checks and "not run" in line and "no merge commit" in line, (okc, line)
+    pr(merge_sha); checks.clear(); r.MAIN_CHECKOUT = pathlib.Path(tempfile.mkdtemp(prefix="nogit-"))
+    okc, line = r.pr_live_check(7, sleep=no_sleep)
+    assert okc is None and not checks and "git error" in line, (okc, line)
+    r.MAIN_CHECKOUT = pathlib.Path(repo)
+    # finish_issue with a checkout that stays behind: the issue comment names the merge commit and the HEAD, the issue stays open
+    git(repo, "reset", "-q", "--hard", old_head); pr(merge_sha); checks.clear()
+    r.CFG.update(live_merge_tries=2, live_merge_wait_s=0)
+    keep = {k: getattr(r, k) for k in ("gh", "tell_orchestrator", "merged_is_game", "reopened_at", "set_labels")}
+    try:
+        posted = []
+        r.merged_is_game = lambda n: False; r.reopened_at = lambda n: ""; r.tell_orchestrator = lambda t: None; r.set_labels = lambda *a, **k: None
+        def g(*a, **k):
+            posted.append(a)
+            return (0, json.dumps({"labels": [{"name": "pack"}], "comments": [], "state": "OPEN"})) if a[:2] == ("issue", "view") else (0, "")
+        r.gh = g
+        assert r.finish_issue(7, "Merged.") is False and not checks
+        said = [a[-1] for a in posted if a[:2] == ("issue", "comment")]
+        assert said and "LIVE-CHECK not run" in said[0] and merge_sha[:12] in said[0] and old_head[:12] in said[0] and "failed" not in said[0], said
+        assert not any(a[:2] == ("issue", "close") for a in posted), posted
+    finally:
+        for k, v in keep.items(): setattr(r, k, v)
+finally:
+    r.remote.find_pr, r.run, r.MAIN_CHECKOUT = sv[:3]; r.CFG.clear(); r.CFG.update(sv[3])
+
+# ---- #5376: the shipped defaults wait at least one watchdog sync; the REST PR reader answers mergeCommit
+assert int(r.CFG["live_merge_tries"]) >= 2 and (int(r.CFG["live_merge_tries"]) - 1) * int(r.CFG["live_merge_wait_s"]) >= int(r.CFG.get("watchdog_seconds", 60)) * int(r.CFG.get("sync_minutes", 1))
+import pr_read
+def api(c):
+    one = {"number": 5, "merged_at": "2026-12-23T04:45:00Z", "merge_commit_sha": "c" * 40, "state": "closed"}
+    return 0, json.dumps(one if c[2].endswith("/pulls/5") else [one, {"number": 6, "state": "open", "merge_commit_sha": "d" * 40}])
+for cmd, pick in ((["gh", "pr", "view", "5", "--json", "mergeCommit"], lambda d: [d]), (["gh", "pr", "list", "--state", "all", "--json", "mergeCommit"], lambda d: d)):
+    res = pr_read.read(cmd, api, "o/r")
+    assert res and res[0] == 0, (cmd, res)
+    got = pick(json.loads(res[1]))
+    assert got[0] == {"mergeCommit": {"oid": "c" * 40}} and all(x == {"mergeCommit": None} for x in got[1:]), got   # an open PR's test-merge sha is no merge commit
 
 # ---- the instructions name it (worker and reviewer prompts share LIVE_NOTE)
 assert "LIVE-CHECK:" in r.LIVE_NOTE and "LIVE-CHECK:" in r.ACCEPT and "LIVE-CHECK:" in r.REVIEW_REPORT
