@@ -51,7 +51,7 @@ From a checkout:
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
 - Names as MISSING until present (names only, no private text): the permission mode and rules, the phone-push setting, the user-level `CLAUDE.md` and the first-start dialogs (login, folder trust, remote control). The owner brings the first three over with `python3 tools/owner_scripts/5514_claude_user.py` on the old machine (backup, `--check`, `--undo`); `switch.py to NAME --check` names the same points.
 - Writes the autostart timers (`factory-recover`, `factory-beatcheck`) but does not switch them on: the first move here does, or `tools/recover.sh --install`.
-- Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: they stay on the PC.
+- Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: the factory never holds them. On a server they belong to their own user, set up by `tools/move/data_user.py` (docs/agents/two-machines.md, #5516).
 - Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and switches on no service.
 
 ## Move the factory to another machine, and back (#5326)
