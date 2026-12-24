@@ -158,6 +158,11 @@ def pc_sleep():
     WORLD.reader = True; minutes(10)
     working("after the sleep")
     assert any("PC was off" in t for t in WORLD.notes), WORLD.notes
+    assert not alarm_keys(), f"#5548: an alarm for the slept time: {alarm_keys()} {WORLD.alarms}"
+    import usage_alarms as UA                # the burn windows: a long sleep is inside them, so BEHIND / PACE would measure the sleep
+    found = [(r, "t", False) for r in ("STALE", "BEHIND", "PACE", "UNDERUSE")]
+    rules = lambda since: [r for r, _, _ in UA.after_sleep(found, CLOCK[0] - since, CLOCK[0])]
+    assert rules(60) == ["UNDERUSE"] and rules(3600) == ["STALE", "UNDERUSE"] and rules(86400) == ["STALE", "BEHIND", "PACE", "UNDERUSE"], [rules(60), rules(3600), rules(86400)]
 
 def usage_reset():
     WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
@@ -172,7 +177,8 @@ def usage_reader_dead():
     WORLD.reader = False                     # the reading goes stale and never comes back
     minutes(90)
     working("a dead usage reader holds the floor")
-    assert len(alarm_keys()) >= 1, "a dead reader is named"
+    usage = [k for k in alarm_keys() if k.startswith("USAGE-")]
+    assert usage == ["USAGE-READ-STUCK usage"], f"#5548: a dead reader is ONE usage-reading alarm: {alarm_keys()} {WORLD.alarms}"
 
 def github_down():
     for n in steady(): WORLD.finish(n)
@@ -211,10 +217,10 @@ def hand_starts():
     lanes = R.governor_now(CLOCK[0])["lanes"]
     assert 5 > lanes, f"the case needs hand starts over the cap: {lanes} lanes"
     assert WORLD.workers() == [701, 702, 703, 704, 705], f"the pass started more on top of a full factory: {WORLD.workers()}"
-    minutes(30)
+    minutes(100)                             # long enough for the 1 h re-check of the usage warnings too
     assert WORLD.workers() == [701, 702, 703, 704, 705], WORLD.workers()
     working("hand starts")
-    assert len(alarm_keys()) <= 1, alarm_keys()
+    assert not alarm_keys(), f"#5548: hand runs fill the cap, yet: {alarm_keys()} {WORLD.alarms}"
 
 def slow_checks():
     """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""

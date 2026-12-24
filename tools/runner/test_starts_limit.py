@@ -4,6 +4,7 @@ import fakegh; fakegh.install()
 import sys, json, inspect; sys.argv.append("--dry-run")
 import repos; repos.GAME = ""
 import runner as r, starts
+r.remote._sleep = lambda s: None   # #5547: no real retry waits in the test (they made the CI job slow)
 
 RUNS = r.RUNS
 LIM = 10

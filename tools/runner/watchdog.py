@@ -1161,7 +1161,10 @@ def restart_self():
         try: (R.RUNS / "watchdog_self_restart.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")   # #2047: the bridge watch does not count the bridge's death from this as a crash
         except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
-        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window())
+        kw = {}
+        if os.name != "nt":      # #5515: our exit hangs up the terminal: an own session, and nothing written to that terminal
+            kw = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(R.RUNS / "watchdog_restart.err").open("ab"))
+        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window(), **kw)
         try: import journal_events; journal_events.on_restart(R.RUNS, "watchdog", "watchdog", 0, "new code on main")      # #2895
         except Exception: pass
         return True
@@ -1335,6 +1338,21 @@ def pick_alarms(al, sent, fin, finish, now):
     return new, sent, fin
 
 _ghstale = {}
+def woke_at():
+    """#5548: the end of the last PC sleep (0 = none). No idle clock starts before it: a slept hour is not an idle hour."""
+    return PD.last_end(PD.load(R.RUNS))
+
+def with_hand(live, now=None):
+    """#5548: a live idle tuple (ready, busy, lanes, ...) with the hand-started runs added to busy: they fill the cap, so the idle alarms must see them (the lane line does not). Never raises."""
+    if not live: return live
+    try:
+        import ghcache, lane_count
+        issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in (ghcache.load() or {}).get("open") or []]
+        n = len(lane_count.hand_started(issues, lane_count.stale_owner(R.RUNS, time.time() if now is None else now)))
+    except Exception as e:
+        log(f"hand runs unreadable: {e!r}"); return live
+    return (live[0], live[1] + n, *live[2:])
+
 def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
     try:
@@ -1359,7 +1377,7 @@ def idle_tick(now=None):
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
-        d = live_idle_data()
+        d = with_hand(live_idle_data(), now)
         if not d: return
         ready, busy, _ = d
         busy = max(busy, len(__import__("lane_count").started_recent(R.RUNS, now)))      # #3626: a run that just started counts as working (its start event), before the lock / label show it
@@ -1369,7 +1387,7 @@ def idle_tick(now=None):
         cause = __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now))
         cause = "; ".join(x for x in (__import__("pass_times").stuck_step(R.RUNS), cause) if x)      # #5527: a slow or killed pass is named
         f = R.RUNS / "idle_alarm.json"; st = read_state(f, {})      # #5527: the clock is on disk: a reload or restart does not start it again
-        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
+        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
         try: f.write_text(json.dumps(st), encoding="utf-8")
         except OSError as e: log(f"idle clock not saved: {e!r}")
         if msg:
@@ -2891,7 +2909,7 @@ def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
-    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_full())
+    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=with_hand(live_idle_full()))
 
 _orun = {"last": 0.0}
 def owner_run_tick():
@@ -2986,7 +3004,7 @@ def ci_gate_tick():
     except Exception as e: log(f"over-allowed check failed: {e!r}")
     running, allowed = __import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0, _open_issues())["n"], int(gv.get("lanes") or 0)   # #2614
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
-    _cig["idle"] = (_cig["idle"] or now) if far else None
+    _cig["idle"] = max(_cig["idle"] or now, woke_at()) if far else None      # #5548
     for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now, GL.obeyed(ov, gv=gv)):
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
@@ -3016,7 +3034,8 @@ def use_it_tick():
         R.spawn_out([])
     is_new, st = use_it.new_read(read_at, st, now)       # a new usage read: act at once (the tick runs every 60 s, so within 2 min)
     _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG, new_read=is_new)
-    _useit["st"] = use_it.idle_tick(now, gv, live, read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
+    if _useit["st"].get("idle0_since"): _useit["st"]["idle0_since"] = max(_useit["st"]["idle0_since"], woke_at())      # #5548
+    _useit["st"] = use_it.idle_tick(now, gv, with_hand(live, now), read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
 
 _tgwatch = {"last": 0.0}
 def ticket_groom_tick():
