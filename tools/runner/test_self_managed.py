@@ -32,6 +32,9 @@ for k in ("judgment", "merge-system"):
 rc, out = ask("Settings? Recommend: yes", "settings"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out
 rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 2, ("urgent does not wait", out)
 assert "2 question" in C.report(limit=99), C.report(limit=99)
+# #5654: --urgent is remembered with the card (card_push reads it); another card is not marked
+urgent = [OQ.meta_of(OQ.KEY_RE.search(c["body"])[1]).get("urgent", False) for c in cards()]
+assert urgent == [False, True], urgent
 
 
 # 3. a file delete git can restore: the Opus approver decides it while on (never a review alone); off = the owner's as before
@@ -87,6 +90,7 @@ assert not R._approver_rerun(5496, H, [5488]) and mark.read_text() == "d" * 16, 
 # 4. the to-do list: one push a day, at the round hour; a new step is counted
 import owner_todo as T, console_mirror as CM, israel_time
 sent = []; rows = []
+question_items, T.question_items = T.question_items, lambda now: []
 T.fetch = lambda c, state="open": [dict(i) for i in rows]; T.seed = lambda c, ctx: {}; T.push = lambda c, it: True
 T.merge_ok_items = lambda project=None: []; T.merge_ok_cards_now = lambda: [{"pr": 1, "title": "t"}]; T.post_notice_seed = lambda c, st, now: False
 T.waits_pass = lambda c, items, now, st, ctx=None: {}
@@ -101,4 +105,43 @@ tick(T7 + 2 * 3600 + 60); assert len(sent) == 1, sent      # 09:01: the ONE roun
 rows.append(step("c")); tick(T7 + 3 * 3600); tick(T7 + 10 * 3600); assert len(sent) == 1, ("one a day", sent)
 tick(T7 + day + 2 * 3600 + 60); assert len(sent) == 2, sent
 assert "step" in C.report(limit=99), C.report(limit=99)
+
+# 5. #5654 the 09:00 text counts every open item (a step of the day before at 10:00 too); nothing made after 09:00 leaves before the next round
+il = lambda d, h, m=0: calendar.timegm((2026, 12, d, h - 2, m, 0))          # Israel winter time
+assert israel_time.now_il(il(23, 9)).hour == 9
+def made(k, at): return {**step(k), "created_at": at * 1000}
+def fresh():
+    T.STATE.unlink(missing_ok=True); sent.clear(); rows.clear()
+fresh(); tick(il(23, 9, 1)); assert sent == []                               # nothing open: nothing sent
+rows.append(made("late", il(23, 10))); tick(il(23, 10, 5)); assert sent == [], ("made after 09:00: waits for the next round", sent)
+tick(il(24, 9, 1)); assert len(sent) == 1 and "סה״כ 1" in sent[0], sent        # less than 24 h old, and counted
+# 6. #5654 Sunday: the weekly text carries the open merge cards; an empty Sunday is not marked done
+import datetime
+assert datetime.date(2026, 12, 27).weekday() == 6
+T.merge_ok_cards_now = lambda: [{"pr": 7, "title": "the title"}]
+fresh(); c = {"url": "x", "push_key": "k"}
+T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
+assert len(sent) == 1 and "PR #7 - the title" in sent[0], sent
+T.tick(now=il(27, 11), send=sent.append, ctx=T.Ctx(now=il(27, 11)), c=c, notices=[], unseen=""); assert len(sent) == 1
+T.merge_ok_cards_now = lambda: []
+fresh()
+T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
+assert sent == [] and not T._st().get("weekly") and not T._st().get("daily_day"), ("nothing sent: the day is not done", T._st())
+# 7. #5654 one open non-urgent question and nothing else: exactly one text at the round, held or already posted; on Sunday too. An urgent one had its own push: not counted
+T.question_items = question_items
+OA.turn_on(HOME)
+def one_question(*more):
+    global g
+    fresh(); (HOME / "owner_auto" / "round.json").unlink(missing_ok=True)
+    OQ.STATE = Path(tempfile.mkdtemp()) / "owner_q.json"; g = FakeGH(); OQ.GH = g
+    rc, out = ask("Money for the server? Recommend: yes", "money", *more, w="intake-7"); assert rc == 0, out
+def rounds(d):
+    for t in (il(d, 9, 1), il(d, 11), il(d, 20)): T.tick(now=t, send=sent.append, ctx=T.Ctx(now=t), c=c, notices=[], unseen="")
+    return sent
+for d, want in ((24, "סה״כ 1"), (27, "שאלות פתוחות אצלך: 1")):
+    one_question(); assert not cards(), "held for the round"
+    assert len(rounds(d)) == 1 and want in sent[0], (d, "held", sent)
+    one_question(); OQ.flush_pending(now=il(d, 9)); assert len(cards()) == 1, "released and posted"
+    assert len(rounds(d)) == 1 and want in sent[0], (d, "posted", sent)
+    one_question("--urgent"); assert rounds(d) == [], (d, "urgent", sent)
 print("test_self_managed: ok (all)")

@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "locked_state_file", "park_loop", "red_main_same_file")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -369,6 +369,11 @@ def groom_comment():
     subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, "HTTP/2.0 200 OK\n\n" + said + "\n", "")   # GitHub (the --jq output)
     R.gh, R.run = REAL_GH, REAL_RUN
     assert __import__("findwork").groom_close_ok(R.groom_comments(707)), "the close check read an old comment list"
+
+def net_blip():
+    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
+    R.record_refusal(701, "read ECONNRESET")
+    minutes(6); working("after one network reset")
 
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
