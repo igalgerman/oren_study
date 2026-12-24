@@ -163,7 +163,7 @@ github_app_key = "${PRIV}app.pem"
 # max_core = 8
 # auto_week_reserve = 0
 # fast_local = 1
-# this_machine = "server"                  # this machine's name in [machines] (needed by tools/move/switch.py, on both machines)
+# this_machine = "server"                  # this machine's name in [machines]; tools/owner_scripts/5605_machines.py on the PC writes it and the table below
 # [machines.server]                        # see "#5322 the machines of the factory" in config.toml; tables go below the plain keys
 # sessions = []
 # [slack.channels]
@@ -200,6 +200,15 @@ if [ -f "$MAIN/tools/move/window.py" ] && have python3; then
   if [ "$rc" != 0 ]; then missing "servers in the herdr window: python3 $MAIN/tools/move/window.py --check"; fi
 fi
 
+# 5c #5514: what the role sessions need from the user's Claude Code, and the first-start dialogs. Read only, names only: the owner's command writes them
+seen=0
+if have python3; then
+  while IFS=$'\t' read -r state text; do
+    case "$state" in OK) ok "$text"; seen=1 ;; MISSING) missing "$text"; seen=1 ;; esac
+  done < <(python3 "$(dirname "${BASH_SOURCE[0]}")/claude_user.py" "$ROOT" "$MAIN" 2>/dev/null)
+fi
+[ "$seen" = 1 ] || missing "Claude user settings: the check did not run (python3 tools/setup/claude_user.py)"
+
 # 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 for unit in recover beatcheck; do
@@ -213,7 +222,7 @@ for unit in recover beatcheck; do
 done
 
 # 7 the private files that a tool may need: named when missing or empty, never read out. Only the two in step 8 stop the setup.
-#   Not asked for: the play log and its read key stay on the PC (the kid's privacy).
+#   Not asked for: the play log and its read key: the factory never holds them (a server: their own user, tools/move/data_user.py, #5516).
 has() {   # <name under the private folder> [other places the tool accepts]
   local f; for f in "$@"; do [ -s "${PRIV}$f" ] && return 0; done; return 1
 }

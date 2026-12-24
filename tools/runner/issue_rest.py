@@ -92,24 +92,23 @@ def read(cmd, gh, default_repo):
     return 0, json.dumps([{k: i[k] for k in fields} for i in got[:limit]], ensure_ascii=False)
 
 def write(cmd, gh, default_repo):
-    """`gh issue edit <n> [--add-label l]... [--remove-label l]... [--title t] [--body b]` and `gh label create <name> [--color c] [--description d] [--force]`
+    """`gh issue edit <n> [--add-label l]... [--remove-label l]... [--title t] [--body b | --body-file f]` and `gh label create <name> [--color c] [--description d] [--force]`
     -> (rc, text) through REST, or None."""
     c = [str(x) for x in cmd]
     if c[1:3] == ["issue", "edit"]:
-        p = _opts(c[3:], {"--repo", "-R", "--add-label", "--remove-label", "--title", "--body"})
+        p = _opts(c[3:], {"--repo", "-R", "--add-label", "--remove-label", "--title", "--body", "--body-file"})
+        if p and "--body-file" in p[0] and (p[0]["--body-file"][-1] == "-" or "--body" in p[0]): return None      # stdin / both: gh says
         if p is None: return None
         o, pos = p; repo = _repo(o, default_repo)
         if not repo or len(pos) != 1 or not pos[0].lstrip("#").isdigit(): return None
         n = pos[0].lstrip("#")
         add = [x for v in o.get("--add-label", []) for x in v.split(",") if x]; rem = [x for v in o.get("--remove-label", []) for x in v.split(",") if x]
-        edit = [f for k, f in (("--title", "title"), ("--body", "body")) if k in o]
-        if not (add or rem or edit): return None
+        fields = [x for k, f in (("--title", "title"), ("--body", "body")) if k in o for x in ("-f", f"{f}={o[k][-1]}")]
+        if "--body-file" in o: fields += ["-F", f"body=@{o['--body-file'][-1]}"]      # #5340: gh reads the file: the body is never on the command line
+        if not (add or rem or fields): return None
         last = ""
-        if edit:
-            a = ["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/{n}"]
-            for k, f in (("--title", "title"), ("--body", "body")):
-                if k in o: a += ["-f", f"{f}={o[k][-1]}"]
-            rc, out = gh(a)
+        if fields:
+            rc, out = gh(["gh", "api", "-X", "PATCH", f"repos/{repo}/issues/{n}", *fields])
             if rc: return rc, out
             last = out
         if add:

@@ -4,7 +4,8 @@ issue link, the question, options if any, and a hidden key `<!-- owner-q:KEY -->
 A question is answered when its comment has a reaction, or a comment `ANSWERED owner-q:KEY ...` exists.
 Usage:
   python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
-                                                                # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
+                                                                # #3399: --keep = money|secret|privacy|delete|account-click|settings|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
+                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; --urgent skips the one daily round;
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
   python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
@@ -494,7 +495,7 @@ def state_alarm(msg):
     try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
-LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: 5 tries, 0.2-1 s apart
+LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: a load makes 5 tries, 0.2-1 s apart (a save: atomic_io.replace)
 def _retry_sleep(secs): time.sleep(secs)    # tests swap this
 
 def _retry_perm(fn):
@@ -539,9 +540,9 @@ def _save(s):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
-        try: _retry_perm(lambda: os.replace(tmp, path))                      # #3613: same retry; the old file stays whole while it fails
+        try: AW.replace(tmp, path, sleep=_retry_sleep)                       # #3613: retried (atomic_io.REPLACE_WAITS); the old file stays whole while it fails
         except PermissionError as e:
-            state_alarm(f"owner_q state file {path.name} could not be saved after {LOCK_TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
+            state_alarm(f"owner_q state file {path.name} could not be saved after {AW.TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
             raise
     finally:
         with contextlib.suppress(OSError): tmp.unlink()
@@ -856,6 +857,11 @@ def _round_on():
     try: import owner_auto; return owner_auto.approved(AUTO_HOME)
     except Exception as e: _log(f"round hold off, owner_auto unreadable: {type(e).__name__}: {e}"); return False
 
+def _self_managed():
+    """#5487: the owner's self-managed rules (owner_auto.self_managed)."""
+    try: import owner_auto; return owner_auto.self_managed(AUTO_HOME)
+    except Exception: return False
+
 def _cap_pending(pend):
     """#4597: pending keeps its last 50 entries, but a held card is never dropped (it waits up to 24 h)."""
     rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
@@ -1141,6 +1147,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         return None
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
+    import merge_ok, owner_count; owner_count.note("merge-ok" if merge_ok.is_merge_ok(question) else "question", key)   # #5487
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
 def _busy_text(why=None):
@@ -1502,11 +1509,14 @@ def main(argv):
         repo = repo_of(m[1])
         if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
         with in_repo(repo): return main(["gate", f"#{m[2]}"])
-    why = keep = ""; cf = {}
-    if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|merge-system|judgment
+    why = keep = ""; cf = {}; urgent = False
+    if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|settings|merge-system|judgment [--urgent]
         import owner_why as OW
         argv, why, keep = OW.split_flags(argv)
         if OW.check(keep): print(OW.REFUSAL); return 2                         # the Owner load rule in code: no KEEP kind = the orchestrator decides
+        if keep in OW.DECIDED and _self_managed():                             # #5487
+            print(OW.REFUSAL + " (self-managed: take the recommended option and report it in one line)"); return 2
+        urgent = "--urgent" in argv; argv = [a for a in argv if a != "--urgent"]     # #5487: only this skips the one daily round
         import owner_card as OC
         argv, cf = OC.split_flags(argv)                                        # #3737: --title --reco --yes --no [--why-you]
     gates = []
@@ -1530,7 +1540,7 @@ def main(argv):
             print("refused: the card is not complete or not in Hebrew (" + "; ".join(bad) + "). " + OC.usage()); return 2
         card = OC.card_of(full)
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "")
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", release=urgent)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0

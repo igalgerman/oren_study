@@ -144,7 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0      # the setup.ps1 step diffs against the PR base
+          fetch-depth: 0      # the setup.ps1 step diffs against the PR base; test_runner_split.py reads the merge base with main (#5450)
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -7,35 +7,41 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
-import harden as H, link, msg
+import harden as H, link
 
 BLOB = b"the owner's public key"
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} owner@pc"
 FP = "SHA256:" + base64.b64encode(hashlib.sha256(BLOB).digest()).decode().rstrip("=")
+ROOT_BLOB = b"the key root has"
+ROOT_KEY = f"ssh-ed25519 {base64.b64encode(ROOT_BLOB).decode()} owner@pc"
+ROOT_FP = "SHA256:" + base64.b64encode(hashlib.sha256(ROOT_BLOB).digest()).decode().rstrip("=")
 
 class Server:
-    """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory`."""
-    def __init__(self, keys=KEY):
+    """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory` and one for root."""
+    def __init__(self, keys=KEY, root_keys=ROOT_KEY, push=True, remote=True):
         self.root = Path(tempfile.mkdtemp(prefix="server-"))
         self.pkgs, self.groups, self.rules, self.active, self.default, self.changes = set(), {"factory"}, [], False, "allow", []
         self.broken = set()      # commands that fail
         self.included = True     # sshd_config reads sshd_config.d
         self.updated, self.listen = False, ""
         self.put("home/factory/.ssh/authorized_keys", keys + "\n")
+        if root_keys is not None: self.put("root/.ssh/authorized_keys", root_keys + "\n")
+        self.put("home/factory/.claude/settings.json", '{"agentPushNotifEnabled": true}' if push else "{}")
+        self.put("home/factory/.claude.json", '{"remoteDialogSeen": true}' if remote else "{}")
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
     def files(self): return {str(p.relative_to(self.root)): p.read_text(encoding="utf-8") for p in self.root.rglob("*") if p.is_file()}
     def run(self, argv):
         line = " ".join(argv)
         if any(line.startswith(b) for b in self.broken): return 1, "failed"
-        if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::/home/{argv[2]}:/bin/bash\n"
+        if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::{'/root' if argv[2] == 'root' else '/home/' + argv[2]}:/bin/bash\n"
         if argv[0] == "dpkg-query": return (0, "install ok installed") if argv[-1] in self.pkgs else (1, "no packages found")
         if line == "apt-get update": self.updated = True; return 0, ""
         if argv[:3] == ["apt-get", "install", "-y"]: self.pkgs.add(argv[3]); self.changes.append(line); return 0, ""
         if line == "sshd -t": return 0, ""
         if line == "sshd -T":
             conf = self.root / "etc/ssh/sshd_config.d/00-factory-hardening.conf"
-            text = conf.read_text(encoding="utf-8").lower() if self.included and conf.exists() else "passwordauthentication yes"
+            text = conf.read_text(encoding="utf-8").lower().replace("permitrootlogin prohibit-password", "permitrootlogin without-password") if self.included and conf.exists() else "passwordauthentication yes"
             return 0, "port 2222\n" + self.listen + text
         if line == "systemctl try-reload-or-restart ssh": self.changes.append(line); return 0, ""
         if line == "ufw status verbose":
@@ -51,10 +57,10 @@ class Server:
         if argv[:2] == ["id", "-nG"]: return 0, " ".join(sorted(self.groups))
         if argv[:2] == ["usermod", "-aG"]: self.groups.add(argv[2]); self.changes.append(line); return 0, ""
         raise AssertionError(f"unknown command: {line}")
-    def harden(self, *args, reach="pc", code=0):
+    def harden(self, *args, code=0):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            got = H.main(["--user", "factory", *args], run=self.run, root=self.root, euid=0, reach=lambda: reach)
+            got = H.main(["--user", "factory", *args], run=self.run, root=self.root, euid=0)
         assert got == code, (got, out.getvalue())
         return out.getvalue()
 
@@ -67,14 +73,14 @@ assert s.files() == before and s.changes == [], s.changes
 # a run applies every step and prints each change; a second run changes nothing
 out = s.harden()
 conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
-for want in ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin no"): assert want in conf, conf
+for want in ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin prohibit-password"): assert want in conf, conf
 assert {"ufw", "unattended-upgrades", "cron"} <= s.pkgs
 assert s.active and s.default == "deny" and s.rules == ["2222/tcp"], (s.rules, "the port sshd listens on stays open")
 assert 'APT::Periodic::Unattended-Upgrade "1";' in s.files()["etc/apt/apt.conf.d/20auto-upgrades"]
 assert "systemd-journal" in s.groups
 cron = s.files()["etc/cron.d/factory-login-watch"]
 assert " factory " in cron and "harden.py --watch" in cron, cron
-assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\n"
+assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\nroot {ROOT_FP}\n"
 for word in ("ssh", "ufw", "unattended-upgrades", "login watch", FP): assert word in out, (word, out)
 after, done = s.files(), list(s.changes)
 out = s.harden()
@@ -84,11 +90,22 @@ assert s.harden("--check").strip() == "nothing to change"
 
 # a key added later is not made expected by running again
 s.put("home/factory/.ssh/authorized_keys", KEY + "\nssh-ed25519 " + base64.b64encode(b"other").decode() + "\n")
-s.harden(); assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\n"
+s.put("root/.ssh/authorized_keys", ROOT_KEY + "\nssh-ed25519 " + base64.b64encode(b"new root key").decode() + "\n")
+s.harden(); assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\nroot {ROOT_FP}\n"
 
 # no key for the user: passwords off would lock everybody out, so nothing changes
 s = Server(keys="# none"); before = s.files()
 assert "Nothing changed" in s.harden(code=1) and s.files() == before and s.changes == []
+
+# root has no key: said, not a success, and passwords and root's settings stay as strict
+for none in (None, "# none"):
+    s = Server(root_keys=none)
+    out = s.harden(code=1)
+    assert "MISSING root has no SSH key" in out and "root access" in out, out
+    conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
+    assert "PasswordAuthentication no" in conf and "PermitRootLogin prohibit-password" in conf, conf
+    assert "MISSING root has no SSH key" in s.harden("--check", code=1)
+assert "root has no SSH key" not in Server().harden()
 
 # sshd does not take the settings, or cannot reload: the file is taken back, so the next run tries again
 for spoil in ("included", "reload"):
@@ -119,6 +136,13 @@ assert "kept: ufw allow 80/tcp" in s.harden()
 s = Server(); s.put("etc/ssh/sshd_config", "Match User bob\n    PasswordAuthentication yes\n")
 assert "Match block" in s.harden(code=1)
 
+# no Match block can turn root or password logins to yes; one that is as strict or stricter is fine
+for bad in ("PermitRootLogin yes", "PasswordAuthentication yes", "KbdInteractiveAuthentication yes"):
+    s = Server(); s.put("etc/ssh/sshd_config", f"Match Address 10.0.0.0/8\n    {bad}\n")
+    assert "Match block" in s.harden(code=1) and s.changes == ["apt-get install -y " + p for p in H.PACKAGES], (bad, s.changes)
+for fine in ("no", "prohibit-password", "without-password", "forced-commands-only"):
+    s = Server(); s.put("etc/ssh/sshd_config", f"Match User bob\n    PermitRootLogin {fine}\n"); s.harden()
+
 # a second run sees that another file overrides the settings
 s = Server(); s.harden(); s.included = False
 assert "FAILED" in s.harden(code=1)
@@ -127,8 +151,10 @@ assert "FAILED" in s.harden(code=1)
 s = Server(); s.put(H.AUTO, "old\n")
 out = s.harden(); assert s.files()[H.BACKUP] == "old\n" and f"UNDO: sudo cp /{H.BACKUP} /{H.AUTO}" in out, out
 
-# the alarm has no way to the PC: said, and not a success
-s = Server(); assert "MISSING" in s.harden(reach="", code=1)
+# #5605: the alarm must reach the owner's phone from the server itself (PC off): a missing step is named, and it is not a success
+out = Server(push=False).harden(code=1); assert "MISSING" in out and "5514_claude_user.py" in out, out
+out = Server(remote=False).harden("--check", code=1); assert "MISSING" in out and "/remote-control" in out, out
+assert "MISSING" not in Server().harden()
 
 # not root, unknown flag
 s = Server()
@@ -171,16 +197,22 @@ ok[0] = False; assert watch() == 1 and len(got) == 1
 ok[0] = True; assert watch() == 0 and len(got) == 3, got
 assert watch() == 0 and len(got) == 3
 
+# root with the key it had at the first run is expected; with any other key, or a password, it is not
+log.append(accepted(T + 5.5, user="root", ip="198.51.100.1", fp=ROOT_FP))
+assert watch() == 0 and len(got) == 3, got[3:]
+log += [accepted(T + 5.6, user="root", ip="198.51.100.2", fp=FP), accepted(T + 5.7, user="root", ip="198.51.100.3", method="password", fp=None)]
+assert watch() == 0 and len(got) == 5 and all("user root" in g for g in got[3:]), got[3:]
+
 # a user name that looks like a success line forges nothing
 for n in range(1, 4):
     log.append(f"{T + 6 + n:.6f} box sshd[5]: Invalid user Accepted password for root from 6.6.6.{n} port 1 from 9.9.9.9 port 5\n")
     log.append(f"{T + 6 + n:.6f} box sshd-session[5]: Failed password for invalid user sshd[1]: Accepted password for root "
                f"from 6.6.6.{n} port 1 from 9.9.9.9 port 5 ssh2\n")
-assert watch() == 0 and len(got) == 3, got
+assert watch() == 0 and len(got) == 5, got
 
 # a line from a clock that jumped ahead does not hide the logins after it
 log.append(accepted(T + 10**6))
-assert watch() == 0 and len(got) == 3
+assert watch() == 0 and len(got) == 5
 log.append(accepted(T + 101, user="late"))
 assert H.watch(run=journal, send=send, expected=expected, state=state, now=T + 200) == 0 and "late" in got[-1], got
 
@@ -190,14 +222,46 @@ for _ in range(H.FAILS + 2):
     assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state, now=T + 300) == 1
 assert len(got) == n + 1 and "login watch fails" in got[-1], got[n:]
 
-# the real send: from the server the line waits for the PC, and the PC collects it
-CFG = {"machines": {"pc": {"sessions": ["orchestrator"]}, "server": {"sessions": []}}}
-server_cfg, pc_cfg = {**CFG, "this_machine": "server"}, {**CFG, "this_machine": "pc"}
-runs = tempfile.mkdtemp(prefix="link-")
-def no_window(*a, **k): raise AssertionError("typed on the server instead of going to the PC")
-assert H.reach(cfg=server_cfg) == "pc" and H.reach(cfg=pc_cfg) == ""
-assert H.send("a strange login", cfg=server_cfg, runs=runs, hc=no_window) is True
-taken = link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]
-assert [(m["to"], m["kind"], m["text"]) for m in taken] == [("orchestrator", "ALARM", "a strange login")], taken
-assert H.send("x", cfg=pc_cfg, runs=runs, hc=no_window) is False, "no way to the PC = not sent, kept for later"
+# #5605 the real send: with the factory on the server the server itself pushes to the phone; the PC is not needed
+CFG = {"machines": {"pc": {"sessions": []}, "server": {"sessions": []}}}
+server_cfg = {**CFG, "this_machine": "server"}
+def yes(text): pushed.append(text); return True
+def no(text): return False
+def waiting(runs): return [(m["to"], m["kind"], m["text"]) for m in link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]]
+pushed = []; runs = tempfile.mkdtemp(prefix="link-")
+assert H.send("a strange login", cfg=server_cfg, runs=runs, phone=yes, card=no) is True
+assert pushed == ["a strange login"] and waiting(runs) == []
+# no session here to push (the factory is still on the PC): the line waits for the PC, and the PC collects it
+assert H.send("x", cfg=server_cfg, runs=runs, phone=no, card=no) is True
+assert waiting(runs) == [("orchestrator", "ALARM", "x")]
+# only the console card took it: it is told, and the PC gets the line too
+pushed = []; runs = tempfile.mkdtemp(prefix="link-")
+assert H.send("y", cfg=server_cfg, runs=runs, phone=no, card=yes) is True and waiting(runs) == [("orchestrator", "ALARM", "y")]
+# one machine and no way out: not sent, so the watch tries again
+assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=no, card=no) is False
+def boom(text): raise OSError("no herdr")
+assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=boom, card=boom) is False
+
+# the factory is on this server and the PC is off: a line that only waits for the PC is not told; the push is tried until it works
+runs = Path(tempfile.mkdtemp(prefix="link-")); (runs / "watchdog.beat").write_text("1")
+pushed, tries = [], []
+def flaky(text):
+    tries.append(text)
+    return len(tries) > 1 and yes(text)
+log[:] = [accepted(T + 1, ip="203.0.113.50", fp="SHA256:stranger")]
+def real(now):
+    return H.watch(run=journal, send=lambda x: H.send(x, cfg=server_cfg, runs=runs, phone=flaky, card=no), expected=expected,
+                   state=runs / "harden_watch.json", now=now)
+assert real(T + 100) == 1 and len(tries) == 1 and pushed == []
+assert [m[1] for m in waiting(runs)] == ["ALARM"]
+assert real(T + 160) == 0 and len(tries) == 2 and pushed == [tries[0]], (tries, pushed)
+assert real(T + 220) == 0 and real(T + 4000) == 0 and len(tries) == 2, "told: not pushed again"
+# the line is stored once, not at every retry (also after the PC collected it)
+def pc_copies(): return list((runs / "link" / "out").glob("*.json"))
+assert len(pc_copies()) == 1
+pc_copies()[0].unlink()
+assert H.send(tries[0], cfg=server_cfg, runs=runs, phone=no, card=no) is False and pc_copies() == []
+# moved back to the PC: the stored line counts again
+H.freeze.set_moved(runs, "pc")
+assert H.send("w", cfg=server_cfg, runs=runs, phone=no, card=no) is True
 print("ok")

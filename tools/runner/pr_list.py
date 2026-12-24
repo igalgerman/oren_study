@@ -27,6 +27,12 @@ _flights = collections.defaultdict(threading.Lock)   # #5068: repo -> one heavy 
 FLIGHT_WAIT_S = 60
 WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
 _heavy = {}    # #3949: (repo, number) -> Entry
+_pass = globals().get("_pass") or {"at": float("inf")}   # #4587: when the watchdog's current pass started (inf = no pass: only reuse_s counts)
+def new_pass(now=None):
+    """#4587: the watchdog starts a pass. A loop takes longer than reuse_s, so late steps re-read every unchanged PR the early steps of the SAME pass had read: an entry
+    read since the pass started stays good (at most WAITED_REUSE_S, a stuck main loop must not keep it for ever). The merge path reads live (reuse_s 0)."""
+    _pass["at"] = time.time() if now is None else now
+
 WORKERS = 4    # #4587: the per-PR reads of one refill that are open at once (few: GitHub limits many calls at the same moment)
 
 def _context():
@@ -71,7 +77,7 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
     # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
     flight = _flights[repo]
-    held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
+    with __import__("ghcache").waiting("lock pr-list", "lock" if reuse_s > 0 and flight.locked() else ""): held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
     try: prs = _fill_heavy(gh, prs, heavy, reuse_s if held or reuse_s <= 0 else max(reuse_s, WAITED_REUSE_S), now, repo, own_clock)
     finally:
         if held: flight.release()
@@ -89,7 +95,7 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
         k = (repo, p["number"]); sig = tuple(p.get(f) for f in SIGN)   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
         old = _heavy.get(k); old = old if hasattr(old, "at") else None      # #5068: a step still running the code from before a reload can leave an entry in the old form: read again, never fail on it
         same = old and all(a == b for f, a, b in zip(SIGN, old, sig) if f != "mergeStateStatus" or b is not None)      # a list read without the merge state (REST) compares the other two
-        if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < reuse_s and all(f in old.data for f in heavy):
+        if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < (WAITED_REUSE_S if old.at >= _pass["at"] else reuse_s) and all(f in old.data for f in heavy):
             p.update({f: old.data[f] for f in heavy}); continue
         todo.append((p, k, sig))
     failed = threading.Event()

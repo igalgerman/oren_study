@@ -710,7 +710,7 @@ def probe_site(st, now, url, http):
 
 def _http(url):
     t0 = time.time()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
+    with __import__("ghcache").waiting("http health probe"), urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
         first = r.read(1); ttfb = time.time() - t0; r.read()
         return r.status, ttfb, time.time() - t0
 
@@ -725,7 +725,8 @@ def _beat(path):
     except (OSError, ValueError): return None
 
 def _git(args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
+    G = __import__("ghcache")
+    with G.waiting("git " + " ".join(args[:1]), G.kind_of(["git", *args])): r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
     return r.stdout if r.returncode == 0 else ""
 
 def _commits(out):
@@ -943,6 +944,8 @@ def tick(now=None, runs=None, snap=None, **kw):
     d = hdir(runs); st = load_state(d)
     if now - st.get("last", 0) < STEP_S - 5: return None
     prev_beat = _beat(d / "health.beat")
+    try: (d / "health.running").write_text(str(now), encoding="utf-8")      # #5527: when this tick began: a slow one is told from a silent one
+    except OSError: pass
     try:
         trk = st.setdefault("track", {})
         ctx = (snap or snapshot)(now, runs, trk, **kw)

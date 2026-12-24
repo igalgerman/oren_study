@@ -344,7 +344,7 @@ def release(n, runs=None, now=None):
     now = NOW() if now is None else now
     d = starts._read(n, runs)
     d.update(rounds=int(d.get("rounds", 0) or 0) + int(d.get("count", 0) or 0), count=0, released=int(now), tok_since=int(now), stage_at=int(now))
-    for k in ("parked", *hold_rules.FRESH): d.pop(k, None)     # #5280: `extended` stays: the second chance is once
+    for k in ("parked", "work_refused", *hold_rules.FRESH): d.pop(k, None)     # #5280: `extended` stays: the second chance is once
     starts._write(n, d, runs)
 
 # ---------- the watchdog
@@ -352,8 +352,8 @@ def release_token(n, d, runs=None, lim=None):
     """#3753: task n was held only because of the token ceiling and is under the (changed) ceiling now: clear the hold flags in its state
     (the token base and the run counter stay: the ceiling still counts from the last re-spec). True = freed; the caller fixes the labels."""
     lim = starts.base_limit() if lim is None else lim
-    if int(d.get("count", 0) or 0) >= hold_rules.starts_limit(d, lim) > 0 or token_block(n, d, runs) or not load_events(runs): return False
-    for k in ("stage", "parked", "why", "limit_why", "seen_blocked", "rereview_out", "released"): d.pop(k, None)
+    if d.get("confirmed") or int(d.get("count", 0) or 0) >= hold_rules.starts_limit(d, lim) > 0 or token_block(n, d, runs) or not load_events(runs): return False
+    for k in ("stage", "parked", "why", "limit_why", "seen_blocked", "rereview_out", "released", "work_refused"): d.pop(k, None)
     starts._write(n, d, runs)
     return True
 
