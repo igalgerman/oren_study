@@ -279,6 +279,11 @@ def _d1_count(env, tok, db, sid):
     r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=? AND at>=?", "params": [sid, int((time.time() - 3600) * 1000)]}, env)
     return int(((r.get("result") or [{}])[0].get("results") or [{}])[0].get("n", 0))
 
+LIMIT_HIT = "limit"      # #5818 a write answered "the account's daily D1 write limit is used up": trying again before 00:00 UTC is no use
+LIMIT_LINE = "the daily write limit is used up (Cloudflare D1, the whole account): the preview takes no writes until 00:00 UTC, run this check again after that"
+
+def _limit_hit(status, text): return status == 503 and "daily row write limit" in text
+
 def _save_took(url, mark):
     """The save written at `url` reads back with this run's mark (a named helper, like `_retry`) -> True or None."""
     s, t = _req("GET", url)
@@ -289,18 +294,23 @@ def isolation(preview, live, env=None, budget=90, step=5):
     which can still point at the old deployment for a while). A save (random id, marked smoke) and a one-event log batch (a random session, an automated
     session start k:'ss' auto:1, #1455) are written on the PREVIEW; the writes are retried for up to `budget` s. The save must not be readable on the
     LIVE address (and is removed again). The log row is counted by session id in the production database and in the preview config's database through the
-    Cloudflare D1 API (env CLOUDFLARE_API_TOKEN, no new secret): live 0, preview 1+ (else the check proves nothing). Only ok/FAIL lines, never an id."""
+    Cloudflare D1 API (env CLOUDFLARE_API_TOKEN, no new secret): live 0, preview 1+ (else the check proves nothing). A preview that answers "the daily write limit is used up" is a FAIL with that reason, at once (#5818).
+    Only ok/FAIL lines, never an id."""
     env = os.environ if env is None else env
     preview, live = preview.rstrip("/"), live.rstrip("/"); lines, ok = [], True
     sid, fam, mark = "iso" + secrets.token_hex(6), secrets.token_hex(16), str(time.time())
     u = "/api/save/" + secrets.token_hex(16)
     def took_save():
         try:
-            if _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0] != 200: return None
+            s, t = _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))
+            if _limit_hit(s, t): return LIMIT_HIT
+            if s != 200: return None
             return _save_took(preview + u, mark)
         except Exception: return None
     try:
-        if not _retry(took_save, budget, step): ok = False; lines.append("FAIL save: the preview did not take its own test save (tried %d s)" % budget)
+        took = _retry(took_save, budget, step)
+        if took == LIMIT_HIT: ok = False; lines.append("FAIL save: " + LIMIT_LINE)
+        elif not took: ok = False; lines.append("FAIL save: the preview did not take its own test save (tried %d s)" % budget)
         else:
             s = _req("GET", live + u)[0]
             if s == 200: ok = False; lines.append("FAIL save: a save written on the preview is readable on the live site")
@@ -312,11 +322,15 @@ def isolation(preview, live, env=None, budget=90, step=5):
         except Exception: pass
     batch = json.dumps({"fam": fam, "sid": sid, "tz": 0, "ev": [{"i": 1, "t": 0, "k": "ss", "auto": 1}]})
     def took_log():
-        try: return _req("POST", preview + "/api/log", batch)[0] == 200 or None
+        try:
+            s, t = _req("POST", preview + "/api/log", batch)
+            return LIMIT_HIT if _limit_hit(s, t) else s == 200 or None
         except Exception: return None
     tok = env.get("CLOUDFLARE_API_TOKEN", "")
     try:
-        if not _retry(took_log, budget, step): ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
+        took = _retry(took_log, budget, step)
+        if took == LIMIT_HIT: ok = False; lines.append("FAIL log: " + LIMIT_LINE)
+        elif not took: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
         elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
         else:
             cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}

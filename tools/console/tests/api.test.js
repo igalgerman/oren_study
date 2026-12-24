@@ -276,7 +276,11 @@ const path = require('path');
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
           const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
-          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt0' }] })).status === 200 && (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '1,3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          { const tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
+            const t1 = tot(), c1 = calls.length; await wb({ waits: L }); const t2 = tot(); L[3].when = 'מחר'; await wb({ waits: L }); const t3 = tot(); L.pop(); await wb({ waits: L });
+            ok('#5818 waits: the same list again writes nothing, one changed row writes one row, one gone row deletes one', t2 === t1 && calls.length === c1 + 2 && t3 === t2 + 1 && tot() === t3 + 1 && sq.prepare("SELECT until_when w FROM con_waits WHERE key='wn3'").get().w === 'מחר' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 29, [t1, t2, t3, tot(), calls.length - c1].join());
+            await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] }); }
           await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
           const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
@@ -1194,7 +1198,10 @@ const path = require('path');
     ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
     ok('webhook: good signature stored', (await hook(pay)).status === 200);
     await hook(pay);   /* same delivery id again (GitHub redelivery) */
-    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const pr9 = { action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), t9 = tot();
+    ok('#5818 webhook: an event less than a minute after the last stored one is taken (200) and writes no row', (await hook(pr9, { ev: 'pull_request', dl: 'd-2' })).status === 200 && tot() === t9 && sq.prepare('SELECT COUNT(*) n FROM gh_events').get().n === 1);
+    sq.exec('UPDATE gh_events SET at=at-61000');
+    await hook(pr9, { ev: 'pull_request', dl: 'd-2' });   /* a minute later the next one is stored */
     const got = (await (await evs(0)).json()).events;
     ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
     ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));

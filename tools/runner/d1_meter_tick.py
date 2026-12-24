@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
-5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
+"""#2623 daily D1 rows_read alarm, #5818 and the rows written alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads and the writes since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
+5,000,000 rows read or the 100,000 rows written a day limit (both are the account's, all databases together) ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
 Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
 import json, sys, time
 from pathlib import Path
@@ -9,16 +9,17 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import d1_meter as M
 
 LIMIT = 5_000_000
+WRITE_LIMIT = 100_000      # #5818 the free plan's rows written a day; over it every write of the account fails, the family save too
 LEVELS = (50, 75, 90)
 
-def pct(n): return int(n * 100 / LIMIT)
-def level(n): return max([l for l in LEVELS if pct(n) >= l] or [0])
+def pct(n, limit=LIMIT): return int(n * 100 / limit)
+def level(n, limit=LIMIT): return max([l for l in LEVELS if pct(n, limit) >= l] or [0])
 
 def home():
     import playlog; return playlog.HOME   # the private data folder, never the repo
 
-def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
-    """-> {ok, skipped?, error?, rows?, pct?, alarmed?}. `read` returns (rows_read, rows_written) or None."""
+def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None):
+    """-> {ok, skipped?, error?, rows?, pct?, alarmed?, written?, alarmed_written?}. `read` returns (rows_read, rows_written) or None; `writers` the top writers (d1_meter.top_writers), asked only for a write alarm."""
     now = time.time() if now is None else now
     sf = Path(state_file) if state_file else home() / "d1_meter_tick.json"
     try: st = json.loads(sf.read_text(encoding="utf-8"))
@@ -44,8 +45,15 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
     if lv and str(lv) not in sent and alarm:
         alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
         sent[str(lv)] = now; alarmed = lv
+    w = int(r[1]); wl = level(w, WRITE_LIMIT); alarmed_w = None
+    if wl and f"w{wl}" not in sent and alarm:
+        try: top = M.writers_text((writers or (lambda: M.top_writers(token_home, now=int(now) - int(now) % 86400 + since, window=since)))() or [])
+        except Exception: top = ""      # the names are a help, never a reason to miss the alarm
+        alarm("D1-ROWS-WRITTEN", f"d1w-{wl}", f"D1 rows written since the 00:00 UTC reset are {pct(w, WRITE_LIMIT)} percent of the 100,000 daily limit ({w}). At 100 percent family saves, the event log and previews fail until the reset at 02:00 Israel. "
+              + (f"Top writers: {top}. Stop the first one." if top else "Find the top writer: python3 tools/d1_meter.py --writers " + day + "."))
+        sent[f"w{wl}"] = now; alarmed_w = wl
     st["sent"] = sent; save()
-    return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed}
+    return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed, "written": w, "alarmed_written": alarmed_w}
 
 def hourly(now=None, log_file=None, read=None, token_home=None):
     """#3419: ONE line per full hour, `YYYY-MM-DDTHH:00Z rows_read=N rows_written=M`, appended to d1_hourly.log in the private data folder (counts only, never in the repo).

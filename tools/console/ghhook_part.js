@@ -1,7 +1,9 @@
-/* #1110 GitHub webhooks: POST /api/gh-webhook stores ONE small row per delivery (event, repo, action, number: never the payload),
+/* #1110 GitHub webhooks: POST /api/gh-webhook stores ONE small row (event, repo, action, number: never the payload), #5818 at most one a minute,
    after the X-Hub-Signature-256 HMAC (Pages secret GH_WEBHOOK_SECRET). GET /api/gh-events?since=<id> (CONSOLE_READ_KEY) lets the PC read them. */
 const GH_SQL="CREATE TABLE IF NOT EXISTS gh_events(id INTEGER PRIMARY KEY AUTOINCREMENT,delivery TEXT UNIQUE,event TEXT NOT NULL,repo TEXT,action TEXT,num INTEGER,at INTEGER);";
-const ghDbs=new WeakSet();
+/* #5818 the PC only asks once a minute "did anything come?" (ghwebhook.py), so a delivery within GH_GAP_MS of the last stored one writes nothing: a stored row costs about 5 of
+   the account's 100,000 free D1 row writes a day. What such a delivery changed is read by the next refresh, at most 2 min later (SLOW_S). */
+const ghDbs=new WeakSet(),GH_GAP_MS=60000;
 async function ghSigOk(secret,raw,header){
  const m=/^sha256=([a-f0-9]{64})$/.exec(header||'');if(!m||!secret)return false;
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -25,6 +27,8 @@ async function ghHookApi(req,env,u){
  if(!/^[\w.-]+$/.test(ev)||!/^[\w-]+$/.test(dl))return J({error:'bad headers'},400);
  const repo=o&&o.repository&&typeof o.repository.full_name==='string'?o.repository.full_name.slice(0,100):null;
  const n=o&&(o.number||(o.issue&&o.issue.number)||(o.pull_request&&o.pull_request.number))||null;
- await env.DB.prepare('INSERT OR IGNORE INTO gh_events(delivery,event,repo,action,num,at) VALUES(?,?,?,?,?,?)').bind(dl,ev,repo,typeof o.action==='string'?o.action.slice(0,40):null,Number.isInteger(n)?n:null,Date.now()).run();
+ const now=Date.now(),last=await env.DB.prepare('SELECT at FROM gh_events ORDER BY id DESC LIMIT 1').bind().first();
+ if(last&&now-last.at<GH_GAP_MS&&now>=last.at)return J({ok:true,stored:false});
+ await env.DB.prepare('INSERT OR IGNORE INTO gh_events(delivery,event,repo,action,num,at) VALUES(?,?,?,?,?,?)').bind(dl,ev,repo,typeof o.action==='string'?o.action.slice(0,40):null,Number.isInteger(n)?n:null,now).run();
  await env.DB.prepare('DELETE FROM gh_events WHERE id<(SELECT MAX(id) FROM gh_events)-1000').run();
  return J({ok:true});}

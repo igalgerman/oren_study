@@ -45,6 +45,20 @@ def test_every_step_has_a_budget():                                   # (3)
     assert not missing, f"watchdog steps with no D1 rows-read budget (add them to d1_budget.json): {missing}"
     assert all(isinstance(v, int) and v >= 0 for v in BUDGET.values())
 
+def test_all_writers_fit_the_daily_write_limit():                     # #5818
+    """The sum of every writer, the voice clip move (#5789) included, leaves room for the family saves; the caps in the budget are the caps in the code."""
+    import journal_view as JV, owner_todo as OT
+    W = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["writes"]; P = W["per_day"]; root = HERE.parents[1]
+    total = sum(v["times"] * v["rows"] for v in P.values())
+    assert W["limit"] == 100_000 and W["family_room"] >= 15_000 and total <= W["limit"] - W["family_room"], total
+    assert P["console_diary"]["times"] == JV.EVENTS_DAY and P["console_diary"]["rows"] == 14
+    gap = int(re.search(r"GH_GAP_MS=(\d+)", (root / "tools/console/ghhook_part.js").read_text(encoding="utf-8"))[1])
+    assert P["console_gh_webhook"]["times"] == 86_400_000 // gap
+    assert 86400 // OT.WAITS_WHEN_S <= P["console_waits"]["times"]
+    mk = root / "oren2/cf/tools/make_worker.py"      # game-tree-ok: read only when the game is here
+    m = re.search(r"MOVE_DAY=(\d+)", mk.read_text(encoding="utf-8")) if mk.exists() else None      # MOVE_DAY is there once #5789 is in
+    assert m is None or int(m[1]) <= P["voice_move"]["times"], "the voice move writes more a day than the budget has for it"
+
 def test_missing_entry_fails():                                       # (3) the check itself
     try: over_budget("brand_new_tick", 0)
     except AssertionError: return

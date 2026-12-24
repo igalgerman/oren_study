@@ -189,8 +189,13 @@ async function consoleApi(req,env,u){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   const ws=o.waits;if(!Array.isArray(ws)||ws.length>400||!ws.every(x=>x&&conRepo(x.repo)&&conKey(x.key)&&(x.on==null||typeof x.on==='string')&&(x.when==null||typeof x.when==='string')))return J({error:'bad request'},400);
-  /* #5017 one D1 batch (one transaction): a failure partway leaves the old list, never half of it; long texts are cut, never a refused list */
-  const sts=[env.DB.prepare('DELETE FROM con_waits')].concat(ws.map(x=>env.DB.prepare('INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?)').bind(x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null)));
+  /* #5017 one D1 batch (one transaction): a failure partway leaves the old list, never half of it; long texts are cut, never a refused list
+     #5818 only the rows that differ are written (the whole list on every change was rows x 4 of the account's 100,000 free row writes a day) */
+  const id=x=>x.repo+'|'+x.key,want=new Map(ws.map(x=>[id(x),[x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null]]));
+  const had=new Map((((await env.DB.prepare('SELECT repo,key,on_what,until_when FROM con_waits').all()).results)||[]).map(r=>[id(r),r]));
+  const sts=[...had.values()].filter(r=>!want.has(id(r))).map(r=>env.DB.prepare('DELETE FROM con_waits WHERE repo=? AND key=?').bind(r.repo,r.key))
+   .concat([...want].filter(([k,v])=>{const r=had.get(k);return !r||r.on_what!==v[2]||r.until_when!==v[3];}).map(([,v])=>env.DB.prepare('INSERT INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?) ON CONFLICT(repo,key) DO UPDATE SET on_what=excluded.on_what,until_when=excluded.until_when').bind(...v)));
+  if(!sts.length)return J({ok:true,count:ws.length});
   if(typeof env.DB.batch==='function')await env.DB.batch(sts);else for(const s of sts)await s.run();
   return J({ok:true,count:ws.length});}
  if(p==='/api/console/todos'){
@@ -365,7 +370,7 @@ async function consoleApi(req,env,u){
   const smax=o.project==='journal'?CON_JOURNAL_IN_MAX:CON_STATE_MAX,sz=x=>new TextEncoder().encode(JSON.stringify(x==null?null:x)).length;if(sz(o.state)>smax)return J({error:'too big (max '+smax+' bytes)'},413);
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
   if(o.project==='journal'&&sz(v)>CON_JOURNAL_MAX)return J({error:'too big (max '+CON_JOURNAL_MAX+' bytes)'},413);/* #4264 the stored row is checked AFTER the clean: an old-shape push (its 48 h events inside, up to 26000 B) is accepted, the events are dropped */
-  await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
+  await env.DB.prepare('INSERT INTO console_state(project,repo,json,at) VALUES(?,?,?,?) ON CONFLICT(project) DO UPDATE SET repo=excluded.repo,json=excluded.json,at=excluded.at')/* #5818 one row written, a REPLACE is a delete and an insert */.bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
     append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days. READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
