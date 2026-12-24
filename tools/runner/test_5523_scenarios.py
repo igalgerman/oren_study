@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "double_review", "owner_order_night", "groom_waits", "locked_state_file", "park_loop")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "double_review", "owner_order_night", "groom_waits", "locked_state_file", "park_loop", "red_main_same_file")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -405,6 +405,15 @@ def park_loop():
         minutes(5)
     assert parks == [n], parks
     working("one parked task does not stop the others")
+
+def red_main_same_file():
+    """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""
+    n, other = steady()[:2]
+    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
+    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0", "main-red"], "body": body}
+    WORLD.finish(other)      # one lane is free; the task on the same file still runs
+    minutes(3)
+    assert 799 in WORLD.workers() and n in WORLD.workers(), f"the red-main fix waits: {WORLD.workers()}"
 
 
 globals()[sys.argv[1]]()

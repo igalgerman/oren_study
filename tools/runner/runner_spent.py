@@ -130,7 +130,7 @@ def local_refuse(n, issues=(), hh=None, lg=None):
     if safe(lambda k: _R().FileLock(f"issue-{k}").held_by_other()): return "stale-session"
     try:
         me = next((i for i in issues if i.get("number") == n), None)
-        why = _R().doublework.overlap_why(n, (me or {}).get("body") or "", [(i["number"], i.get("body") or "") for i in issues if "in-progress" in (i.get("labels") or [])])
+        why = "" if _R().doublework.red_p0((me or {}).get("labels")) else _R().doublework.overlap_why(n, (me or {}).get("body") or "", [(i["number"], i.get("body") or "") for i in issues if "in-progress" in (i.get("labels") or [])])
     except Exception: why = "overlap unknown"
     if why.startswith("#"): return "same-file"      # #5047
     if why or me is None: return "stale-session"
