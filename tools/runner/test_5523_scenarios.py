@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "sweep_no_log")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "sweep_no_log", "flicker_alarm", "broken_merge")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -98,6 +98,7 @@ def run(cmd, *a, **k):
     return 0, "[]" if "--json" in cmd else ""
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
+REAL_GH, REAL_RUN = R.gh, R.run
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -360,6 +361,15 @@ def groom_waits():
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
     hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
 
+def groom_comment():
+    """#5570 (24 Dec, task 5565): a cloud groom worker posts its list and says DONE a minute later; the close check reads the list, not the watchdog's older snapshot."""
+    WORLD.issues[707] = {"number": 707, "labels": ["manual", "pack"], "title": "Find work: groom the backlog", "body": "", "comments": []}
+    minutes(1)                                                   # the watchdog's snapshot: no worker comment yet
+    said = "Made ready-for-agent: #2540 #5356"                    # posted now, by no write of this PC: nothing marks the issue dirty
+    subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, json.dumps([{"body": said}]), "")   # GitHub (REST)
+    R.gh, R.run = REAL_GH, REAL_RUN
+    assert __import__("findwork").groom_close_ok(R.groom_comments(707)), "the close check read an old comment list"
+
 def net_blip():
     """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
     R.record_refusal(701, "read ECONNRESET")
@@ -378,7 +388,8 @@ def locked_state_file():
     try:
         OQ._save({"issue": 7, "posted": []})
         Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
-        assert len(Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None)) == 1
+        got = Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None); Q.ack(got.pos, R.RUNS)
+        assert len(got) == 1 and Q.read(R.RUNS) == got, got
     finally: os.replace = real
     assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
 
@@ -432,7 +443,6 @@ def server_tab():
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
 
-
 def sweep_no_log():
     """#5314 (22 and 24 Dec, canary #653): the sweep in GitHub Actions has no review log, called every arming "not an Opus review" and took it off: green reviewed PRs waited for a hand merge."""
     import merge as MG
@@ -450,6 +460,39 @@ def sweep_no_log():
     got = MG.sweep_armed(); assert got == (0, []) and not off, f"the sweep took off an arming it cannot judge: {got}"
     assert "Opus" in R.merge_block(7, sha=head), "the merge itself still needs the Opus review"
     pr["comments"] = []; MG.sweep_armed(); assert off, "no review PASS on the head: disarmed, log or no log"
+
+def cut_prompt():
+    """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
+    import remote
+    prompt, sent = R.remote_worker_prompt(701, "pack"), []
+    remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")
+    remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
+    task = next(c for c in sent if "run" in c)[-1]
+    assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
+
+def broken_merge():
+    """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
+    stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
+    def broken(*a, **k): raise ImportError("no module named x")
+    W.stamps, W.reload_all, W.tick = lambda *a: next(stamp), broken, lambda: ticks.append(1)
+    W.loop(True)
+    assert ticks == [1], "the reload failed and the tick was skipped: the beat stops"
+
+def flicker_alarm():
+    """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
+    import gov_agent as A
+    woken = []
+    def spawn(why):      # the real run, with a fake model, in this process
+        woken.append(why)
+        A.run(why, R.RUNS, R.CFG, CLOCK[0], asker=lambda t, c: (True, '{"actions": [], "expect": {}}'), tell=lambda t: None)
+    A._spawn = spawn
+    W.importlib.reload = lambda m: m      # the step reloads gov_agent, which would drop the fake model
+    steady()
+    for hour in range(12):
+        CLOCK[0] += 3600; WORLD.usage()
+        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
+        W.gov_agent_tick()
+    assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

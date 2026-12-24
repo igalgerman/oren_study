@@ -381,7 +381,7 @@ t('3404 / 3474: trailing punctuation after a number or Latin word in a Hebrew li
 })
 
 // ---- the question card (#3409)
-t('5327: with the link to the other machine down, the board shows the time of the last data and no numbers, however young they are', () => {
+t('5327: with the link to the other machine marked down (away_view.py marks it only when the data is old, #5749), the board shows the time of the last data and no numbers', () => {
   const s = L({ ...full, at: now - 90, at_local: '14:03', from_machine: 'server', link_down: 'server' })
   assert.equal(s.view, 'stale'); assert.equal(s.panel, null); assert.equal(s.dialog, null)
   assert.equal(s.headline.text, 'אין קשר למחשב שאליו עבר המפעל')

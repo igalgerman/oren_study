@@ -20,7 +20,8 @@ print("ok boot time")
 # ---- 2. watchdog self-restart from a process that owns a pseudo terminal: the new one survives the old one's exit
 import pty, signal
 d = Path(tempfile.mkdtemp(prefix="pty-5515-")); seen = d / "new-alive"
-(d / "watchdog.py").write_text(f"import time\ntime.sleep(1.5)\nprint('new watchdog', flush=True)\nopen({str(seen)!r}, 'w').write('alive')\n")
+(d / "watchdog.py").write_text(f"import time\nif __name__ == '__main__':      # #5689: the old one imports this first\n    time.sleep(1.5)\n    print('new watchdog', flush=True)\n    open({str(seen)!r}, 'w').write('alive')\n")
+(d / "mainsync.py").write_text("")
 OLD = f"""import os, signal, sys
 from pathlib import Path
 signal.signal(signal.SIGHUP, signal.SIG_DFL)
@@ -70,8 +71,8 @@ top = Path(tempfile.mkdtemp(prefix="upd-5515-")); system = top / "system"; home 
 def script(f, body): program(f).write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\na = sys.argv[1:]\n{body}\n")
 script(system / "claude", "print('1.0.0 (Claude Code)')")      # what `sudo npm install -g` of setup left
 script(system / "npm", f"""if a[0] == 'view': print('1.1.0'); sys.exit(0)
-if a[:4] != ['install', '-g', '--prefix', {str(home / '.local')!r}]: print('npm error code EACCES', file=sys.stderr); sys.exit(243)
-f = Path({str(home / '.local/bin/claude')!r}); f.parent.mkdir(parents=True, exist_ok=True)
+if a[:3] != ['install', '-g', '--prefix'] or not a[3].startswith({str(home / '.local')!r}): print('npm error code EACCES', file=sys.stderr); sys.exit(243)
+f = Path(a[3]) / 'bin' / 'claude'; f.parent.mkdir(parents=True, exist_ok=True)
 f.write_text('#!/bin/sh\\necho ' + a[4].rsplit('@', 1)[1] + '\\n'); f.chmod(0o755)""")
 class Idle(TU.Sys):
     def busy(self, i): return False
