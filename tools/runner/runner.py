@@ -4376,7 +4376,7 @@ _SPACE = None
 def space_args(name=""):
     """`--label herdr.space=<id>`: the terminal opens as a tab in that Herdr space, shows in the Agents panel and
     gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space).
-    #5510: a named session that show_sessions does not list runs in the background (no tab)."""
+    #5510: a named session show_sessions does not list runs in the background (no tab). #5660: recover.tab_space, also for a server."""
     global _SPACE
     if name:
         import recover
@@ -4390,7 +4390,7 @@ def space_args(name=""):
                                         CFG["herdr_space"])
         except Exception:
             pass
-    return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []
+    return ["--label", f"herdr.space={s}"] if (s := recover.tab_space(name, CFG, _SPACE) if name else _SPACE) else []
 
 _HERDR = term_adapter.Herdr(lambda: HC, lambda argv, timeout=None: run(argv, timeout=timeout))
 
