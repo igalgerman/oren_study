@@ -67,6 +67,8 @@ def owner_words(old_body, new_text):
     if OWNER_WORDS in (new_text or "") and (old_body or "").strip() in new_text: return new_text
     return (new_text or "").rstrip() + f"\n\n{OWNER_WORDS}\n\n" + (old_body or "")
 
+def _his(p): return p.get("group") == "owner" or bool(p.get("self_decided"))      # listed apart in the summary; an undo of it counts for the two-undos rule
+
 def apply(p, ctx, run, now, runs, gh=None):
     """-> {"ok": bool, "why": str}. Never raises."""
     gh = gh or _gh(); n, a = p["issue"], p["action"]
@@ -116,12 +118,12 @@ def apply(p, ctx, run, now, runs, gh=None):
             keep = [l for l in cur["labels"] if l in G.PRIOS or l in G.TC.OWNER_LABELS or l.startswith(("area:", "sub:", "creator:"))] if p.get("group") == "owner" else \
                    [l for l in cur["labels"] if l in G.PRIOS or l.startswith(("area:", "sub:")) or l in ("pack", "core", "review")]
             if p.get("kind") == "blocked-split": return _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint)      # #5068 (g): its own function: parts, targets, rollback
-            asks = p.get("group") in ("owner", "owner-game", "game")      # D4: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
+            asks = p.get("group") in ("owner", "owner-game", "game") and not p.get("self_decided")      # D4, switch off: closing his (or a game) task is his decision: the parts are filed, the parent stays open and he is asked
             def failed(why):                                                # #4520: the parts already filed are logged, so an undo closes them
                 if children: _log(why)
                 return {"ok": False, "why": why, "children": children}
             def _log(why): HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()}, "children": children, "target": p.get("target")},
-                                         now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+                                         now=now, path=Path(runs) / HL.NAME, owner_task=_his(p), title=cur.get("title") or "")
             for c in (p.get("children") or [])[:G.CAPS["children"]]:
                 cb = f"Split from #{n}\n\n" + str(c.get("body") or "")
                 if p.get("group") == "owner": cb = owner_words(cur.get("body"), cb)          # class (b): his words stay in full in every part
@@ -153,7 +155,7 @@ def apply(p, ctx, run, now, runs, gh=None):
         else: return {"ok": False, "why": f"{a}: nothing to apply"}
         if a in ("PRIORITY", "IMPORTANCE"): _comment(gh, n, f"{head}: {why_line}. {undo_hint}")
         HL.log_action(G.LOG_KIND[a], n, "groomer", f"{a.lower()}: {why_line}"[:300], undo={"run": run, "action": a, "group": p.get("group"), "rule": p.get("rule"), "snap": {str(k): v for k, v in snap.items()},
-                      "children": children, "target": p.get("target")}, now=now, path=Path(runs) / HL.NAME, owner_task=p.get("group") == "owner", title=cur.get("title") or "")
+                      "children": children, "target": p.get("target")}, now=now, path=Path(runs) / HL.NAME, owner_task=_his(p), title=cur.get("title") or "")
         if a in ("REWRITE", "REPAIR", "SPLIT"): __import__("loops").mark_decided(n, runs, now)      # rule 11/31: the failed-attempt count starts again on the new text
         return {"ok": True, "why": ""}
     except Exception as e: return {"ok": False, "why": f"apply failed: {e!r}"[:200]}
