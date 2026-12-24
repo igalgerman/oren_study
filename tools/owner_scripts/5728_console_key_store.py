@@ -2,7 +2,7 @@
 """Owner script (#5728): make the console's key-store token, so agents can store a new key of the console's own site without a new owner script each time. Agents never run it.
 The token opens ONE door of the console site: POST /api/console/key-store, write only, and only for the key names on the site's allow list (never a key that decides who the owner is). It is not a Cloudflare
 token: it opens no Cloudflare account, no GitHub, no other site and no other door of the console.
-It: writes a backup (the secret NAMES before the change, outside the repo), makes the token and a sealing secret (stored keys are encrypted with it), sets both as secrets of the Pages project sw-factory, keeps the
+It: writes a backup (the secret NAMES before the change, outside the repo), makes the token and a sealing secret (stored keys are encrypted with it), sets both as secrets of the console's own Pages project, keeps the
 token in your private folder (console_key_store.json, readable by your user only; the sealing secret stays only on the site), starts the console deploy and checks the live site. Nothing secret is printed or logged.
   --check = dry run: only reads (secret NAMES; an empty request the site refuses), changes NOTHING and prints what it would do.
   --undo  = remove the token from the site and from this machine and deploy again: agents can store no more keys. Keys already stored keep working (the sealing secret stays).
