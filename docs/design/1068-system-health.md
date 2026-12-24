@@ -85,14 +85,14 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
-| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
+| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028; not when the merge guard found the PR rebuilt from main, #5425) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
 | S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human`; not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 
 ### INFRA
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
-| I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365) |
+| I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365; still stale 15 min later: again + owner push, at most hourly, #5689) |
 | I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1, no rate-limit skip and no governor 0 held on purpose (budget 0, pace brake, night 0; #3534) | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill), recorded in pass_start.json (#3534); E |
 | I3 | control sessions | `control_health` state, `handoff.log` | alive count; context tokens / `handoff_context_tokens` | 4 alive, < 80% | < 100% | any dead, or over the limit | A: exists (`control_health.restart_gate`, `handoff_auto`) |
 | I4 | PC RAM / CPU | `pcload` sample | RAM %, CPU % (and top 3 owners) | < 75 / < 80 | < 90 / < 95 | >= 90 or >= 95 for 10 min | no safe fix (never kill by pattern): E with the top-3 causes from `pcload.causes` |
