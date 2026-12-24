@@ -1337,7 +1337,11 @@ def gh_stale_tick(now=None):
         c = ghcache.load()
         if not c: return False      # no cache file at all: nothing to be stale (fresh install / tests)
         msg = ghcache.stale_alarm(_ghstale, c.get("ts", 0), now, ghcache.last_error())
-        if msg: alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)")
+        if msg:
+            job = BO.load().get("gh-cache") or {}      # #5523: a failing refresh has its own alarm (GH-CACHE-FAILING): one fault, one alarm
+            if not job.get("alerted"):
+                if job and now - job.get("since", now) < _gh_quiet() * 60 + 300: _ghstale.clear(); return True      # it is about to speak; asked again next minute
+                alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)")
         return bool(_ghstale)
     except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
 
