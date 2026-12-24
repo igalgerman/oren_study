@@ -1010,7 +1010,7 @@ def journal_merges_tick():
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
-    login_watch.tick()
+    login_watch.tick(log=log)
 
 def alive_tick():
     """#5336: ask each server of [alive.machines] (PC settings) if it reports and its logins work; ONE alarm per change. No machine = nothing."""
@@ -1049,6 +1049,19 @@ def console_probe_tick():
 def disk_tick():
     """#1863: free-disk check (diskwatch.py, no model): warning line, ONE owner alarm below disk_alarm_gb, stop-lanes below disk_stop_gb."""
     import diskwatch; diskwatch.tick(cfg=R.CFG, log=log)
+
+def wtclean_tick():
+    """#5251: once a day, LIST the stale `wt-*` folders in the log; deletes nothing (owner-q:97f5d4078e75: no --apply here)."""
+    stamp, day = R.RUNS / "wt_clean.day", time.strftime("%Y-%m-%d")
+    try:
+        if stamp.read_text(encoding="utf-8") == day: return
+    except OSError: pass
+    stamp.parent.mkdir(parents=True, exist_ok=True); stamp.write_text(day, encoding="utf-8")
+    try:
+        sys.path.append(str(Path(__file__).resolve().parents[1]))
+        import wt_clean
+        wt_clean.main(["--checkout", str(R.ROOT)], out=lambda t: log(f"wt_clean: {t}"))
+    except Exception as e: log(f"wt_clean tick: {e!r}")   # its own thread: an uncaught error would leave no line in this log
 
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")
@@ -1914,6 +1927,7 @@ def tick():
         step("resume_tick", resume_tick)
         step("fixlock_sweep", lambda: __import__("fixlock").sweep())   # #3137: a lock whose cloud session never started is dropped
         step("disk_tick", disk_tick)            # #1863
+        bg_run("wtclean_tick", wtclean_tick)   # #5251: own thread (walking big folders takes long); once a day inside; lists only
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)

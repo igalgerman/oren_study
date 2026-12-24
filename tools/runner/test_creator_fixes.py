@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-creatorfixes-"); os.environ["OREN_TEST"] = "1"
 os.environ["HYGIENE_MEASURED"] = "off"   # #4916 has its own test (test_task_hygiene.py)
+os.environ["HYGIENE_VALUE_GATE"] = "off"   # #5716 has its own test (test_value_gate.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.argv.append("--dry-run")
 import hygiene_flags as HF, hygiene_log as HL, still_true as ST, diagnosis_rule as DR, alarm_text as AT, fold_followups as FF

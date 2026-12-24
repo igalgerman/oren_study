@@ -381,7 +381,7 @@ t('3404 / 3474: trailing punctuation after a number or Latin word in a Hebrew li
 })
 
 // ---- the question card (#3409)
-t('5327: with the link to the other machine down, the board shows the time of the last data and no numbers, however young they are', () => {
+t('5327: with the link to the other machine marked down (away_view.py marks it only when the data is old, #5749), the board shows the time of the last data and no numbers', () => {
   const s = L({ ...full, at: now - 90, at_local: '14:03', from_machine: 'server', link_down: 'server' })
   assert.equal(s.view, 'stale'); assert.equal(s.panel, null); assert.equal(s.dialog, null)
   assert.equal(s.headline.text, 'אין קשר למחשב שאליו עבר המפעל')
@@ -1024,4 +1024,33 @@ t('5272 + review of 3984: rows that only wait sit apart from the workers; the ti
   assert.equal(tile(L({ ...b, running: [...b.running, row(6, 'ci', true, true)] }), 'workers').sub, '+1 מחוץ למכסה', 'an own row that only waits is not counted')
   assert.equal(L().panel.workers.waiting, null, 'no empty heading')
 })
+// #5665: the SERVER section
+const SRV = { rows: [{ key: 'up', name: 'השרת', value: 'פועל 3 ימים 4 שעות', at: now - 30, max_s: 300, bad: false }, { key: 'svc-cron', name: 'cron', value: 'לא פועל', at: now - 7200, max_s: 300, bad: true },
+  { key: 'watchdog', name: 'כלב השמירה', value: 'פועם', at: now - 900, max_s: 300, bad: false }, { key: 'jobq', name: 'תור הכתיבות', value: 'אין אות', at: null, max_s: 300, bad: true }],
+  tasks: [{ n: 5665, title: 'Server section', where: 'local', value: 'רץ', at: now - 20, max_s: 300, bad: false }] }
+t('5665: every server entry and owner task has a heartbeat; stale, down or never seen = red; no server = no section', () => {
+  assert.equal(fold(L(), 'server'), undefined)
+  const f = fold(L({ ...full, server: SRV }), 'server')
+  assert.equal(L({ ...full, server: SRV }).panel.folds[0].id, 'server', 'first'); assert.equal(f.open, true, 'open by default')
+  assert.equal(fold(L({ ...full, server: SRV }, { open: { server: false } }), 'server').open, false)
+  assert.deepEqual(f.rows.map(r => r.red), [false, true, true, true], 'ok, down, too old, never seen')
+  assert.deepEqual(f.rows.map(r => r.seen), ['נראה לפני דקה', 'נראה לפני 2 שעות', 'נראה לפני 15 דקות', 'מעולם לא נראה'])
+  assert.equal(sum(f).replace(/\s+/g, ' '), 'נראה לפני דקה ·  3 תקלות'.replace(/\s+/g, ' '))
+  assert.deepEqual([f.tasks[0].ref, f.tasks[0].where, f.tasks[0].red], ['(#5665)', 'בשרת', false])
+})
+t('5665: a server that does not answer or stopped writing turns the whole section red and says so', () => {
+  for (const b of [{ ...full, server: SRV, link_down: 'server' }, { ...full, server: SRV, at: now - 3600 }]) {
+    const l = L(b); assert.equal(l.view, 'stale'); assert.ok(l.server.rows.every(r => r.red) && l.server.tasks.every(r => r.red))
+    assert.ok(l.server.summary[0].t.startsWith('השרת לא עונה'))
+  }
+  assert.equal(L({ ...full, at: now - 3600 }).server, null)
+})
+{
+  const b = shift({ ...full, at: now - 5, server: SRV }), one = await mount({ board: JSON.stringify(b) })
+  const txt = shown(one.v)
+  for (const w of ['שרת', 'תקלות', 'כלב השמירה', 'תור הכתיבות', 'המשימות שלך שרצות (1)', 'Server section', 'מעולם לא נראה']) assert.ok(txt.includes(w), w + ' is drawn: ' + txt.slice(0, 400))
+  tap(one.v, 'fold-server'); assert.ok(!shown(one.v).includes('מעולם לא נראה'), 'folds')
+  const down = await mount({ board: JSON.stringify({ ...b, link_down: 'server' }) })
+  assert.ok(shown(down.v).includes('השרת לא עונה'), 'the section stays when the server does not answer')
+}
 console.log(`${n} board tests passed`)
