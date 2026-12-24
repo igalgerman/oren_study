@@ -100,6 +100,8 @@ Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (`owner_run.py` 
 (`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. All four skips (also `mergegap.tier_r_step` and `held_merge_ok`) use the
 one check `runner.approver_first_stuck`: a head with no approver code of this runner (moved after the lane, a cloud or manual PR, a failed file read) gets the approver started there, and if there is still no code
 it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
+#5680: a head the approver rejected as owner-only (`OWNER-ONLY: yes`, also a carried one) on a PR with no owner label: `merge_ok_sweep` adds the label `owner-merge` and posts the owner card with the rejection,
+so his yes counts. A `FIX pre-check` that only says `CI check failed` hides no earlier PASS once that head's checks are green. Test: `test_5523_scenarios.py owner_only_card`.
 These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
 or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure;
