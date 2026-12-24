@@ -11,7 +11,7 @@ The rule: one side is started only after the other one said that it is stopped. 
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
 it stopped, nothing is started here. Copied: ALLOW, and the private places of Side._private (#5489: private notes, Claude memory, work-folder notes and
 reports), and of all that nothing with play data, a secret or a session transcript; keys and logins are never copied. The private places are only added to: a newer file
-replaces an older one, nothing is deleted there.
+replaces an older one, nothing is deleted there. Except the owner's approval files (OWNER_WORD, #5551): they are as on the machine that ran.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
 import argparse, base64, fnmatch, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -52,6 +52,8 @@ FILES = ("inspector_handoff", "executor_queue")         # single files outside .
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
                 "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "projects.local.toml", "private_projects.txt",
                 "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
+# #5551: the owner's word on what runs without asking him. The machine that ran decides: it replaces also a newer file, and one it does not have is removed.
+OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json")
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
@@ -143,7 +145,7 @@ def private_allowed(key):
     area, *rel = key.split("/")
     if not rel or any(x in ("", ".", "..") or "\\" in x or ":" in x for x in rel): return False
     note = rel[-1].lower().endswith(NOTES)
-    if area == "home": return _matches("/".join(rel), PRIVATE_HOME) or (rel[0] == "reports" and len(rel) > 1 and note)
+    if area == "home": return _matches("/".join(rel), PRIVATE_HOME + OWNER_WORD) or (rel[0] == "reports" and len(rel) > 1 and note)
     if area == "reports": return note
     if area == "work": return len(rel) == 1 and rel[0].lower().endswith(".md")
     return area == "memory" and len(rel) > 1 and re.fullmatch(r"@(-[A-Za-z0-9-]+)?", rel[0]) is not None and rel[-1].endswith(".md")
@@ -240,7 +242,7 @@ class Side:
         """{key: (top, path)} of every private file here."""
         found = []
         home, reports, work = (getattr(self.io, a, None) for a in ("home", "reports", "work"))
-        if home: found += [f"home/{p.relative_to(home).as_posix()}" for pat in (*PRIVATE_HOME, "reports/**/*") for p in Path(home).glob(pat)]
+        if home: found += [f"home/{p.relative_to(home).as_posix()}" for pat in (*PRIVATE_HOME, *OWNER_WORD, "reports/**/*") for p in Path(home).glob(pat)]
         if reports: found += [f"reports/{p.relative_to(reports).as_posix()}" for p in Path(reports).rglob("*")]
         if work: found += [f"work/{p.name}" for p in Path(work).glob("*.md")]
         claude, slug = getattr(self.io, "claude", None), self._slug()
@@ -272,7 +274,7 @@ class Side:
     def op_write(self, files, frm):
         """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
         a copy stays: the other side never had it, so its absence there says nothing. What was here is kept once, in .runs/before_move.
-        A private file (#5489) is never deleted, and replaces only an older one."""
+        A private file (#5489) is never deleted, and replaces only an older one; the owner's word (OWNER_WORD) is as the state."""
         private = {k: self._private_path(k) for k in files if k.split("/")[0] in ("home", "reports", "work", "memory")}
         bad = [k for k in files if not (private[k] if k in private else allowed(k)) or (k in FILES and k not in self.io.files)]
         if bad or not files: raise Failed(f"{self.name}: refused the copy: " + (f"not on the allow list: {bad[0]}" if bad else "it is empty"))
@@ -285,11 +287,15 @@ class Side:
         for key, p in self._tracked().items():
             (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
             if key not in files and key not in stay: p.unlink()
+        for key in (f"home/{rel}" for rel in OWNER_WORD):
+            at = self._private_path(key)
+            if at and key not in files and key not in stay and at[1].is_file():
+                (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(at[1], keep / key); at[1].unlink()
         for key, (text, at) in files.items():
             if key in private:
                 p = private[key][1]
                 if p.is_file():
-                    if p.stat().st_mtime >= at: continue
+                    if p.stat().st_mtime >= at and key.removeprefix("home/") not in OWNER_WORD: continue
                     (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
             else: p = self.io.files[key] if key in FILES else self.runs / key.removeprefix("runs/")
             tmp = backup.atomic_io.tmp_name(p); p.parent.mkdir(parents=True, exist_ok=True)
