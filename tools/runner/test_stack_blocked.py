@@ -45,6 +45,84 @@ assert R.stack_refusal([11], state=lambda b: "CLOSED", labels=lambda b: [], merg
 assert R.stack_refusal([11], state=lambda b: "OPEN", labels=lambda b: ["later"], merged=lambda b, v: False) == ""    # 'later' counts as done (#465)
 assert R.stack_refusal([77], state=lambda b: "OPEN", labels=lambda b: [], merged=lambda b, v: False) == ""           # never stacked: no guard
 
+# ---------- #5425: a PR rebuilt from main is not held by its old stack record; a really stacked one is ----------
+import re
+P, C, OLD = "a" * 40, "c" * 40, "0" * 39      # the recorded parent head, the child head, a prefix for the parent's older commits
+def world(**kw):
+    """GitHub as the guard sees it: the parent PR 2988 of #10 (three commits, the last is P), the child PR 3001 of #11 (one commit C). commits = the PR's own count."""
+    w = {"issue": "OPEN", "compare": "diverged", "calls": [],
+         2988: {"ref": "lane/10", "base": "main", "head": P, "shas": [OLD + "1", OLD + "2", P], "body": ""},
+         3001: {"ref": "lane/11", "base": "main", "head": C, "shas": [C], "body": "Fixes #11"}}
+    for k, v in kw.items(): w[int(k[1:])].update(v) if k[1:].isdigit() else w.update({k: v})
+    return w
+def fake(w):
+    def gh(*a, **k):
+        w["calls"].append(a)
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"state": w["issue"], "labels": []})
+        if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "headRefName": w[int(a[2])]["ref"], "body": w[int(a[2])]["body"]})
+        if a[0] != "api": return 1, "no fake"
+        path, _, q = a[1].partition("?")
+        if m := re.fullmatch(r"repos/[^/]+/[^/]+/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})", path):
+            return (0, w["compare"] + "\n") if w["compare"] else (1, "HTTP 502")
+        m = re.fullmatch(r"repos/[^/]+/[^/]+/pulls/(\d+)(/commits)?", path); pr = w[int(m[1])]
+        if pr.get("fail") == (m[2] or "pull"): return 1, "HTTP 502"
+        if m[2]:
+            page = int(re.search(r"(?:^|&)page=(\d+)", q)[1])
+            return 0, json.dumps([{"sha": s} for s in pr["shas"][:250]][(page - 1) * 100:page * 100])      # GitHub lists at most 250 commits of a PR
+        return 0, json.dumps({"number": int(m[1]), "body": pr["body"], "commits": pr.get("count", len(pr["shas"])), "head": {"ref": pr["ref"], "sha": pr["head"]}, "base": {"ref": pr["base"]}})
+    return gh
+def record(d): R._resume_file(11, "stacked_on").write_text(json.dumps(d), encoding="utf-8")
+def guard(w, sha=C, rec=None, nums=(11,)):
+    record(rec or {"10": {"pr": 2988, "sha": P}}); R.gh = fake(w)
+    return R.stack_refusal(list(nums), pr=3001, sha=sha)
+real_gh = R.gh
+# 1. rebuilt from main: free, and it takes the merge step
+assert guard(world()) == "", "a rebuilt PR waits for nobody"
+info = {"pr": 3001, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": C, "test": "TEST: PASS"}
+look = lambda n: dict(info)
+R._STACK_CACHE.clear()
+R._resume_file(11, "resume").unlink(missing_ok=True)
+assert not R.pr_waits(11, look) and [c["number"] for c in R.open_pr_resumes([iss(11)], look)] == [11]
+assert R._resume_file(11, "resume").read_text() == "merge"
+R._resume_file(11, "resume").unlink()
+# the real merge guard hands over the PR and its head
+seen, keep = [], {k: getattr(R, k) for k in ("stack_refusal", "gh", "effective_labels", "with_patches", "merge_rules_where_pc", "ISSUE_LABELS")}
+R.effective_labels = lambda *a, **k: ([], ""); R.with_patches = lambda pr, d, log=None: d; R.merge_rules_where_pc = lambda: False; R.ISSUE_LABELS = lambda *a, **k: []
+R.stack_refusal = lambda nums, **k: seen.append((nums, k)) or "stop here"
+R.gh = lambda *a, **k: (0, json.dumps({"isDraft": False, "labels": [], "body": "Fixes #11", "files": [], "headRefName": "lane/11", "headRefOid": C}))
+assert R.merge_block(3001, sha=C) == "stop here" and seen == [([11], {"pr": 3001, "sha": C})], seen
+for k, v in keep.items(): setattr(R, k, v)
+# 2. really stacked: it contains the recorded head, or only older commits of the parent PR (the record was rewritten with a newer head)
+held = lambda **kw: guard(world(**kw))
+for st in ("ahead", "identical", "behind"): assert "stacked on #10" in held(compare=st), st
+assert "stacked on #10" in held(_3001={"shas": [OLD + "1", C]}), "an older parent commit would merge through the child"
+# 3. a failed, cut or odd read keeps the hold
+for why, kw in {"compare failed": {"compare": ""}, "child read failed": {"_3001": {"fail": "pull"}}, "parent read failed": {"_2988": {"fail": "pull"}},
+                "child commits failed": {"_3001": {"fail": "/commits"}}, "parent commits failed": {"_2988": {"fail": "/commits"}},
+                "parent list cut at 250": {"_2988": {"shas": [f"{i:040x}" for i in range(299)] + [P]}}, "child list short": {"_3001": {"count": 2}},
+                "the child head moved": {"_3001": {"head": "d" * 40, "shas": [C, "d" * 40]}}, "the child's base is a branch": {"_3001": {"base": "lane/10"}},
+                "the parent's base is a branch": {"_2988": {"base": "lane/9"}}, "not the PR of #10": {"_2988": {"ref": "lane/77"}}}.items():
+    assert "stacked on #10" in held(**kw), why
+    assert "free" not in R._resume_file(11, "stacked_on").read_text(), why
+assert guard(world(_2988={"shas": [f"{i:040x}" for i in range(149)] + [P]})) == "", "a complete list of two pages is read whole"
+assert "stacked on #10" in guard(world(), rec={"10": {"pr": 2988}}) and "stacked on #10" in guard(world(), rec={"10": "x"}), "an unreadable record holds"
+record({"10": {"pr": 2988, "sha": P}}); assert "stacked on #10" in R.stack_refusal([11]), "no child PR given: as before"
+# 4. per parent, and always live: the release is stored with the child head, and dropped when the same head turns out stacked
+two = {"10": {"pr": 2988, "sha": P}, "12": {"pr": 2990, "sha": "b" * 40}}
+w = world(); w[2990] = {"ref": "lane/12", "base": "main", "head": "b" * 40, "shas": [C, "b" * 40], "body": ""}
+assert "stacked on #12" in guard(w, rec=two)
+assert R.stacked_on(11)[10].get("free") == {"3001": C} and "free" not in R.stacked_on(11)[12]
+assert guard(world()) == "" and R.stacked_on(11)[10]["free"] == {"3001": C}
+R.gh = fake(world(compare="ahead"))
+assert "stacked on #10" in R.stack_refusal([11], pr=3001, sha=C) and "free" not in R.stacked_on(11)[10], "a stored release never answers for the guard"
+# a stored release does not cover a new head of the child
+assert guard(world()) == ""
+R._STACK_CACHE.clear()
+assert not R.stack_waits(11, info)
+R.gh = fake(world(compare="ahead", _3001={"head": "d" * 40, "shas": [C, "d" * 40]}))
+assert R.stack_waits(11, {**info, "sha": "d" * 40}), "a new head is checked at once, not answered from the last minute"
+R.gh = real_gh; record({"10": {"pr": 2988, "sha": P}})
+
 # Acceptance 4: the status names why: ready issues blocked behind another issue are listed with the waiting blocker
 bl = RH.blocked([iss(10, "in-progress"), iss(21, body="Blocked by: #20"), iss(20, "later", body="")], runner=R)
 assert bl == {}, bl                                                               # 'later' blocker = done
