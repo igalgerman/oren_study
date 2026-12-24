@@ -4732,13 +4732,13 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + one_context_block(n, pr, plan))
 
 def one_context_block(n, pr, plan):
-    """#4858 A/B (config review_one_context, default off): '' = today's prompt. On: one context, the Acceptance list + diff pasted (a delta review: no full diff). Never raises."""
+    """#4858 A/B (config review_one_context): '' = the plain prompt. On: one context, the Acceptance list pasted (#5615: never the diff). Never raises."""
     if not review_cut.one_context(CFG) or plan.get("light"): return ""
     try:
         import view
         rc, out = gh("issue", "view", str(n), "--json", "number,title,body,author")
         acc = view.acceptance(json.loads(out)) if rc == 0 and out.strip() else ""
-        return review_cut.one_context_text(acc, None if plan.get("delta") else pr_diff(pr))
+        return review_cut.one_context_text(acc, n, pr, cur_repo())
     except Exception: return ""
 
 def owner_phone_push(text):

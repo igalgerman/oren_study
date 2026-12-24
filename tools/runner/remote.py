@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order, severity
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -154,11 +154,20 @@ def task_budget(fixed):
     """#2570: chars left for the prompt on a command line whose other argv entries are `fixed` (never under MIN_TASK_CHARS)."""
     return max(MIN_TASK_CHARS, MAX_CMD_CHARS - len(" ".join(fixed)) - 1 - CMD_MARGIN)
 
+ONE_CONTEXT_BLOCK = re.compile(r"\n?ONE CONTEXT \(.*?=== END ACCEPTANCE ===", re.S)   # review_cut.one_context_text
+
 def cap_prompt(task, limit):
-    """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
+    """#5615: a one-context review prompt keeps its ONE CONTEXT block and the severity rubric whole; the rest is capped to what is left.
+    #2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
     RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000).
     The real `claude --cloud` accepts the prompt only as its argument (stdin: '--cloud requires a description', #2575): shortened, not moved."""
     if len(task) <= limit: return task
+    block = ONE_CONTEXT_BLOCK.search(task)
+    if block:
+        rest = task[:block.start()] + task[block.end():]
+        keep = (severity.RUBRIC_TEXT if severity.RUBRIC_TEXT in rest else "") + block.group(0)
+        if limit - len(keep) - 1 >= MIN_TASK_CHARS:
+            return cap_prompt(rest.replace(severity.RUBRIC_TEXT, ""), limit - len(keep) - 1) + "\n" + keep
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0
