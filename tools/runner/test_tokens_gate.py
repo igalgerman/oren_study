@@ -128,4 +128,12 @@ check("unknown flag exits 2", p.returncode == 2)
 reg = json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
 check("registered", any(e["file"] == SCRIPT.name for e in reg))
 
+# the hook committed in this repo is the script's copy, the committed settings call it, and the game export ships it (the settings are exported)
+committed = ROOT / ".claude" / "hooks" / "tokens_gate.py"
+check("committed hook equals the script's copy", committed.is_file() and committed.read_text(encoding="utf-8") == S.HOOK)
+stop = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["Stop"]
+check("committed settings call the hook on Stop", any("tokens_gate.py" in h["command"] for g_ in stop for h in g_["hooks"]))
+sys.path.insert(0, str(ROOT / "tools" / "split")); import common as C
+check("the game export ships the hook", ".claude/hooks/tokens_gate.py" in C.GAME_FILES)
+
 print(f"{len(fails)} failed" if fails else "all passed"); sys.exit(1 if fails else 0)

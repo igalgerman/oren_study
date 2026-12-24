@@ -193,6 +193,33 @@ for n, (name, kind) in enumerate({"runs/../../x": tarfile.REGTYPE, f"runs/{TMP.a
     pc.refused("restore", put(TMP / f"evil{n}", backup.seal(pc.home / "backup.pub", buf.getvalue())), "--key", pc.key, "--to", there, says="unsafe path")
 assert not there.exists() and not (TMP / "evil").exists()
 
+# 6c. #5493: the scan is fast enough for a daily run and leaves out the same files: it says what the full scrub over the whole text says
+import random, scrub
+NAMES = [KID, KID_HEB, "Dummy Two", "Al"]
+def slow(text):
+    t = backup._less_project(re.sub(r'\\+[nrtbf/]', " ", backup.plain(text)).replace('\\"', '"'), NAMES, backup.PROJECT)
+    return any(scrub.scrub(x, NAMES) != x for x in (t, backup.NIKUD.sub("", t)))
+heb = KID_HEB
+PIECES = [KID, KID.upper(), KID.lower() + "'s", "Dummy", "Two", "al", "also", "x", "_", "-", ".", "/", " ", "\n", "\\n", '\\"', "'", '"', "`", "://", "lanes", "game", "the ", "space ",
+          heb, heb[0] + "\u05b8" + heb[1:], "\u05dc", "\u05d5\u05dc", "\u05e9\u05dc", "\u05e9\u05dc ", "\u05b8", json.dumps(heb)[1:-1], "\u0130", "\u017f", "\u05e9\u05dc\u05d5\u05dd"]
+rnd = random.Random(5493); hits = 0
+for n in range(6000):
+    text = "".join(rnd.choice(PIECES) for _ in range(rnd.randint(1, 8))); want = slow(text); hits += want
+    assert backup.names_child(text, NAMES) is want, (ascii(text), want)
+assert 500 < hits < 5500, hits
+big = ("2026-12-23 lane 3: started a worker, checks green \u05d1\u05d3\u05d9\u05e7\u05d4 \"state\": \"ok\"\\n next\n" * 40000)
+def scrubbed(text):
+    """names_child(text) -> (its answer, every text it gave to a slow name pattern). Counts text, not seconds: a busy runner cannot break it (#5550)."""
+    seen = []; real = scrub.scrub, backup._less_project
+    scrub.scrub = lambda t, *a: (seen.append(t), real[0](t, *a))[1]
+    backup._less_project = lambda t, *a: (seen.append(t), real[1](t, *a))[1]
+    try: return backup.names_child(text, NAMES), seen
+    finally: scrub.scrub, backup._less_project = real
+line = f"one line about {KID}"
+for text, want in ((big, False), (big + line + "\n", True)):        # a name far into a long file must not bring the slow pass back
+    got, seen = scrubbed(text)
+    assert got is want and seen and max(map(len, seen)) <= len(line), f"the slow name patterns got {max(map(len, seen), default=0)} of {len(text)} characters"
+
 # 7. settings that cannot work: one line, no archive
 bare = Machine("bare"); bare.refused("make", bare.dir / "x", says="run `new-key`"); bare.ok("new-key", bare.key)
 bare.settings(places={"gone": bare.dir / "gone"}); bare.refused("make", bare.dir / "x", says="does not exist")

@@ -43,7 +43,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### FLOW
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
-| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
+| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) and only for as many tasks as there are free lanes, in the pass's queue order (#1832: the rest wait their turn) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
@@ -76,7 +76,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 |---|---|---|---|---|---|---|---|
 | C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
 | C2 | idle minutes | usage_hist + ghcache | minutes per 24 h with busy < allowed and ready > 0 | <= 60 | <= 180 | > 180 | E (cause list) |
-| C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass); health logs it as a fixed event |
+| C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass; own thread, every 30 s, #5374); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
 | C5 | usage vs pace | `usage_alarms` output | rules UNDERUSE, IDLE, BEHIND, OVERUSE, STALE (#710) | none | UNDERUSE, BEHIND, PLAN CHANGED | OVERUSE, STALE > 1 h | exists (#710 alarms); A: none needed (governor re-plans every pass); E for UNDERUSE "add ready issues" |
 | C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h (distinct PRs, not issues: `stats.merged_count`, #3557) | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |

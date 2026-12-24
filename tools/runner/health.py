@@ -165,7 +165,7 @@ def _open_pr(p): return (p.get("state") in (None, "OPEN")) and not p.get("merged
 # ---------- H2: FLOW + THROUGHPUT ----------
 @metric("F1", "FLOW", "ready wait: oldest startable issue (min)", th=(60, 180))
 def f1(c):
-    # #1832: ready_free = first seen ready WITH a free lane; brake / full-lane time is not a wait
+    # #1832: ready_free = first seen next in line for a free lane; brake, full lanes and queue turn are not a wait
     seen, ages = c["ready_free"] if "ready_free" in c else (c.get("ready_seen") or {}), []
     for n in c.get("ready") or []:
         if n in seen: ages.append((c["now"] - seen[n]) / 60)
@@ -463,6 +463,12 @@ def ready_split(cache, R=None):
         issues, _ = R.gate(open_)
         return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(cache))
     except Exception: return None
+
+def queue_head(nums, issues, n, R):
+    """#1832: the first `n` of the ready numbers `nums` in the order the pass takes them (runner.order_key over the open `issues`); by number when that order cannot be read."""
+    by = {i["number"]: i for i in issues}
+    try: key = R.order_key(issues); return sorted(nums, key=lambda k: key(by[k]))[:n]
+    except Exception: return sorted(nums)[:n]
 
 def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
@@ -820,6 +826,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         if sp is not None: rdy = set(sp["startable"])
         if rdy and free:
             if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
+            else: rdy = set(queue_head(rdy, iss, allowed - busy, Rr))      # #1832: only as many tasks as there are free lanes wait on the runner; the rest wait their turn
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -936,6 +943,8 @@ def tick(now=None, runs=None, snap=None, **kw):
     d = hdir(runs); st = load_state(d)
     if now - st.get("last", 0) < STEP_S - 5: return None
     prev_beat = _beat(d / "health.beat")
+    try: (d / "health.running").write_text(str(now), encoding="utf-8")      # #5527: when this tick began: a slow one is told from a silent one
+    except OSError: pass
     try:
         trk = st.setdefault("track", {})
         ctx = (snap or snapshot)(now, runs, trk, **kw)

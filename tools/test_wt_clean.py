@@ -63,6 +63,34 @@ with tempfile.TemporaryDirectory() as t:
     lines = []
     assert W.main(["--root", str(root), "--checkout", str(checkout), "--apply"], now=NOW, run=bad, out=lines.append) == 1 and dirty.exists()
 
+# #5483: a real git in a temp dir (the fake cannot show what git reports): local work outside the branches is KEPT
+def sh(d, *a):
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True, env=env, timeout=60)
+
+def commit(d, text):
+    (d / "a.txt").write_text(text, encoding="utf-8"); sh(d, "add", "a.txt"); sh(d, "commit", "-m", text)
+
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t); root = t / "work"; root.mkdir(); checkout = t / "checkout"
+    seed = t / "seed"; sh(t, "init", "-b", "main", str(seed)); commit(seed, "one")
+    remote = t / "remote.git"; sh(t, "clone", "--bare", str(seed), str(remote)); sh(t, "clone", str(remote), str(checkout))
+    def clone(name):
+        d = root / name; sh(t, "clone", str(remote), str(d)); return d
+    detached = clone("wt-detached"); sh(detached, "checkout", "--detach"); commit(detached, "local")
+    stash = clone("wt-stash"); (stash / "a.txt").write_text("stashed", encoding="utf-8"); sh(stash, "stash")
+    tagged = clone("wt-tag"); sh(tagged, "checkout", "--detach"); commit(tagged, "tagged"); sh(tagged, "tag", "keep"); sh(tagged, "checkout", "main")
+    pushed = clone("wt-pushed")
+    pushed_detached = clone("wt-pushed-detached"); sh(pushed_detached, "checkout", "--detach")
+    for p in sorted(root.rglob("*"), reverse=True): os.utime(p, (NOW - 3 * 86400, NOW - 3 * 86400))
+    v = {p.name: W.verdict(p, NOW) for p in W.stale(root, checkout)}
+    assert v == {"wt-detached": (False, "unpushed commits"), "wt-stash": (False, "unpushed commits"), "wt-tag": (False, "unpushed commits"),
+                 "wt-pushed": (True, "clean"), "wt-pushed-detached": (True, "clean")}, v
+    lines = []
+    assert W.main(["--root", str(root), "--checkout", str(checkout), "--apply"], now=NOW, out=lines.append) == 0, lines
+    assert all(p.exists() for p in [detached, stash, tagged]) and not pushed.exists() and not pushed_detached.exists(), lines
+
 # unknown flag: exit 2, nothing runs
 p = subprocess.run([sys.executable, str(Path(W.__file__)), "--nope"], capture_output=True, text=True, encoding="utf-8")
 assert p.returncode == 2, p

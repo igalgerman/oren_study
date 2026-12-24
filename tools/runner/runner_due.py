@@ -1,17 +1,24 @@
 """A task whose PR is merged and whose `Due:` time is still ahead waits for a dated live check: nothing to build, so no new worker until that time (#5455).
 To build more earlier, remove or change the `Due:` line. A `Due:` line with no merged PR is a plain reminder and holds nothing; an open PR resumes.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_due import *`); runner's names are read through _R() at call time."""
-import json, sys
+import contextlib, json, sys
 from time import time as _clock
 
 import due
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['DUE_HOLDS', 'due_hold', 'due_skip']
+__all__ = ['DUE_HOLDS', 'due_hold', 'due_skip', 'due_once']
 
 DUE_HOLDS = {}      # {(n, due epoch): (read at, why)}: the watchdog asks every tick, the answer costs several GitHub reads
 HOLD_TTL_S, FREE_TTL_S = 600, 60      # a hold lasts days (a reopen is seen within 10 min); 'not held' can turn into a hold at any merge
+_ONCE = [None]      # #5527: {n: why} inside due_once: one filler run asks GitHub once per issue, an unreadable answer included
+
+@contextlib.contextmanager
+def due_once():
+    _ONCE[0] = {}
+    try: yield
+    finally: _ONCE[0] = None
 
 def due_hold(n, body, now=None):
     """-> '' (may start) or why issue n waits for its `Due:` time. 'Merged' = merged since the latest reopen (reopened_at: the runner's own reopen after a
@@ -19,6 +26,12 @@ def due_hold(n, body, now=None):
     d = due.due_of(body)
     now = _clock() if now is None else now
     if not d or d[1] <= now: return ""
+    once = _ONCE[0]
+    if once is None: return _hold(n, d, now)
+    if n not in once: once[n] = _hold(n, d, now)
+    return once[n]
+
+def _hold(n, d, now):
     hit = DUE_HOLDS.get((n, d[1]))
     if hit and now - hit[0] < (HOLD_TTL_S if hit[1] else FREE_TTL_S): return hit[1]
     R = _R()

@@ -367,7 +367,7 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
     Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
@@ -377,6 +377,12 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     gq = [c for c in question_comments if (m := KEY_RE.search(c.get("body") or "")) and m[1] not in ng and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
+    if no_owner_ok and pr is not None and head:     # #5428: the head needs no owner OK (no owner label): a merge card the runner retired for an older head, never answered, is no gate
+        kept = _drop_retired_cards(n, pr, head, qs, issue_comments, question_comments, local)
+        if len(kept) < len(qs):
+            ans = gate(n, issue_comments, question_comments, local)
+            if not kept and not ans: return "none"
+            return "open" if approved(ans) else "closed"
     if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
         import merge_ok as MO
         # #3768: a merge card the runner retired (ANSWERED `retired:` / closed as stale; never an owner answer) is no open gate card: the approver decides. A card the owner answered (a 'no') is not dropped.
@@ -394,6 +400,20 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
     return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
+
+def _drop_retired_cards(n, pr, head, cards, issue_comments, question_comments, local):
+    """#5428: -> the cards that still gate. An answer noted only locally (merge_ok.noted) keeps its card too.
+    Dropped: a merge-OK card retired by an App-bot line (trust.answer_ok, #3913), never answered by him, of an older head of `pr` (not carried forward to
+    `head`) or of another PR (#4901)."""
+    import merge_ok as MO
+    keep, bot_lines = MO.chain(pr, head, MO.carry_map()), [c for c in question_comments if trust.answer_ok(c)]
+    kept = []
+    for c in cards:
+        mk = MO.mark_of(c.get("body")); key = KEY_RE.search(c.get("body"))[1]
+        if not mk or (mk[0] == int(pr) and mk[1] in keep): kept.append(c); continue
+        if (gate(n, issue_comments, [c], local) or MO.noted(*mk) or owner_reacted(c) or answered_elsewhere(key) or key in (local or {}) or MO.owner_answered_line(key, question_comments)
+                or not MO.closed_stale(c, bot_lines)): kept.append(c)
+    return kept
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
@@ -425,10 +445,28 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, approver_ok=False, pr=None, head=None, **kw):
+def merge_gate(n, approver_ok=False, pr=None, head=None, no_owner_ok=False, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head)
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head, no_owner_ok=no_owner_ok)
+
+def gate_no_owner_ok(n, pr, head):
+    """#5428: merge_gate without the retired merge cards of older heads. Tests swap this."""
+    return merge_gate(n, pr=pr, head=head, no_owner_ok=True)
+
+def plain_gate(pr, head, gate_of):
+    """#5428: the merge guard's gate check for a head that needs no owner OK: `gate_of(n)` (runner.GATE); only a 'closed' one is read again."""
+    def check(n):
+        st = gate_of(n)
+        return gate_no_owner_ok(n, pr, head) if st == "closed" and head else st
+    return check
+
+def plain_reject_why(pr, head, issues):
+    """#5428: the refusal when the approver rejected this head (or one it was carried from) and the owner's own yes is not open; '' otherwise."""
+    import merge_ok as MO
+    for h in MO.chain(pr, head, MO.carry_map()) if head else []:
+        if why := R.approver_head_rejected_why(pr, h, issues): return "" if R.MERGE_OK(pr, head, issues) == "open" else why
+    return ""
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
@@ -496,7 +534,7 @@ def _save(s):
     path = _state_path()
     if not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
@@ -630,7 +668,8 @@ def _read_retry(call, args, tries=None):
         rc, txt = call("api", *args)
         if not rc or not_an_issue(txt): return rc, txt       # #4974: no issue of that number: asking again cannot help
         first = (str(txt or "").strip().splitlines() or [""])[0][:200]
-        try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
+        num = next((m[1] for a in args if (m := re.search(r"(?:^n=|/pulls/)(\d+)$", str(a)))), "?")
+        try: print(f"owner_q: gh read failed of #{num} (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
         except Exception: pass
         if i < tries - 1:
             if not ghcache.waiting_allowed(): break      # #911 (note of PR #2099): a runner pass holds pass.lock, no retry sleeps (as gate_read); the next pass reads again
@@ -643,13 +682,28 @@ LAST_WHY = ""                                        # #2095: reason of the last
 
 def not_an_issue(txt):
     """Pure (#4974): True when a failed GraphQL read says the repository exists but NO ISSUE has that number (data.repository.issue is null with a NOT_FOUND on that path):
-    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted issue. It has no owner question; it is not an unreadable gate. A missing repository, a rate limit or garbage is False."""
+    a PR number (a PR body's 'fixed #4586' names PRs), or a deleted or unknown number (_is_pull_request tells them apart). A missing repository, a rate limit or garbage is False.
+    #4956: the real text is the JSON answer followed by gh's own error line (R.run returns stdout + stderr); only the line of that same error may follow."""
     try:
-        d = json.loads(txt or "")
+        text = (txt or "").strip()
+        d, end = json.JSONDecoder().raw_decode(text)
         errs = d.get("errors") or []
         return isinstance(d.get("data", {}).get("repository"), dict) and d["data"]["repository"].get("issue", 1) is None and bool(errs) \
-            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs)
+            and all(e.get("type") == "NOT_FOUND" and list(e.get("path") or []) == ["repository", "issue"] for e in errs) \
+            and text[end:].strip() in ("", *(f"gh: {e.get('message')}" for e in errs))
     except (ValueError, AttributeError, TypeError): return False
+
+def _is_pull_request(n, call):
+    """#4956: the second read before a number that is no issue counts as 'no owner gate': True only when GitHub says #n is a pull request
+    (an unknown or deleted number, or a failed read, is False: the gate stays unreadable)."""
+    with ghcache.gate_read():
+        rc, txt = _read_retry(call, [f"repos/{repo_now()}/pulls/{int(n)}"])
+    try: return not rc and json.JSONDecoder().raw_decode((txt or "").strip())[0].get("number") == int(n)
+    except (ValueError, AttributeError, TypeError): return False
+
+def _read_why(n, txt):
+    """#4956: the reason of a failed read, one line, naming the number. At the end: readers match the start (console_mirror 'skipped:')."""
+    return f"{' '.join((txt or '').split())[:180]} (#{int(n)})"
 
 def _is_question_issue(n):
     s = _state()
@@ -675,7 +729,7 @@ def comments(n, gh=None, max_age=None):
     if hit is not None and _stale_for(n, focus): hit = None
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     if limited:       # #3632: a watchdog tick never spends GraphQL (or sleeps) while it is refused: skip, the next loop reads again
-        LAST_WHY = f"GitHub GraphQL limited, retry in {w} s (tick skips the read)"
+        LAST_WHY = _read_why(n, f"GitHub GraphQL limited, retry in {w} s (tick skips the read)")
         return None
     call = gh or GH
     if _is_real_gh(call): call = _api               # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
@@ -714,11 +768,15 @@ def _read_pages(n, call, focus, incremental):
         args = ["graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
             rc, txt = _read_retry(call, args)                  # #2093: retried
-        if rc and not_an_issue(txt): _store(n, []); return []     # #4974: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever)
+        global LAST_WHY
+        if rc and not_an_issue(txt):
+            # #4974/#4956: a PR number named in a PR body is no issue: no question gates it (was: 'gate unreadable' for ever). Never for a questions issue
+            # or archive (it would read as 'no questions'), and only when a second read confirms a pull request.
+            if not _is_question_issue(n) and _is_pull_request(n, call): _store(n, []); return []
+            print(f"owner_q: gh read failed of #{n}: no such issue, and not a confirmed pull request that may be skipped", file=sys.stderr)
         if rc and chunk and "Could not resolve to a node" in (txt or ""): return _REREAD     # #5312: a cached card was deleted
         if rc:
-            global LAST_WHY
-            LAST_WHY = (txt or "").strip()[:200]
+            LAST_WHY = _read_why(n, txt)
             return failed()
         try:
             data = json.loads(txt)["data"]

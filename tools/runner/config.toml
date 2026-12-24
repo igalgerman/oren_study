@@ -10,7 +10,7 @@ branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
 local_lanes = 0                 # #133: worker windows on this PC (owner 26 Nov: 0, the PC froze; all workers in the cloud)
-remote_lanes = 6                # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud
+remote_lanes = 12               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; the governor keeps deciding the real count
 # #239/#705 usage governor: cloud lanes follow the remaining WEEK budget evenly, re-planned every pass (panel writes .runs/usage.json); the 5h window is only a cap
 governor_stop = 99              # 5h at/above this %: no new run (week-only plan: no 5h stop)
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
@@ -66,6 +66,8 @@ main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate a
 shots_dir = "C:/work/Oren_study/shots"       # #5315: screenshots of the workers, one folder per issue
 reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owner workers
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
+show_sessions = ["inspector"]    # #5510: the sessions that get a tab in the owner's herdr (names or patterns: "orchestrator", "issue-*"); the rest run in the background: `hc attach <name>`; no effect yet where there is no herdr app (a server)
+sound_relay = true              # #5510: the PC plays the server's blocked / done sounds; false if herdr already plays them (every sound twice)
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
@@ -234,6 +236,7 @@ owner_weekly_push = true
 #   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
 #   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
 #   switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]      # #5326: to move the whole factory there and back
+#   herdr = "factory"                            # #5510, on the PC: the server's ssh host, added to the herdr app (tools/move/window.py)
 #   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
 [machines.pc]
 sessions = []
