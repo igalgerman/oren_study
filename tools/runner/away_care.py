@@ -92,7 +92,8 @@ def code_job(R, checkout=None):
 def tools_job():
     import tool_update as T
     alarms = []
-    T.tick(time.time(), T.Sys(), lambda rule, subject, text: alarms.append(text), lambda m: print(m, file=sys.stderr), force=True)
+    T.tick(time.time(), T.Sys(), lambda rule, subject, text: alarms.append([rule, subject, text]), lambda m: print(m, file=sys.stderr), force=True,
+           idle_check=False)          # a PC that was off for days is normal; a check that does not finish has its own alarm
     return {"alarms": alarms}
 
 def _problem(st, kind, r):
@@ -118,13 +119,13 @@ def load_state(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(runs, now, job, send, log):
-    """job(kind) -> run_job's answer; send(text) -> rc (not 0: kept and sent at a later run)."""
+def tick(runs, now, job, send, log, force=False):
+    """job(kind) -> run_job's answer; send(alarm) -> rc (not 0: kept and sent at a later run). An alarm is a text, or the tool job's [rule, subject, text]."""
     path = Path(runs) / STATE
     st = load_state(path)
     save = lambda: atomic_io.write_text(path, json.dumps(st), retries=3)
     for kind, every in EVERY.items():
-        if now - st.get(f"{kind}_at", 0) < every: continue
+        if not force and now - st.get(f"{kind}_at", 0) < every: continue
         st[f"{kind}_at"] = now; save()          # before the run: one that hangs or dies is not repeated every 5 minutes
         r = job(kind)
         line = (f"{kind}: rc {r.get('rc')}, {r.get('s') or 0:.1f} s, {'?' if r.get('cpu') is None else format(r['cpu'], '.1f')} CPU s, "
@@ -140,14 +141,33 @@ def tick(runs, now, job, send, log):
 def _child(kind):
     return run_job([sys.executable, str(Path(__file__).resolve()), kind], LIMITS[kind])
 
+def deliver(alarm, msg_send):
+    """One queued alarm to the orchestrator. A tool alarm keeps its rule (#3374: the removed-rules list and the per-rule counts). -> rc."""
+    say = lambda t: msg_send("watchdog", "orchestrator", "ALARM", t)["rc"]
+    if isinstance(alarm, str): return say(alarm)
+    import alerts
+    rule, subject, text = alarm
+    rc = []
+    def tell(t):
+        rc.append(say(t)); return rc[-1]
+    # the orchestrator is on the other machine: no local state to read, no local inspector or push fallback, no 3 h digest (nothing here sends it)
+    out = alerts.raise_alarm(rule, subject, text, tell=tell, orch_state="live", health={}, digest_h=0, inspector=lambda t: 1, push=lambda t, s=False: None)
+    if out == "deferred": return 1          # the orchestrator is being refreshed: keep it
+    if rc and rc[-1] != 0:                  # not delivered: forget the raise, or the next try is held back as a repeat
+        st = alerts.load(); st.get("items", {}).pop(f"{rule}|{subject}", None); alerts._save(st)
+    return rc[-1] if rc else 0              # not told = a removed rule or a repeat: nothing left to send
+
 def locked(R, job, send, log=lambda m: None):
     try:
         with R.FileLock(LOCK): tick(R.RUNS, time.time(), job, send, log)
     except R.Blocked: pass          # another copy is at it
 
-def run(R):
+def sender():
     import msg
-    locked(R, _child, lambda t: msg.send("watchdog", "orchestrator", "ALARM", t)["rc"])
+    return lambda alarm: deliver(alarm, msg.send)
+
+def run(R):
+    locked(R, _child, sender())
 
 def main(argv):
     if argv[:1] == ["code"]:
@@ -158,10 +178,7 @@ def main(argv):
     if argv[:1] == ["measure"]:
         import runner as R
         try:
-            with R.FileLock(LOCK):
-                for kind in EVERY:
-                    r = _child(kind)
-                    print(f"{kind}: rc {r['rc']}, {r['s']:.1f} s, {r['cpu']} CPU s, {r['left']} processes left (ended); {r['out']}")
+            with R.FileLock(LOCK): tick(R.RUNS, time.time(), _child, sender(), print, force=True)      # the same path as a timed run: no alarm is lost
         except R.Blocked: print("a check is running right now: try again in a minute"); return 1
         return 0
     print("usage: away_care.py measure | code | tools"); return 2

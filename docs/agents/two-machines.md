@@ -24,7 +24,7 @@ A copied file that names the kid stays on its machine. Exception, the owner's de
 | The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: one `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
 | Claude Code | `tool_update.py` daily, from the watchdog. Role sessions always run, so the new version is installed beside the old one (`~/.local/share/factory-claude/<version>`) and only `~/.local/bin/claude` moves; running sessions keep the old files, the next start takes the new | `tool_update.py` daily, from `away_care.py`; skipped while Claude Code runs |
 | Codex | `tool_update.py` (only the Codex user's program) | `tool_update.py`; skipped while it runs |
-| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release | the same rule |
+| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
 | git, gh and other system packages | unattended-upgrades (Ubuntu) | the owner's Windows, not the factory |
 
 `hc update` has not been tried with running terminals, so it is never run while one runs. The latest herdr-core version is read from the releases of `herdrdev/herdr-core` (not tried live; if unreadable, `TOOL-UNREADABLE` after 3 days).
@@ -68,7 +68,7 @@ When the factory is back on the PC, its watchdog runs the jobs there as before; 
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): not built.
-- **The PC's installed board view is not updated** while away (the checkout is, below). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
+- **The PC's installed board view is not updated** while away (the checkout is, above). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.

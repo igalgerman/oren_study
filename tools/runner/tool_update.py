@@ -138,12 +138,11 @@ class Sys:
         except Exception as e:
             print(f"tool_update: {argv[:2]} failed: {e!r}"[:200], file=sys.stderr); return 1, ""
     def _hc_live(self, i):
-        """True/False: a terminal of THIS machine runs (a row with a `machine` lives elsewhere); None = the list cannot be read."""
+        """True/False: a terminal of THIS machine runs (term_adapter.local_rows drops only another machine's rows); None = the list cannot be read."""
+        import recover, term_adapter
         rc, out = self._run(i, [hc_path() or "hc", "ls", "--all", "--json"], 60)
-        try: rows = json.loads(out)["terminals"] if rc == 0 else None
-        except (ValueError, KeyError, TypeError): return None
-        if rows is None: return None
-        return any(t.get("state") not in ("exited", "closed", "dead") and not t.get("machine") for t in rows)
+        try: return any(t.get("state") not in recover.FINISHED for t in json.loads(term_adapter.local_rows(out))["terminals"]) if rc == 0 else None
+        except (ValueError, KeyError, TypeError, AttributeError): return None
     def installed(self, i):
         if i["tool"] == "herdr":
             rc, out = self._run(i, [hc_path() or "hc", "--version"], 60); m = VER.search(out or "")
@@ -173,20 +172,23 @@ class Sys:
             if version != self.seen.get(i["name"]): return False, "herdr-core cannot be set back to an older version"
             rc, _ = self._run(i, [hc_path() or "hc", "update"], 600)
             return (True, "") if rc == 0 else (False, f"hc update exit {rc}")
-        if self.beside(i): return self._install_beside(i, version)
+        if self.beside(i):
+            done = self.switched.pop(i["name"], None)
+            if done and version == done[0]: return self._restore_link(i, done[1])     # the version that ran before the last switch = the rollback
+            return self._install_beside(i, version)
         own = "" if i.get("codex_user") else user_prefix()
         return self._npm(i, own, version)
     def _npm(self, i, prefix, version):
         rc, _ = self._run(i, ["npm", "install", "-g", *(["--prefix", prefix] if prefix else []), f"{PKG[i['tool']]}@{version}"], 600)
         code = re.search(r"npm (?:error|ERR!) code (\w+)", self.err)
         return (True, "") if rc == 0 else (False, f"npm {code.group(1)}" if code else f"npm exit {rc}")
+    def _link(self, i): return Path.home() / ".local" / "bin" / BIN[i["tool"]]
+    def _restore_link(self, i, target):
+        try: point(self._link(i), target); return True, ""
+        except OSError as e: return False, f"the link could not be set back ({type(e).__name__})"
     def _install_beside(self, i, version):
-        """#5715 never writes into the running version's files. A call for the version that ran before the last switch = the rollback."""
-        link = Path.home() / ".local" / "bin" / BIN[i["tool"]]
-        done = self.switched.pop(i["name"], None)
-        if done and version == done[0]:
-            try: point(link, done[1]); return True, ""
-            except OSError as e: return False, f"the link could not be set back ({type(e).__name__})"
+        """#5715 never writes into the running version's files."""
+        link = self._link(i)
         root = Path.home() / ".local" / "share" / f"factory-{BIN[i['tool']]}"
         exe = root / version / "bin" / BIN[i["tool"]]
         said = lambda: exe.exists() and (m := VER.search(self._run(i, [str(exe), "--version"], 60)[1] or "")) and m.group()
@@ -331,7 +333,9 @@ def one(i, now, system, prev, alarm, log, dry=False):
             row["result"] = "not updated: herdr terminals are running (or cannot be listed) and updating could end them, will retry"
             if row.get("blocked_alarm") != latest:
                 row["blocked_alarm"] = latest
-                alarm("HERDR-NOT-UPDATED", name, f"TOOL UPDATE: herdr-core {latest} is out ({cur} installed). Not installed: terminals are running and `hc update` is not proven to keep them. The orchestrator checks it. No owner step.")
+                alarm("HERDR-NOT-UPDATED", name, f"TOOL UPDATE: herdr-core {latest} is out ({cur} installed). Not installed: terminals are running and `hc update` is not proven to keep them. Action (orchestrator): at the next planned factory restart, with no terminal running, run `hc update` from a plain shell. No owner step.")
+    elif i["tool"] == "herdr":
+        row.update(herdr_update(i, cur, latest, row, system, alarm, log))
     elif i.get("codex_user"):
         row.update(codex_exe(i, cur, latest, system, alarm, log))
     elif not (pre := system.health(i))[0]:
@@ -352,10 +356,29 @@ def one(i, now, system, prev, alarm, log, dry=False):
         row.update(version=latest, result=f"updated {cur} -> {latest}", behind_since=None)
         log(f"TOOL UPDATE: {name} {cur} -> {latest}")
     if row.get("behind_since") and now - row["behind_since"] > BEHIND_DAYS * DAY and not str(row["result"]).startswith("updated"):
-        if row.get("behind_alarm") != row["behind_since"] and not (i["tool"] == "herdr" and row.get("blocked_alarm") == latest):
+        if row.get("behind_alarm") != row["behind_since"] and not (i["tool"] == "herdr" and latest in (row.get("blocked_alarm"), row.get("failed_alarm"))):
             row["behind_alarm"] = row["behind_since"]
             alarm("TOOL-BEHIND", name, f"TOOL UPDATE: {name} is behind {latest} for more than {BEHIND_DAYS} days ({row['result']}). The orchestrator checks it. No owner step.")
     return row
+
+def herdr_update(i, cur, latest, row, system, alarm, log):
+    """#5715 `hc update` takes no version and may exit 0 without changing anything, so the installed version is read again. -> row fields;
+    one alarm per release when it did not work."""
+    name = i["name"]
+    pre = system.health(i)
+    if not pre[0]: return {"result": f"not updated: the health check already fails before the update ({pre[1]}); nothing installed"}
+    done, post = system.install(i, latest), system.health(i)
+    got = system.installed(i)
+    if done[0] and post[0] and got and not newer(latest, got):
+        log(f"TOOL UPDATE: {name} {cur} -> {got}")
+        return {"version": got, "result": f"updated {cur} -> {got}", "behind_since": None}
+    why = done[1] if not done[0] else post[1] if not post[0] else "`hc update` ended well but the version is still old"
+    now_has = f"installed {got or 'unreadable'}"
+    out = {"version": got or cur, "result": f"not updated: {why}; {now_has}"}
+    if row.get("failed_alarm") != latest:
+        out["failed_alarm"] = latest
+        alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name} {latest}: {why}; {now_has}. The orchestrator checks it. No owner step.")
+    return out
 
 def codex_exe(i, cur, latest, system, alarm, log):
     """#4953 the Codex user's codex.exe: fetch the release exe, it must answer --version with the new version, then switch the settings. -> row fields."""
@@ -378,11 +401,11 @@ def watch(now, st, alarm):
 
 def due(now, st): return now - st.get("_last_run", 0) >= DAY - 3600
 
-def tick(now, system, alarm, log, installs=None, state=None, force=False, dry=False):
-    """Watchdog step. -> the state. Never raises. dry = look only."""
+def tick(now, system, alarm, log, installs=None, state=None, force=False, dry=False, idle_check=True):
+    """Watchdog step. -> the state. Never raises. dry = look only. idle_check False: a machine that may be off for days (#5715, the PC)."""
     st = load_state() if state is None else state
     try:
-        watch(now, st, alarm)
+        if idle_check: watch(now, st, alarm)
         if not (force or due(now, st)): return st
         for i in installs or load_installs():
             try: st[i["name"]] = one(i, now, system, st.get(i["name"], {}), alarm, log, dry)

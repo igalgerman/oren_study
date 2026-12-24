@@ -361,6 +361,23 @@ s.latest = "0.1.25"; st, al, _ = run(s, T0 + 6 * DAY, st, installs=hi); check([a
 s = Hd(installed="0.1.23", latest="0.1.24"); st, al, _ = run(s, T0, installs=hi)
 check(("install", "0.1.24") in s.calls and st["herdr-core"]["result"].startswith("updated") and not al, f"no terminals: updated {s.calls}")
 
+# `hc update` can end well and change nothing, or fail: the real version is shown and one alarm per release, on every daily run
+class Stuck(Hd):
+    ok = True
+    def install(self, i, version):
+        self.calls.append(("install", version)); return (True, "") if self.ok else (False, "hc update exit 1")
+for ok, why in ((True, "still old"), (False, "hc update exit 1")):
+    s = Stuck(installed="0.1.23", latest="0.1.24"); s.ok = ok; st, al = {}, []
+    for d in range(6): st, a, _ = run(s, T0 + d * DAY, st, installs=hi); al += a
+    r = st["herdr-core"]
+    check(r["version"] == "0.1.23" and r["result"].startswith("not updated") and why in r["result"] and "npm" not in r["result"], f"not recorded as updated {r}")
+    check([a[0] for a in al] == ["TOOL-UPDATE-FAILED"] and "npm" not in al[0][2], f"one alarm over 6 runs {al}")
+
+# a machine that may be off for days: no idle alarm
+alarms = []
+T.tick(T0, Sys(installed="1.1.0"), lambda *a: alarms.append(a), lambda m: None, installs=INST, state={"_last_run": T0 - 3 * DAY}, force=True, idle_check=False)
+check(not alarms, f"no idle alarm on the PC {alarms}")
+
 # the real herdr calls on fakes: the local live terminals decide; remote (machine) rows do not count; unreadable = busy
 class Hc(T.Sys):
     out, rc, ran = "", 0, None
@@ -368,9 +385,15 @@ class Hc(T.Sys):
         self.ran = (self.ran or []) + [argv]; return self.rc, self.out
 keep_hc = T.hc_path; T.hc_path = lambda: "/x/hc"
 h = Hc("posix"); hrow = hi[0]
-h.out = '{"terminals": [{"state": "exited"}, {"state": "live", "machine": "server"}]}'
+import link
+keep_cfg = link.load_cfg
+link.load_cfg = lambda: {"this_machine": "pc", "machines": {"pc": {}, "server": {"herdr": "srv"}}}
+h.out = '{"terminals": [{"state": "exited"}, {"state": "finished"}, {"state": "failed"}, {"state": "dead"}, {"state": "live", "machine": "server"}, {"state": "live", "machine": "srv"}]}'
 check(not h.busy(hrow) and h.ran[-1] == ["/x/hc", "ls", "--all", "--json"], f"no local terminal runs {h.ran}")
 h.out = '{"terminals": [{"state": "live"}]}'; check(h.busy(hrow), "a live local terminal")
+h.out = '{"terminals": [{"state": "live", "machine": "pc"}]}'; check(h.busy(hrow), "a live row naming THIS machine is local")
+h.out = '{"terminals": [{"state": "live", "machine": "local"}]}'; check(h.busy(hrow), "a live row with any other machine value is local")
+link.load_cfg = keep_cfg
 h.out = '{"terminals": [{"name": "x"}]}'; check(h.busy(hrow), "an unknown state counts as running")
 h.out = "nonsense"; check(h.busy(hrow) and not h.health(hrow)[0], "unreadable list: busy, unhealthy")
 h.out, h.rc = '{"terminals": []}', 1; check(h.busy(hrow), "failed list: busy")

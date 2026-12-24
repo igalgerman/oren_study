@@ -51,6 +51,15 @@ tick(T0, send=lambda t: 1)
 tick(T0 + 300); check(sent == ["TOOL UPDATE: x is behind"], f"delivered at the next run {sent}")
 tick(T0 + 600); check(len(sent) == 1, "once")
 
+# a tool alarm keeps its rule: counted, a removed rule sends nothing, a failed send is retried
+import alerts
+told, rcs = [], [1, 0]
+def msg_send(frm, to, kind, text): told.append(text); return {"rc": rcs.pop(0)}
+one = ["HERDR-NOT-UPDATED", "herdr-core", "TOOL UPDATE: y"]
+check(C.deliver(one, msg_send) == 1 and C.deliver(one, msg_send) == 0 and len(told) == 2, f"a failed send is sent again {told}")
+check(alerts.load().get("counts", {}).get("HERDR-NOT-UPDATED"), "counted per rule")
+check(C.deliver([next(iter(alerts.REMOVED_RULES)), "s", "x"], msg_send) == 0 and len(told) == 2, "a removed rule sends nothing")
+
 # never two at once: a live holder of the lock = nothing runs
 ran.clear()
 with R.FileLock(C.LOCK): C.locked(R, job, send)
