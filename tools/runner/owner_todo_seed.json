@@ -571,7 +571,7 @@
   "issue": 5755,
   "title_he": "להפעיל את Codex בשרת, כמו שהיה במחשב",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B /home/factory/factory/a/tools/owner_scripts/5755_codex_server.py",
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/5755_codex_server.py",
    "באמצע תוצג כתובת וקוד: לפתוח בדפדפן ולהתחבר לחשבון Codex",
    "בסוף כתוב ALL PASSED; המפעל מופעל מחדש לדקה והכרטיס נסגר לבד"
   ],
