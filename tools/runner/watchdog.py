@@ -1193,11 +1193,21 @@ def net_alarm(what, msg):
 SYNC_MIN = int(R.CFG.get("sync_minutes", 1))     # #1877: every tick
 _sync = {"last": 0.0, "msg": ""}
 
+def import_check():
+    """#5689: import the code now in the checkout in a child process, as a new watchdog would -> "" or the last error line."""
+    rc, out = R.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import watchdog, mainsync", str(R.HERE)], cwd=str(R.MAIN_CHECKOUT), timeout=60)
+    return "" if rc == 0 else (out.strip().splitlines() or [f"rc {rc}"])[-1][:200]
+
 def restart_self():
     """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
+    #5689: new code that does not import is not started: one alarm, this process stays.
     The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
     import mainsync
     __import__("testguard").popen("watchdog.restart_self")   # #2802: before the lock is freed
+    if err := import_check():
+        log(f"restart (#1877) refused, the new code does not import: {err}")
+        alarm("SYNC", "restart-import", f"WATCHDOG (#5689): the new code on main does not import ({err}). No restart: the old watchdog keeps running. Fix main.")
+        return False
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()
@@ -1648,13 +1658,16 @@ def loop(once):
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
-                parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
-                reload_all(parts.append)
-                old = getattr(W, "SRC_HASH", None)
-                W = reload_self(W)
-                if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
-                if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
-                st = now                      # only after a clean reload: a failed one is retried next tick
+                try:
+                    parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
+                    reload_all(parts.append)
+                    old = getattr(W, "SRC_HASH", None)
+                    W = reload_self(W)
+                    if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
+                    if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
+                    st = now                      # only after a clean reload: a failed one is retried next tick
+                except Exception as e:            # #5689: a broken merged file never stops the ticks (and the beat): the old code goes on
+                    if repr(e) not in seen: seen.add(repr(e)); log(f"reload failed, the old code goes on: {e!r}")
             W.tick()
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
