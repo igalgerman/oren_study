@@ -146,8 +146,13 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
 
 # #2570: the WHOLE `hc run ... bash -c <start> claude <prompt>` line must fit cmd.exe's limit (8191 chars; #2354 was refused with
 # 'The command line is too long'). The prompt gets what is left after the fixed part and a margin for the quotes Windows adds.
-# `cloud_prompt_max` in config.toml overrides the line limit.
-MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", 8191))
+# #5686: only Windows has that limit. Elsewhere the default is far above the standing prompts (~12,000 chars, up to ~27,000), and the
+# kernel's limit for ONE argument (131072 bytes, MAX_ARG_STRLEN) is kept by cap_prompt. `cloud_prompt_max` in config.toml overrides it.
+def default_cmd_chars(os_name):
+    return 8191 if os_name == "nt" else 60000
+
+MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", default_cmd_chars(os.name)))
+MAX_ARG_BYTES = 131000
 CMD_MARGIN = 200
 MIN_TASK_CHARS = 1000
 
@@ -157,17 +162,23 @@ def task_budget(fixed):
 
 def cap_prompt(task, limit):
     """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
-    RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000).
+    RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000),
+    and never over MAX_ARG_BYTES bytes.
     The real `claude --cloud` accepts the prompt only as its argument (stdin: '--cloud requires a description', #2575): shortened, not moved."""
-    if len(task) <= limit: return task
+    if len(task) <= limit:
+        size = len(task.encode("utf-8", "replace"))
+        if size <= MAX_ARG_BYTES: return task
+        limit = len(task) * MAX_ARG_BYTES // size                  # #5686: Hebrew and symbols are 2-3 bytes a char: cap by bytes too
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0
     for l in (l.strip()[:300] for l in mid.splitlines() if re.match(r"\s*(RESULT|VERDICT|QUESTION):", l)):
         if used + len(l) + 1 > room: break
         marks.append(l); used += len(l) + 1
-    return (f"{task[:keep_head]}\n[#2570: {len(mid)} chars left out of the middle; kept: its RESULT/VERDICT/QUESTION lines]\n"
-            + "\n".join(marks) + "\n" + task[len(task) - keep_tail:])
+    out = (f"{task[:keep_head]}\n[#2570: {len(mid)} chars left out of the middle; kept: its RESULT/VERDICT/QUESTION lines]\n"
+           + "\n".join(marks) + "\n" + task[len(task) - keep_tail:])
+    size = len(out.encode("utf-8", "replace"))
+    return out if size <= MAX_ARG_BYTES else cap_prompt(task, limit * MAX_ARG_BYTES // size * 9 // 10)
 
 START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
 START_POLL_S = 5

@@ -10,7 +10,8 @@ branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
 local_lanes = 0                 # #133: worker windows on this PC (owner 26 Nov: 0, the PC froze; all workers in the cloud)
-remote_lanes = 12               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; the governor keeps deciding the real count
+smart_until = "2026-12-26T15:00:00Z"   # #5758 (owner 24 Dec: "we have 100% use smart model"): until this time every worker starts at least on Opus (runner_rungs.smart_start); past it, or "" = the labels and the label lint decide again
+remote_lanes = 24               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; #5758: 12 -> 24 = governor_ceiling, the same reason (boost 24 stopped at 12); the governor keeps deciding the real count
 # #239/#705 usage governor: cloud lanes follow the remaining WEEK budget evenly, re-planned every pass (panel writes .runs/usage.json); the 5h window is only a cap
 governor_stop = 99              # 5h at/above this %: no new run (week-only plan: no 5h stop)
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
@@ -134,7 +135,7 @@ handoff_idle_s = 180            # #924: hc status done/idle and the screen uncha
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it, except handoff_owner_hold_min #5063; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
-handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
+handoff_hard_min_gap_min = 10   # #5674 (was 20): a session that passed the hard size soon after a restart ran on far over it; switch back = 20 when merges per hour drop. #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
 cloud_archive = false           # #3617: the switch for the real archive path (costs money, owner OK first: tools/file.py question). false = nothing is archived and nothing is logged; true = after a safe handover the outgoing session is archived by `archive_cmd`, one journal line each
 archive_cmd = []                # #3572: argv that archives the outgoing control session after a handover ("{session}" = its local session id, "{title}" = its Remote Control title); [] = no scripted way known (none found on the PC): a warn line in the factory journal, never a guess. Set it with tools/owner_scripts/3572_archive_cmd.py
