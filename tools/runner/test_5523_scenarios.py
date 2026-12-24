@@ -378,7 +378,8 @@ def locked_state_file():
     try:
         OQ._save({"issue": 7, "posted": []})
         Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
-        assert len(Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None)) == 1
+        got = Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None); Q.ack(got.pos, R.RUNS)
+        assert len(got) == 1 and Q.read(R.RUNS) == got, got
     finally: os.replace = real
     assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
 
