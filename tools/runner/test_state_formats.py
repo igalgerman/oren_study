@@ -265,6 +265,7 @@ STATE_FILES = {
     "orphans_seen.json": _wd("orphans_seen.json"),
     "override.json": _override,
     "owner_action.json": call("owner_action", "_state"),
+    "owner_count.json": lambda: m("owner_count").report(path=RUNS / "owner_count.json", limit=5),
     "owner_days.json": lambda: m("owner_days").extras(m("owner_days").load(RUNS), {}),
     "owner_issues.json": lambda: m("owner_wait").issues_seen(RUNS),                                                    # #3954: other repos' issues already read
     "owner_order_alarm.json": lambda: m("owner_order").load_state(RUNS / "owner_order_alarm.json"),
@@ -506,6 +507,7 @@ OTHER["rollup.jsonl"] = APPEND_LOG
 OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a missing or bad file means the daily round may go out once more"
 OTHER["rung.blocked"] = LOCK_BEAT
 OTHER["script_gate.jsonl"] = APPEND_LOG
+OTHER["self_managed.json"] = "#5487: the owner's mark in the private folder (not under .runs), only its existence is read; missing = the rules are off"
 OTHER["sessions.jsonl"] = APPEND_LOG
 OTHER["settings.json"] = STATIC_DATA
 OTHER["severity_shadow.jsonl"] = "#4347: one line per review in severity shadow mode, read line by line; a missing file or bad line means no shadow history (go-live is not ready)"
