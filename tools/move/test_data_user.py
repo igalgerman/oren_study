@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""#5516: the play log on a server. data_user.py makes a separate user with a closed folder, its own read key and its own timers; data_jobs.py runs one job and
+lets nothing from play reach its own output (the journal, which the factory user may read). A fake server: a temp root and fake commands.
+Run: python3 tools/move/test_data_user.py"""
+import contextlib, io, os, stat, sys, tempfile
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="data-home-"); os.environ.pop("LOG_READ_KEY", None)
+os.environ["OREN_ENV"] = os.path.join(os.environ["OREN_HOME"], "no.env")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import data_jobs as J, data_user as D
+
+U = D.USER
+JOBS = ("archive", "digest", "health", "review", "weekly")
+
+class Server:
+    def __init__(self):
+        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.claude = True
+        self.changes, self.owner, self.enabled = [], {}, set()
+    def p(self, path): return self.root / str(path).lstrip("/")
+    def put(self, path, text, mode=0o644):
+        p = self.p(path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); p.chmod(mode); return p
+    def mode(self, path): return stat.S_IMODE(self.p(path).stat().st_mode)
+    def files(self): return {str(p.relative_to(self.root)): (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) for p in self.root.rglob("*") if p.is_file()}
+    def run(self, argv):
+        line = " ".join(argv)
+        if argv[:2] == ["id", "-nG"]: return (0, " ".join(sorted(self.users[argv[2]]))) if argv[2] in self.users else (1, "no such user")
+        if argv[:2] == ["sudo", "-n"]: return 0, self.sudo
+        if argv[0] == "useradd": self.users[argv[-1]] = {argv[-1]}; self.changes.append(line); return 0, ""
+        if argv[0] == "install":      # install -d -o U -g U -m MODE path
+            p = self.p(argv[-1]); p.mkdir(parents=True, exist_ok=True); p.chmod(int(argv[-2], 8)); self.owner[argv[-1]] = argv[3]; self.changes.append(line); return 0, ""
+        if argv[0] == "chown": self.owner[argv[-1]] = argv[1].split(":")[0]; return 0, ""
+        if argv[:3] == ["runuser", "-u", U]:
+            rest = argv[4:]
+            if rest[:2] == ["git", "clone"]: self.put(rest[-1] + "/.git/HEAD", "ref"); self.changes.append(line); return 0, ""
+            if rest[0] == "sh": return (0, "/usr/local/bin/claude") if self.claude else (1, "")
+        if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
+        if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
+        if argv[:3] == ["systemctl", "enable", "--now"]: self.enabled.add(argv[3]); self.changes.append(line); return 0, ""
+        raise AssertionError(f"unknown command: {line}")
+    def setup(self, *args, code=0):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = D.main(["--factory", "factory", *args], run=self.run, root=self.root, euid=0, url="https://example.invalid/o/r.git")
+        assert got == code, (got, out.getvalue())
+        return out.getvalue()
+
+# 1. a dry run changes nothing and says what would be done
+s = Server(); out = s.setup("--check", code=1)
+assert s.files() == {} and s.changes == [] and "WOULD " in out, out
+# 2. a run: the user, a closed folder, its own copy of the code, a timer for each job; what only the owner can put in is named
+out = s.setup(code=1)
+assert U in s.users and U not in s.users["factory"]
+assert s.mode(D.HOME) == 0o700 and s.mode(D.PRIVATE) == 0o700 and s.owner[D.HOME] == U and s.owner[D.PRIVATE] == U
+assert s.p(D.CODE + "/.git/HEAD").exists()
+for job in JOBS:
+    unit = s.p(f"/etc/systemd/system/play-data-{job}.service").read_text()
+    for must in (f"User={U}", "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", f"EnvironmentFile=-{D.KEY}", f"data_jobs.py {job}", "TZ=Asia/Jerusalem", f"OREN_HOME={D.PRIVATE}"):
+        assert must in unit, (job, must, unit)
+    assert "OnCalendar=" in s.p(f"/etc/systemd/system/play-data-{job}.timer").read_text() and f"play-data-{job}.timer" in s.enabled
+assert f"MISSING" in out and D.KEY in out and "login" in out, out
+# 3. with the key and the login there: ready, the key is closed to all but its user, a second run changes nothing
+s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+out = s.setup()
+assert s.mode(D.KEY) == 0o600 and s.owner[D.KEY] == U and "abc" not in out, out
+before = (s.files(), list(s.changes))
+assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
+# 4. every way the factory user could read it: refused, nothing changed
+for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "group"),
+                    (lambda s: setattr(s, "sudo", "(ALL) NOPASSWD: ALL"), "sudo"),
+                    (lambda s: s.users.__setitem__("factory", {"factory", "root"}), "group")):
+    s = Server(); spoil(s); out = s.setup(code=1)
+    assert "FAILED" in out and word in out and s.changes == [] and s.files() == {}, out
+s = Server(); out = io.StringIO()
+with contextlib.redirect_stdout(out): assert D.main(["--factory", U], run=s.run, root=s.root, euid=0, url="x") == 1
+assert s.changes == []
+# 5. the factory user holding the read key is named
+s = Server(); held = f"/home/factory/{D.playlog.HOME.name}/diag.key"; s.put(held, "k")
+out = s.setup(code=1); assert held in out and "factory must not hold" in out, out
+print("ok setup and permissions")
+
+# ---------- the jobs ----------
+HOME = Path(os.environ["OREN_HOME"]); SECRET = "Zorblat said a private thing 42 minutes"
+calls = []
+def fake(argv, stdin=None, timeout=0):
+    calls.append((argv, stdin)); return fake.rc, SECRET
+def job(name, rc=0):
+    fake.rc = rc; out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): got = J.main([name], run=fake, now=1_800_000_000.0)
+    return got, out.getvalue()
+# 6. no key: the job fails in one line and runs nothing
+got, out = job("archive"); assert got == 1 and "no read key" in out and calls == [], (got, out)
+os.environ["LOG_READ_KEY"] = "read-only-key"
+# 7. every job: its command; what it printed stays in the private folder; its own output is one line with no play data and no key
+for name in JOBS:
+    del calls[:]; got, out = job(name)
+    assert got == 0 and out.strip() == f"play-data job {name}: ok", (name, out)
+    log = HOME / "logs" / f"{name}.log"
+    assert SECRET in log.read_text() and stat.S_IMODE(log.stat().st_mode) == 0o600 and stat.S_IMODE(log.parent.stat().st_mode) == 0o700
+    argv = calls[0][0]; assert "gh" not in argv[0] and not any("read-only-key" in a for a in argv), argv
+    got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (exit 7)", out
+assert list((HOME / "reports").glob("game-retro-*.md")) and list((HOME / "reports").glob("game-health-*.md"))
+# 8. a crash says its type only
+def boom(*a, **k): raise OSError(SECRET)
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): assert J.main(["archive"], run=boom, now=1_800_000_000.0) == 1
+assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
+# 9. the days: the archive and the digest take yesterday, the review takes today
+del calls[:]; job("archive"); job("digest"); job("review")
+import time
+today, yday = (time.strftime("%Y-%m-%d", time.localtime(1_800_000_000.0 - d)) for d in (0, 86400))
+assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and today in calls[2][1], calls
+print("ok jobs")

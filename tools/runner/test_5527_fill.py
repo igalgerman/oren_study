@@ -162,4 +162,37 @@ one(TASKS, closed={701})
 log = (R.RUNS / PL.FILE).read_text(encoding="utf-8")
 for part in (" start |", "done list:", "done governor:", "lanes: 3 allowed, 0 busy, 3 free", "held #701: closed", "done pick #702:", "lanes: filled 3, free 0", "done write queue:", " end"):
     assert part in log, (part, log)
+
+# 7. #5527 reopened: the selection runs once per batch of picks, not once per pick (it took about 20 s on the loaded PC), and it is logged
+R.start_chosen = lambda chosen, wmap, **k: [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
+real_now, selects = R.pass_now, []
+R.pass_now = lambda *a, **k: (selects.append(1), real_now(*a, **k))[1]
+(R.RUNS / PL.FILE).unlink()
+assert one(TASKS) == [701, 702, 703] and len(selects) == 2, ("one selection for the batch, one that finds nothing more", len(selects), EVENTS)
+assert "done select:" in (R.RUNS / PL.FILE).read_text(encoding="utf-8")
+R.pass_now = real_now
+print("ok one selection per batch")
+
+# 8. #5527 reopened: a pass stops picking before the pass.lock limit, frees the lock, records its result; the picks it did not check go first next time
+def slow_start(chosen, wmap, **k):
+    CLOCK[0] += 100
+    return [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
+R.start_chosen = slow_start
+(R.RUNS / "unread_picks.json").unlink(missing_ok=True); (R.RUNS / PL.FILE).unlink()
+t0 = CLOCK[0]
+got = one(many, lanes=12)
+assert got == [701, 702, 703, 704, 705], ("100 s a start: no new pick after 420 s", got)
+assert CLOCK[0] - t0 < R.CFG.get("pass_lock_max_min", 10) * 60, CLOCK[0] - t0
+log = (R.RUNS / PL.FILE).read_text(encoding="utf-8")
+for part in ("fill stopped", "held #706: time-limit", "lanes: filled 5, free 7", " end"):
+    assert part in log, (part, log)
+assert "pass: started=5" in (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()[-1] or any("pass: started=5" in l for l in (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines())
+assert json.loads((R.RUNS / "unread_picks.json").read_text())[:2] == [706, 707], (R.RUNS / "unread_picks.json").read_text()
+# the steps before the fill already used the time: the pass still starts one pick, so lanes never starve for good
+real_gov = R.governor_pass
+R.governor_pass = lambda *a, **k: (CLOCK.__setitem__(0, CLOCK[0] + 500), dict(GV))[1]
+R.start_chosen = lambda chosen, wmap, **k: [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
+assert len(one(many, lanes=12)) == 1, EVENTS
+R.governor_pass = real_gov
+print("ok the fill ends before the pass lock limit")
 print("ok #5527 fill")

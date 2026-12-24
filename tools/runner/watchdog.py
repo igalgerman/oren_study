@@ -57,6 +57,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import model_pins
 import term_adapter
 import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
@@ -188,6 +189,7 @@ import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
 import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
+import private_jobs   # #5516
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -227,7 +229,7 @@ ALARM_LOCK_S = 30   # #3669: a step waits at most this long for the alarm lock (
 @contextlib.contextmanager
 def _alarm_locked():
     """#3669: take _alarm_lock for at most ALARM_LOCK_S; busy -> yield False (the caller gives up with one log line)."""
-    got = _alarm_lock.acquire(timeout=ALARM_LOCK_S)
+    with R.ghcache.waiting("lock alarm"): got = _alarm_lock.acquire(timeout=ALARM_LOCK_S)
     try: yield got
     finally:
         if got: _alarm_lock.release()
@@ -289,7 +291,7 @@ def pin(t, on):
     """Pin a window that waits for the owner to the top of Herdr's agent lists (unpin when answered)."""
     if not t.get("address") or __import__("quiet").no_desktop("window pin", log): return      # #5318
     if Path(R.HERDR_APP).exists():
-        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)
+        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)      # herdr-only UI mod
 
 def needs_you_line(name, q, tail):
     """One console line for the orchestrator: `NEEDS YOU: #n <question>`."""
@@ -359,10 +361,14 @@ def _gov_file():
     try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def gov_stale(gv, now, startable=0):
-    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
+ZERO_RECHECK_S = 180      # #5498: a 0 with a newer usage reading than the decision is recomputed after this
+
+def gov_stale(gv, now, startable=0, read_at=None):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed.
+    #5498: or a 0 (lanes or stop) with a usage reading (`read_at`) newer than the decision, at most every ZERO_RECHECK_S."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        if read_at and (gv.get("stop") or (gv.get("lanes") or 0) <= 0) and read_at > float(gv["at"]) and now - float(gv["at"]) >= ZERO_RECHECK_S: return True
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
@@ -371,9 +377,29 @@ def refresh_governor(issues, now=None):
     """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
     meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
     now = time.time() if now is None else now
-    if not gov_stale(_gov_file(), now, R.ready_count(issues)): return None
+    try: read_at = R._ts(json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8")).get("at"))
+    except (OSError, ValueError, AttributeError): read_at = None
+    if not gov_stale(_gov_file(), now, R.ready_count(issues), read_at): return None
     busy = [i["number"] for i in R.lane_issues(issues) if "in-progress" in i["labels"]]      # #910
     return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues), waiting=R.waiting_count(issues))
+
+ZERO_ALARM_S = 300      # #5498: with the watchdog's loop this stays inside the 10 min of the issue
+
+def zero_lanes_tick(issues, now=None):
+    """#5498: 0 lanes while work is ready for ZERO_ALARM_S (PC-off time not counted) -> one alarm to the orchestrator that names the reason."""
+    now = time.time() if now is None else now
+    gv, p = _gov_file(), R.RUNS / "zero_lanes.json"
+    zero = bool(gv) and R.LOCAL_LANES == 0 and (gv.get("stop") or (gv.get("lanes") or 0) <= 0)
+    ready = R.ready_count(issues) if zero else 0
+    if not ready:
+        p.unlink(missing_ok=True); return
+    try: since = float(json.loads(p.read_text(encoding="utf-8"))["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        since = now; p.write_text(json.dumps({"since": now}), encoding="utf-8")
+    age = PD.up_age(since, now, PD.load())
+    if age < ZERO_ALARM_S: return
+    why = (R.zero_note(gv, now) or {}).get("text", "")
+    alarm("ZERO-LANES", "lanes", f"ALARM: 0 lanes for {age / 60:.0f} min with {ready} ready task(s). Reason: {why}. Rule: {gv.get('rule') or gv.get('why') or '?'}")
 
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
@@ -467,6 +493,7 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
+    zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
         w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
@@ -574,8 +601,8 @@ def check_intake(ts):
               f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
-    args = ["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
+    args = model_pins.pin(["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)])
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -1689,6 +1716,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
+    if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
     beat = (lambda *_: None) if fast else _beat_write
     now = now or time.time()
@@ -1709,7 +1737,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
     counts = {}                     # #3949: this step's real gh calls ('gh') and answers from the tick memo ('memo')
-    waits = {"s": 0.0, "what": "", "live": {}}   # #5068: the slowest timed call of this step (ghcache.waiting); named in its 'took' / 'abandoned' line
+    waits = R.ghcache.new_waits()   # #5068: the timed calls of this step (ghcache.waiting); its 'took' / 'abandoned' line names the slowest and (#5638) the time per kind
     nomemo = name in NOMEMO_STEPS
     cancel = threading.Event()      # #3669: set when the step is abandoned: the thread then starts no further command (it used to go on for minutes, up to the 15 min hung exit)
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
@@ -1730,7 +1758,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits)}")
+        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
         _abandon_n[name] = _abandon_n.get(name, 0) + 1
         if _abandon_n[name] == ABANDON_ALARM_N:
             alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
@@ -1740,7 +1768,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _record_time(name, round(took, 1)); _gh_counts[name] = dict(counts)
-    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits)}")   # #3949: the measured cause; #5068: and the slowest call
+    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits, took=took)}")   # #3949: the measured cause; #5068: and the slowest call
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
@@ -2470,7 +2498,7 @@ def orch_idle_tick(now=None, ts=None):
     elif act == "escalate":
         _orch["escalated"] = now
         try:
-            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
+            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)      # herdr-only UI mod
         except Exception: pass
         tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
@@ -2954,6 +2982,19 @@ def effort_trial_tick():
         except Exception as e: log(f"effort trial line to {who} failed: {e!r}")
     if msg: log("effort trial: " + msg[:200])
 
+_move = {"last": 0.0}
+def move_check_tick():
+    """#5111: every 10 min: 48 h after the model aliases moved to 5.6, ONE message (KEEP / PIN BACK) to the orchestrator and the inspector (move_check.py). Changes no model."""
+    if time.time() - _move["last"] < 600: return
+    _move["last"] = time.time()
+    import move_check as MC, stats, usage_monitor; importlib.reload(MC)
+    def send(who, msg):
+        rc, out = R.hc("send", who, "ALARM (model-move): " + msg, timeout=30)
+        if rc: raise RuntimeError(f"model move check: send to {who} failed: {out[:100]}")
+        log(f"model move check sent to {who}: {msg[:200]}")
+    now = time.time()
+    MC.run(now, stats.read_events(R.RUNS / "stats.jsonl"), usage_monitor.jsonl("usage_hist.jsonl", runs=R.RUNS), R.RUNS, send)
+
 _useit = {"last": 0.0, "st": {}}
 _urep = {"st": {}}
 def usage_repair_tick(usage, now):
@@ -3003,7 +3044,10 @@ def ci_gate_tick():
     except Exception as e: log(f"state packet failed: {e!r}")
     try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
         last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
-        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now)), _cig.get("over"), now)      # #3501: runs already going finish during a budget 0
+        labels = last.get("running_labels") or []
+        extra = GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now))      # #3501: runs already going finish during a budget 0
+        extra = max(extra, __import__("lane_count").stale_extra(R.RUNS, labels, gv, extra))      # #5590: and during a stale usage reading
+        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], labels, extra, _cig.get("over"), now)
         if txt: alarm("GOVERNOR-OVER-ALLOWED", "governor", "ALARM (governor): " + txt)
     except IndexError: pass
     except Exception as e: log(f"over-allowed check failed: {e!r}")
@@ -3296,7 +3340,8 @@ def _allowed_or_none():
     return lane_count.allowed_of(gv) if gv else None
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
+    #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
@@ -3305,6 +3350,11 @@ def owner_order_tick():
     import merge_ok
     done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
+    import eta, owner_push
+    def note(text):
+        if not owner_push.send(text): raise OSError("owner note not sent")
+    late = OO.late_tick(c, eta.read_log(R.RUNS / "eta.jsonl"), now, st, lambda t: _send_to("orchestrator", t), note)
+    if late: OO.save_state(st, f); log(f"owner_order_tick: past the given ETA: {', '.join('#' + str(n) for n in late)}")
 
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""
@@ -3605,7 +3655,7 @@ def slack_bridge_tick():
     def code_ts(files):   # #2008: commit time of the newest main commit touching these files (#3369: own set = at once, the rest = once a day)
         try:
             if not files: return None
-            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *files], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
+            with R.ghcache.waiting("git log"): out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *files], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
             return float(out) if out else None
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
@@ -3794,7 +3844,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

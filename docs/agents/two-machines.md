@@ -25,7 +25,7 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 |---|---|
 | The window: herdr, board, lanes pane | nothing to look at from the PC; the phone (Claude app remote control, push, Slack) still works |
 | A message from a server role to a PC session | waits on the server, delivered when the PC is back |
-| Jobs that read the play log (table below) | do not run |
+| Jobs that read the play log | nothing changes: they run on the server, by their own timers (below) |
 | Device and browser checks, PC-setting owner scripts | wait |
 
 ## What stays on the PC
@@ -34,26 +34,67 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 | Playing the game | the kid plays in the PC's browser |
 | Device and browser tools (checks on a real phone or tablet, the owner's own browser, herdr-app and its board) | they drive things plugged into or open on the PC |
 | Owner scripts that change the PC (kind `pc-setting` and any that edits a PC setting, task or herdr) | the setting is on the PC |
-| The private play log (`~/.oren/playlog`) and its read key | the kid's privacy (#786, #5303): never copied, never set up on the other machine |
-| Every job that reads the play log: the daily archive (`nightly.playlog_if_due`), the play review (`play-review` skill, `game_retro.py`), the game health checks and their weekly run (`game_health*.py`), the parent digest (`tools/parent_digest.py`) | they need the log. The watchdog that starts them is off on the PC, so **they do not run by themselves after the move**; on the other machine they have no key and may log a failure. By hand on the PC: `python3 tools/playlog.py day <date>` |
 | Desktop popups and sounds | they are the PC's desktop; server sessions do not reach it (no sounds, above) |
+
+## The play log moves to the server, apart from the factory (#5516, owner 23 Dec)
+The play log and its review jobs run on the server, so they run with the PC off. They are the game project's private data, not the factory's:
+- **Its own user `play-data`**, with a folder only it can open (`/home/play-data`, mode 0700), its own read key (`/home/play-data/private/read.env`), its own copy of the code and its own Claude login. The factory user, the roles and the workers cannot read any of it.
+- **Its own timers** (systemd, Israel time): the daily archive 06:10, the parent digest 06:25, the game health check every hour, the play review 23:30, the weekly health review Sunday 20:30. Each one is `tools/move/data_jobs.py <job>`.
+- **Nothing leaves that folder:** what a job prints and the reports stay in `/home/play-data/private/logs` and `.../reports`; the system journal gets one line per job (ok or failed). That user has no GitHub login.
+- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line, no alarm, and no missing-report alarm.
+
+Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key and the Claude login, each with its command.
+It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
+
+Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), the weekly page on the site is not updated (it needs the parent key, which is not there), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly}.timer`).
 
 ## What does not work after the first move
 - **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): not built.
-- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
+- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). `switch.py back` updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.
 - **Answering:** on the console card (the watchdog there pulls the answer), or in the chat with the inspector, which now runs on the other machine: open its terminal there. The inspector-chat answer check on Linux is untested.
-- **One-command owner actions** (`python3 tools/owner_run.py --cmd <id>`): run it in a terminal on the machine where the factory is, not on the PC. A command copied from the board is for that machine. Exception: scripts that change the PC run on the PC.
+- **One-command owner actions** (`python3 tools/owner_run.py --cmd <id>`): run it in a terminal on the machine where the factory is, not on the PC. A command copied from the board is for that machine. Exception: scripts that change the PC run on the PC. On the server the command says where to paste it, and a PC-only script (`pc_only` in the registry) says it runs on the PC and is not run there.
 - **Not yet:** there is no way to run a command on the other machine from the board or the console with one tap. Owner to-do "done" checks that look for a file in the PC's private folder do not see it from there.
 
 ## First day: everything still untested
-Before the switch:
-- [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
+### The owner's commands, in order
+Only what needs the owner: money, a login, a key file, root on the server, a setting, or their own eyes and hands. PC commands run in a plain PowerShell terminal in the main checkout; `SERVER` is the server's address. What each script does: docs/setup.md. None of this was tried on a real server.
+
+| # | Step | Command | A good result |
+|---|---|---|---|
+| 1 | Buy the server (Debian or Ubuntu) on the provider's site, with the PC's public SSH key as root's key; tell the inspector the address | `ssh root@SERVER exit` | returns with no password question and no error |
+| 2 | Copy the user script to the server | `scp tools/setup/server_users.py root@SERVER:server_users.py` | the file shows 100% |
+| 3 | Create the users and base programs | `ssh root@SERVER python3 server_users.py` | `CHANGED` lines, no `FAILED` or `MISSING` |
+| 4 | Install herdr core in this root shell, as https://herdr.dev says | `ssh root@SERVER` | `command -v hc` prints `/usr/local/bin/hc` (a copy in root's own folder does not count: the factory user would not find it) |
+| 5 | GitHub login of the factory user (after the factory added the `factory` ssh name) | `ssh -t factory gh auth login` | `Logged in as` your account |
+| 6 | Logins and keys: in a second terminal, after `cd ~/.oren/`, copy the private files (leave out a name the PC does not have; any other file the setup names goes the same way) | `scp -r app.pem private_names.txt console.json slack drive_token.json factory:~/.oren/` | every file shows 100% |
+| 7 | Machine settings on both sides | `python tools/owner_scripts/5605_machines.py` | `CHANGED wrote` (again: `nothing to change`) |
+| 8 | Claude's permission mode and rules, phone push and instructions, to the server | `python tools/owner_scripts/5514_claude_user.py` | `server: Backup:` and `server: Changed:` lines |
+| 9 | Claude login and first-start dialogs: answer them, trust the folder, type `/remote-control` and say yes, accept the permission warning, then leave | `ssh -t factory "cd factory && ../.local/bin/claude"` | a normal prompt, with remote control on |
+| 10 | Harden the server (after the factory's setup check in "after step 9" is clean) | `ssh root@SERVER python3 -B ~factory/factory/a/tools/move/harden.py --user factory` | `CHANGED` lines, no `FAILED` or `MISSING` |
+| 11 | Switch (after the factory said the switch check is `ready`) | `python tools/move/switch.py to server` | `DONE: the factory runs on server` |
+| 12 | Check: one test push arrives on the phone, and the inspector in the PC's herdr answers this typed into it | `git status` | it runs by itself, with no permission question |
+| 13 | Check: restart the server | `ssh root@SERVER reboot` | within 5 minutes the PC's board shows the server again, nobody logged in |
+| 14 | Check: switch the PC off for an hour | `shutdown /s /t 0` | by phone, the server still starts work |
+| 15 | Way back (to try it, and whenever the server must go), then look that the factory runs on the PC. It stays there: after a trial, run step 11 again | `python tools/move/switch.py back` | `DONE: the factory runs on pc` |
+
+The factory does the rest itself and is not asked of the owner:
+- After step 3: adds the ssh name `factory` (the address, user `factory`) to the PC's `~/.ssh/config`.
+- After step 5: `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
+- After step 6: `ssh factory "chmod 600 ~/.oren/app.pem"`, `scp ~/.oren/backup.pub factory:~/.oren/`, `ssh factory python3 factory/a/tools/setup/server_backup.py`.
+- After step 9: `ssh factory bash factory/a/tools/setup/setup.sh --check` (nothing `MISSING`, nothing left that only the owner can do).
+- Before step 11: `python tools/move/switch.py to server --check` (`ready; nothing was changed`).
+- After step 11 (also after every later run of it): `ssh factory python3 factory/a/tools/setup/server_backup.py` again (only now is the role handoff file there, so only now does the backup list it), then the rest of the list below.
+
+### Still to check
+Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):
+- [ ] `server_users.py --check`, `setup.sh --check`, `5605_machines.py --check`, `server_backup.py --check` and `harden.py --check` say nothing is left to do and nothing is MISSING.
 - [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
 - [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
 - [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
@@ -61,6 +102,7 @@ Before the switch:
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
 - [ ] The daily backup runs on the other machine before it becomes the only home.
+- [ ] The play log's own user: `sudo python3 tools/move/data_user.py` says `nothing to change` and nothing MISSING; the factory user gets `Permission denied` on `ls /home/play-data`; `sudo systemctl start play-data-archive` says `ok` in its journal.
 - [ ] Codex, if wanted there: the setup of `codex.md` "On Linux", then `codex_launch.py check` says PASS and `codex_task.py dry` passes.
 
 Right after the switch:

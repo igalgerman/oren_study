@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = __import__("providers").for_machine(localcfg.load(HERE))                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -39,13 +39,17 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
+from runner_pause import *   # #5596: the cloud start pause (refused: 1 h; a network error: minutes)
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
+from runner_silent import *   # #5576: silent_action, push_silent, record_silence, silence_line, RED_DEAD_S
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
+from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
+from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
@@ -1075,12 +1079,6 @@ def skip_model_run(pr, sha, log=None, git_factory=None, opus_only=False):
     try: return review_cut.skip_head(pr, sha, RUNS, CFG, factory, f"{REMOTE}/{BRANCH}", opus_only=opus_only)
     except Exception: return ""
 
-def skip_stat(n, lane, why, **extra):
-    """#4444: ONE `review_skip` stat event (cause = same-head | main-merge) for every review the cut skipped, so the report can count them next to the send-back rate; a skip is no verdict
-    (no review_pass / review_fix). Never raises."""
-    try: stat(n, lane, "review_skip", cause=why, **extra)
-    except Exception: pass
-
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
@@ -1088,6 +1086,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
     import approver, secrets
     n = issues[0] if issues else pr
     try:
+        _approver_rerun(pr, sha, issues, d.get("labels") or (), log)      # #5487
         mark = _approver_mark(pr, sha, issues)
         refused = _approver_refused(pr, sha, issues)
         if mark.exists() or refused.exists(): return False      # once per head (no reads on later passes); #4004: a cap-refused head is not asked again
@@ -1108,8 +1107,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark.write_text(code, encoding="utf-8")
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
-        started = approver.note_start(sys.modules[__name__], res, pr, sha, log)      # #5114
-        if not started:
+        if not (started := approver.note_start(sys.modules[__name__], res, pr, sha, log)):      # #5114
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
             _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
             if not res.get("limit"):                            # #4391: the start may have run although it reported a failure: keep its code, say so with PR and head
@@ -1290,6 +1288,7 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     will NOT clear this head by itself ('not started' is never a card (#3615) but the merge-gap watchdog alarms once per head). With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
     was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
+    _approver_rerun(pr, sha, issues, (d or {}).get("labels") or (), log)
     if not _approver_code(pr, sha, issues) and _approver_carried(pr, sha, issues, log=log): return ""      # #4806: an older head's APPROVE carries (only main moved): nothing is stuck
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
     st = approver_silent_step(pr, sha, issues, APPROVER_STUCK(pr, sha, issues), d, log) or ("" if _approver_code(pr, sha, issues) else "not started")     # #4672: one retry of a silent approver
@@ -1761,7 +1760,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
         gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "stale_why": stale_why(usage, now, g), "why": "stale reading: hold" if holding else "stale reading: floor"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
@@ -1770,7 +1769,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
         gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
     pct = reset = None; h5 = None
     if mode == "5h+week":
@@ -2096,7 +2095,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                            open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due)      # #5268: two picks of ONE pass never name the same file either
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due), bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
             if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
                 if c["number"] in bad | set(clash) and c["number"] not in dropped: PICK_REFUSED[c["number"]] = w = clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv); count_only() or log_line(f"{now()} pick #{c['number']} refused: " + w)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)
@@ -2356,13 +2355,6 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
         return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
-    except Exception: return gv
-
-def pace_step(gv, now):
-    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
-    try:
-        import pace
-        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
 def _open_prs():
@@ -3054,6 +3046,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
+    red = doublework.red_p0(labels)
+    if red and dead_s: dead_s, nudge, nudge_s = RED_DEAD_S, None, None      # #5576
     for attempt in (1, 2):
         draft_before = bool(has_draft and has_draft())              # #3836: a DRAFT PR that is already open before this session starts (#4870: named for what it holds)
         pr_was_open = draft_before or bool(pr_open and pr_open())   # #4630: any open PR (not only a draft) is not a new one (mp-pr not required)
@@ -3063,12 +3057,15 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
             raise Refused(s.get("error", "?"))
+        note_started()
         if on_start: on_start(s)
         urls.append(s.get("url", "") or "?")
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, nudge, nudge_s)
         if st["state"] == "ended": raise Ended("cloud worker")
         if st["state"] == "dead":
-            if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); back in the queue.")
+            again = red and attempt == 1      # #5576: a red main does not wait for the next pass (fresh-branch hold, dead-lane pause)
+            if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); {'main is red: restarting now' if again else 'back in the queue'}.")
+            if again: continue
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
             st = token_grace(st, get_status, sleep, clock)             # #4884: ended by the quiet-PR rule: wait a few minutes for the TOKENS line
@@ -3082,27 +3079,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
     return f"RESULT: STUCK cloud worker died twice without a RESULT line ({', '.join(urls)})"
 
-REFUSE_PAUSE_S = 3600   # #137: after a refused cloud start: no new cloud start, and at most one orchestrator note, per hour
-
-def refusal_state():
-    try: return json.loads((RUNS / "remote_refused.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-
-def remote_paused(state, now):
-    return now - state.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
-
-def pause_why(state, now):
-    """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
-    if not remote_paused(state, now): return ""
-    end = time.strftime("%H:%M", time.localtime(state["at"] + REFUSE_PAUSE_S))
-    if login_watch.active(): return f"cloud starts paused: login revoked, waiting for the owner to log in (probe every 5 min): {str(state.get('error', '?'))[:80]}"
-    return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
-
-def note_due(state, now):
-    return now - state.get("noted", -REFUSE_PAUSE_S) >= REFUSE_PAUSE_S
-
 def lanes_now(remote_lanes, state, now, dead=None):
-    """Remote slots for this pass: none while a refused start is less than an hour old (no retry storm), nor while dead lanes pause starts (#841)."""
+    """Remote slots for this pass: none while a refused start's pause is on (no retry storm), nor while dead lanes pause starts (#841)."""
     return 0 if remote_paused(state, now) or dead_paused(dead or {}, now) else remote_lanes
 
 # #841: dead cloud sessions. 2+ within DEAD_WINDOW_S -> no new cloud starts for DEAD_WINDOW_S, one alert per DEAD_NOTE_S.
@@ -3125,34 +3103,6 @@ def send_nudge(session, n=None):
     if not session: return None
     try: return remote.send(session, NUDGE_TEXT, n=n)
     except starts.LimitHit as e: return {"ok": False, "error": f"LIMIT: {e}"}
-
-def silent_action(resumes):
-    """First silence of the issue -> restart; silent again after that restart -> owner push."""
-    return "restart" if resumes < 1 else "push"
-
-def push_silent(n, url, minutes):
-    try:
-        import owner_push; owner_push.send(f"cloud worker for #{n} silent {minutes} min after a nudge and a restart ({url}); needs a look")
-    except Exception: pass
-
-def record_silence(n, minutes, now=None):
-    now = time.time() if now is None else now
-    try:
-        RUNS.mkdir(parents=True, exist_ok=True)
-        with open(RUNS / "silence.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"t": now, "n": n, "min": minutes}) + chr(10))
-    except OSError: pass
-
-def silence_line(now=None):
-    """The daily line: cloud minutes lost to silent workers in the last 24 h."""
-    now = time.time() if now is None else now
-    rows = []
-    try:
-        for l in (RUNS / "silence.jsonl").read_text(encoding="utf-8").splitlines():
-            try: d = json.loads(l)
-            except ValueError: continue
-            if now - d.get("t", 0) < 24 * 3600: rows.append(d)
-    except OSError: pass
-    return f"SILENCE: {sum(d.get('min', 0) for d in rows)} cloud minutes lost to silent workers in 24 h ({len(rows)} runs)"
 
 def dead_state():
     try: return json.loads((RUNS / "dead_lanes.json").read_text(encoding="utf-8"))
@@ -3190,23 +3140,6 @@ def record_dead(n, now=None):
 
 def owner_push_send(text):
     import owner_push; return owner_push.send(text)
-
-def record_refusal(n, error, now=None):
-    """Remember the refusal (pauses cloud starts for an hour); one orchestrator note + watchdog.log line per hour. -> True when noted."""
-    now = time.time() if now is None else now
-    st = refusal_state(); due = note_due(st, now)
-    st.update(at=now, error=error[:300], issue=n)
-    if due: st["noted"] = now
-    RUNS.mkdir(parents=True, exist_ok=True)
-    (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
-    try: login_watch.on_refusal(error, now, login_watch.default_card, owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
-    except Exception: pass
-    if due:
-        msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused 1 h; issues run locally if a local lane is free, else wait"
-        with open(RUNS / "watchdog.log", "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now)) + msg + chr(10))
-        tell_orchestrator(msg)
-    return due
 
 def issue_specific(error):
     """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
@@ -3641,7 +3574,12 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         i = by.get(n) or {}
         if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
         return doublework.overlap_why(n, i.get("body", ""), busy_list())
-    return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
+    def waits(n):
+        # #4172: a merge-OK hold is counted read-only: an open PR = waits. held_merge_ok's owner gate read (retries, 5+15 s backoff, rate-limit waits), approver reads,
+        # compare and card post ran here for every held ready issue on every tick; the runner pass does the real check and release.
+        if _resume_file(n, "merge_ok_hold").exists(): return bool(lookup(n))
+        return pr_waits(n, lookup=lookup)
+    return stall_refuse(waits=waits, probe=probe)
 
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
@@ -3933,6 +3871,7 @@ CANCELLED = (124, "skipped: this watchdog step was abandoned (#3669)")
 
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if step_cancelled(): return CANCELLED
+    if cmd[:1] == [term_adapter.CMD]: return term_adapter.run_seam(cmd, hc_raw, HC, log, timeout)   # #4999: a seam argv (#4647)
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = localcfg.native_path(CFG["extra_path"]) + os.pathsep + e["PATH"]
@@ -3956,7 +3895,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
             if is_gh: testguard.gh_write(cmd_, env_)                    # #3678: also a test that does not set OREN_TEST (its name test_*.py is enough)
             argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
             try:
-                with PL.call(cmd_), ghcache.waiting(f"{Path(str(argv[0])).stem} {' '.join(map(str, argv[1:3]))}"[:80]):      # #5068: the step's log line names its slowest call
+                with PL.call(cmd_), ghcache.waiting(f"{Path(str(argv[0])).stem} {' '.join(map(str, argv[1:3]))}"[:80], ghcache.kind_of(cmd_, HC)):      # #5068: the step's log line names its slowest call; #5638: time per kind
                     p = __import__("gh_http").first(argv, env_, to, is_gh and input is None, lambda left_: subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=left_, creationflags=no_window()))
             except subprocess.TimeoutExpired:
                 if getattr(ghcache._TICK, "soft", False) and left is not None and (not timeout or left < timeout):   # #3632 (only steps with a soft budget): cut by the quick()/step budget, not by GitHub: a quiet skip, no gh_down, no OUTAGE
@@ -3977,9 +3916,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
-    if log:
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(f"\n$ {' '.join(map(str, cmd))[:300]}\n{out}\n[exit {rc}]\n")
+    if log: term_adapter.log_cmd(log, cmd, rc, out)
     return rc, out
 
 MAIN_CHECKOUT = Path(CFG.get("main_checkout", str(ROOT)))   # the checkout the watchdog/runner/panel import code from
@@ -4306,7 +4243,7 @@ def stat(n, lane, event, **extra):
     try:      # #4086: harness / model / effort of THIS run (a review or test run its own model, not the worker's), and the plan percent after this run and at the end of the task's run before
         facts = run_facts.stat_fields(event, extra, WHO.get(n)); plan = run_facts.plan_now(RUNS, time.time()) if facts else None
         run_plan = run_facts.plan_fields((WHO.get(n) or {}).get("plan"), plan) if plan and event != "start" else {}
-        extra = {**usage_monitor.run_fields(event, TOKENS.pop(role_key, None)), **run_plan, **extra, **facts}
+        extra = {**model_pins.stamp(extra), **usage_monitor.run_fields(event, TOKENS.pop(role_key, None)), **run_plan, **extra, **facts}
         if event != "start" and plan: WHO.setdefault(n, {})["plan"] = plan
     except Exception: pass
     if event == "start": WHO[n] = {"model": extra.get("model"), "effort": extra.get("effort"), "plan": locals().get("plan")}      # #4092: kept even when the facts above failed
@@ -4430,13 +4367,13 @@ class FileLock:
                 if not self.held_by_other():
                     self.path.unlink(missing_ok=True); continue
                 if not self.wait: raise Blocked("busy")
-                time.sleep(20)
+                with ghcache.waiting(f"lock {self.path.stem}"): ghcache.sleep_while(self.held_by_other)   # #5638
     def __exit__(self, *a):
         self.path.unlink(missing_ok=True)
 
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
-    cmd = [shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
-           "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools]
+    cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
+           "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools])
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
     import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)
@@ -4457,7 +4394,7 @@ def space_args(name=""):
     if _SPACE is None:
         _SPACE = ""
         try:
-            rc, out = run([HERDR_APP, "ls"], timeout=30)
+            rc, out = run([HERDR_APP, "ls"], timeout=30)      # herdr-only UI mod: space ls
             import recover                            # #331: falls back to the old 'Oren workers' space, never makes a new one
             _SPACE = recover.pick_space({sp.get("name"): sp.get("id") for sp in json.loads(out).get("spaces", [])},
                                         CFG["herdr_space"])
@@ -4501,12 +4438,12 @@ def parent_args():
 
 def worker_run_cmd(name, cwd, n, role):
     """#2885: the `hc run` head of a worker window. --no-notify: herdr types no exit note into the parent (the runner tracks the exit itself)."""
-    return [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(name), *parent_args()]
+    return [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(name), *parent_args()]
 
 def pass_cmd(name, parent):
     """#279: hc command for a runner pass. Notify off (--no-parent: herdr sends no exit note); the pass itself tells
     --notify=<parent> only when it started or blocked something (notify_pass)."""
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--no-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+    cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
            pythonw(), str(HERE / "runner.py"), f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
@@ -4520,7 +4457,7 @@ def notify_pass(started, stuck, line, to, send, batch=None):
 def run_cmd(name, extra, parent):
     """#1513: hc command for a per-issue run-<n> window. With a known parent: notify off (--no-parent: herdr sends no exit note);
     the run tells --notify=<parent> itself at its end (notify_run), batched when clean. No parent known: herdr's default note as before."""
-    cmd = [HC, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+    cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
            sys.executable, str(HERE / "runner.py"), *extra, f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
@@ -4561,11 +4498,11 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
     if not live(name):
         starts.take(n, take_as or name)                         # #1259: a re-attached live window is no new start
         # bash wrapper only puts the python3 shim on PATH; the prompt goes after `--` ("--allowedTools" is variadic)
-        cmd = [*worker_run_cmd(name, cwd, n, role),
+        cmd = model_pins.pin([*worker_run_cmd(name, cwd, n, role),
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
                *(["env", "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"] if code_mode(n) else []),   # Code Mode trial (owner, 26 Nov)
                shutil.which("claude") or "claude", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
-               "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)]
+               "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)])
         rc, out = run(cmd, log=log)
         if rc: raise Blocked(f"cannot start terminal {name}: {out.strip()[:200]}")
     deadline, screen = time.time() + 3 * 3600, ""
@@ -4865,12 +4802,16 @@ def staged_call(kind, n, fn, *a, **k):
     return staged(kind)(lambda _n, *x, **y: fn(*x, **y))(n, *a, **k)
 
 @staged("fix")
-def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None):
+def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None, labels=()):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
     cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
-    s = start(n, text, cwd or CFG.get("main_checkout", "."))
-    if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
+    red = doublework.red_p0(labels)
+    if red and dead_s: dead_s = RED_DEAD_S
+    for attempt in (1, 2):
+        s = start(n, text, cwd or CFG.get("main_checkout", "."))
+        if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
+        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
+        if not (red and st["state"] == "dead"): break      # #5576: one new session at once
     if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])      # #4337 TOKENS -> resolve_done line; #2051 late ones too
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
@@ -5225,7 +5166,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
             f" Budget (#4355): at most {FIX_MAX_TURNS} turns; run /compact early (when about half the context is used) and never re-read what you already read; at the cap post `RESULT: STUCK <what is left>`." + TOKEN_NOTE)
 
 @staged("fix")
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None, labels=()):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> one more try (the start itself names the model, #5108).
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
@@ -5236,6 +5177,8 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
         return f"RESULT: STUCK {why}"
+    red = doublework.red_p0(labels)
+    if red and dead_s: dead_s = RED_DEAD_S      # #5576
     mine = False
     if lock:
         mine, why = lock[0]()
@@ -5250,12 +5193,17 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
             if info is not None: info["fix_session"] = "resumed" if sent_ok else "fresh"      # #3349
             if model or not sent_ok:
                 s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
-                if model and not s.get("ok"): s = start(n, text, CFG.get("main_checkout", "."))
+                if model and not s.get("ok") and not s.get("limit"): s = start(n, text, CFG.get("main_checkout", "."))
                 if not s.get("ok"):
-                    return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
+                    return starts.unless_limit(s, f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}")
                 if on_start: on_start(s)
             if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
         st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)      # #4355: wall cap
+        if st["state"] == "dead" and red and (not lock or mine):      # #5576: one new fix session at once
+            s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
+            if s.get("ok"):
+                if on_start: on_start(s)
+                st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)
         if st["state"] == "ended": raise Ended("cloud fix")
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
@@ -5615,7 +5563,7 @@ def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
     for r in remove: args += ["--remove-label", r]
-    ok = gh(*args)[0] == 0
+    ok = not starts.releases_confirmed(n, add, remove) and gh(*args)[0] == 0      # #5575
     if ok and "blocked" in remove and "blocked" not in add: __import__("loops").mark_decided(n, event="unblocked")      # rules 11/31: any unblock (observer, planner release, red_stale, the owner's answer) starts the failed-attempt count again
     return ok                                               # #4236: True = GitHub took the write (the cap adapter needs it when its read-back fails); the other callers ignore it
 
@@ -5670,14 +5618,14 @@ def limit_park(n, count, what):
     stage = run_cap.on_cap(n, why, **cap_adapters())
     run_log_reason(n, f"{why} -> {stage}")   # #2859
     if stage == "replanned":
-        tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+        tell_orchestrator(f"LIMIT #{n}: {why}. Blocked, diagnosis issue filed and a planner re-spec started (#3674); a second failure parks it for good (daily summary only). To go on by hand: python3 tools/runner/starts.py reset {n} and remove blocked + manual; to keep it parked: python3 tools/runner/starts.py confirm {n}")
 starts.ON_LIMIT = limit_park
 
 def day_park(n, limit):
     """#4957 (starts.ON_DAY): task n had `limit` real model starts (worker / fix) today and a next one was asked: blocked + manual (as the run cap parks), ONE alarm line to the orchestrator. Script only, no planner, no model."""
     set_labels(n, add=["blocked", NL.HAND], remove=["in-progress", "ready-for-agent"])
     gh("issue", "comment", str(n), "--body", f"Runner (#4957): this task had {limit} model starts (worker or fix) today and a next one was asked: parked (blocked + manual). Look at why it keeps needing runs, then python3 tools/runner/starts.py reset {n} and remove blocked + manual.")
-    tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+    tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual; to keep it parked: python3 tools/runner/starts.py confirm {n}")
 starts.ON_DAY = day_park
 
 def step_head(n, what):
@@ -6794,7 +6742,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe, fm), lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
-                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), warm=fix_warm(_fix_end.get(n), time.time()),
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"], warm=fix_warm(_fix_end.get(n), time.time()),
                                  fresh=((lambda: narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr))) if _narrow else (lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr))) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false (#4870: a narrow round too)      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 _fix_end[n] = time.time()                  # #4355: the next round within 5 min resumes this session
                 remote_question(res)
@@ -6847,7 +6795,7 @@ def process_locked(issue, where="local"):
                 if rerr: no_call(n, "resolver"); return False      # #4884: no session started: the resolve_done line made no model call
                 r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
-                                  life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a resolve session silent 60 min is stopped
+                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"])      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
             o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
             return r_.startswith("RESULT: DONE")
@@ -6999,7 +6947,7 @@ def close_windows(n):
     # (the inspector confirms it once after a DONE); harmless if wrong: kill and rm below still run.
     for t in (f"issue-{n}", f"issue-{n}-fix", f"issue-{n}-resolve1", f"issue-{n}-resolve2", f"review-{n}", f"review-{n}-2", f"review-{n}-3", f"issue-{n}-fix2"):
         addr = hc_json("get", t, "--json").get("address", "")     # #26: settle the tab so it leaves Herdr's active lists
-        if addr and Path(HERDR_APP).exists(): run([HERDR_APP, "do", "tab.settle", "--terminal", addr], timeout=30)
+        if addr and Path(HERDR_APP).exists(): run([HERDR_APP, "do", "tab.settle", "--terminal", addr], timeout=30)      # herdr-only UI mod
         hc("kill", t, timeout=30); hc("rm", t, timeout=30)
 
 def resolve_pr(n, k):
@@ -7209,7 +7157,7 @@ def spawn_lanes():
     want = 1 + lanes.retired_count(RUNS, pid_alive)
     names = POLLER_NAMES[:want]
     for i, name in enumerate(names):
-        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
+        cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
         tail = [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"]
         rc, out = run(cmd + tail)

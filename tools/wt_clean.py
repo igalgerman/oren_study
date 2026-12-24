@@ -53,6 +53,19 @@ def verdict(d, now, run=git):
         return True, "clean"
     except OSError as e: return False, f"unreadable: {e}"
 
+def only_copy_note(d, run=git):
+    """#5644: what a CLEAN folder may hold that exists nowhere else, so the list does not read as safe to delete unseen. "" = nothing seen."""
+    repo = False
+    for base, dirs, files in os.walk(d):
+        if ".git" in dirs or ".git" in files:
+            repo = True
+            rc, st = run(Path(base), "status", "--porcelain", "--ignored")
+            left = [l[3:].rstrip("/").split("/")[-1] for l in st.splitlines() if l.startswith("!! ")]
+            if rc or any(n not in ("node_modules", "__pycache__") for n in left): return "holds git-ignored files"
+        dirs[:] = [x for x in dirs if x not in (".git", "node_modules") and not os.path.islink(os.path.join(base, x))]
+    if not repo and any(files for _, _, files in os.walk(d)): return "no git repo, holds files"
+    return ""
+
 def stale(root, checkout, run=git):
     """-> sorted wt-* folders under root that are not registered worktrees."""
     reg = registered(checkout, run)
@@ -83,7 +96,7 @@ def main(argv=None, now=None, run=git, out=print):
     root, checkout, now = Path(a.root or default_root()), Path(a.checkout or HERE.parent), now or time.time()
     try: rows = [(d, *verdict(d, now, run)) for d in stale(root, checkout, run)]
     except RuntimeError as e: out(f"ERROR: {e}"); return 1
-    for d, ok, why in rows: out(f"{'CLEAN' if ok else 'KEPT '} {d.name}  ({why})")
+    for d, ok, why in rows: out(f"{'CLEAN' if ok else 'KEPT '} {d.name}  ({ok and only_copy_note(d, run) or why})")
     clean = [d for d, ok, _ in rows if ok]
     out(f"{len(rows)} stale wt-* folder(s): {len(clean)} clean, {len(rows) - len(clean)} kept")
     if not a.apply: out("list only; add --apply to delete the clean ones" if clean else "nothing to delete"); return 0

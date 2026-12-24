@@ -35,7 +35,7 @@ got, r, said, off, tried = go((0, "RESULT: DONE https://g/pull/7"))
 check(got == {"done": "https://g/pull/7"} and P.record(7, r)["implementer"]["provider"] == "codex" and not said and not off, f"Codex did it: {got}")
 for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported DONE but changed nothing"):
     got, r, said, off, tried = go((1, out))
-    check(got.get("claude", {}).get("model") == "opus" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
+    check(got.get("claude", {}).get("model") == "sonnet" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
     check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("nothing" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
 r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, off, tried = go((1, "RESULT: LIMIT x"), runs=r)
@@ -109,9 +109,9 @@ f = fake(C); check(X.hook(f, issue, "opus", "medium", False, None) == {} and not
 for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({"pending_answer": lambda n: True}, OPUS), ({"fast_ok": lambda l: True}, OPUS), ({}, ["review", *OPUS]), ({}, ["model:fable"])):
     f = fake(ON, **k); check(X.hook(f, {"number": 9, "labels": lab}, "opus", "medium", False, None) == {}, f"not routed: an open PR, an answer, the fast path, a report, the owner's Fable: {lab}")
 DONE, LIMIT = (0, "RESULT: DONE https://g/pull/7"), (1, "RESULT: LIMIT x")
-f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "opus", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
-f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None)["effort"] == "high", "a stepped-up retry keeps its step up")
-f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
+f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "sonnet", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
+f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None) == {"model": "opus", "effort": "high"} and P.record(9, f.RUNS)["implementer"]["model"] == "opus", "a stepped-up retry keeps its step up, also when a lower model has a high enough grade (#5112)")
+f = fake({**ON, "grades": {**ON["grades"], "need": {**ON["grades"]["need"], "strong": 95}}}); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
 def extra(answer, **k):
     f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
 f, g = extra(DONE); check(g.get("text", "").startswith("WAITING: Codex opened") and not X.extras(f.RUNS) and ("hand",) not in [x[2] for x in f.labels], f"the extra run opened a PR; `hand` stays for codex_auto: {g}")
