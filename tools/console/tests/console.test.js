@@ -278,7 +278,7 @@ function fakeD1() {
     const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => x.querySelector('.more div:nth-child(3) bdi').textContent))]);
     ok('#2760 journal tab: the whole stall carries ONE correlation id', ids.length === 1 && /^inc-sos-/.test(ids[0]), ids.join());
     ok('#2760 journal tab: severity is a word, not only a colour; the error shows "שגיאה"', /שגיאה/.test(await p.locator('.ev.error').innerText()));
-    ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מותר\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
+    ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מומלץ\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
     // #3408 the filters are chips (all, problems, merges, workers, questions, restarts) plus a search by task number or word; the old dropdowns are gone
     const chip = async c => { await p.click('#jfilters .jchips button[data-c=' + c + ']'); await p.waitForTimeout(80); };
     const search = async v => { await p.fill('#jq', v); await p.waitForTimeout(80); };
@@ -1445,6 +1445,40 @@ ok('#3734 a project that has something open does not show the empty line', (awai
         ok('#5125 last push 23:30, opened 09:00: the summary says today was not measured, never "no time below recommended"', /היום עוד לא נמדד: עוד לא הגיעה מדידה מהמחשב\./.test(ln) && !/לא נמדד זמן מתחת למומלץ/.test(ln), ln);
         await mp.reload(); await mp.waitForSelector('#day'); await late(6 * 3600, 9); const l2 = await T1(mp.locator('#dayline'));
         ok('#5125 last push 06:00, opened 09:00: today was measured in part, and the whole hours after the push are counted as not measured', /היום לא נמדד זמן מתחת למומלץ\. לא נמדד: (שעתיים|3 שעות)/.test(l2), l2); }
+      const R = async h => { const l = mp.locator('.hrw[data-h="' + (H0 - h) + '"], .hrw[data-h="q' + (H0 - h) + '"]'); return (await l.count()) ? T1(l.locator('summary')) : 'folded into another row'; };      // an hour's own row, quiet or not
+      // #5356 a problem that is still open, or was solved today, is in the day view even when its first event is in another hour or older than 24 hours; a finished deploy is green
+      { const X = [...EV, ...[ev(T(26, 5), 'incident_open', { c: 'inc-open', v: 'warn', d: 'kind=sos' }), ev(T(30, 5), 'incident_open', { c: 'inc-old', v: 'warn', d: 'kind=sos' }), ev(T(5, 20), 'incident_resolved', { c: 'inc-old', d: 'kind=sos' }),
+          ev(T(1, 20), 'deploy')].map((e, i) => ({ ...e, id: 'm5356-' + i }))];
+        await jo({ ...J5, __diary: X, store: { ...J5.store, n: X.length } }); await mp.locator('#dayall').click();
+        const now = await T1(D(0).locator('summary')), solved = await R(5);
+        ok('#5356 a problem opened 26 hours ago and still open shows in the hour of now, with the day it started', /נפתחה בעיה/.test(now) && /לא נרשם שנפתרה/.test(now) && /מאז \d+\.\d+, \d\d:05/.test(now), now);
+        ok('#5356 a problem solved today, opened 30 hours ago, shows in the hour it was solved (never folded as quiet)', /נפתחה בעיה/.test(solved) && /נפתרה ב-\d\d:20/.test(solved), solved);
+        const col = await D(1).locator('summary .dot.live').evaluate(e => { const s = document.createElement('i'); s.style.color = 'var(--done)'; e.after(s); const w = getComputedStyle(s).color; s.remove(); return getComputedStyle(e).color === w; });
+        ok('#5356 a finished deploy is green', col); }
+      // #5356 the list starts in the middle of an hour: the finished count is the higher number of the buckets
+      { const X = JSON.parse(JSON.stringify(J5)); X.day[95 - (last - at(1, 1))][4] = 1; X.day[95 - (last - at(1, 2))][4] = 1; await jo(X);
+        await mp.evaluate(rf => { journal.s.store.routine_from = rf; journal.s.events = journal.s.events.filter(e => e.t >= rf || e.e.indexOf('incident_') === 0); draw(); }, T(1, 9));
+        const t = await T1(D(1).locator('summary')); ok('#5356 the list starts inside the hour: 2 finished (the buckets), not 1 (the loaded events)', t.includes('2 הסתיימו:') && t.includes('ועוד אחת') && !/הסתיימה:/.test(t), t); }
+      // #5356 the events could not be read after one good read: the new hours are not called quiet
+      { await jo({ ...J5, day: Array.from({ length: 96 }, () => OK), nd: null, __diary: [] });
+        await mp.route('**/api/console/events*', x => x.fulfill({ status: 500, body: '{}' }));
+        await mp.route('**/api/console/journal', async r => { const x = await r.fetch(), j = await x.json(); j.built_at += 3 * 3600; await r.fulfill({ response: x, json: j }); });
+        await mp.evaluate(async () => { const D = Date, off = 3 * 36e5; window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(D.now() + off); } static now() { return D.now() + off; } }; await loadJournal(); dayAll = true; hOpen = {}; draw(); });
+        const fresh = await mp.$$eval('.hrw', (e, h0) => e.filter(x => +x.dataset.h.replace('q', '') > h0).map(x => x.querySelector('summary').innerText.replace(/\s+/g, ' ') + ' | ' + x.textContent), H0);
+        ok('#5356 after a failed read of the events the new hours are not called quiet or without problems: they say the events were not loaded', fresh.length > 0 && fresh.every(t => !/שקט|בלי בעיות|לא נרשמה בעיה/.test(t) && /לא נטענו/.test(t)), fresh.join(' // '));
+        await mp.unroute('**/api/console/events*'); await mp.unroute('**/api/console/journal'); }
+      // #5356 one project chosen: an hour row says how many workers ran for it (the timeline's own numbers)
+      { const pd = Array.from({ length: 96 }, () => 1); pd[95 - (last - at(1, 0))] = 2; pd[95 - (last - at(1, 1))] = 2; pd[95 - (last - at(1, 2))] = 1; pd[95 - (last - at(1, 3))] = 0;
+        const X = [ev(T(2, 10), 'owner_answer', { p: 'game', id: 'm5356-p' })];
+        await jo({ ...J5, pj: { game: { day: pd, week: [] } }, __diary: X, store: { ...J5.store, n: 1 } });
+        await mp.goto(BASE + '/console?p=game#/journal'); await mp.waitForSelector('#day'); await mp.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); await mp.locator('#dayall').count() && await mp.locator('#dayall').click();
+        const one = await R(1), two = await T1(D(2).locator('summary'));
+        ok('#5356 one project: every hour row says how many workers ran for it (a quiet one and one with events)', /2 עובדים רצו/.test(one) && /עובד אחד/.test(two), one + ' // ' + two); }
+      // #5356 just after a quarter starts nothing says "0 minutes"
+      for (const [name, b] of [['not measured', [null, null, null, null, null, null, 1]], ['below', [1, 2, 1, 1, 0, 0, 0, 0, 'governor']]]) {
+        const d = Array.from({ length: 96 }, () => OK); d[95] = b; await jo({ ...J5, day: d, nd: null, __diary: [] });
+        await mp.evaluate(h => { journal.built = h * 3600 + 20; hOpen = {}; draw(); }, H0);
+        const t = await T1(mp.locator('#day')); ok('#5356 a quarter 20 seconds old, ' + name + ': no "0 minutes"', !/(^|[^\d])0 דקות/.test(t), t.slice(0, 500)); }
       await jo(); await mp.waitForSelector('.hrw'); }      // the walk below opens the journal on this day
     // the shared look on EVERY screen, dark and light: the frame, no sideways scroll, tap size, readable text (WCAG 4.5:1)
     { const { walkScreens, walkLine } = require('../../../oren2/tests/walk');      // game-tree-ok: run.sh exits 0 before any suite when the game tree is absent (the #745 walk helper)
