@@ -167,7 +167,6 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
 def owner_running(issues, runs, now, nums):
     """#4136: the owner's own running work OUTSIDE `nums` (the counted workers), by the workers tile's rule: an open `owner-worker` issue (in-progress or not) unless it is
     blocked, waiting for the owner, stale or recorded in a state that is no work going on; `owner-now` / hand work counts while `in-progress` and not blocked or waiting."""
-    from owner_task import WORKING
     try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     fresh = isinstance(d, dict) and now - float(d.get("at") or 0) <= STALE_MAX_AGE_S
@@ -176,7 +175,7 @@ def owner_running(issues, runs, now, nums):
     for i in issues or []:
         n, lab = i["number"], set(i["labels"])
         if n in set(nums or []) or lab & {"blocked", "ready-for-human"}: continue
-        if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") in WORKING
+        if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") == "running"
         else: run = "in-progress" in lab and bool(lab & ({"owner-now"} | NL.NO_LANE))
         if run: out.append(n)
     return sorted(out)
