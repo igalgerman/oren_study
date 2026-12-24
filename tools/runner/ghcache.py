@@ -1341,7 +1341,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                 sp = split_headers(out)
                 st, hs, body = sp if sp else (0, {}, out)
                 hd = budget.parse_headers(out) if sp else None                # #1104: the headers of every answer carry the free budget reading
-                if hd: budget.observe(who, *hd, now=now)
+                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out))
                 if st == 304 and use:
                     again = _etag_load(f, now)                                # the stored copy must still be there and whole
                     if again and again["etag"] == use["etag"]:
@@ -1512,7 +1512,7 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             if plan: rc, out = cond_run(cmd, plan, name, fn, now, caller)
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
-            if hd: budget.observe(name, *hd, now=now)
+            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out))
             if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):
