@@ -150,7 +150,7 @@ Every hour, for each metric with >= 24 h of rollup: B = median of the 24 h befor
 **Revert: use /undo** (#3377). The automatic revert PR (H12) was removed: it never opened a PR; the review gate and /undo cover the same failure. A step that matches ONE suspect stays a neutral issue naming the PR.
 
 ### 7.3 Live infra flow: drift with no PR needed
-Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. Each drift names the likely cause, first match wins:
+Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. C4 has a floor of 10 min, its red line, for drift and step (#2162): its baseline is 0, so one 5-min tick in critical would count. Each drift names the likely cause, first match wins:
 1. a PR merged in the window whose paths map to the metric -> `PR #n` (feeds 7.2);
 2. a config change: the job stores a hash of `config.toml` and the governor inputs (`max_core`, lanes, `express_lanes`, stops) each tick -> `config: <key> changed`;
 3. an outside change: GitHub budget level changed (C4), `usage.json` plan changed (#710 PLAN CHANGED), the `model:` label mix changed (#717 `models_data`), or worker time per model rose with unchanged PR size (stats carries lines/files) -> `outside: budget | plan | model mix | model speed`;

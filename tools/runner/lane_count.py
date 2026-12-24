@@ -338,6 +338,16 @@ def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
     return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the idle alarm names the pass's own blocker
 
+def stale_extra(runs, nums, gv, exempt=0):
+    """#5590: while the usage reading is stale the allowance drops to the floor, and the governor gates only new starts: the runs started before `stale_since`
+    finish. -> len(nums) when every other run fits the `exempt` slots (no over-cap alarm), else 0. A run with no start on record counts as new."""
+    since = (gv or {}).get("stale_since")
+    if not since or not nums: return 0
+    import stats
+    started = {e.get("issue"): e.get("ts") for e in stats.read_events(Path(runs) / "stats.jsonl") if e.get("event") == "start"}
+    new = [n for n in nums if not (started.get(n) is not None and started[n] < since)]
+    return len(nums) if len(new) <= exempt else 0
+
 def check(st, n, m, n_ready, why, now, extra=0):
     """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
     alarm is idle_kind.check (watchdog idle_tick)."""
@@ -425,6 +435,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         rd = ready(issues, rsp)
         parts = exempt_split(issues, nums, express_limit, fast_limit); ex = sum(parts.values())      # #3998: every run the runner treats as exempt, with its limit
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
+        ex = max(ex, stale_extra(runs, nums, gv, ex))      # #5590: a dead usage reader is its own alarm
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing
