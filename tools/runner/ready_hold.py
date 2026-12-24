@@ -139,7 +139,7 @@ def _same_file_fn(issues):
     import doublework
     others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
     orders = doublework.ready_orders(issues)
-    return (lambda i: bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
+    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
