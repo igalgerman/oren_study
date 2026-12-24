@@ -58,6 +58,21 @@ for f in ("task.md", "bug.md", "idea.md"):
         assert step in t, (f, step)
 print("ok intake")
 
+# #5794: the factory runs on Linux: the owner's start commands name run.sh; run.cmd is only named as the Windows one
+import re
+_root = os.path.join(_cmds, "..", "..")
+def _read(*p): return open(os.path.join(_root, *p), encoding="utf-8").read()
+def only_windows_cmd(t): return "run.cmd" not in re.sub(r"Windows: `tools/runner/run\.cmd(?: <n>)?`", "", t)
+cmds = {f: _read(".claude", "commands", f) for f in ("go.md", "bug.md", "task.md")}
+for f, t in cmds.items():
+    assert "`tools/runner/run.sh`" in t and "Windows: `tools/runner/run.cmd`" in t and only_windows_cmd(t), f
+    assert not re.search(r"run\.(sh|cmd)[ \t]+[<#$\d]", t), f                    # no issue number: it starts a local run past the cap
+assert "window issue-" not in cmds["bug.md"] and "<number>" not in cmds["bug.md"], cmds["bug.md"]
+assert "3 lanes" not in cmds["go.md"] and "max 1 core" not in cmds["go.md"] and "config decides the lanes and `core`" in cmds["go.md"], cmds["go.md"]
+ref = _read("docs", "agents", "orchestrator-reference.md")
+assert ref.count("`tools/runner/run.sh <n>`") == 3 and only_windows_cmd(ref), "orchestrator-reference.md"
+for t in (cmds["bug.md"], ref): assert "past the queue and the parallel cap" in t, t
+
 # #3296 reviewer: the first check_intake run remembered #3; it is in cooldown, so the next tick opens #4, then nothing
 W.check_intake([])
 assert len(runs) == 2 and runs[1][runs[1].index("--name") + 1] == "intake-4", runs
