@@ -91,6 +91,22 @@ with tempfile.TemporaryDirectory() as t:
     assert W.main(["--root", str(root), "--checkout", str(checkout), "--apply"], now=NOW, out=lines.append) == 0, lines
     assert all(p.exists() for p in [detached, stash, tagged]) and not pushed.exists() and not pushed_detached.exists(), lines
 
+# #5644: a CLEAN folder that may hold the only copy of files says so in the listed reason
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t); root = t / "work"; root.mkdir(); checkout = t / "checkout"
+    seed = t / "seed"; sh(t, "init", "-b", "main", str(seed))
+    (seed / ".gitignore").write_text("*.log\nnode_modules/\n", encoding="utf-8"); sh(seed, "add", ".gitignore"); commit(seed, "one")
+    remote = t / "remote.git"; sh(t, "clone", "--bare", str(seed), str(remote)); sh(t, "clone", str(remote), str(checkout))
+    loose = root / "wt-loose"; loose.mkdir(); (loose / "notes.txt").write_text("only copy", encoding="utf-8")
+    (root / "wt-empty").mkdir()
+    ignored = root / "wt-ignored"; sh(t, "clone", str(remote), str(ignored)); (ignored / "run.log").write_text("only copy", encoding="utf-8")
+    modules = root / "wt-modules"; sh(t, "clone", str(remote), str(modules)); (modules / "node_modules").mkdir(); (modules / "node_modules" / "m.js").write_text("x", encoding="utf-8")
+    for p in sorted(root.rglob("*"), reverse=True) + list(root.iterdir()): os.utime(p, (NOW - 3 * 86400, NOW - 3 * 86400))
+    lines = []
+    assert W.main(["--root", str(root), "--checkout", str(checkout)], now=NOW, out=lines.append) == 0
+    got = {l.split()[1]: l.split("(", 1)[1][:-1] for l in lines if l.startswith("CLEAN")}
+    assert got == {"wt-empty": "clean", "wt-ignored": "holds git-ignored files", "wt-loose": "no git repo, holds files", "wt-modules": "clean"}, lines
+
 # unknown flag: exit 2, nothing runs
 p = subprocess.run([sys.executable, str(Path(W.__file__)), "--nope"], capture_output=True, text=True, encoding="utf-8")
 assert p.returncode == 2, p

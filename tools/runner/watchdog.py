@@ -57,6 +57,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import model_pins
 import term_adapter
 import pr_list    # #5068: the heavy-field reuse of the open-PR list reads (step() sets pr_list.reusing)
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
@@ -228,7 +229,7 @@ ALARM_LOCK_S = 30   # #3669: a step waits at most this long for the alarm lock (
 @contextlib.contextmanager
 def _alarm_locked():
     """#3669: take _alarm_lock for at most ALARM_LOCK_S; busy -> yield False (the caller gives up with one log line)."""
-    got = _alarm_lock.acquire(timeout=ALARM_LOCK_S)
+    with R.ghcache.waiting("lock alarm"): got = _alarm_lock.acquire(timeout=ALARM_LOCK_S)
     try: yield got
     finally:
         if got: _alarm_lock.release()
@@ -600,8 +601,8 @@ def check_intake(ts):
               f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
-    args = ["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
+    args = model_pins.pin(["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)])
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -1736,7 +1737,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
     counts = {}                     # #3949: this step's real gh calls ('gh') and answers from the tick memo ('memo')
-    waits = {"s": 0.0, "what": "", "live": {}}   # #5068: the slowest timed call of this step (ghcache.waiting); named in its 'took' / 'abandoned' line
+    waits = R.ghcache.new_waits()   # #5068: the timed calls of this step (ghcache.waiting); its 'took' / 'abandoned' line names the slowest and (#5638) the time per kind
     nomemo = name in NOMEMO_STEPS
     cancel = threading.Event()      # #3669: set when the step is abandoned: the thread then starts no further command (it used to go on for minutes, up to the 15 min hung exit)
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
@@ -1757,7 +1758,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned[name] = (t, started)
         _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits)}")
+        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
         _abandon_n[name] = _abandon_n.get(name, 0) + 1
         if _abandon_n[name] == ABANDON_ALARM_N:
             alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
@@ -1767,7 +1768,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _record_time(name, round(took, 1)); _gh_counts[name] = dict(counts)
-    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits)}")   # #3949: the measured cause; #5068: and the slowest call
+    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits, took=took)}")   # #3949: the measured cause; #5068: and the slowest call
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
@@ -3659,7 +3660,7 @@ def slack_bridge_tick():
     def code_ts(files):   # #2008: commit time of the newest main commit touching these files (#3369: own set = at once, the rest = once a day)
         try:
             if not files: return None
-            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *files], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
+            with R.ghcache.waiting("git log"): out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *files], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
             return float(out) if out else None
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
