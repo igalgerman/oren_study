@@ -348,6 +348,7 @@ STATE_FILES = {
 OTHER = {}
 OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
 OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
+OTHER["zero_lanes.json"] = "#5498: {since} the zero-lanes alarm's clock; a missing or bad file starts the 5 min clock again"
 OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review reminder skips, rewritten by orch_idle_tick and only shown by startup.py state (older than 1 h is not shown); a missing or bad file means no held line until the next tick"
 OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
