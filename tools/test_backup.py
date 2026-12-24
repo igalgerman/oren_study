@@ -208,8 +208,10 @@ for n in range(6000):
     assert backup.names_child(text, NAMES) is want, (ascii(text), want)
 assert 500 < hits < 5500, hits
 big = ("2026-12-23 lane 3: started a worker, checks green \u05d1\u05d3\u05d9\u05e7\u05d4 \"state\": \"ok\"\\n next\n" * 40000)
-def took(f):
-    a = time.perf_counter(); f(); return time.perf_counter() - a
+def took(f):                                             # CPU time, best of 3: the test files run in parallel, and one wall-clock sample failed under that load (#3600)
+    def once():
+        a = time.process_time(); f(); return time.process_time() - a
+    return min(once() for _ in range(3))
 for text in (big, big + f"one line about {KID}\n"):        # a name far into a long file must not bring the slow pass back
     old, new = took(lambda: slow(text)), took(lambda: backup.names_child(text, NAMES))
     assert new < 0.5 * old, f"the name check takes {new:.2f} s, the full scrub over the whole text {old:.2f} s"
