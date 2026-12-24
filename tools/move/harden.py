@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 """#5335 (server move, #5303): harden a new factory server (Debian / Ubuntu) and tell the PC about a login it does not expect.
 
-On the server, from the checkout, as the factory user:
-    sudo python3 tools/move/harden.py --check      dry run: changes nothing, prints what a run would do
-    sudo python3 tools/move/harden.py              does it, prints what it changed; a second run prints `nothing to change`
+On the server, as root (the factory user is in no admin group), with the factory's checkout:
+    python3 -B ~factory/factory/a/tools/move/harden.py --user factory --check      dry run: changes nothing, prints what a run would do
+    python3 -B ~factory/factory/a/tools/move/harden.py --user factory              does it, prints what it changed; a second run prints `nothing to change`
 It turns off password logins over SSH (root gets in by key only), closes incoming ports but SSH (older ufw allow rules stay and are listed),
 turns on automatic security updates (prints how to undo) and starts the login watch (cron, every minute: `harden.py --watch`).
 Expected logins = this user and root, each with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
 so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
 Root with no key in authorized_keys: the run says MISSING (nobody gets in as root over SSH); add the key, delete that file, run again.
-The alarm travels as a role message (msg.py, link.py #5322): [machines.pc] `sessions` must name `orchestrator`, and the PC's
-[machines.server] needs `open`; the run says MISSING when the first is not so.
+#5605 The alarm reaches the owner with the PC off: the server itself pushes it (owner_push.py: the phone push through a local session, and the console
+card). The run says MISSING when the factory user's Claude settings lack the phone push or remote control. When the push cannot go from here (the factory
+is still on the PC), the line also waits for the PC (link.py #5322; the PC's [machines.server] needs `open`: 5605_machines.py writes it).
+Do NOT list `orchestrator` under a machine's `sessions` for this: the roles live where the factory is.
 Test with fakes: tools/move/test_harden.py"""
-import argparse, base64, binascii, hashlib, json, os, re, shlex, subprocess, sys, time
+import argparse, base64, binascii, hashlib, json, os, re, secrets, shlex, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "runner"))
-import atomic_io, link, msg
+import atomic_io, link
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE.parent / "runner" / ".runs")
 STATE = "harden_watch.json"
@@ -85,9 +87,21 @@ class Hardening:
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
         atomic_io.write_text(p, text); p.chmod(0o644)
 
-    def keys(self, user):
-        f = self.ok(["getent", "passwd", user]).strip().split(":")
-        return fingerprints(self.read(f"{f[5].lstrip('/')}/.ssh/authorized_keys") or "")
+    def home(self, user): return self.ok(["getent", "passwd", user]).strip().split(":")[5].lstrip("/")
+
+    def keys(self, user): return fingerprints(self.read(f"{self.home(user)}/.ssh/authorized_keys") or "")
+
+    def push_missing(self):
+        """#5605: what the server's own phone push needs from the factory user's Claude Code -> the missing steps."""
+        def has(rel, key):
+            try: return json.loads(self.read(f"{self.home(self.user)}/{rel}") or "{}").get(key) is True
+            except (ValueError, AttributeError, OSError): return False
+        out = []
+        if not has(".claude/settings.json", "agentPushNotifEnabled"):
+            out.append("on the PC run `python3 tools/owner_scripts/5514_claude_user.py` (it turns the phone push on here)")
+        if not has(".claude.json", "remoteDialogSeen"):
+            out.append(f"as {self.user} on the server run `claude`, type /remote-control and answer yes")
+        return out
 
     def match_blocks(self):
         """`sshd -T` does not show Match blocks: read them in the files."""
@@ -182,15 +196,30 @@ class Hardening:
         self.file("etc/cron.d/factory-login-watch", f"# written by tools/move/harden.py\n* * * * * {self.user} {watch}\n", "login watch: every minute")
 
 # ---------- the login watch ----------
-def reach(cfg=None):
-    """-> the machine the alarm line goes to, "" = it would stay on this one."""
-    return link.where("orchestrator", "watchdog", None, {}, cfg)
+def _phone(text):
+    import owner_push
+    return owner_push.phone_push(text)
 
-def send(text, cfg=None, runs=None, hc=None):
-    """One alarm line for the PC -> True when it is stored for it (link.py hands it over)."""
-    if not reach(cfg): return False
-    r = msg.send("watchdog", "orchestrator", "ALARM", text, runs=runs, hc=hc, cfg=cfg)
-    return r["rc"] == 0 and bool(r.get("waiting"))
+def _card(text):
+    import owner_push
+    return owner_push.console_notice(text)
+
+def send(text, cfg=None, runs=None, phone=_phone, card=_card):
+    """One alarm line for the owner -> True when his phone or console got it from here, or it is stored for the PC. False = try again."""
+    got = {}
+    for name, way in (("phone", phone), ("card", card)):
+        try: got[name] = bool(way(text))
+        except Exception as e: got[name] = False; print(f"the {name} alarm failed: {type(e).__name__}")
+    if got["phone"]: return True
+    stored = False      # no push from here: the PC gets it too, when it next collects
+    me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
+    other = "pc" if "pc" in all_ and me != "pc" else next((n for n in all_ if n != me), "")
+    if other:
+        try:
+            link.put({"id": "m" + secrets.token_hex(6), "origin": me, "dest": other, "at": time.time(), "from": "watchdog", "to": "orchestrator",
+                      "kind": "ALARM", "text": text, "re": None}, runs, own=True); stored = True
+        except OSError as e: print(f"the alarm cannot be stored for {other}: {e.strerror}")
+    return got["card"] or stored
 
 def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None):
     """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again."""
@@ -208,7 +237,7 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
         fails = st.get("fails", 0) + 1
         if fails >= FAILS and "watch" not in told and send(
                 f"NEEDS YOU (#5335): the server's login watch fails, logins are not checked: {why}. "
-                "Next: on the server run `sudo python3 tools/move/harden.py`."):
+                "Next: on the server run tools/move/harden.py as root again (docs/setup.md)."):
             told["watch"] = now
         save(fails=fails)
         return 1
@@ -231,17 +260,17 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
                 how = f"{method}, key {key}" if key else method
                 if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
                             f"Next: ask the owner if it was them; if not, cut the server off and remove that key or account. (login #{int(at)})"):
-                    print("the alarm could not be sent to the PC"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
+                    print("the alarm could not be sent"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
                 told[who] = now
         read = max(read, min(at, now))
     save(since=read, fails=0)
     return code
 
-def main(argv, run=_run, root="/", euid=None, reach=reach):
+def main(argv, run=_run, root="/", euid=None):
     ap = argparse.ArgumentParser(prog="harden.py", allow_abbrev=False, description="harden a factory server")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    mode.add_argument("--watch", action="store_true", help="tell the PC about logins that are not expected (cron)")
+    mode.add_argument("--watch", action="store_true", help="tell the owner about logins that are not expected (cron)")
     ap.add_argument("--user", default=os.environ.get("SUDO_USER"), help="the factory user (default: who ran sudo)")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
@@ -259,8 +288,7 @@ def main(argv, run=_run, root="/", euid=None, reach=reach):
     code = 0
     if not h.root_keys:
         print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only)"); code = 1
-    if not reach():
-        print("MISSING the login alarm cannot reach the PC: add \"orchestrator\" to [machines.pc] sessions (config.local.toml)"); code = 1
+    for m in h.push_missing(): print(f"MISSING the login alarm cannot reach the owner's phone while the PC is off: {m}"); code = 1
     return code
 
 if __name__ == "__main__":

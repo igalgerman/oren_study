@@ -7,7 +7,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
-import harden as H, link, msg
+import harden as H, link
 
 BLOB = b"the owner's public key"
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} owner@pc"
@@ -18,7 +18,7 @@ ROOT_FP = "SHA256:" + base64.b64encode(hashlib.sha256(ROOT_BLOB).digest()).decod
 
 class Server:
     """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory` and one for root."""
-    def __init__(self, keys=KEY, root_keys=ROOT_KEY):
+    def __init__(self, keys=KEY, root_keys=ROOT_KEY, push=True, remote=True):
         self.root = Path(tempfile.mkdtemp(prefix="server-"))
         self.pkgs, self.groups, self.rules, self.active, self.default, self.changes = set(), {"factory"}, [], False, "allow", []
         self.broken = set()      # commands that fail
@@ -26,6 +26,8 @@ class Server:
         self.updated, self.listen = False, ""
         self.put("home/factory/.ssh/authorized_keys", keys + "\n")
         if root_keys is not None: self.put("root/.ssh/authorized_keys", root_keys + "\n")
+        self.put("home/factory/.claude/settings.json", '{"agentPushNotifEnabled": true}' if push else "{}")
+        self.put("home/factory/.claude.json", '{"remoteDialogSeen": true}' if remote else "{}")
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
     def files(self): return {str(p.relative_to(self.root)): p.read_text(encoding="utf-8") for p in self.root.rglob("*") if p.is_file()}
@@ -55,10 +57,10 @@ class Server:
         if argv[:2] == ["id", "-nG"]: return 0, " ".join(sorted(self.groups))
         if argv[:2] == ["usermod", "-aG"]: self.groups.add(argv[2]); self.changes.append(line); return 0, ""
         raise AssertionError(f"unknown command: {line}")
-    def harden(self, *args, reach="pc", code=0):
+    def harden(self, *args, code=0):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            got = H.main(["--user", "factory", *args], run=self.run, root=self.root, euid=0, reach=lambda: reach)
+            got = H.main(["--user", "factory", *args], run=self.run, root=self.root, euid=0)
         assert got == code, (got, out.getvalue())
         return out.getvalue()
 
@@ -149,8 +151,10 @@ assert "FAILED" in s.harden(code=1)
 s = Server(); s.put(H.AUTO, "old\n")
 out = s.harden(); assert s.files()[H.BACKUP] == "old\n" and f"UNDO: sudo cp /{H.BACKUP} /{H.AUTO}" in out, out
 
-# the alarm has no way to the PC: said, and not a success
-s = Server(); assert "MISSING" in s.harden(reach="", code=1)
+# #5605: the alarm must reach the owner's phone from the server itself (PC off): a missing step is named, and it is not a success
+out = Server(push=False).harden(code=1); assert "MISSING" in out and "5514_claude_user.py" in out, out
+out = Server(remote=False).harden("--check", code=1); assert "MISSING" in out and "/remote-control" in out, out
+assert "MISSING" not in Server().harden()
 
 # not root, unknown flag
 s = Server()
@@ -218,14 +222,23 @@ for _ in range(H.FAILS + 2):
     assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state, now=T + 300) == 1
 assert len(got) == n + 1 and "login watch fails" in got[-1], got[n:]
 
-# the real send: from the server the line waits for the PC, and the PC collects it
-CFG = {"machines": {"pc": {"sessions": ["orchestrator"]}, "server": {"sessions": []}}}
-server_cfg, pc_cfg = {**CFG, "this_machine": "server"}, {**CFG, "this_machine": "pc"}
-runs = tempfile.mkdtemp(prefix="link-")
-def no_window(*a, **k): raise AssertionError("typed on the server instead of going to the PC")
-assert H.reach(cfg=server_cfg) == "pc" and H.reach(cfg=pc_cfg) == ""
-assert H.send("a strange login", cfg=server_cfg, runs=runs, hc=no_window) is True
-taken = link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]
-assert [(m["to"], m["kind"], m["text"]) for m in taken] == [("orchestrator", "ALARM", "a strange login")], taken
-assert H.send("x", cfg=pc_cfg, runs=runs, hc=no_window) is False, "no way to the PC = not sent, kept for later"
+# #5605 the real send: with the factory on the server the server itself pushes to the phone; the PC is not needed
+CFG = {"machines": {"pc": {"sessions": []}, "server": {"sessions": []}}}
+server_cfg = {**CFG, "this_machine": "server"}
+def yes(text): pushed.append(text); return True
+def no(text): return False
+def waiting(runs): return [(m["to"], m["kind"], m["text"]) for m in link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]]
+pushed = []; runs = tempfile.mkdtemp(prefix="link-")
+assert H.send("a strange login", cfg=server_cfg, runs=runs, phone=yes, card=no) is True
+assert pushed == ["a strange login"] and waiting(runs) == []
+# no session here to push (the factory is still on the PC): the line waits for the PC, and the PC collects it
+assert H.send("x", cfg=server_cfg, runs=runs, phone=no, card=no) is True
+assert waiting(runs) == [("orchestrator", "ALARM", "x")]
+# only the console card took it: it is told, and the PC gets the line too
+pushed = []; runs = tempfile.mkdtemp(prefix="link-")
+assert H.send("y", cfg=server_cfg, runs=runs, phone=no, card=yes) is True and waiting(runs) == [("orchestrator", "ALARM", "y")]
+# one machine and no way out: not sent, so the watch tries again
+assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=no, card=no) is False
+def boom(text): raise OSError("no herdr")
+assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=boom, card=boom) is False
 print("ok")

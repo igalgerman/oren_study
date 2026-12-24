@@ -49,8 +49,8 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 - **Not yet:** there is no way to run a command on the other machine from the board or the console with one tap. Owner to-do "done" checks that look for a file in the PC's private folder do not see it from there.
 
 ## First day: everything still untested
-Before the switch:
-- [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
+Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):
+- [ ] `server_users.py --check`, `setup.sh --check`, `5605_machines.py --check`, `server_backup.py --check` and `harden.py --check` say nothing is left to do and nothing is MISSING.
 - [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
 - [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
 - [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
