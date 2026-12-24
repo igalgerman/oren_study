@@ -1,6 +1,6 @@
 """#4356 token cut 4: the reviewer gets the diff + the issue's Acceptance list (not the whole task thread), and a head that already has a review is
 not reviewed again. Config `review_cut` (default true; false = today's behaviour: full thread, every head reviewed). Plain functions; never raise."""
-import review_log
+import re, review_log
 
 def enabled(cfg):
     return bool((cfg or {}).get("review_cut", True))
@@ -47,6 +47,13 @@ ONE_CONTEXT_ACC_CAP = 2000   # the cloud prompt goes on one command line (remote
 def one_context(cfg):
     """#4858 A/B switch (config `review_one_context`, default False = today's review)."""
     return bool((cfg or {}).get("review_one_context", False))
+
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
+
+def _drop_built(diff):
+    """The diff without the built files (#5578: the review claim key)."""
+    parts = re.split(r"(?m)^(?=diff --git )", diff or "")
+    return "".join(p for p in parts if not any(p.startswith(f"diff --git a/{b} ") for b in BUILT))
 
 def one_context_text(acceptance, n, pr, repo, cap=ONE_CONTEXT_ACC_CAP):
     """Pure (#4858): the prompt block of the one-context review: no skill, no sub-agents, Standards + Spec in one comment; the runner pastes the Acceptance
