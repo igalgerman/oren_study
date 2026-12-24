@@ -117,11 +117,15 @@ const until = async (f, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if 
   await play(A, 15); await sync(B); ok('import: the importing device saves on as usual', await same(15), await see());
   await A.evaluate(() => window.OREN.resetAll({})); await until(() => kv().gems === 0); await sync(B); ok('full reset: the other device takes it', await same(0), await see());
   await play(B, 3); await sync(A); ok('full reset: what is played on the other device afterwards is kept, both are equal', await same(3), await see());
-  LOSE = 1; await A.evaluate(() => window.OREN.resetAll({})); await until(() => DOWN === 1);
-  ok('a reset whose answer is lost: it is stored, this device does not know it yet', kv().gems === 0 && await A.evaluate(r => window.OREN.save.rst !== r, RST), await see());
-  const lateA = await until(() => A.evaluate(() => Date.now() > Math.max(window.OREN.save.rst, +(window.OREN.save.ft || {}).gems || 0)), 60000);
-  await A.evaluate(() => { window.OREN.save.gems = 9; window.OREN.persist(); }); await sleep(200); const R0 = RST; DOWN = 0; await until(async () => { await sync(A); return kv().gems === 9; }); await sync(B);
-  ok('a reset whose answer is lost: what was played before the next sync is kept, it is not stored twice, both are equal', lateA && await same(9) && RST === R0, await see());
+  // twice: with the page clock as it is, then with this device's clock a day ahead (its own stamp is then higher than the one the server gives)
+  for (const [clock, ahead, n] of [['page clock as it is', 0, 9], ['clock ahead of the server', 86400000, 11]]) {
+    if (ahead) await A.evaluate(ms => { const now = Date.now.bind(Date); Date.now = () => now() + ms; }, ahead);
+    LOSE = 1; await A.evaluate(() => window.OREN.resetAll({})); await until(() => DOWN === 1);
+    ok('a reset whose answer is lost (' + clock + '): it is stored, this device does not know it yet', kv().gems === 0 && await A.evaluate(r => window.OREN.save.rst !== r, RST), await see());
+    const lateA = await late(A); await A.evaluate(n => { window.OREN.save.gems = n; window.OREN.persist(); }, n); await sleep(200);
+    const R0 = RST; DOWN = 0; await until(async () => { await sync(A); return kv().gems === n; }); await sync(B);
+    ok('a reset whose answer is lost (' + clock + '): what was played before the next sync is kept, it is not stored twice, both are equal', lateA && await same(n) && RST === R0, await see());
+  }
   ok('no upload tried to raise the stamp by itself', RAISED === 0, String(RAISED));
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
