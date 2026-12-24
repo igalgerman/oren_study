@@ -193,6 +193,31 @@ def on_the_pc(e):
     """The plain words for a PC-only script asked for on a server."""
     return f"{e['id']} changes the PC (Windows), so it runs on the PC, not here. On the PC, in PowerShell, from the repo folder: python tools/owner_run.py --only {e['id']}"
 
+PC_PASTE = "להדביק ב-PowerShell וללחוץ Enter: "
+
+def paste_step(script, registry=None, cfg=None, admin=False):
+    """#5516: the card step for an owner script (registry id or file name): where to paste, in Hebrew, then the one command for that place. Every card uses it.
+    The PC: PowerShell. A server: a terminal on the server; a PC-only script: PowerShell on the PC, with the PC's command (run from the repo folder there)."""
+    ps = "לפתוח PowerShell כמנהל, להדביק וללחוץ Enter: " if admin else PC_PASTE
+    if private_jobs().on_pc(cfg): return ps + one_command(script, registry, cfg)
+    key = Path(str(script)).name
+    try: reg = load_registry(registry)
+    except (OSError, ValueError, KeyError): reg = []
+    e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
+    if not (e and pc_only(e)): return "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: " + one_command(script, registry, cfg)
+    rest = f"tools/owner_run.py --only {e['id']}" + ("" if terminal_only(chain(reg, e)) else " --yes") if e.get("status") == "pending" else f"tools/owner_scripts/{e['file']}"
+    return f"במחשב (לא בשרת), מתיקיית הריפו: {ps}python {rest}"
+
+def written_step(step, cfg=None):
+    """#5516: a card step written by hand in the seed file ("paste in PowerShell: ... --only <id> ..."): on the PC as written, elsewhere it names the right place."""
+    if not step.startswith(PC_PASTE) or private_jobs().on_pc(cfg): return step
+    m = re.search(r"owner_run\.py --only (\d+)", step)
+    if not m: return step
+    try: e = next((x for x in load_registry() if x.get("id") == m[1]), None)
+    except (OSError, ValueError, KeyError): e = None
+    if e and pc_only(e): return paste_step(m[1], cfg=cfg)
+    return "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: " + step[len(PC_PASTE):]
+
 def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     """#3972 --cmd: print the owner's one command for this script and copy it. -> 0 printed, 1 not his to run (a reason is printed)."""
     hd = home_dir(backup_root=backup_root)

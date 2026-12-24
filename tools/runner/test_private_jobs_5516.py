@@ -35,6 +35,32 @@ assert len(reg) == 2
 RG.tick(NOW, {}, lambda *a: ("ok", []), "o/r", lambda *a: told.append(a), reg=reg, root=T, runs=T / "runs")
 assert told == [], told
 # 4. the PC: all of them run as before
+# 3. the owner cards made on the server name the right machine, in all four places that write the paste sentence (and the hand-written seed steps)
+import types
+import owner_action as OA, owner_apply as AP, owner_todo as OT, script_gate as SG, owner_run as OR
+R.CFG.update(this_machine="server", owner_python="/usr/bin/python3", main_checkout="/srv/game/a")
+OR._py._cfg = lambda: R.CFG
+sent = []
+def fake_run(argv, **k):
+    sent.append(argv[argv.index("--steps") + 1]); return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+real_run, AP.subprocess.run = AP.subprocess.run, fake_run      # one subprocess module: script_gate's too
+def cards(sid):
+    f = next(e["file"] for e in OR.load_registry() if e["id"] == sid)
+    del sent[:]
+    AP._todo(f"owner script {f}"); SG._add_card("T", "needs you", f); SG._add_card("T", "needs an administrator", f)
+    return sent + [OT.expand_steps([f"ONE_COMMAND:{sid}"])[0], OA.card("infra", "o/i", 1, "w", f)["steps_he"][-1]]
+pc_script, other = cards("3385"), cards("3381")      # 3385 is pc_only in the registry, 3381 is not
+assert len(pc_script) == len(other) == 5, (pc_script, other)
+for s in pc_script:
+    assert "במחשב (לא בשרת)" in s and "PowerShell" in s and "python tools/owner_run.py --only 3385" in s and "/srv/game" not in s and "/usr/bin" not in s, s
+for s in other:
+    assert "בטרמינל בשרת" in s and "PowerShell" not in s and "/usr/bin/python3 /srv/game/a/tools/" in s, s
+w = OT.expand_steps(["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3381"])[0]
+assert w == "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: /usr/bin/python3 /srv/game/a/tools/owner_run.py --only 3381", w
+R.CFG["this_machine"] = "pc"
+assert all("בשרת" not in s and "PowerShell" in s for s in cards("3385") + cards("3381"))
+AP.subprocess.run = real_run
+
 R.CFG["this_machine"] = "pc"
 for n in STEPS: W.step(n, ran.append, n)
 assert ran == list(STEPS), ran
