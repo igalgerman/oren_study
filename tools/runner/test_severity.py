@@ -208,6 +208,8 @@ check(R.severity_round(111, 5, 1, old_c, old_c, state_runs=RD)["verdict"] == old
 # post_followup: stubbed gh -> one issue per PR, deduped, never spawning, over the limit only logged
 calls, openrows = [], []
 def fake_gh(*a, **k):
+    if "--body-file" in a:       # #5340: read the body file, recorded as --body
+        i = a.index("--body-file"); a = (*a[:i], "--body", open(a[i + 1], encoding="utf-8").read(), *a[i + 2:])
     calls.append(a)
     if a[:2] == ("issue", "list"): return 0, json.dumps(openrows)
     return 0, "https://github.com/x/y/issues/9"

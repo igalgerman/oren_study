@@ -8,6 +8,7 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 sys.argv.append("--dry-run")
 import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
+import time; time.sleep = lambda s: None   # #5547: no real retry waits (owner_q.gate_read waited 5 + 15 s per unreadable card; importing owner_q here changes what it binds)
 import fakegh
 fakegh.install()          # #1161: merge_block reads through run(); a fake gh on PATH, never the real one
 

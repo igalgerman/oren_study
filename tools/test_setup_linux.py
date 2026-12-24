@@ -37,6 +37,7 @@ FAKES = {
     "python3": r'''case "$1" in --version) echo "Python 3.12.4" ;;
       -B) case "$3" in *claude_agent_sdk*) [ ! -e "$FAKE/no-sdk" ] || [ -e "$FAKE/sdk-installed" ] ;; *) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac ;;
       -m) case "$3" in --version) [ ! -e "$FAKE/no-pip" ] || [ -e "$FAKE/pip-installed" ] ;; install) : > "$FAKE/sdk-installed" ;; esac ;;
+      */claude_user.py) exec "$REAL_PYTHON" "$@" ;;
       */recover.py|*/beatcheck.py) u="$HOME/.config/systemd/user"; mkdir -p "$u"; n=${1##*/}; : > "$u/factory-${n%.py}.timer" ;; esac''',
     "openssl": "exit 0", "hc": "exit 0",
 }
@@ -63,11 +64,19 @@ class Machine:
 
     def run(self, *args, code=0):
         p = subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=self.top,
-                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8"})
+                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
         out = p.stdout + p.stderr
         assert p.returncode == code, f"exit {p.returncode}, wanted {code} ({args}):\n{out}"
         assert SECRET not in out, f"a secret was printed:\n{out}"
         return out
+
+    def claude_user(self):
+        """What the owner's command and his first `claude` start leave behind (#5514)."""
+        d = self.home / ".claude"; d.mkdir(exist_ok=True)
+        (d / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "acceptEdits", "allow": [f"Bash({SECRET}:*)"]}, "agentPushNotifEnabled": True}), encoding="utf-8")
+        (d / "CLAUDE.md").write_text(SECRET, encoding="utf-8")
+        (self.home / ".claude.json").write_text(json.dumps({"hasCompletedOnboarding": True, "remoteDialogSeen": True,
+            "projects": {str(self.root): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
 
     def calls(self):
         f = self.fake / "calls"
@@ -113,6 +122,7 @@ assert not left, f"PC paths left on the new machine: {left}"
 assert cfg["main_checkout"] == str(m.root / "a") and cfg["extra_path"] == str(m.root / "bin") and cfg["hc"] == str(m.bin / "hc"), cfg
 
 for f in ("app.pem", "private_names.txt"): (m.home / PRIVATE / f).write_text(SECRET, encoding="utf-8")
+m.claude_user()
 before = m.snapshot()
 out = m.run()
 assert set(states(out)) == {"OK"} and "nothing to do" in out, out
@@ -137,7 +147,7 @@ assert "gh auth login" in own and "claude" in own, own
 assert not [c for c in m.calls() if c.startswith(("gh ", "claude "))], m.calls()      # run, they write into the home folder
 
 # no factory process, no service
-assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c and not c.endswith("--install --write-only"))], m.calls()
+assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c and not c.endswith("--install --write-only"))], m.calls()
 assert not [c for c in m.calls() if c.startswith("hc ")], m.calls()
 
 # a failed clone: MISSING, and no settings file in an empty folder
@@ -198,7 +208,7 @@ settings.write_text("{}"); m.run(code=1); assert settings.read_text() == "{}"
 # autostart: both unit files, written only
 units = m.home / ".config" / "systemd" / "user"
 assert (units / "factory-recover.timer").exists() and (units / "factory-beatcheck.timer").exists()
-assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c)
+assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c)
 
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
 NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
@@ -210,10 +220,50 @@ assert "diag.key" not in out and "playlog" not in out
 for f in ("app.pem", "private_names.txt", *NEEDS):
     p = m.home / PRIVATE / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(SECRET, encoding="utf-8")
 (m.root / "a" / ".env").write_text(f"CLOUDFLARE_API_TOKEN={SECRET}\n", encoding="utf-8")
+m.claude_user()
 out = m.run()
 for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name not in out, name
 assert "nothing to do" in out, out
 (m.home / PRIVATE / "console.json").write_text(""); (m.root / "a" / ".env").write_text("CLOUDFLARE_API_TOKEN=\n")
 out = m.run()      # an empty file or value counts as missing, and is not a reason to fail
 assert "console.json" in out and "CLOUDFLARE_API_TOKEN" in out, out
+# #5515: Claude Code goes into the user's own ~/.local (no root), so the factory user can update it; a later run finds it there
+m = Machine(without=("claude",))
+m.add("npm", r'''[ "$1 $2 $3 $4" = "install -g --prefix $HOME/.local" ] || exit 243
+mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\n' > "$HOME/.local/bin/claude"; chmod +x "$HOME/.local/bin/claude"''')
+m.add("sudo", "exit 1")
+out = m.run("--install", code=1)
+assert "FIXED   claude (npm)" in out and not [c for c in m.calls() if c.startswith("sudo ") and "claude" in c], (out, m.calls())
+assert "OK      claude" in m.run("--check", code=1)
+
 print("setup.sh OK")
+
+# #5514: the role sessions need the permission mode and rules, the phone push, the user instructions and no first-start dialog; each is MISSING until present, no private text printed
+NAMES = ("permission mode", "permission rules", "phone push", "user instructions", "login and theme dialog", "folder trust dialog", "remote control dialog")
+m = Machine(); m.run(code=1); before = m.snapshot()
+out = m.run("--check", code=1)
+assert m.snapshot() == before
+for n in NAMES: assert re.search(rf"(?m)^MISSING {n}", out), (n, out)
+assert "5514_claude_user.py" in out and "answer Yes" in out, out
+m.claude_user()
+out = m.run("--check", code=1)      # only the owner's key files are left
+for n in NAMES: assert re.search(rf"(?m)^OK +{n}", out), (n, out)
+# a permission mode that asks once at the first start is named until it was accepted
+s = m.home / ".claude" / "settings.json"; d = json.loads(s.read_text()); d["permissions"]["defaultMode"] = "bypassPermissions"; s.write_text(json.dumps(d))
+assert re.search(r"(?m)^MISSING permission mode dialog", m.run("--check", code=1))
+d["skipDangerousModePermissionPrompt"] = True; s.write_text(json.dumps(d)); assert re.search(r"(?m)^OK +permission mode dialog", m.run("--check", code=1))
+# trust of the checkout only: the inspector starts one folder higher, so that is still a dialog
+(m.home / ".claude.json").write_text(json.dumps({"projects": {str(m.root / "a"): {"hasTrustDialogAccepted": True}}}))
+assert re.search(r"(?m)^MISSING folder trust dialog", m.run("--check", code=1))
+
+# #5514: the move dry run (switch.py) names each of them too: it reads the lines of this check
+m = Machine(); m.run(code=1); out = m.run("--check", code=1)
+sys.path.insert(0, str(TOOLS / "move"))
+import switch, types
+sys.modules["alive"] = types.SimpleNamespace(report=lambda runs: {"tools": {}})
+io = object.__new__(switch.Machine); io.runs, io.R = m.top, types.SimpleNamespace(run=lambda argv, timeout=0: (1, out))
+io.terminals = lambda: []
+named = io.missing()
+for n in NAMES: assert [x for x in named if x.startswith(f"MISSING {n}")], (n, named)
+assert not [x for x in named if SECRET in x]
+print("#5514 ok")

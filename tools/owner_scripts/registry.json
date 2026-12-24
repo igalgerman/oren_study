@@ -622,6 +622,15 @@
    "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   },
   {
+   "id": "5514",
+   "file": "5514_claude_user.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T02:30:00Z",
+   "note": "standing tool for a server move: gives the other machine this one's Claude permission mode and rules, phone push and user instructions (backup, --check, --undo); not run by agents"
+  },
+  {
    "id": "5520",
    "file": "5520_cloud_clock.py",
    "status": "pending",

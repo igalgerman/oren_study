@@ -9,6 +9,7 @@ import json, sys
 from pathlib import Path
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, owner_q as OQ, merge_ok as M, qwin as QW, conflicts as C, watchdog as W
+OQ.GATE_BACKOFF = ()   # #5547: no real retry waits in the test (they made the CI job slow)
 
 tmp = Path(tempfile.mkdtemp())
 

@@ -1,15 +1,12 @@
-"""#5504: the start checks of one runner pass. The reads of the next few ready picks are made side by side, ahead of their check (which then finds them in
-the pass memo, #5417), and the seconds each kind of read took are kept for the pass log. New code beside runner.py (#4912); runner's names are read through
-_R() at call time."""
+"""#5504: the reads of the start checks of one runner pass: the PR look-up (once per issue in the filler, #5527) and the seconds each kind of read took,
+kept for the pass log. New code beside runner.py (#4912); runner's names are read through _R() at call time."""
 import contextlib, json, sys, threading
-from concurrent.futures import ThreadPoolExecutor
 from time import monotonic as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['reads_start', 'read_timed', 'reads_summary', 'log_reads', 'read_ahead', 'resume_lookup_safe', 'resume_lookup']
+__all__ = ['reads_start', 'read_timed', 'reads_summary', 'log_reads', 'lookups_once', 'resume_lookup_safe', 'resume_lookup']
 
-AHEAD = 6                       # picks read side by side; a pass that accepts its first picks reads at most AHEAD - 1 it did not need
 _L, _LOCK = threading.local(), threading.Lock()
 
 def reads_start():
@@ -42,9 +39,22 @@ def resume_lookup_safe(n):
     try: return R.resume_lookup(n)
     except R.remote.ReadRefused as e: R.skip_step("resume", e); return None
 
-@read_timed("PR")
+@contextlib.contextmanager
+def lookups_once():
+    """#5527: inside, resume_lookup reads each issue once (the filler: several start checks ask about the same PR)."""
+    _L.memo = {}
+    try: yield
+    finally: _L.memo = None
+
 def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
+    memo = getattr(_L, "memo", None)
+    if memo is None: return _lookup(n)
+    if n not in memo: memo[n] = _lookup(n)
+    return memo[n]
+
+@read_timed("PR")
+def _lookup(n):
     R = _R()
     pr = R.find_pr(n)
     if not pr: return None
@@ -52,42 +62,3 @@ def resume_lookup(n):
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
     return R.resume_info(n, pj)
-
-def _order(issues):
-    """The ready issue numbers, first to be checked first: the last pass's unread ones (#2294), then pick order."""
-    R = _R()
-    return R.load_unread() + [i["number"] for i in sorted(R.ready_issues(issues, R.pending_nums(issues)), key=R.order_key(issues))]
-
-def _warm(n, spent):
-    """The reads of issue n's start check, no decision and no write. A failed read is left to the check itself."""
-    R = _R()
-    _L.spent = spent
-    def quietly(f):
-        try: f()
-        except Exception: pass      # also ReadRefused: the check asks again and handles it
-    with R.ghcache.pass_thread():
-        if not (R._resume_file(n, "resume").exists() or R.pending_answer(n)):
-            quietly(lambda: R.resume_lookup(n))
-            def session():
-                with read_timed("session"): R.remote.live_session(n, R.run)
-            quietly(session)
-            def same_file():
-                with read_timed("same file"): R.overlap_probe(n)
-            quietly(same_file)
-
-def read_ahead(issues):
-    """issues = the pass's open issues. -> ahead(n), called before n is checked: reads n and the next unread ones side by side."""
-    left = list(dict.fromkeys(_order(issues)))
-    done = set()
-    def ahead(n):
-        if n in done or not _R().ghcache.memo_on(): return      # no memo = the check would read again
-        first = not done
-        batch = [n, *[m for m in left if m != n and m not in done][:AHEAD - 1]]
-        done.update(batch)
-        spent = getattr(_L, "spent", None)
-        with read_timed("read ahead"):
-            if first:                                       # the lists every check shares are read once, before the threads start
-                _warm(batch.pop(0), spent)
-            if batch:
-                with ThreadPoolExecutor(max_workers=len(batch)) as ex: list(ex.map(lambda m: _warm(m, spent), batch))
-    return ahead
