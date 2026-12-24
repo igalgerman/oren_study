@@ -99,12 +99,15 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("IDLE-HELD", f"{live[1]} of {live[2]} lanes busy for {(now - st['held_since']) / 60:.0f} min: {sum(held.values())} ready issue(s) cannot start, "
                                      f"main holder: {ready_hold.main_cause(held)} (not the governor). Fix: none by the governor; answer the owner card / wait for the core limit", True))
     else: st.pop("held_since", None)
-    need_l, allowed = (gv.get("auto") or {}).get("need_lanes"), gv.get("lanes")      # #5529: the governor itself allows fewer lanes than the target needs
+    a = gv.get("auto") or {}
+    need_l, allowed = a.get("need_lanes"), gv.get("lanes")      # #5529: the governor itself allows fewer lanes than the target needs
+    day = a.get("lanes") if a.get("far_below") else None      # #5486: usage far below today's share: the count must reach the plan, or a later step / cap holds it
+    if day is not None and allowed is not None and day > allowed: need_l = max(need_l or 0, day)
     if live is not None:                                                               # GitHub unreadable (None): the clock stays
         if live[0] > 0 and not bz and not gv.get("stop") and need_l is not None and allowed is not None and need_l > allowed:
             st.setdefault("short_since", now)
             if now - st["short_since"] >= cfg["short_min"] * 60:
-                out.append(("LANES-SHORT", f"{need_l} lanes are needed to reach the week target but {allowed} are allowed, for {(now - st['short_since']) / 60:.0f} min "
+                out.append(("LANES-SHORT", f"{need_l} lanes are needed to reach the week target and today's share but {allowed} are allowed, for {(now - st['short_since']) / 60:.0f} min "
                                            f"with {live[0]} issue(s) ready. Fix: read the governor line for the step that holds the count; speed up with governor.py rule boost <N> --for 3h --reason ..", False))
         else: st.pop("short_since", None)
     if gv.get("stale_since") is not None:
