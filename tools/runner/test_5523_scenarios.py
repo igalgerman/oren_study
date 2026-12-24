@@ -5,7 +5,7 @@ Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all,
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -215,6 +215,19 @@ def hand_starts():
     assert WORLD.workers() == [701, 702, 703, 704, 705], WORLD.workers()
     working("hand starts")
     assert len(alarm_keys()) <= 1, alarm_keys()
+
+def slow_checks():
+    """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""
+    import runner_spent
+    for n in steady(): WORLD.finish(n)
+    runner_spent.START_CHECK_S = 0                             # the time limit of the start checks is used up before the first pick is read
+    R.cache_fresh = lambda n: False                            # and the cache does not clear the unread ones
+    W._idle.clear()
+    minutes(12)                                                # 10 min after the first idle tick
+    assert not WORLD.workers(), WORLD.workers()
+    d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
+    assert d.get("code") == "TIME-LIMIT", d
+    assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

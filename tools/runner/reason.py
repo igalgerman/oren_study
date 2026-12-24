@@ -49,10 +49,11 @@ def lane_busy(busy, off=None):
     so it said 'no free lane' while the lane state showed 0 working."""
     return [n for n in busy or [] if not (off and off(n))]
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None, timed=()):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None, timed=(), started=0):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
     #5417: timed = the skipped steps that hit their time limit (only those: code TIME-LIMIT, never 'read refused').
-    #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
+    #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path).
+    #5486: started = runs this pass started; above 0 the code says why a lane is STILL free (busy counts the started ones)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
@@ -64,6 +65,8 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
     if pc_busy and not refused: return out("PC-LOAD", "PC load: no local start")
+    unread = sorted(n for n, w in refused.items() if w == "time-limit")
+    if unread and not (busy is not None and isinstance(gv.get("lanes"), int) and busy >= gv["lanes"]): return {"code": "TIME-LIMIT", "text": "not read, time limit of the start checks: " + " ".join(f"#{n}" for n in unread), "issues": unread}
     kinds = set(refused.values())
     lanes = gv.get("lanes")
     if refused and busy is not None and isinstance(lanes, int):      # #3643: refusal codes only when no other startable issue is hidden behind them
@@ -78,6 +81,7 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if not ready: return out("NO-READY", "no ready issue")
     free = busy is not None and isinstance(lanes, int) and lanes > busy
     if free or (sp and sp != "pass_now picked nothing"):      # #3206: a free lane (or picks that were emptied) and no refusal recorded: the exact step, never the generic "no free lane"
+        if started: return out("NO-START", f"{lanes} lane(s) allowed, {busy} working ({started} started this pass), {ready} ready issue(s): " + (sp or "no refusal recorded for the free lane"))
         return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, " + (f"{ready} labelled ready, {startable} startable" if startable is not None else f"{ready} ready issue(s)") + ": " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))
     full = busy is not None and isinstance(lanes, int) and busy >= lanes      # #4098: no refusal and the lanes are full: name who holds them
     return out("GOV-LANES", (gv.get("why") or "no free lane") + (f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else "") if full else ""))
@@ -93,7 +97,7 @@ def age_s(runs, now=None):
     except (OSError, ValueError, TypeError, AttributeError): return None
 
 def saved(runs, now=None):
-    """-> (code, [issues]) of the last pass that started nothing; ('', []) when none, started, or older than MAX_AGE_S."""
+    """-> (code, [issues]) of the last pass that started nothing or left a lane free (#5486); ('', []) when none, or older than MAX_AGE_S."""
     try:
         d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
         if (time.time() if now is None else now) - d.get("at", 0) > MAX_AGE_S: return "", []
