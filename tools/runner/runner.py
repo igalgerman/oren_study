@@ -3809,9 +3809,12 @@ def precheck_text(n, pr, log=None):
                 except Exception as e: log_to(log, f"[runner] #3676 #{pr}: quarantine comment not posted: {e!r}")
                 d = precheck.without_failed(d, res["flaky"])
         info = precheck.issue_info(n, lambda cmd: gh(*cmd[1:], log=log))
+        if CFG.get("precheck_tests", "log") != "off":                  # #5904: the diff of the changed tests
+            d = {**d, "test_files": precheck.test_files(pr, d, cur_repo(), lambda c: gh(*c[1:], log=log))}
         if (body := precheck.refs_rewrite(d, n, info, precheck.cfg_max_lines(CFG), CFG.get("precheck_new", "log"))) and write_refs(n, pr, body, log):
             d = {**d, "body": body}                                        # #5349: the one finding is fixed by the script: the review starts
-        gate, text = precheck.gate_logged(d, n, CFG, info, lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282
+        gate, text = precheck.gate_logged(d, n, CFG, info, lambda rules, why: (stat(n, "", "precheck_would", pr=pr, rules=rules), log_to(log, f"[runner] #5282 #{pr}: log mode, would refuse: {why[:400]}")),
+                                         lambda why: (stat(n, "", "precheck_weak", pr=pr, found=why[:600]), log_to(log, f"[runner] #5904 #{pr}: log mode, would refuse: {why[:400]}")))      # #4037: the issue's labels and Acceptance decide Fixes vs Refs; #5282; #5904
         if gate == "wait": raise Blocked(f"PR #{pr}: {text}: no review is started (#3906)")     # #3906: this ONE read also holds the review (the wait above may have said green on an unreadable / low-budget read)
         text = text or None
         if text:
@@ -4386,6 +4389,7 @@ def review_colours(round1="", n=None, pr=None):
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
     if pr: colours += followup_fixed_block(pr)      # #3989: a later round names the earlier follow-up lines of this PR it now sees fixed
+    colours += precheck.TESTS_NOTE                  # #5904: every reviewer judges a `Tests removed:` reason
     return colours
 
 def _open_followups():
