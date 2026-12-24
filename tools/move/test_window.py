@@ -105,6 +105,7 @@ rc, out = TA.raw(("ls", "--all", "--json"), Back(), T / "runs")
 assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x", "mine", "other"]      # only rows that name another machine of the settings go
 # ---- 7. #5660: a server without the herdr app has no spaces: a shown session gets one fixed herdr.space label, so the PC and phone list it; the rest get none
 import handoff, runner as R
+import placement; placement.read_record = lambda *a: json.dumps({"groups": {}})      # #5323: not split; no GitHub here
 ran, live = [], []
 def fake_hc(*a, **k):
     if a[0] == "run": ran.append(a)

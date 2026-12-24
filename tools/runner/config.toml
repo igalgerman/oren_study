@@ -240,8 +240,8 @@ owner_weekly_push = true
 [machines.pc]
 sessions = []
 
-# #5323 the machine that holds each role group (tools/runner/placement.py); only the holder starts, restarts and merges its work. All empty = not split: the whole factory is on
-# one machine. To split it: the name of a machine above for ALL three, the same in config.local.toml of every machine, then `python3 tools/runner/placement.py record` on the holder.
+# #5323 the machine that holds each role group (tools/runner/placement.py); only the holder starts, restarts and merges its work. All empty (and the shared
+# record names nobody) = not split: the whole factory is on one machine. To split it: the name of a machine above for ALL three, the same in config.local.toml of every machine, then `python3 tools/runner/placement.py record` on the holder.
 [groups]
 control = ""                   # orchestrator, inbox, inspector, executor, runner, merges, watchdog: only as a whole
 owner_tasks = ""               # the owner-task workers

@@ -13,6 +13,7 @@ def cfg(me, groups=ALL, names=("pc", "server"), sessions=None):
     return {"this_machine": me, "machines": {n: {"sessions": (sessions or {}).get(n, [])} for n in names}, "groups": dict(groups)}
 def rec(**groups): return lambda: json.dumps({"groups": {**ALL, **groups}})
 def none(): raise AssertionError("the record was read")
+def unwritten(): raise P.NeverWritten("it was never written")
 def state(group, c, read): return P.status(group, c, read)[0]
 
 def drive(prog, args):
@@ -70,6 +71,16 @@ def broken(): raise OSError("no answer")
 for r in (broken, lambda: "{torn", lambda: "[]", lambda: '{"groups": {}}', lambda: '{"groups": []}'):
     assert state("control", cfg("pc"), r) == "unknown" == state("control", cfg("server"), r)
 assert state("codex", cfg("pc"), rec(control="server")) == "here", "only the group that disagrees stops"
+# names empty here (the split is set on one machine first, or a machine was forgotten, or emptied first): the record decides
+empty = {k: "" for k in ALL}
+assert state("control", cfg("pc", empty), rec(control="server")) == "unknown"
+for c in (cfg("pc", empty), cfg("server", empty), cfg("pc", {}), cfg("vps", empty, ("pc", "server", "vps"))):
+    for r in (rec(), rec(control="server"), broken, lambda: "{torn", lambda: "[]", lambda: '{"groups": []}'):
+        assert all(state(g, c, r) == "unknown" for g in P.GROUPS), c
+    runs, said = Path(tempfile.mkdtemp()), []
+    ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append(g) or True)
+    assert "server" in ask(rec(control="server")) and ask(rec(control="server")) and said == ["control"], "one alarm"
+    assert not ask(unwritten) and not ask(lambda: json.dumps({"groups": empty})) and ask(broken) and len(said) == 2
 for me, c in (("pc", cfg("pc")), ("server", cfg("server", server_cfg))):
     runs, said = Path(tempfile.mkdtemp()), []
     ask = lambda read: P.why_not("control", runs, c, read, lambda g, t: said.append((g, t)) or True)
@@ -101,10 +112,18 @@ assert P.write_record(full, g) == "" and json.loads(g.text) == {"groups": ALL}, 
 assert P.read_record(g) == g.text and P.write_record(cfg("pc", split), g) == "" and json.loads(g.text)["groups"] == split
 assert "machine name" in P.write_record(cfg("pc", {**ALL, "codex": "me@10.0.0.1"}, names=("pc", "me@10.0.0.1")), g) and json.loads(g.text)["groups"] == split
 assert P.write_record({"this_machine": "pc", "machines": {"pc": {}}}, g) and json.loads(g.text)["groups"] == split, "nothing to write with one machine"
+# the way back to 'not split': clear, only with empty names here; then no machine is held back, and a machine that still has names holds nothing
+assert "still names" in P.clear_record(cfg("pc", split), g) and json.loads(g.text)["groups"] == split
+assert state("control", cfg("pc", empty), lambda: P.read_record(g)) == "unknown"
+assert P.clear_record(cfg("pc", empty), g) == "" and state("control", cfg("pc", empty), lambda: P.read_record(g)) == "here"
+assert state("control", cfg("server", server_cfg), lambda: P.read_record(g)) == "unknown"
+g0 = GitHub(); assert state("control", cfg("pc", empty), lambda: P.read_record(g0)) == "here", "a real 404 = never written"
+assert P.clear_record(cfg("pc", empty), g0) == "" and g0.text is None
+assert P.clear_record(cfg("pc", empty), lambda *a, **k: (1, "gh: HTTP 502")) and state("control", cfg("pc", empty), lambda: P.read_record(lambda *a: (1, "gh: HTTP 502"))) == "unknown"
 
-# 6. one machine, or no holder named: as before; the record is never read
-for c in ({"this_machine": "pc", "machines": {"pc": {}}, "groups": ALL}, {}, cfg("pc", {}), cfg("server", {k: "" for k in ALL})):
-    assert all(P.status(g, c, none) == ("here", "") for g in P.GROUPS), c
+# 6. one machine: as before, the record is never read; several with no holder named and a record that was never written: as before
+for c, r in (({"this_machine": "pc", "machines": {"pc": {}}, "groups": ALL}, none), ({}, none), (cfg("pc", {}), unwritten), (cfg("server", empty), unwritten)):
+    assert all(P.status(g, c, r) == ("here", "") for g in P.GROUPS), c
 assert P.why_not("control", runs) == "", "the settings of this repo: one machine"
 # ... but settings that broke after a split are no way back to 'one machine'
 runs = Path(tempfile.mkdtemp()); P.why_not("control", runs, cfg("server"), rec())
@@ -179,6 +198,14 @@ on("server"); W.turn(); W.fast_pass(); assert not ticks and steps == ["codex_fix
 moved = {**ALL, "control": "server"}; steps.clear()
 P.load_cfg, P.read_record = (lambda: cfg("server", moved)), (lambda: json.dumps({"groups": moved}))
 W.turn(); W.fast_pass(); assert ticks and "board_tick" in steps
+# a machine that holds only the owner-task workers looks after them: their check and their context restart; its alarms go over the link to the orchestrator
+ticks.clear(); steps.clear(); real_bg, W.bg_step = W.bg_step, lambda name, fn, *a, **k: steps.append(name)
+on("server", split); W.turn(); assert not ticks and steps == ["codex_fix_tick", "ghcache_tick", "owner_task_tick", "windows", "handoff_tick"], steps
+over, real_send = [], msg.send; msg.send = lambda frm, to, kind, text, **k: over.append((to, kind)) or {"rc": 0}
+real_raise, alerts.raise_alarm = alerts.raise_alarm, lambda *a, **k: over.append(k["orch_state"]) or k["tell"]("x")
+hc_calls.clear(); W.alarm("OWNER-WORKER-IDLE", "#9", "idle"); W._send_to("orchestrator", "a failed restart")
+assert over == ["live", ("orchestrator", "ALARM"), ("orchestrator", "ALARM")] and not hc_calls, (over, hc_calls)
+msg.send, alerts.raise_alarm, W.bg_step = real_send, real_raise, real_bg
 # the heartbeat check: the orchestrator of the other machine is not gone, a hung watchdog is still restarted
 said = []
 def beat(**kw):
@@ -238,6 +265,10 @@ sys.path.insert(0, str(HERE.parent / "move")); import switch as S
 here = types.SimpleNamespace(name="pc", runs=Path(tempfile.mkdtemp())); lines = []
 assert S.problems(here, "server", cfg("pc"), None) == [S.SPLIT]
 freeze.set_moved(here.runs, "server"); assert S.back(here, cfg("pc"), None, say=lines.append) == 1 and S.SPLIT in lines[0]
+
+# ... and with empty names while the record still names a holder, or cannot be read; both ways
+P.read_record = rec(control="server"); lines.clear()
+assert "server" in S.problems(here, "server", cfg("pc", empty), None)[0] and S.back(here, cfg("pc", empty), None, say=lines.append) == 1 and "Nothing was changed" in lines[0]
 
 # 6. with one machine: no read, no file, no alarm, full ticks
 on("pc"); P.load_cfg = lambda: {"this_machine": "pc", "machines": {"pc": {}}, "groups": {}}; P.read_record = none; alarms.clear(); ticks.clear()

@@ -215,11 +215,13 @@ def windows():
 def _seam_run(timeout):
     """#4998: a run(argv)->rc for owner_task, whose argv starts with term_adapter.CMD: the rest goes to runner.hc."""
     return lambda c: R.hc(*c[1:], timeout=timeout)[0]
-def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+def _send_orch(text):
+    if _place.get("here") is False: import msg; return msg.send("watchdog", "orchestrator", "ALARM", text)["rc"]      # #5323: it is on another machine: over the link
+    return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
     """#1860: one message to a control session; a failed send raises (the caller retries it next tick)."""
-    rc = R.hc("send", who, text, timeout=30)[0]
+    rc = _send_orch(text) if who == "orchestrator" else R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
 _alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
@@ -261,7 +263,7 @@ def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every, **({"orch_state": "live", "health": {}, "digest_h": 0} if _place.get("here") is False else {}))   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -1909,15 +1911,21 @@ def _here(group):
 
 _place = globals().get("_place") or {}      # {"here": this machine holds the control block}; kept across a reload
 def turn():
-    """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass) and starts its Codex fixes, if it holds Codex."""
+    """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
+    starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
     here = _here("control")
     if _place.get("here") is not here:
         if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
         elif "here" in _place: log("this machine holds the control block again: full ticks")
         _place["here"] = here
     if here: return tick()
-    _beat_write("")
-    step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())
+    with R.tick_mode():
+        _beat_write("")
+        step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())
+        if not _here("owner_tasks"): return
+        step("ghcache_tick", ghcache_tick)      # owner_task_tick reads the workers from the cache
+        step("owner_task_tick", owner_task_tick)
+        bg_step("handoff_tick", handoff_tick, step("windows", windows) or [])      # it leaves the control roles out by itself
 
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).

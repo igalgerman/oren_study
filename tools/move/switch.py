@@ -439,7 +439,7 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 
 
 # ---------- the commands ----------
-SPLIT = "the settings give role groups to machines ([groups], #5323): the whole move is for a factory that is not split. Empty the three names on every machine first"
+SPLIT = "the settings give role groups to machines ([groups], #5323): the whole move is for a factory that is not split. Go back to not split first (docs/setup.md, the factory over machines)"
 
 def problems(here, target, cfg, remote):
     """Why the factory cannot move to `target` now. Reads only."""
@@ -447,6 +447,7 @@ def problems(here, target, cfg, remote):
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
     if placement.split(cfg): return [SPLIT]      # the target would start nothing: the record names the holder
+    if why := placement.left_over(cfg): return [f"{why}: {target} would start nothing (docs/setup.md, the factory over machines)"]
     if F.moved(here.runs): return [f"the factory is on {F.moved(here.runs)}, not here: run `back` first"]
     bad = []
     try: here.do("state")
@@ -502,6 +503,7 @@ def back(here, cfg, remote, check=False, target_is_off=False, say=print, clock=t
     mark = F.moved_mark(here.runs); away = mark.get("to")
     if not away: say("nothing to do: the factory is not away"); return 0
     if placement.split(cfg): say(f"{SPLIT}. Nothing was changed"); return 1
+    if why := placement.left_over(cfg): say(f"{why}: {here.name} would start nothing (docs/setup.md, the factory over machines). Nothing was changed"); return 1
     all_ = link.machines(cfg)[1]; there, st, why, answered = None, {}, f"{away} has no `switch` command in the settings", False
     if mark["phase"] == "leaving": why = ""      # the other side was never asked to start
     elif all_.get(away, {}).get("switch"):

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
 import freeze as F, recover, switch as S
 
+S.placement.read_record = lambda *a: json.dumps({"groups": {}})      # #5323: not split; no GitHub here
 ROLES = ("orchestrator", "inbox", "inspector", "executor")
 KEY = "ghp_" + "a1B2" * 9
 
