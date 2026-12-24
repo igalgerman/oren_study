@@ -10,7 +10,7 @@ REQUIRED = {   # role -> (prompt text, skills it must name)
     "worker bug": (R.remote_worker_prompt(1, "pack", bug=True), ["diagnosing-bugs"]),
     "reviewer local": (R.review_prompt(1, 2), ["mp-code-review"]),
     "reviewer cloud": (R.remote_review_prompt(1, 2), ["mp-code-review"]),
-    "inbox": (C.INBOX_PROMPT, ["mattpocock-skills:triage", "writing-for-agents"]),
+    "inbox": (C.INBOX_PROMPT, ["mp-triage", "writing-for-agents"]),
     "orchestrator": (C.ORCH_PROMPT, ["mp-code-review", "batch"]),
     "inspector": (C.INSPECTOR_PROMPT, ["owner-round", "batch"]),
 }
