@@ -50,7 +50,11 @@ def worse_by(direction, cur, base):
     """> 0 = worse. 'low' = lower is better (a rise is worse); 'high' = higher is better (a fall is worse)."""
     return cur - base if direction == "low" else base - cur
 
-def band(base, xs): return max(REL * abs(base), MAD_K * mad(xs))
+# #2162: the smallest rise that counts, per metric. C4 is a 24 h sum with a zero baseline (band 0), so ONE 5-min tick in critical was a "drift"; up to its
+# red line (10 min, design section 3) is the budget guard doing its job.
+FLOOR = {"C4": 10}
+
+def band(base, xs, id=None): return max(REL * abs(base), MAD_K * mad(xs), FLOOR.get(id, 0))
 
 def relevant(paths, id):
     return any(any(id.startswith(p) for p in PATH_MAP.get(x, ())) for x in paths or [])
@@ -71,10 +75,10 @@ def drift(rows, id, direction, now):
         roll = [v for h, v in s.items() if hk - 7 * DAY <= h < hk - 6 * HOUR]
         if len(roll) < MIN_HOURS: return None
         b_roll = statistics.median(roll)
-        bases = [(b_roll, band(b_roll, roll))]
+        bases = [(b_roll, band(b_roll, roll, id))]
         same = [s[hk - k * DAY] for k in range(1, 6) if hk - k * DAY in s]
         b_same = statistics.median(same) if len(same) >= 3 else None
-        if b_same is not None: bases.append((b_same, band(b_same, same)))
+        if b_same is not None: bases.append((b_same, band(b_same, same, id)))
         if not all(worse_by(direction, c, b) > bd for b, bd in bases for c in (cur1, cur6)): return None
         res = {"id": id, "cur1": cur1, "cur6": cur6, "base_roll": b_roll, "base_same": b_same}
     return res
@@ -157,7 +161,7 @@ def worse_before(rows, id, direction, ts):
     roll = [v for h, v in s.items() if hk - 7 * DAY <= h < hk - 6 * HOUR]
     if len(roll) < MIN_HOURS: return False
     b = statistics.median(roll)
-    return worse_by(direction, s[hk], b) > band(b, roll)
+    return worse_by(direction, s[hk], b) > band(b, roll, id)
 
 def drift_cause(id, ctx):
     """First match wins: PR > config > outside > load > unknown. A PR counts only if the metric was not yet worse in the hour before it merged
@@ -191,7 +195,7 @@ def step_change(rows, id, direction, now):
     before = [s[h] for h in range(t - DAY, t, HOUR) if h in s]
     if len(after) < 2 or len(before) < MIN_HOURS // 2: return None
     b, a = statistics.median(before), statistics.median(after)
-    if worse_by(direction, a, b) > band(b, before): return {"id": id, "t": t, "before": b, "after": a}
+    if worse_by(direction, a, b) > band(b, before, id): return {"id": id, "t": t, "before": b, "after": a}
     return None
 
 def confirm_step(st, id, step, now):

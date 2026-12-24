@@ -13,7 +13,10 @@ The PC is only the window: its herdr app has the server as a machine, so the own
 - **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down, or when the server stops writing for 10 min, they show one line with the time of the last data. `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
 
 ## The owner's approvals move with the factory (#5551)
-`~/.oren/owner_auto/approved.json` and `self_managed.json` are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
+`~/.oren/owner_auto/approved.json` and `self_managed.json`, and the allow-list approval `~/.oren/owner_apply/approved.json` (#5585), are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
+
+## Notes that name the kid (#5604)
+A copied file that names the kid stays on its machine. Exception, the owner's decision of 24 Dec (copies to his own server and into his encrypted backup only): the exact files of `NAME_OK` in `tools/backup/backup.py` (one list; `tools/move/switch.py` and the backup use it) skip that one check. The secret, path, not-text and play-data checks still apply to them. A new entry needs his word. The backup has the entry `executor_queue` also without a line in `backup.toml`.
 
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
@@ -49,8 +52,8 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 - **Not yet:** there is no way to run a command on the other machine from the board or the console with one tap. Owner to-do "done" checks that look for a file in the PC's private folder do not see it from there.
 
 ## First day: everything still untested
-Before the switch:
-- [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
+Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):
+- [ ] `server_users.py --check`, `setup.sh --check`, `5605_machines.py --check`, `server_backup.py --check` and `harden.py --check` say nothing is left to do and nothing is MISSING.
 - [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
 - [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
 - [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
