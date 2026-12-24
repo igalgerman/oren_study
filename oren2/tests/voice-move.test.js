@@ -89,5 +89,5 @@ function d1() {
   const st = await (await req(env, '/api/tts/status?size=1')).json();
   ok('status?size=1 gives each database size and the limit', st.size && st.size.main === 1000 && st.size.voice.join() === '460000000,460000000' && st.size.limit === 500e6, JSON.stringify(st));
   globalThis.fetch = realFetch;
-  console.log(res.join('\n')); process.exit(res.some(x => x.startsWith('FAIL')) ? 1 : 0);
+  L.finish('voice-move', res);
 })().catch(e => { console.log('FAIL ' + e.stack); process.exit(1); });
