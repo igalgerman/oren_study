@@ -5,6 +5,9 @@ An entry that is down keeps the `at` of the previous snapshot, so the view says 
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
+sys.path += [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / "runner")]
+import utf8run
+
 WATCH_S, LANES_S, BEATCHECK_S, TERM_S, CLOUD_S, BACKUP_S = 300, 1800, 900, 300, 3600, 26 * 3600
 CMD_TIMEOUT_S = 5
 SERVICES = (("ssh", "SSH"), ("cron", "cron"), ("tailscaled", "Tailscale"), ("systemd-timesyncd", "סנכרון שעון"))
@@ -16,15 +19,16 @@ GB = 1024 ** 3
 def enabled(runs):
     """Only a Linux factory machine that is not the PC. The settings are the ones next to the runs folder (a test folder has none)."""
     here = Path(runs).parent
-    if not sys.platform.startswith("linux") or not (here / "config.toml").is_file(): return False
-    runner = str(Path(__file__).resolve().parents[2] / "runner")
-    if runner not in sys.path: sys.path.insert(0, runner)
-    try: import localcfg; me = str(localcfg.load(here).get("this_machine") or "pc")
+    if not sys.platform.startswith("linux"): return False
+    try:
+        import localcfg
+        if not (here / localcfg.CONFIG.name).is_file(): return False
+        me = str(localcfg.load(here).get("this_machine") or "pc")
     except (ImportError, OSError, ValueError): return False
     return me != "pc"
 
 def _run(argv):
-    try: p = subprocess.run(argv, capture_output=True, text=True, timeout=CMD_TIMEOUT_S)
+    try: p = utf8run.run(argv, capture_output=True, timeout=CMD_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError): return 1, ""
     return p.returncode, p.stdout
 
