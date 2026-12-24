@@ -641,7 +641,7 @@ def main(argv=None):
         run = _run
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run, request=request_from_args(o.model, o.effort, o.urgency, o.task),
-                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab and Path(R.HERDR_APP).exists(),      # #5660: a server has no herdr app, so no tab to name
                       label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
