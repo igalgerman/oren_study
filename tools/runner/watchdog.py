@@ -3921,4 +3921,5 @@ def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budge
 FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick), ("jobq_kick", jobq_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     main()
