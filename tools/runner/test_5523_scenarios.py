@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night", "double_review", "groom_waits", "park_loop")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "double_review", "groom_waits", "park_loop")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -263,6 +263,16 @@ def waiting_task():
     assert len(entered) == 2, entered
     info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
     working("one waiting task does not stop the others")
+
+def stale_brake():
+    """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
+    for n in steady(): WORLD.finish(n)
+    WORLD.reader = False; CLOCK[0] += 20 * 60
+    (R.RUNS / "usage.json").write_text(json.dumps({"at": iso(CLOCK[0] - 20 * 60)}), encoding="utf-8")
+    (R.RUNS / "pace.json").write_text(json.dumps({"level": "far", "diff": 10, "far": 7, "target": 10, "at": CLOCK[0], "brake_until": CLOCK[0] + 3600}), encoding="utf-8")
+    (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w"}), encoding="utf-8")
+    W.check_lanes(WORLD.terms())
+    working("a stale reading with the brake on")
 
 def runless_issue():
     """#4587 (24 Dec): a run is gone, its issue stays in-progress with an open PR, and GitHub reads are slow: orphan_tick reads that one PR, not every open PR
