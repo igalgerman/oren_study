@@ -1346,6 +1346,14 @@ def pass_memo():
     try: yield
     finally: _TICK.memo = prev
 
+@contextmanager
+def pass_thread():
+    """#5504: a helper thread of a runner pass: it reads into the pass's memo (never clears it) and never waits for a rate limit."""
+    prev = getattr(_TICK, "memo", False), getattr(_TICK, "nowait", False)
+    _TICK.memo = _TICK.nowait = True
+    try: yield
+    finally: _TICK.memo, _TICK.nowait = prev
+
 def _memo_item(cmd):
     """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
     if len(cmd) > 3 and cmd[1] in ("issue", "pr") and cmd[2] in ("view", "checks", "diff"): t = write_target(cmd)

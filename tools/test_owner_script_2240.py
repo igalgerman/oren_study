@@ -1,7 +1,7 @@
 """#2240: the owner script that makes DROP_WRITE_KEY. Fake Cloudflare + fake live site, no network, no real key.
 --check changes nothing; a run backs up first, sets the secret, redeploys, verifies, prints the key ONCE (never in the backup, never on failure); an existing key / no DOT_READ_KEY /
 unreadable project / no token = nothing changed; --revoke deletes the secret; unknown flag = exit 2. Run: python3 tools/test_owner_script_2240.py"""
-import importlib.util, json, subprocess, sys, tempfile
+import importlib.util, json, subprocess, sys, tempfile, types
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "owner_scripts" / "2240_drop_write_key.py"
@@ -76,6 +76,7 @@ f = Fake(); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() an
 import inspect
 assert inspect.signature(m.main).parameters["tries"].default * inspect.signature(m.main).parameters["wait"].default >= 900
 lines = []; calls = []
+m.B.time = types.SimpleNamespace(sleep=lambda s: None)   # #5547: the progress lines are tested, not the 125 s of waiting
 assert m.B.redeploy(lambda: (204, {}), lambda: (calls.append(1) or len(calls) > 25), 5, 40, lines.append) and any("still waiting (12 of 40)" in l for l in lines), lines
 # --revoke also removes the stored variable, the .env line and the marker (even when the server secret is already gone)
 f = Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"]); rc, o, home = run(f, store=Store(KEY), env_text="A=1" + chr(10) + "DROP_WRITE_KEY=" + KEY + chr(10), revoke=True)
