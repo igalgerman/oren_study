@@ -340,7 +340,10 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review reminder skips, rewritten by orch_idle_tick and only shown by startup.py state (older than 1 h is not shown); a missing or bad file means no held line until the next tick"
 OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
+OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
+OTHER["board_topics.json"] = "#5489: not runner state: the board topics in the private folder; switch.py only copies its bytes to the other machine (board_topics.py owns the format)"
 OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock and at worst one repeated alarm"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
@@ -446,8 +449,7 @@ _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json owner_notice_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json queue.json card.json page.json")
-_other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
-_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
+_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json pass.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
 _other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
        "askback.json console.json tick.json q.json q.answers.json ev_cache.json")   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
