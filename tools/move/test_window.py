@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#5510: the PC herdr is the window on the server. Fake hc, fake link: no real herdr, no real server.
 Run: python3 tools/move/test_window.py"""
-import json, os, sys, tempfile
+import io, json, os, sys, tempfile
 from pathlib import Path
 T = Path(tempfile.mkdtemp(prefix="window-"))
 os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(T / "runs"), OREN_HOME=str(T / "home"))
@@ -12,23 +12,30 @@ import freeze as F, link, msg as M, recover, term_adapter as TA, window as W
 
 CFG = {"this_machine": "pc", "machines": {"pc": {"sessions": []}, "server": {"switch": ["x"], "open": ["y"], "herdr": "factory"}}}
 
+def ls(*names):      # `hc machine ls` as herdr 0.1.23 prints it when captured (schema/hc.openrpc.json: MachineListResult of MachineView)
+    return json.dumps({"machines": [{"name": n, "target": "factory", "id": "m1", "host": "box", "version": "0.1.23", "state": "connected"} for n in names]})
+
 class Hc:
-    def __init__(self, listed="", rc=0): self.calls, self.listed, self.rc = [], listed, rc
+    """herdr 0.1.23: only these commands and flags; anything else is rejected, as the real one does."""
+    def __init__(self, listed=None, rc=0): self.calls, self.listed, self.rc = [], ls() if listed is None else listed, rc
     def __call__(self, *a):
         self.calls.append(a)
-        if a[:2] == ("machine", "list"): return 0, self.listed
-        return self.rc, ""
+        if a == ("machine", "ls"): return 0, self.listed
+        if len(a) == 5 and a[:2] == ("machine", "add") and a[3] == "--name": return self.rc, ""
+        return 2, f"error: unrecognized subcommand or argument: {' '.join(a)}"
 
 # ---- 1. register: add once; the dry run says what is missing and changes nothing
 hc, said = Hc(), []
-assert W.register(CFG, hc, said.append, check=True) == ["server: not in the herdr app yet: hc machine add factory --label server"] and hc.calls == [("machine", "list")]
-hc = Hc(); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1] == ("machine", "add", "factory", "--label", "server")
-hc = Hc(listed="server  factory  connected"); assert W.register(CFG, hc, said.append) == [] and hc.calls == [("machine", "list")]
-for text in ("No server added yet.", "server-2  other  connected", "NAME  HOST\nold  server.lan  connected"):      # the name in a sentence or inside a longer word is not a row
+assert W.register(CFG, hc, said.append, check=True) == ["server: not in the herdr app yet: hc machine add factory --name server"] and hc.calls == [("machine", "ls")]
+hc = Hc(); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1] == ("machine", "add", "factory", "--name", "server")
+for text in (ls("server"), json.dumps(json.loads(ls("other", "server")), indent=2), "warning: old core\n" + ls("server")):
+    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == [] and hc.calls == [("machine", "ls")], text
+for text in (ls(), ls("server-2"), ls("factory")):      # another name, or only the ssh host: not this server
     hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1][:2] == ("machine", "add"), text
-    assert W.register(CFG, Hc(listed=text), said.append, check=True), text
-for text in ("server\tfactory", "\u2502 server \u2502 factory \u2502", "NAME    HOST\nserver  factory"):
-    assert W.listed("server", text), text
+for text in ("", "No server added yet.", '{"terminals": []}'):      # not the list: say so, never add blindly
+    hc = Hc(listed=text); bad = W.register(CFG, hc, said.append)
+    assert len(bad) == 1 and "hc machine ls" in bad[0] and hc.calls == [("machine", "ls")], text
+assert "failed" in W.register(CFG, lambda *a: (1, "down"), said.append)[0]
 assert "failed" in W.register(CFG, Hc(rc=1), said.append)[0]
 bare = {"this_machine": "pc", "machines": {"pc": {}, "server": {"switch": ["x"]}}}
 assert len(W.missing(bare)) == 2 and "herdr" in W.missing(bare)[0] and "open" in W.missing(bare)[1]
@@ -58,18 +65,21 @@ pc_tick()      # the PC collects: the server never has to reach the PC
 assert typed[-1][:2] == ("pc", "owner-task-1") and "hi back" in typed[-1][2] and r["id"] not in M.load(runs)["open"]
 n = len(typed); pc_tick(); assert len(typed) == n, "typed once"
 
-# ---- 3. sounds of server sessions play on the PC: only on a change, never at the first look
-def rows(**st): return [{"name": n, "state": "live", "status": s} for n, s in st.items()]
-ev, seen = W.changes(None, rows(inbox="blocked", executor="working"))
-assert ev == []
-ev, seen = W.changes(seen, rows(inbox="blocked", executor="done"))
-assert ev == [("executor", "done")]
-ev, seen = W.changes(seen, rows(inbox="working", executor="done")); assert ev == []
-ev, seen = W.changes(seen, rows(inbox="blocked", executor="done")); assert ev == [("inbox", "request")]
+# ---- 3. herdr 0.1.23 has no notification command: the window says so, and the away loop never calls one
+def run(argv, hc):
+    old = W._hc, link.load_cfg, sys.stdout
+    W._hc, link.load_cfg, sys.stdout = hc, lambda: CFG, io.StringIO()
+    try: return W.main(argv), sys.stdout.getvalue()
+    finally: W._hc, link.load_cfg, sys.stdout = old
+for argv, listed in (([], ls("server")), (["--check"], ls("server"))):
+    rc, out = run(argv, Hc(listed=listed))
+    assert rc == 0 and "no notification command" in out, out
+hc, old = Hc(), (W._hc, link.tick); W._hc, link.tick = hc, lambda *a, **k: []
 view = runs / "away_view"; view.mkdir()
-def look(**st): (view / "windows.json").write_text(json.dumps({"terminals": rows(**st)}))
-hc = Hc(); look(inbox="working"); W.relay(runs, hc, "server"); look(inbox="blocked"); W.relay(runs, hc, "server")
-assert hc.calls == [("notification", "show", "server: inbox", "--sound", "request")]
+for st in ("working", "blocked"):
+    (view / "windows.json").write_text(json.dumps({"terminals": [{"name": "inbox", "state": "live", "status": st}]})); W.while_away(runs, CFG)
+W._hc, link.tick = old
+assert hc.calls == []
 
 # ---- 4. which sessions show: default only the inspector
 assert recover.shown("inspector", {}) and not recover.shown("orchestrator", {}) and not recover.shown("run-5", {})
