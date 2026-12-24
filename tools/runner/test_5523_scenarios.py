@@ -440,6 +440,7 @@ def flicker_alarm():
         woken.append(why)
         A.run(why, R.RUNS, R.CFG, CLOCK[0], asker=lambda t, c: (True, '{"actions": [], "expect": {}}'), tell=lambda t: None)
     A._spawn = spawn
+    W.importlib.reload = lambda m: m      # the step reloads gov_agent, which would drop the fake model
     steady()
     for hour in range(12):
         CLOCK[0] += 3600; WORLD.usage()
