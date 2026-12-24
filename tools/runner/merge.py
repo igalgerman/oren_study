@@ -164,8 +164,11 @@ def sweep_armed(gh=None):
     """#2972, the mechanism that needs no live runner pass: the 15-minute `--all` backstop (any merge_where) looks at every OPEN PR whose auto-merge is armed and applies the guard to its
     CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate: merge_rules.review_refusal + runner.merge_block). A refused head is disarmed, so
     an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
+    #5314: in GitHub Actions the runner's review log does not exist, so "was it an Opus review" cannot be judged there: without the log the sweep leaves that one rule to the runner that armed the PR
+    (its own guard judged it on this machine's log), else it takes off every arming and the merge misses its time. Every other rule still disarms.
     -> (0, [lines]); a failed disarm is a ::warning:: line + an alarm, never rc 3 (#3093)."""
     gh = gh or R.gh
+    has_log = (R.RUNS / "review_log.jsonl").exists()      # once, before the reads below can write a row to it
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
     try: rows = json.loads(out) if rc == 0 else []
     except ValueError: rows = []
@@ -180,7 +183,7 @@ def sweep_armed(gh=None):
         drc, diff = gh("pr", "diff", pr)
         why = MR.review_refusal(p, diff if drc == 0 else "")
         if why.startswith("the tests are not green"): why = ""      # pending / red checks: GitHub's own wait
-        why = why or R.merge_block(pr, sha=sha) or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
+        why = why or R.merge_block(pr, sha=sha, opus_rule=has_log) or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
         if not why: continue
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
         if rc2 == 3: line = f"::warning::{line}"      # #3093: the alarm (alerts.py) already reached the orchestrator; the run stays green, no main-red P0 for a refusal that broke no code

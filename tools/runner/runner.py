@@ -949,13 +949,13 @@ def owner_question_open_or_answered(issues):
     then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
     return any(GATE(n) != "none" for n in issues)
 
-def merge_block(pr, log=None, repo=None, sha=""):
-    with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
+def merge_block(pr, log=None, repo=None, sha="", opus_rule=True):
+    with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha, opus_rule)     # #1610: slow mode never holds the guard's reads
 
-def _merge_block(pr, log=None, repo=None, sha=""):
+def _merge_block(pr, log=None, repo=None, sha="", opus_rule=True):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
-    refused after it (tools/split/guards.py)."""
+    refused after it (tools/split/guards.py). #5314: opus_rule=False skips ONE rule, the Opus review of a PR with no Tier R label (#2644): only the disarm sweep where no review log exists, never a merge."""
     if repo and repo != REPO:
         js = remote.rest(run, "pr", "view", pr, "--repo", repo, "--json", "isDraft,labels")[1]
         why = merge_refusal(js)
@@ -985,7 +985,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
             allow = by_approver = True
         elif aok is None and st != "open": return APPROVER_UNREADABLE % pr      # #4983: a failed read in the approver check: unreadable, retry (never a refusal)
         if st != "open" and not by_approver and (rj := approver_head_rejected_why(pr, head, pr_issues(body))): return rj      # #4871: name the rejecting head; #4870: also on the #1910 path (only the owner's own yes beats an approver REJECT)
-    elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
+    elif opus_rule and merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
