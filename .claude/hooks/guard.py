@@ -11,7 +11,7 @@ substitution or subshell, an inline script (python -c, node -e, a heredoc), a `g
 marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
-#5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
+#5345: the inspector's main session may not wait on slow work: filing (#5729: not `file.py issue|pr` while the write queue is drained) and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
 import json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -258,6 +258,7 @@ def lane_a(d):
 # ---------- #5345: the inspector stays free to talk ----------
 QUICK_MS = 15000          # the longest a foreground command of the inspector may wait
 FILING = re.compile(r"\bfile\.py['\"]?\s+(?:issue|pr|question)\b|\bgh\s+(?:issue|pr)\s+create\b")
+QUEUED = re.compile(r"file\.py['\"]?\s+(?:issue|pr)")        # #5729: the filings the write queue takes
 
 LOOKUPS = 2               # #5398: gh / owner_q.py look-ups the inspector's main session makes itself per message to it (docs/agents/free-to-talk.md)
 TELLS = ("ask", "replace", "answered")          # owner_q.py: asking the owner and recording his answer are never held
@@ -344,6 +345,16 @@ def _role(d, ask_gate):
 def _turn(session):
     return MARKS / (_mark(session).name + ".lookups")
 
+def _queued_filing(cmd):
+    """#5729: True when every filing in the command is a `file.py issue|pr` that only queues (the watchdog drains, #5283) and so returns at once.
+    Posting at once (--wait, --owner-order), `file.py question`, `gh ... create`, a stale queue or any error -> False."""
+    if any(not QUEUED.fullmatch(m.group()) for m in FILING.finditer(cmd)): return False
+    try:
+        if any(t.startswith(("--wa", "--owner")) for t in shlex.split(_scan(_no_heredocs(cmd))[0])): return False   # argparse takes a shortened flag too
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "runner")); import jobq
+        return jobq.alive()
+    except Exception: return False
+
 def inspector_slow(d):
     """The reason to send this inspector call to the background ('' = let it run). Not a final refusal. Inside a sub-agent (agent_id) and for every other role nothing is held; errors fail open."""
     if d.get("hook_event_name") == "UserPromptSubmit":          # #5398: a message to the session starts its count again
@@ -356,7 +367,7 @@ def inspector_slow(d):
     if inp.get("run_in_background") is True: return ""
     if tool in ("Agent", "Task"): why = "a sub-agent in the foreground holds the chat"
     elif tool not in ("Bash", "PowerShell"): return ""
-    elif FILING.search(inp.get("command") or ""): why = "filing is slow (a timeout would leave it half done)"
+    elif FILING.search(inp.get("command") or "") and not _queued_filing(inp["command"]): why = "filing is slow (a timeout would leave it half done)"
     elif not isinstance(inp.get("timeout"), (int, float)) or inp["timeout"] > QUICK_MS:
         why = f"a foreground command may wait {QUICK_MS // 1000} s at most (a short look-up: add timeout={QUICK_MS})"
     else:
