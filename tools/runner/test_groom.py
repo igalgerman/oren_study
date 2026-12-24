@@ -484,6 +484,29 @@ check("#4715 gate: at 30 checked closes the close is applied", gh.issues[2]["sta
 check("#4715 rule 14 unchanged: still over 1 in 10 of at least 5", G.RULE14_MIN == 5)
 G.CHECKED_MIN = 0
 
+# 9. #5700: until the close gate passed, intake is log mode (script facts only, no model session); nightly still judges and counts; the daily line shows n/30
+G.CHECKED_MIN = 30
+runsl = tempfile.mkdtemp(prefix="groom-runs-")
+new2 = [issue(1, age=600), issue(2, age=600)]
+gh, rec, r, seen = run_with(new2, line(issue=2, action="IMPORTANCE", importance="low"), prs=[merged_pr(5, 1)], runs=runsl, stage="intake")
+st = G._read(Path(runsl) / G.STATE, {})
+check("#5700 intake before the gate: no model session, no tokens, nothing written", not seen and rec["tokens"] == 0 and rec["applied"] == 0 and not gh.writes() and rec["scope"] == 2, (rec, gh.calls))
+would = G._jsonl(Path(runsl) / G.WOULD)
+check("#5700 intake before the gate: the script's finding is only logged", [(w["issue"], w["action"]) for w in would] == [(1, "CLOSE")] and rec["shadow"] == 1 and not st.get("checked_closes"), (would, st))
+check("#5700 the tasks stay unjudged (nightly reads them) and take no day slot", not st.get("judged") and not st.get("day_runs") and "checked closes 0/30" in rec["line"], (st, rec["line"]))
+ran = []; real_run, G.run = G.run, lambda stage, *a, **k: (ran.append(stage), {"scope": 0, "proposed": 0, "applied": 0, "questions": 0, "rejected": 0, "shadow": 0, "line": ""})[1]
+G._write(Path(runsl) / G.STATE, {**st, "since": NOW, "last_run": {"nightly": NOW, "intake": NOW - 3600}})
+G.tick(NOW, runsl); G.run = real_run
+check("#5700 a task already logged does not start intake again", "intake" not in ran, ran)
+gh, rec, r, seen = run_with(new2, line(issue=2, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 6}]), prs=[merged_pr(6, 2)], runs=runsl)
+st = G._read(Path(runsl) / G.STATE, {})
+check("#5700 nightly keeps running: the model judges and checked closes add up", seen and st.get("checked_closes") == 1, (rec, st))
+check("#5700 the daily summary line shows checked closes n/30", "checked closes 1/30" in G.note(NOW, runsl), G.note(NOW, runsl))
+st["checked_closes"] = 30; G._write(Path(runsl) / G.STATE, st)
+gh, rec, r, seen = run_with([issue(7, age=600)], line(issue=7, action="IMPORTANCE", importance="low"), runs=runsl, stage="intake")
+check("#5700 after the gate passed, intake asks the model and applies again", seen and rec["applied"] == 1, rec)
+G.CHECKED_MIN = 0
+
 # ---- #5068 (b): a failed run is never silent (groom_health.py; the pure cases are in test_5068_groom_failed.py) ----
 runsf = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.ALARMS.clear(); tries = []; alarms5068 = []
 ghf = FakeGH([issue(1)])
