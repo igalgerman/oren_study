@@ -15,7 +15,7 @@ class Box:
     def __init__(self, check_rc=0):
         self.root = Path(tempfile.mkdtemp()); self.calls, self.users, self.pkgs, self.group = [], {"factory": ("1002", "/home/factory")}, {"gh"}, False
         self.check_rc, self.logged, self.routed, self.member = check_rc, False, False, set()
-        for d in ("home/factory/.oren", "home/factory/.claude", "home/factory/.ssh", "home/factory/.local/lib/node_modules/@openai/codex", "etc/apparmor.d",
+        for d in (f"home/factory/{S.PRIV}", "home/factory/.claude", "home/factory/.ssh", "home/factory/.local/lib/node_modules/@openai/codex", "etc/apparmor.d",
                   "var/lib/systemd/linger", "proc/77"): (self.root / d).mkdir(parents=True)
         (self.root / "home/factory/.ssh/authorized_keys").write_text("ssh-ed25519 x")
         (self.root / "var/lib/systemd/linger/factory").write_text("")
@@ -59,15 +59,15 @@ assert b.files() == before and not b.users.get("codex") and not (b.root / "srv")
 assert not any(c[0] in ("apt-get", "useradd", "usermod", "groupadd", "install", "chown", "apparmor_parser", "visudo") or c[:2] == ["systemctl", "restart"] for c in b.calls), b.calls
 
 # a failing launcher check: no codex.json, the router is not touched, no restart
-b = Box(check_rc=1); rc, out = b.go(); oren = b.root / "home/factory/.oren"
-assert rc == 1 and "FAIL" in out and not (oren / "codex.json").exists() and not b.routed and ["systemctl", "restart", "user@1002.service"] not in b.calls, out
+b = Box(check_rc=1); rc, out = b.go(); priv = b.root / "home/factory" / S.PRIV
+assert rc == 1 and "FAIL" in out and not (priv / "codex.json").exists() and not b.routed and ["systemctl", "restart", "user@1002.service"] not in b.calls, out
 
 # the run
 b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out, out
-oren = b.root / "home/factory/.oren"
-cfg = json.loads((oren / "codex.json").read_text())
+priv = b.root / "home/factory" / S.PRIV
+cfg = json.loads((priv / "codex.json").read_text())
 assert cfg["user"] == "codex" and cfg["work"] == "/srv/codex-work" and cfg["codex"] == "/opt/codex/codex", cfg
-assert {"/home/factory", "/home/factory/.oren", "/home/factory/.claude", "/root"} <= set(cfg["deny"]), cfg
+assert {"/home/factory", f"/home/factory/{S.PRIV}", "/home/factory/.claude", "/root"} <= set(cfg["deny"]), cfg
 assert (b.root / "opt/codex/codex").read_bytes() == b"codex 0.177.4" and (b.root / S.SUDOERS).read_text() == S.RULE
 assert (b.root / S.PROFILE).read_text() == S.OWN_PROFILE and b.routed and b.logged and (b.root / "srv/codex-work/ws").is_dir()
 assert b.calls[-1] == ["systemctl", "restart", "user@1002.service"], b.calls[-1]
@@ -79,7 +79,7 @@ rc, out = b.go("--check"); assert "Already done" in out, out
 
 # --undo
 rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out, out
-assert not (b.root / S.SUDOERS).exists() and not (oren / "codex.json").exists() and (oren / "codex.json.off").exists() and not b.routed
+assert not (b.root / S.SUDOERS).exists() and not (priv / "codex.json").exists() and (priv / "codex.json.off").exists() and not b.routed
 assert not (b.root / "srv/codex-work").exists() and list((b.root / "srv").glob("codex-work.old-*"))
 rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
 

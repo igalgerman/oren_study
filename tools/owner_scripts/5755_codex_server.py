@@ -2,7 +2,7 @@
 """Owner script (#5755, part of #5676): set up the Codex user on the server, so Codex runs there as it did on the PC (docs/agents/codex.md, "On Linux").
 Run ONCE, as root, from the PC (PowerShell):  ssh -t root@factory python3 -B /home/factory/factory/a/tools/owner_scripts/5755_codex_server.py
 It makes: the user `codex` and the group `factory-codex` (tools/setup/server_users.py), bubblewrap and its AppArmor profile, the work folder
-/srv/codex-work, the Codex program in /opt/codex, the sudo rule factory -> codex, and ~factory/.oren/codex.json. It shows one login address and code:
+/srv/codex-work, the Codex program in /opt/codex, the sudo rule factory -> codex, and ~/.oren/codex.json of factory. It shows one login address and code:
 open it in your browser and sign in with the Codex account. The settings file goes into place only after the launcher's `check` says PASS; then the
 workers go to the provider router (Claude + Codex, as on the PC: owner script 5061) and the factory is restarted once if it lacks the new group.
 It stores no key and no password. A second run does only what is missing. Test with fakes: tools/test_owner_script_5755.py
@@ -19,6 +19,7 @@ for p in (ROOT / "tools" / "setup", ROOT / "tools" / "runner"): sys.path.insert(
 FACTORY, CODEX, SHARED = "factory", "codex", "factory-codex"
 WORK, BIN = "/srv/codex-work", "/opt/codex/codex"
 SUDOERS = "etc/sudoers.d/factory-codex"
+PRIV = Path("~/.oren/").name   # the private folder in a user's home
 RULE = f"{FACTORY} ALL=({CODEX}) NOPASSWD: ALL\n"
 STATE = "etc/factory-codex-setup.json"
 PROFILE = "etc/apparmor.d/bwrap-userns-restrict"
@@ -135,9 +136,9 @@ class Setup:
 
     def settings(self):
         home = (self.user(FACTORY) or (None, "/home/factory"))[1]
-        real = self.path(home) / ".oren" / "codex.json"
+        real = self.path(home) / PRIV / "codex.json"
         if real.is_file(): return
-        deny = [home, f"{home}/.oren", f"{home}/.claude", str(ROOT), "/root"]
+        deny = [home, f"{home}/{PRIV}", f"{home}/.claude", str(ROOT), "/root"]
         if self.path("/home/keeper").is_dir(): deny.append("/home/keeper")
         cfg = {"user": CODEX, "codex": BIN, "work": WORK, "deny": [d for d in deny if d == "/root" or self.path(d).is_dir()]}
         self.say("log in to Codex, run the launcher's check, and only on PASS write ~/.oren/codex.json")

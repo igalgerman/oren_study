@@ -1,6 +1,7 @@
 """#5755: Codex enabled but not set up on this machine = ONE alarm per episode; set up again clears it; disabled or on the PC = silent."""
 import json, os, sys, tempfile, types
 from pathlib import Path
+os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import provider_run as PR
 
