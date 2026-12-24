@@ -34,7 +34,7 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Phone and push (owner, 26 Nov)
 - `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
-- PushNotification ONLY when the owner must act: a PURPLE question, a P0 (main red, deploy failed, live site or family saves broken), the PC restart test (#141), a decision only he can make. One line under 200 characters. Never for routine progress.
+- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; anything not urgent waits for the one daily round. One line under 200 characters. Never for routine progress.
 - Code Mode does not work with Remote Control: you run without it. Workers of every 3rd issue run with it (trial, `code_mode_every` in config.toml, 0 = off; `runner.code_mode`).
 
 ## Owner questions, the full path (#193)
