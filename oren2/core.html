@@ -596,7 +596,11 @@ function nw(n){if(typeof n!=='number')return String(n);if(n<=20)return F[n];cons
   if(rest){if(rest<=20)parts.push(F[rest]);else{parts.push(TENS[rest/10|0]);if(rest%10)parts.push(F[rest%10]);}}
   if(parts.length>1)parts[parts.length-1]='ו'+parts[parts.length-1];return parts.join(' ');}
 const OPW={'+':'ועוד','−':'פחות','×':'כפול',':':'חלקי','=':'שווה',',':','};
-const plain=s=>String(s).replace(/<[^>]+>/g,' ').replace(/[֑-ׇ]/g,'').replace(/\s+/g,' ').trim();
+/* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
+   notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
+const NIK_SRC=new Map();window.__nikSrc=NIK_SRC;
+const nikKeep=(out,src,how)=>{if(window.__nikLog&&/[\u05B0-\u05C7]/.test(src))NIK_SRC.set(out,{src:String(src),how});return out;};window.__nikKeep=nikKeep;
+const plain=s=>nikKeep(String(s).replace(/<[^>]+>/g,' ').replace(/[֑-ׇ]/g,'').replace(/\s+/g,' ').trim(),s,'\u2062');
 
 /* ---------- sprites ---------- */
 const hx=c=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)];
@@ -1834,7 +1838,7 @@ function fullSpell(str,keep){
       const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
       return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
   /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
-  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({'בְּרֵכָה':'בריכה','בְּרֵכוֹת':'בריכות','אִמָּא':'אמא','מַיִם':'מים','מַּיִם':'מים','מִכָּל':'מכל','מִשָּׁם':'משם','מִפֹּה':'מפה','אַרְיֵה':'אריה','מִרְיָם':'מרים','מַרְיָם':'מרים','יְרוּשָׁלַיִם':'ירושלים','לִוְיָתָן':'לווייתן','לִּוְיָתָן':'לווייתן','לִוְיָתָנִים':'לווייתנים','יְרוּשָׁלַםִ':'ירושלים','שָׁוֶה':'שווה','שָׁוִים':'שווים','מִדַּי':'מדי','מִלִּים':'מילים','מִּלִּים':'מילים'}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
+  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries(/*VOICE_SPELL*/{}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=digitsToWords(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'));const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
   const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
@@ -1855,7 +1859,7 @@ function fullSpell(str,keep){
     out+=r;}
   out=out.replace(/[\u0591-\u05C7]/g,'').replace(/\s+/g,' ').trim();
   /* a command at the start of a sentence is ambiguous for a voice (לחץ = lachats/lachatz): say the plural command */
-  const CMD={'לחץ':'לחצו','בחר':'בחרו','ענה':'ענו','בעט':'בעטו','קרא':'קראו','פתח':'פיתחו','זרוק':'זרקו','הכה':'הכו','המשך':'המשיכו','שלח':'שלחו','מחק':'מחקו','עצום':'עיצמו','שאף':'שאפו','נשוף':'נשפו','החזק':'החזיקו','קפוץ':'קפצו','עזור':'עזרו','נסה':'נסו'};
+  const CMD=/*VOICE_CMD*/{};
   return out.replace(/(^|[.!?:]\s*)([\u05D0-\u05EA]+)/g,(m,p1,w)=>p1+(CMD[w]||w));}
 window.__fullSpell=fullSpell;
 const withNikud=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
@@ -1931,6 +1935,7 @@ addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.
 function clipLog(a,cut,by){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep};if(cut){o.cut=1;if(by||CUTBY)o.by=by||CUTBY;}track('clip',o);}
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const it=done.it;const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){clipLog(GV.audio,1,'newer');GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
+  if(!part&&window.__nikLog&&!(it&&it.keep)&&ownScrub(t)===t)window.__nikLog(t,en,en?GEN.v:it&&it.voice||GVOICE,en?(slow?GEN.slow:GEN.r):GRATE);/* #5760 never the parent's words */
   const url=ttsUrl(parts[part],en,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
