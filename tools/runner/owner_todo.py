@@ -19,6 +19,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   drive-connected (#5321: `drive.py connect` turned the daily backup on; only the login file's `daily` flag is used)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
+  login-days:<tool> (#5722: the Claude / GitHub / Drive login has more than 7 days left again, or no expiry; no push when such an item appears)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
   secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
@@ -202,6 +203,9 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
+        if name == "login-days":    # #5722: the login <arg> has more than 7 days left again (login_watch's hourly reading); not read = stays open
+            import login_watch
+            return login_watch.days_ok(arg)
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
@@ -293,6 +297,10 @@ def run_check(check, repo, ctx):
     except Exception as e:
         log(f"check {check} on {repo} failed: {type(e).__name__}"); return None
     return "unknown"
+
+def pings_at_once(it):
+    """#5722: an early warning about a login waits for the daily round; no '➕' push when it appears."""
+    return not (it.get("check") or "").startswith("login-days:")
 
 def run_item(it, ctx):
     if retired(it): return True
@@ -865,7 +873,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                 if i.get("kind") == "step":
                     kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
                     owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
-            if rh is None: send(f"➕ מחכה לך ({len(act)})")
+            if rh is None and any(pings_at_once(i) for i in new): send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]

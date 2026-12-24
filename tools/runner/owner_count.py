@@ -17,7 +17,7 @@ KEEP_DAYS = 14
 OWNER_ONLY = ("money", "secret", "privacy", "delete", "account-click", "settings")
 _WORDS = (("secret", r"secret|\bkeys?\b|token|login|password|סוד|מפתח|סיסמ|התחבר"), ("money", r"money|paid|budget|\bUSD\b|\$|credit|limit|כסף|תשלום"),
           ("privacy", r"privacy|פרטיות"), ("delete", r"delete|irreversible|מחיק|מחוק"), ("settings", r"settings|permission|הגדר|הרשא"))
-_LOGIN_CHECKS = ("cloud-login", "console-login", "drive-connected")
+_LOGIN_CHECKS = ("cloud-login", "console-login", "drive-connected", "login-days")
 
 def keep_of_text(text):
     """The owner-only kind a chat line or a to-do names, '' when none (= a fault to fix)."""

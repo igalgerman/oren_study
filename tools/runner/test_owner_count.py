@@ -40,6 +40,7 @@ assert ask("question", "q88b", "money", issue=88) == 8, "two cards of one issue 
 assert [C.keep_of_text(t) for t in ("NEEDS OWNER: add the API key", "NEEDS OWNER: raise the paid limit", "NEEDS YOU: change the GitHub settings", "NEEDS OWNER: pick a button colour")] == ["secret", "money", "settings", ""]
 assert C.keep_of_merge("סודות, מפתחות, כניסות או כסף") == "secret" and C.keep_of_merge("הוראות, הרשאות או הגדרות") == "settings" and C.keep_of_merge("קובץ של מנגנון המיזוג או תהליכי העבודה") == ""
 assert C.of_step({"key": "k", "check": "cloud-login", "steps_he": []}) == ("login", "k", "secret")
+assert C.of_step({"key": "k", "check": "login-days:github", "steps_he": []}) == ("login", "k", "secret")   # #5722 ask ahead of expiry
 reg = [{"id": "12", "file": "12_x.py", "reason": "gate"}, {"id": "13", "file": "13_y.py", "reason": "re-creates a task"}]
 assert C.of_step({"key": "k", "check": "script-done:12_x.py", "steps_he": []}, reg) == ("script", "script:12_x.py", "settings")
 assert C.of_step({"key": "k", "check": "none:x", "steps_he": ["python tools/owner_run.py --only 13 --yes"]}, reg) == ("script", "script:13_y.py", "")
