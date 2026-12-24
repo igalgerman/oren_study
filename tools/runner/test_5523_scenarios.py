@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "answered_no")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "answered_no", "broken_merge")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -388,7 +388,8 @@ def locked_state_file():
     try:
         OQ._save({"issue": 7, "posted": []})
         Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
-        assert len(Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None)) == 1
+        got = Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None); Q.ack(got.pos, R.RUNS)
+        assert len(got) == 1 and Q.read(R.RUNS) == got, got
     finally: os.replace = real
     assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
 
@@ -471,6 +472,14 @@ def answered_no():
     assert sweep() == [7] and asked == [(7, new)], asked
     pr["commits"].pop(); pr["headRefOid"] = old      # no work since his 'no': nothing to ask
     assert sweep() == [] and len(asked) == 1 and not alarm_keys(), (asked, alarm_keys())
+
+def broken_merge():
+    """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
+    stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
+    def broken(*a, **k): raise ImportError("no module named x")
+    W.stamps, W.reload_all, W.tick = lambda *a: next(stamp), broken, lambda: ticks.append(1)
+    W.loop(True)
+    assert ticks == [1], "the reload failed and the tick was skipped: the beat stops"
 
 def flicker_alarm():
     """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
