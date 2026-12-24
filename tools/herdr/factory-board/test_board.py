@@ -2239,4 +2239,60 @@ class Provider5061(unittest.TestCase):
         d = mk({"owner_todo.json": {"later": [{"title": "x", "on": "y", "when": "z"}], "later_at": NOW - 5000}})
         self.assertIsNone(B.build(d, NOW)["owner_later"])
 
+import server_status as SS
+
+class FakeProbe(SS.Probe):
+    def __init__(self, down=(), mem=(4 * SS.GB, 8 * SS.GB)): self.down, self._mem = set(down), mem
+    def uptime(self): return 3 * 86400 + 4 * 3600
+    def load(self): return (0.5, 0.4, 0.3)
+    def cores(self): return 4
+    def mem(self): return self._mem
+    def disk(self): return (100 * SS.GB, 200 * SS.GB)
+    def run(self, argv):
+        if "list-timers" in argv: return 0, json.dumps([{"unit": "factory-beatcheck.timer", "last": (NOW - 60) * 1000000}])
+        if "is-enabled" in argv: return 0, "enabled\n"
+        if "is-active" in argv: return 0, "inactive\n" if argv[-1] in self.down else "active\n"
+        return 0, "[]"
+
+class ServerSection(unittest.TestCase):
+    """#5665: the SERVER section: every entry has a heartbeat; what is down keeps the last time it was seen."""
+    def runs(self):
+        d = mk({"backup_drive.json": {"checked_at": NOW - 100, "connected_at": NOW - 100, "error": ""}, "harden_watch.json": {"fails": 0}, "pass.json": {}})
+        for n in ("watchdog.beat", "jobq.beat"): (d / n).write_text(str(NOW - 5), encoding="utf-8")
+        for n in ("harden_watch.json", "pass.json"): os.utime(d / n, (NOW - 5, NOW - 5))
+        return d
+    WINDOWS = [{"name": n, "state": "live", "status": "working"} for n in ("orchestrator", "inbox", "inspector", "executor", "owner-task-7")]
+    WORKERS = [{"issue": 7, "title": "Owner task: the thing", "where": "local", "state": "running"}, {"issue": 8, "title": "old", "state": "closed"}]
+    def rows(self, snap): return {r["key"]: r for r in snap["rows"]}
+    def test_all_well_every_entry_has_a_fresh_heartbeat(self):
+        snap = SS.snapshot(self.runs(), NOW, self.WINDOWS, None, self.WORKERS, FakeProbe())
+        for r in snap["rows"] + snap["tasks"]:
+            self.assertFalse(r["bad"], r); self.assertLessEqual(NOW - r["at"], r["max_s"], r)
+        self.assertEqual([(t["n"], t["title"], t["where"]) for t in snap["tasks"]], [(7, "the thing", "local")], "only the running ones")
+    def test_what_is_down_is_bad_and_keeps_when_it_was_last_seen(self):
+        d = self.runs(); first = SS.snapshot(d, NOW, self.WINDOWS, None, self.WORKERS, FakeProbe())
+        later = SS.snapshot(d, NOW + 600, [], first, self.WORKERS, FakeProbe(down=["cron"], mem=(0, 8 * SS.GB)))
+        r = self.rows(later)
+        for key in ("svc-cron", "role-orchestrator"): self.assertEqual((r[key]["bad"], r[key]["at"]), (True, NOW), key)
+        self.assertTrue(r["mem"]["bad"]); self.assertFalse(r["svc-ssh"]["bad"])
+        self.assertEqual((later["tasks"][0]["bad"], later["tasks"][0]["at"]), (True, NOW))
+        self.assertGreater(NOW + 600 - r["watchdog"]["at"], r["watchdog"]["max_s"], "an old beat turns red by its age")
+    def test_nothing_readable_never_crashes(self):
+        class Dead(FakeProbe):
+            def run(self, argv): return 1, ""
+            def uptime(self): raise OSError("x")
+        snap = SS.snapshot(mk({}), NOW, None, None, None, Dead())
+        r = self.rows(snap)
+        for key in ("up", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+    def test_only_a_server_writes_the_section(self):
+        d = mk({}); B.write(d, d / "board.json", NOW)
+        self.assertNotIn("server", json.loads((d / "board.json").read_text(encoding="utf-8")), "a runs folder with no settings next to it")
+        root = Path(tempfile.mkdtemp()); (root / ".runs").mkdir(); (root / "config.toml").write_text('this_machine = "pc"\n', encoding="utf-8")
+        self.assertFalse(SS.enabled(root / ".runs"))
+        (root / "config.local.toml").write_text('this_machine = "server"\n', encoding="utf-8")
+        self.assertEqual(SS.enabled(root / ".runs"), sys.platform.startswith("linux"))
+        with mock.patch.object(SS, "enabled", return_value=True), mock.patch.object(SS, "Probe", FakeProbe):
+            B.write(d, d / "board.json", NOW)
+        self.assertIn("up", [r["key"] for r in json.loads((d / "board.json").read_text(encoding="utf-8"))["server"]["rows"]])
+
 if __name__ == "__main__": unittest.main()
