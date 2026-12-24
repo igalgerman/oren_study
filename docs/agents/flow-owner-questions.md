@@ -15,7 +15,7 @@ Every owner question also lands in ONE place: the pinned issue 'Questions for th
 
 
 ## Standing merge approval (#2018, owner 4 Dec 2026: "i approve but again and again and again, not need to ask for more approve")
-- Self-managed (23 Dec) replaces the card lists here: a reviewed and tested change needs no approval of his; the lines below describe the code until #5487.
+- Self-managed (23 Dec) replaces the card lists here: a reviewed and tested change needs no approval of his. The lines below describe the code with the self-managed switch off; what the switch changes when on is in `owner-asks.md`.
 - One standing approval, not a card per PR head. It is a record in `tools/runner/merge_rules.py` (`STANDING_QUOTE` = his exact words, `STANDING_UNTIL` = expiry, 90 days). Only the inspector writes or renews it, only from his exact words; that file is owner-only (RULE_PATHS), so no worker PR can change it.
 - Covers: a PR with review PASS / PASS-NOTES for its exact head, green CI and no `owner_reason` (`merge_rules.auto_merge_refusal`, wired in `runner._auto_ok`): no card, no approver run.
 - Still a card: Tier R / approval-rule / security / owner-script / spend / privacy / delete / `keep-owner` changes, a review with real findings (not PASS), and any PR after `STANDING_UNTIL`.
