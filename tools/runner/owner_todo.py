@@ -862,7 +862,9 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if new and "seen" in st:
             import owner_count
             for i in new:
-                if i.get("kind") == "step": owner_count.note("step", i["key"], now)
+                if i.get("kind") == "step":
+                    kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
+                    owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
             if rh is None: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel

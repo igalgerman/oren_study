@@ -218,7 +218,11 @@ def written_step(step, cfg=None):
     if e and pc_only(e): return paste_step(m[1], cfg=cfg)
     return "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: " + step[len(PC_PASTE):]
 
-def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
+def _count_ask(*a, **k):
+    """#5723: the command handed to him is one owner ask (tools/runner/owner_count.py; counting only)."""
+    sys.path.insert(0, str(HERE / "runner")); import owner_count; owner_count.note(*a, **k)
+
+def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, count=None):
     """#3972 --cmd: print the owner's one command for this script and copy it. -> 0 printed, 1 not his to run (a reason is printed)."""
     hd = home_dir(backup_root=backup_root)
     reg = effective(load_registry(registry), read_state(hd), read_refused(hd))
@@ -229,6 +233,10 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     if e.get("kind", "agent") in AGENT_KINDS:
         print(f"{e['id']} is not the owner's: agents run it. "
               + _py.cmd(f"tools/runner/script_gate.py run tools/owner_scripts/{e['file']} <your role>") + ". Nothing copied."); return 1
+    if count is None and registry is None and backup_root is None: count = _count_ask      # a test (its own registry) counts nothing real
+    if count:
+        sys.path.insert(0, str(HERE / "runner")); import owner_count
+        count("script", f"script:{e['file']}", keep=owner_count.of_script(e))
     on_pc = private_jobs().on_pc(cfg)
     if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
     line = one_command(e["id"], registry=registry, cfg=cfg)

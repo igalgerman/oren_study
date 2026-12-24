@@ -1155,8 +1155,19 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         return None
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
-    import merge_ok, owner_count; owner_count.note("merge-ok" if merge_ok.is_merge_ok(question) else "question", key)   # #5487
+    _count_card(window, question, key, gates)   # #5487
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
+
+def _count_card(window, question, key, gates):
+    """#5723: count the card just posted, with its owner-only kind (merge card: from its own 'why it is yours' text; question: its --keep) and its issue."""
+    try:
+        import merge_ok, owner_count, owner_why as OW
+        merge = merge_ok.is_merge_ok(question)
+        keep = owner_count.keep_of_merge(OW.merge_fields(question)[1]) if merge else meta_of(key).get("keep", "")
+        m = re.search(r"(?:#|\b(?:issue|review|remote|lane)-)(\d+)", window or "")
+        issue = str(gates[0]).lstrip("#") if gates else m[1] if m else ""
+        owner_count.note("merge-ok" if merge else "question", key, keep=keep, issue=int(issue) if issue.isdigit() else None)
+    except Exception: pass      # counting never stops a card
 
 def _busy_text(why=None):
     """#2633: the line printed when a question was queued: names the real cause (rate limit, auth, 404 ...) instead of always 'busy'."""
