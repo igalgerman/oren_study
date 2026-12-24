@@ -1,7 +1,7 @@
 """#1757 make batches the default for small P2/P3 pack issues. `python3 tools/runner/batch_plan.py` prints the batches the
 inbox `batch` skill should create (nothing is changed). Rules = .claude/skills/batch/SKILL.md: ready-for-agent, P2/P3,
 no cloud/in-progress/blocked/manual/spec label, has an Acceptance list, no 'Blocked by', never a Batch issue itself; area =
-the title prefix before ':'; no open PR on it and not named in another open issue's 'Blocked by'; 3-8 members per batch
+the title prefix before ':'; no open PR on it, not named in another open issue's 'Blocked by' and not listed by an open Batch issue (#5435); 3-8 members per batch
 (the skill aims at 5-8 and says fewer than 3 = no batch; this script is the source for the exact bounds 3-8, more -> several
 batches). Review of the batch PR is unchanged (the normal review: Opus medium or higher). Pure function plan(); main() only
 reads gh. The repo comes from projects.toml (#956).
@@ -12,6 +12,7 @@ hourly watchdog tick (parked.py) files each planned batch (creator:groom) and ma
 import json, re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); sys.path.insert(0, str(Path(__file__).resolve().parent))
+import batch_lists as BL
 import no_lane as NL
 import projects
 
@@ -50,7 +51,7 @@ def blocked_targets(issues):
 
 def plan(issues, open_pr=()):
     """open_pr: issue numbers that already have an open PR (skipped)"""
-    skip = blocked_targets(issues) | set(open_pr)
+    skip = blocked_targets(issues) | set(open_pr) | BL.open_members(issues)   # #5435: a listed task stays with its open batch
     live = {x["number"] for x in issues if str(x.get("state") or "OPEN").upper() == "OPEN"}
     groups = {}
     for i in sorted((x for x in issues if small(x, live) and area(x) and x["number"] not in skip), key=lambda x: x["number"]):
