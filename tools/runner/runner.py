@@ -46,7 +46,7 @@ from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402: once, start_checks, as_running, fill_lanes
-from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, read_ahead
+from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, read_ahead, resume_lookup(_safe)
 
 POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
@@ -5780,22 +5780,6 @@ def refuse_safe(step, refuse, fresh=None, local=None):
             REFUSED.setdefault(n, why or ("time-limit" if late else "budget-spent"))     # #4643: unknown, not 'PR waits': named as a spent read budget or the time limit (#5417), retried next pass
             return True
     return f
-
-def resume_lookup_safe(n):
-    """#2185: auto_resume's lookup: a refused read ends the lookups of this pass (one log line), the issue stays blocked as it was."""
-    if "resume" in SKIPPED: return None
-    try: return resume_lookup(n)
-    except remote.ReadRefused as e: skip_step("resume", e); return None
-
-@read_timed("PR")
-def resume_lookup(n):
-    """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
-    pr = find_pr(n)
-    if not pr: return None
-    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,baseRefName,statusCheckRollup")    # #3492: statusCheckRollup: a held head whose checks turned red
-    try: pj = json.loads(out) if rc == 0 else {}
-    except ValueError: return None
-    return resume_info(n, pj)
 
 def resume_info(n, pj):
     """#264: resume_lookup's answer from issue n's PR json (number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup), or None.
