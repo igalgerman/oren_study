@@ -67,6 +67,7 @@ def too_long(argv, timeout=None):
     e = FileNotFoundError(2, "The filename or extension is too long"); e.winerror = 206; raise e
 assert "too long" in TA.Herdr(lambda: "hc", too_long).call(("send", "x", "y"))[1]
 import runner as R
+REAL_RUN = R.run
 R.USE_HERDR = False
 took, hidden = [], []
 R.starts.take = lambda n, name: took.append((n, name))
@@ -154,24 +155,44 @@ try:
 finally:
     R.hc, RM.starts.take = real_hc, real_take
 
+# 6f (#4999 group e) the runner's `hc run` command lists (worker window, pass, issue run, lanes poller) are seam argvs: R.run hands
+# them to runner.hc_raw (marker, journal, hc_down skip; the spam gate reads only `send`); the log file keeps the real hc line
+seen = []
+real_hc, real_parent, real_space, fake_run = R.hc_raw, R.parent_args, R._SPACE, R.run
+R.run = REAL_RUN
+R.hc_raw = lambda *a, timeout=300: (seen.append((a, timeout)), (7, "out"))[1]
+R.parent_args, R._SPACE = lambda: [], ""
+try:
+    cmds = [R.worker_run_cmd("issue-9", ".", 9, "worker"), R.pass_cmd("run-pass-9", ""), R.run_cmd("run-9", ["9"], "")]
+    assert all(c[:2] == [TA.CMD, "run"] for c in cmds), cmds
+    for c in cmds:
+        del seen[:]; assert R.run(c, timeout=60) == (7, "out") and seen == [(tuple(c[1:]), 60)], seen
+    log_ = RUNS / "seam.log"; R.run(cmds[0], log=str(log_))
+    assert f"$ {R.HC} run --bg" in log_.read_text(encoding="utf-8") and "[exit 7]" in log_.read_text(encoding="utf-8")
+finally:
+    R.hc_raw, R.parent_args, R._SPACE, R.run = real_hc, real_parent, real_space, fake_run
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
-    "tools/runner/runner.py": 6,          # (e) space ls, 4 hc run cmds; tab.settle UI mod
+    "tools/runner/runner.py": 2,          # (e) done (#4999); herdr-only UI: herdr-app space ls, tab.settle
     "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
-    "tools/runner/watchdog.py": 2,        # (d) done (#4998); terminal.pin UI mods stay herdr-only
+    "tools/runner/watchdog.py": 2,        # (d) done (#4998); herdr-only UI: terminal.pin
 }
-found = {}
+found, unmarked = {}, []
 for p in sorted((ROOT / "tools").rglob("*.py")):
     rel = p.relative_to(ROOT).as_posix()
     if p.name.startswith("test_") or p.name == "term_adapter.py" or "/.runs/" in rel: continue
     for i, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         code = line.split("  #")[0]
-        if CALL.search(code): found.setdefault(rel, []).append(f"{rel}:{i}")
+        if CALL.search(code):
+            found.setdefault(rel, []).append(f"{rel}:{i}")
+            if "herdr-only UI mod" not in line: unmarked.append(f"{rel}:{i}")
 over = [s for f, sites in found.items() if len(sites) > ALLOW.get(f, 0) for s in sites]
 assert not over, "direct hc / herdr-app call sites outside tools/runner/term_adapter.py (use runner.hc / runner.TERMS):\n" + "\n".join(over)
 stale = {f: (n, len(found.get(f, []))) for f, n in ALLOW.items() if len(found.get(f, [])) < n}
 assert not stale, f"allowlist larger than the real call sites, shrink it: {stale}"
+assert not unmarked, "an allowed site is a herdr-only UI mod and says so on its line ('herdr-only UI mod'):\n" + "\n".join(unmarked)
 print("test_term_adapter_4647: ok")
