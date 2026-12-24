@@ -401,6 +401,7 @@ OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewr
 OTHER["console.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
 OTHER["console_fresh.json"] = "#5060: {read, cards} the merge-OK cards the fast pass saw that the mirror list did not hold yet; a missing, old or bad file means no extra cards (the mirror pass lists them by itself)"
+OTHER["control_usage.jsonl"] = "#5674: append-only, one row a day {at, roles: {role: counts}}; control_usage.compare skips a bad line; a missing file means nothing to compare yet"
 OTHER["coverage.json"] = STATIC_DATA
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
 OTHER["credit_cap.lock"] = LOCK_BEAT
@@ -455,6 +456,7 @@ OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read
 OTHER["idle_lanes.jsonl"] = APPEND_LOG
 OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
+OTHER["inspector_queue.lock"] = LOCK_BEAT
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["intake_tried.json"] = INTAKE_TRIED
 OTHER["integrate.lock"] = LOCK_BEAT

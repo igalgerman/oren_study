@@ -15,6 +15,7 @@ RULE_HE = {
     "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "BOARD-MISMATCH": "הלוח לא תואם למקור",
     "CANARY": "בדיקת המסלול נכשלה",
+    "CONSOLE-CARD-REFUSED": "הקונסולה דחתה כרטיס",
     "CONSOLE-TASK": "משימה מהקונסולה בלי מספר",
     "CONTEXT-OVER": "ההקשר מלא",
     "CONTROL": "חלון בקרה בבעיה",

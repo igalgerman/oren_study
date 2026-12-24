@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """#5345 The inspector stays free to talk, by mechanism: the PreToolUse guard sends its slow foreground calls to the background,
 and the Stop hook shows the open asks before a reply ends. Synthetic data only. Run: python3 tools/runner/test_inspector_background.py"""
-import json, os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="bg-runs-")
 HERE = Path(__file__).resolve().parent
 HOOKS = HERE.parent.parent / ".claude" / "hooks"
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HOOKS))
-import ask_gate, ask_ledger as L
+import ask_gate, ask_ledger as L, jobq
 
 fails = []
 def check(c, m):
@@ -86,6 +86,25 @@ message()
 check(look("gh issue view 1")[0] == 0 and look("gh issue view 2")[0] == 0 and look("gh issue view 3")[0] == 2, "the count starts again at each message")
 message()
 check(look("gh issue view 1 && gh issue view 2 && gh issue view 3")[0] == 0 and look("gh issue view 4")[0] == 2, "each look-up of a chain counts")
+
+# 7. #5729 while the watchdog drains the write queue, `file.py issue|pr` returns at once: a short foreground call passes
+message()
+jobq.beat()
+QUEUED = (FILING, 'cd /r && python tools/file.py pr --title a --body b',
+          'python3 tools/file.py issue --title a --body "add --wait to the call"',
+          "python3 tools/file.py issue --title a --body \"$(cat <<'EOF'\nit's --wait\nEOF\n)\"")
+for cmd in QUEUED:
+    rc, err = guard("Bash", bash(cmd, timeout=15000))
+    check(rc == 0, f"queued filing passes in the foreground: {cmd} {rc} {err}")
+for inp in (bash(FILING), bash(FILING, timeout=15001)):
+    check(guard("Bash", inp)[0] == 2, f"queued filing still needs a short timeout: {inp}")
+for cmd in (FILING + " --wait", FILING + " --wai", FILING + " --owner-order C --quote q",
+            'python3 tools/file.py question --title a --body b', "gh issue create --title a --body b", "gh pr create --title a --body b",
+            FILING + " && python3 tools/file.py question --title a --body b", FILING + "; gh issue create --title a --body b", FILING + " --wait && ls"):
+    rc, err = guard("Bash", bash(cmd, timeout=10000))
+    check(rc == 2 and "run_in_background" in err, f"posts at once, so still held: {cmd} {rc} {err}")
+jobq.beat(now=time.time() - jobq.ALIVE_S - 5)
+check(guard("Bash", bash(FILING, timeout=10000))[0] == 2, "a stale queue (watchdog down): filing is held")
 
 print("OK" if not fails else f"{len(fails)} failed")
 sys.exit(1 if fails else 0)
