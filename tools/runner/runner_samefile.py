@@ -5,7 +5,7 @@ import owner_order
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['overlap_probe', 'files_going', 'file_clash', 'pick_clashes', 'same_file_wait']
+__all__ = ['overlap_probe', 'files_going', 'file_clash', 'pick_clashes', 'same_file_wait', 'waiting_orders']
 
 def overlap_probe(n):
     """#2881: another running issue (in-progress, or #5343 an extra-provider run: `hand`) names the same file as n -> why text, else ''. gh unreadable -> ''."""
@@ -52,6 +52,12 @@ def pick_clashes(picks, going, skip, due=None, orders=()):
         if why and not (due and due(c["number"])): out[c["number"]] = why
         else: taken.append((c["number"], c.get("body") or ""))
     return out
+
+def waiting_orders(ready, no_start, hold=None):
+    """#5597: [(n, body)] of the ready owner orders that keep their files (also one that waits for a file or a core slot). Not one that cannot start now:
+    in no_start (this round), refused by a start check earlier in the pass (PICK_REFUSED with another reason than the same file), or held by the pace hold."""
+    out = set(no_start) | {n for n, why in _R().PICK_REFUSED.items() if _R().doublework.SAME_FILE not in why}
+    return [(i["number"], i.get("body") or "") for i in ready if owner_order.is_order(i["labels"]) and i["number"] not in out and not (hold and hold(i["labels"]))]
 
 def same_file_wait(n, body):
     """#5268: the start-time rule at the one guard every start passes (a queued or orphan start skips the pass's checks) -> why n must wait, '' = start.
