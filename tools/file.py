@@ -301,8 +301,9 @@ def main(argv=None):
         if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
-        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): return 0
+        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): value_gate_count(o); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
+    if not r.returncode: value_gate_count(o)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")
     if o.kind == "issue" and not r.returncode:
@@ -325,7 +326,7 @@ def value_gate_step(o, pl, items):
         if v is None: return None
         record = (lambda *a: None) if o.dry_run else VG.record
         if v["verdict"] == "accepted":
-            record("accepted", v["tier"]); lab = VG.LABEL + v["tier"]
+            o.vg_tier = v["tier"]; lab = VG.LABEL + v["tier"]
             o.label = [*o.label, lab]; pl["labels"].append(lab); pl["cmd"] += ["-f", f"labels[]={lab}"]      # o.label too: a later re-plan keeps it
             return None
         if v["verdict"] == "dropped":
@@ -342,6 +343,15 @@ def value_gate_step(o, pl, items):
         return None
     except Exception as e:
         print(f"value gate failed ({e!r}): filed without it (#5716)", file=sys.stderr); return None
+
+def value_gate_count(o):
+    """#5716: an accepted task is counted (weekly number, daily cap) only after it was queued or created."""
+    tier = getattr(o, "vg_tier", "")
+    if not tier: return
+    try:
+        import value_gate
+        value_gate.record("accepted", tier)
+    except Exception as e: print(f"value gate count failed ({e!r}) (#5716)", file=sys.stderr)
 
 def queue(payload, wait):
     """#5283: -> the job id when the write was queued (and printed), '' when the caller must post it now (--wait, or no watchdog drains)."""

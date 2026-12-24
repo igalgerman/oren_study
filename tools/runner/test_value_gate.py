@@ -38,6 +38,26 @@ r = v(BASE + "Stopper: no lane can start\n"); check("a stopper line with a measu
 r = v(BASE, labels=[*FAC, "P0"]); check("P0 = stopper", r["tier"] == "stopper", r)
 r = v(BASE + "Tier: proven gain\n"); check("a self-declared tier is ignored", r["verdict"] == "parked", r)
 
+# "there is none" is no stopper; a real one that starts with "no" stays one
+for line in ("Stopper: none", "Stopper: no", "Stopper: No.", "- **Stopper:** n/a", "Stopper: none (a nice one)", "Stopper: nothing stands still", "Stopper: <what stands still>", "Stopper: -"):
+    r = v(BASE + line + "\n", used=99); check(f"'{line}' = parked", (r["verdict"], r["tier"]) == ("parked", "nice"), r)
+for line in ("Stopper: no lane can start", "Stopper: nothing can merge", "Stopper: no-one can deploy"):
+    check(f"'{line}' = stopper", v(BASE + line + "\n")["tier"] == "stopper")
+
+# the count is the number before times / x, not a date or an issue number
+for val in ("since 2026-12-01, twice", "#5716 once", "#5716 times out", "3 lanes"):
+    check(f"'Repeated: {val}' = parked", v(GAIN.replace("4 times", val))["verdict"] == "parked")
+for val in ("3+ times", "5x", "seen 4 times this week"):
+    check(f"'Repeated: {val}' = accepted", v(GAIN.replace("4 times", val))["verdict"] == "accepted")
+
+# added complexity: a stopper is weighed too, `none` is no reason, `create` and the body count
+TITLE = "Create an alarm for lanes"
+check("a stopper that adds an alarm is weighed", v(BASE + "Stopper: main is stuck\n", title=TITLE)["verdict"] == "parked")
+check("P0 is never held", v(BASE, title=TITLE, labels=[*FAC, "P0"])["verdict"] == "accepted")
+check("'Why not remove: none' is no reason", v(GAIN + "Why not remove: none\n", title=TITLE)["verdict"] == "parked")
+check("an addition named only in the body is seen", v(GAIN + "We will add a new alarm.\n")["verdict"] == "parked")
+check("'do not add a setting' is no addition", v(GAIN + "Do not add a setting.\n")["verdict"] == "accepted")
+
 # at most 5 a day; a stopper is counted but never parked
 check("the 6th proven gain of the day is parked", v(GAIN, used=5)["verdict"] == "parked")
 check("the 5th is accepted", v(GAIN, used=4)["verdict"] == "accepted")
@@ -106,7 +126,10 @@ intake_cap.gh_append_line = lambda repo, run: (lambda creator, line: None)
 rc, posts, txt = run_file(BASE, title="List is unwritable", extra=("--label", "ready-for-agent"))
 intake_cap.gh_append_line = _real
 check("file.py: a parked task whose list cannot be written is filed not ready, never lost", rc == 0 and len(posts) == 1 and "title=List is unwritable" in posts[0] and "labels[]=ready-for-agent" not in posts[0], (rc, posts, txt))
+n = len(VG._events(TMP / "file"))
 os.environ["HYGIENE_INTAKE_RULES"] = "on"
+rc, posts, txt = run_file(GAIN, title="Refused by stage one")
+check("file.py: a task stage 1 refuses is not counted as accepted", rc == 2 and not posts and len(VG._events(TMP / "file")) == n, (rc, posts, txt))
 rc, posts, txt = run_file(GAIN + "If never done: runs keep failing\n", title="Stage one keeps the tier label")
 check("file.py: the tier label survives the stage 1 re-plan", rc == 0 and "labels[]=value:gain" in posts[-1], (rc, posts, txt))
 os.environ["HYGIENE_INTAKE_RULES"] = "off"
@@ -123,6 +146,8 @@ seen = []
 split_plan.subprocess.run = lambda cmd, **kw: (seen.append(cmd), subprocess.CompletedProcess(cmd, 0, "https://x/issues/7", ""))[1]
 split_plan._file_via_tool("part", "body")
 check("split_plan files its parts as creator groomer (a part of an accepted task is not a new one)", "--creator" in seen[0] and seen[0][seen[0].index("--creator") + 1] == "groomer", seen)
+import usage_review
+check("the usage review files with an ungated creator and an Acceptance heading", "--creator health" in usage_review.PROMPT and "## Acceptance" in usage_review.PROMPT and "health" not in VG.GATED_CREATORS)
 check("the run-cap planner is told the same", "--creator groomer" in run_cap._prompt(5, 6, "4 runs"))
 
 # the nightly report carries the weekly number

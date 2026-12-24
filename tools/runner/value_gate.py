@@ -5,7 +5,7 @@ Called by tools/file.py before the create of an issue. The body lines:
   Repeated: <3 or more> times + Target: <number> + Check date: YYYY-MM-DD (not past)                            -> tier proven gain
   anything else                                                                                                -> nice to have: PARKED (a rolling list, no worker starts it)
 The script places the tier from those facts; a tier the filer writes is not read. A new alarm / step / setting, or a repair of one, also needs `Why not remove: <reason>` (else parked).
-At most 5 accepted a day (rolling 24 h); a stopper is counted but never parked. Not gated: owner orders, game tasks, needs-triage (the inbox triages it), lists, hands-off
+At most 5 accepted a day (rolling 24 h); a stopper is counted and the cap never parks it. Not gated: owner orders, game tasks, needs-triage (the inbox triages it), lists, hands-off
 (money, privacy, security) and the owner's own tasks, and machine creators (alarms, groomer parts). Switch: hygiene flag `value-gate` off | on.
 State: .runs/value_gate.json, only times, verdicts and tiers."""
 import json, re, sys, time
@@ -27,14 +27,24 @@ def _line(body, name):
     m = re.search(rf"^[ \t>]*(?:[-*][ \t]+)?(?:\*\*)?{name}(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*(.*)$", body or "", re.I | re.M)
     return m.group(1).strip() if m else ""
 
+# a value that only says "there is none": `no`, `n/a`, `none (nice)`, an unfilled `<...>`. "no lane can start" is a real one.
+NOTHING = re.compile(r"(?:(?:no|none|nothing|n/?a|tbd|todo|unknown)(?=$|\s*(?:[.,;:(–—]|-(?!\w)))|none\b|no stopper\b|not a stopper\b|nothing (?:stands still|is (?:stuck|blocked))|<[^>]*>$)", re.I)
+
+def _said(body, name):
+    """The line's text when it says something, else ''."""
+    v = _line(body, name)
+    return "" if NOTHING.match(v) or TH.PLACEHOLDER.match(v) else v
+
 _EXTRA = r"(?:alarm|alert|step|setting|flag|gate|switch|timer)s?"
-ADDS = re.compile(rf"\b(?:add|new)\b[^.\n]{{0,40}}\b{_EXTRA}\b|\b(?:fix|repair|broken|false|noisy)\b[^.\n]{{0,40}}\b{_EXTRA}\b|\b{_EXTRA}\b[^.\n]{{0,40}}\b(?:is |are )?(?:broken|fails|noisy)\b", re.I)
+ADDS = re.compile(rf"\b(?:add|create|introduce|new)s?\b[^.\n]{{0,40}}\b{_EXTRA}\b|\b(?:fix|repair|broken|false|noisy)\b[^.\n]{{0,40}}\b{_EXTRA}\b|\b{_EXTRA}\b[^.\n]{{0,40}}\b(?:is |are )?(?:broken|fails|noisy)\b", re.I)
+BODY_ADDS = re.compile(rf"(?<!not )(?<!never )(?<!n't )\b(?:add|create|introduce)s?\b[^.\n]{{0,40}}\b{_EXTRA}\b", re.I)
 REMOVES = re.compile(r"^\s*(?:remove|delete|drop|retire)\b", re.I)
 
 def adds_complexity(title, body):
     declared = _line(body, "Adds")
     if declared: return not re.match(r"(?:nothing|none|no)\b", declared, re.I)
-    return bool(ADDS.search(title or "")) and not REMOVES.match(title or "")
+    if REMOVES.match(title or ""): return False
+    return bool(ADDS.search(title or "") or BODY_ADDS.search(body or ""))
 
 def _future_day(text, now):
     m = re.search(r"\b(\d{4}-\d\d-\d\d)\b", text)
@@ -54,12 +64,14 @@ def judge(title, body, labels, creator, used=0, now=None):
     missing = [n for n, ok in (("Problem", _line(body, "Problem")), ("Gain (quality or speed)", re.search(r"qualit|speed|fast", _line(body, "Gain"), re.I)),
                                ("Measured (a log, a count or an incident, with its number)", TH.MEASURED.search(body))) if not ok]
     if missing: return out("dropped", "", "no value shown: add the line(s) " + ", ".join(f"`{m}:`" for m in missing))
-    if {"P0", "main-red"} & set(labels) or _line(body, "Stopper"): return out("accepted", "stopper", "stopper")
-    times = re.match(r"\D{0,12}?(\d+)", _line(body, "Repeated"))
+    def heavy(): return adds_complexity(title, body) and not _said(body, "Why not remove")
+    weigh = "it adds or repairs an alarm / step / setting: remove it instead, or add `Why not remove: <reason>`"
+    if {"P0", "main-red"} & set(labels): return out("accepted", "stopper", "stopper")      # urgent: never held
+    if _said(body, "Stopper"): return out("parked", "nice", weigh) if heavy() else out("accepted", "stopper", "stopper")
+    times = re.search(r"(?<![#\w.-])(\d+)\s*\+?\s*(?:times\b|x\b|×)", _line(body, "Repeated"), re.I)      # a date or an issue number is no count
     if not (times and int(times[1]) >= MIN_TIMES and re.search(r"\d", _line(body, "Target")) and _future_day(_line(body, "Check date"), now)):
         return out("parked", "nice", f"nice to have: not a stopper and no `Repeated: {MIN_TIMES}+ times` with `Target: <number>` and `Check date: YYYY-MM-DD`")
-    if adds_complexity(title, body) and not _line(body, "Why not remove"):
-        return out("parked", "nice", "it adds or repairs an alarm / step / setting: remove it instead, or add `Why not remove: <reason>`")
+    if heavy(): return out("parked", "nice", weigh)
     if used >= CAP_DAY: return out("parked", "gain", f"the {CAP_DAY} a day are used up")
     return out("accepted", "gain", "proven gain")
 
