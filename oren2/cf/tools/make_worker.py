@@ -673,7 +673,7 @@ async function sizes(env){const v=voiceDbs(env)||[];return {main:await dbSize(en
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
    is kept and replaces the old one, as a new recording always did. Only tts_audio, no COUNT. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
-const MOVE_N=8,MOVE_DAY=10000;
+const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
 async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},405);
  const v=voiceDbs(env);if(!v)return J({ok:false,why:'no voice databases'});
