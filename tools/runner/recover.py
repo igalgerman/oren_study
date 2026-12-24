@@ -455,7 +455,10 @@ def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=F
 
 # ---------- real wiring ----------
 def boot_time():
+    """The epoch this machine started, 0 when unknown: Linux reads `btime` of /proc/stat (#5515), Windows its tick counter."""
     try:
+        if os.name != "nt":
+            return float(next(l.split()[1] for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime ")))
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
