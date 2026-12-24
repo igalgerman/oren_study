@@ -797,6 +797,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
     except Exception as e: text += "\nSCOREBOARD: unknown"
     try:
+        import value_gate; text += "\n" + value_gate.weekly_line(now)      # #5716: accepted / parked / dropped, the last 7 days
+    except Exception as e: text += f"\nVALUE GATE: unavailable ({e!r})"
+    try:
         import inspector_notes; text += "\n" + inspector_notes.night_now(now)      # #3357: tagged / untagged notes to the inspector (counts only); more than 5 untagged = ONE alarm
     except Exception as e: text += f"\ninspector notes: unavailable ({e!r})"
     try:
