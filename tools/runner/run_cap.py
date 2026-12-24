@@ -235,7 +235,7 @@ def _prompt(n, diag, why):
     where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
     held = " and ".join(sorted({"blocked"} | NL.NO_LANE))                                  # #5173: every label the hold adds, from no_lane, never a second list
     return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
-            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) split what is left into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment, or (b) rewrite its Acceptance list smaller and clearer. "
+            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) split what is left into smaller issues (`python3 tools/file.py issue --creator groomer ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment, or (b) rewrite its Acceptance list smaller and clearer. "
             f"If you re-spec, remove the labels {held} from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
