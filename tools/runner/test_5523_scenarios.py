@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -19,7 +19,7 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
-import calendar, contextlib, io, json, time
+import calendar, contextlib, io, json, threading, time
 
 T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
 CLOCK = [T0]
@@ -308,6 +308,26 @@ def owner_order_night():
     assert len([t for t in told if "ETA" in t and "#702" in t]) == 1 and len(notes) == 1 and "#702" in notes[0], (told, notes)
     WORLD.finish(701); minutes(5)
     assert WORLD.workers() == [702], f"the order starts first: {WORLD.workers()}"
+
+def groom_waits():
+    """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
+    no run ever finishes, it raises ONE."""
+    import groom as G
+    os.environ["HYGIENE_GROOM"] = "on"
+    week = {"week_pct": 95.0, "week_projected": 130.0}
+    G.IO.update({"week": lambda: week, "tokens_today": lambda now: 0, "cache": lambda: {}, "world": lambda: {}, "events": lambda: [], "gh": None,
+                 "propose": lambda t: (False, "down", 0), "propose_retry": lambda t: (False, "down", 0), "tell": lambda t: None})
+    idle = lambda: [t for r, s, t in WORLD.alarms if (r, s) == ("HYGIENE", "groom-idle")]
+    def hours(n):
+        for _ in range(n):
+            CLOCK[0] += 3600; W.groom_tick()
+            for t in threading.enumerate():
+                if t is not threading.current_thread(): t.join(60)
+    G.run = lambda *a, **k: dict.fromkeys(("scope", "proposed", "applied", "questions", "rejected", "shadow", "line"), 0)      # the job itself is stopped: no run ever records a finish
+    hours(72); assert not idle(), f"an alarm while waiting on purpose: {idle()}"
+    week.update(week_pct=40.0, week_projected=80.0)
+    hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
+    hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
