@@ -6,7 +6,7 @@ its HOME), and the FULL report goes ONLY to the private drop `game-retro-<date>`
 reached the drop 24 h after the last one. Older `Game retro <date>` issues (the first design, #2108) still get the neutral-text and answer-line checks:
   GAME-RETRO: <recommendation, neutral> | EVIDENCE: <#n> [| ANSWER: <#issue | declined: reason>]
 Helpers:
-  parse_recs / unanswered / over_cap   the recommendation lines and the ones with no answer yet
+  parse_recs / unanswered / over_cap   the recommendation lines and the ones with no answer yet (line tail or ANSWER comment, #3509)
   neutral_problems(body, forms)        the kid-name guard + no play numbers (percent, minutes, quoted words) in the public text
   slot_ts / idle_due                   the slot 23:30 Israel; no game retro 24 h after the last one = ONE alarm per missed day
   due / run_once / tick                the watchdog step: start the run when the slot is due, write the drop, idle alarm; old-issue checks
@@ -101,8 +101,21 @@ def parse_recs(body):
     return [{"n": i, "text": m.group(1), "evidence": m.group(2) or "", "answer": (m.group(3) or "").strip()}
             for i, m in enumerate(REC.finditer(body or ""), 1)]
 
-def unanswered(body):
-    return [r for r in parse_recs(body) if not r["answer"]]
+ANS = re.compile(r"^\s*ANSWER\s+(\d+)\s*:\s*(#\d+|declined:\s*\S.*)\s*$", re.M | re.I)   # the comment form, as in retro_answers.py
+
+def unanswered(body, comments=()):
+    """#3509: an answer is the `| ANSWER:` tail of the line OR an `ANSWER <n>: #issue | declined: reason` comment (issue 2120 was answered by comment)."""
+    done = {int(m.group(1)) for c in comments or () for m in ANS.finditer(c or "")}
+    return [r for r in parse_recs(body) if not r["answer"] and r["n"] not in done]
+
+def read_comments(gh, repo, number):
+    """-> [comment bodies], or None when they cannot be read (an error or not a list): then no 'unanswered' alarm (#3509)."""
+    try:
+        got = gh(f"repos/{repo}/issues/{number}/comments?per_page=100")
+    except Exception:
+        return None
+    if not isinstance(got, list): return None
+    return [str((c or {}).get("body") or "") for c in got]
 
 def over_cap(body):
     return len(parse_recs(body)) > MAX_RECS
@@ -181,7 +194,10 @@ def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, 
             # the answer lines are due by the NEXT run: report the previous retro's unanswered ones, once
             for old in found[:3]:
                 if now - _ts(old["created_at"]) < IDLE_H * 3600: continue
-                miss = unanswered(old.get("body") or "")
+                if not unanswered(old.get("body") or ""): continue
+                comments = read_comments(gh, repo, old.get("number"))
+                if comments is None: continue                      # #3509: unreadable comments never count as 'no answer'
+                miss = unanswered(old.get("body") or "", comments)
                 key = f"{old.get('number')}:{len(miss)}"
                 if miss and key not in st.setdefault("told", []):
                     st["told"].append(key)

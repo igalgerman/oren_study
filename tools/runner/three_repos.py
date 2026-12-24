@@ -7,6 +7,7 @@ import json, os, re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import no_lane as NL
 
 STALL_MIN = 60          # alarm: a ready move issue that nobody started for this long
 # THE one table of the move: key, plain label, issues, steps it waits for (plan sections 2 and 4b). Statuses come from the issues, not from here.
@@ -30,6 +31,7 @@ def read_issue(n, cache=None, gh=None):
         if any(i.get("number") == n for i in cache.get("closed", [])): return {"number": n, "state": "CLOSED", "labels": []}
         for i in cache.get("open", []):
             if i.get("number") == n: return {"number": n, "state": "OPEN", "labels": [l["name"] for l in i.get("labels") or []]}
+        if cache.get("open_complete"): return {"number": n, "state": "CLOSED", "labels": []}      # #5284: not among ALL open issues = closed (the cache keeps only 300 closed; each older one cost a GitHub read)
     if gh is None:
         import startup; gh = startup._gh
     rc, out = gh("issue", "view", str(n), "--json", "number,state,labels")
@@ -103,7 +105,7 @@ def stalled(issues, now, seen, open_nums):
         if n not in MOVE_ISSUES: continue
         lb = set(i.get("labels") or [])
         chain = [int(x) for x in BLOCKED_BY.findall(i.get("body") or "")]
-        if "ready-for-agent" not in lb or lb & {"in-progress", "blocked", "manual"} or any(b in open_nums for b in chain): continue
+        if "ready-for-agent" not in lb or lb & ({"in-progress", "blocked"} | NL.NO_LANE) or any(b in open_nums for b in chain): continue
         t = seen.get(str(n), now); new[str(n)] = t
         if now - t >= STALL_MIN * 60:
             key = next((s["key"] for s in STEPS if n in s["issues"]), "?")
@@ -135,7 +137,8 @@ def deploy_go_line(runs=None):
     import israel_time
     try:
         d = json.loads((Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs") / "deploy_go.json").read_text(encoding="utf-8"))
-        return f"deploy flip: {'GO' if d['go'] else 'NO-GO'} since {israel_time.fmt(d['since'])}"
+        w = f" (a passing state since {israel_time.fmt(d['wait_since'])}: {d.get('wait', '')[:120]}; the clock keeps counting, #4984)" if d.get("wait_since") else ""
+        return f"deploy flip: {'GO' if d['go'] else 'NO-GO'} since {israel_time.fmt(d['since'])}" + w
     except (OSError, ValueError, KeyError, TypeError): return "deploy flip: unknown (no check recorded yet; `python3 tools/split/deploy_flip.py --check`)"
 
 def main(argv):

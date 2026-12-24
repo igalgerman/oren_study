@@ -39,3 +39,5 @@ cmp-first
 sudokutap desktop
 famrestore
 restoreui
+polish5119
+clockday

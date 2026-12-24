@@ -216,6 +216,13 @@ assert RU.merged_proof(7) == f" PR: https://github.com/{G}/pull/5"
 RU.remote.pr_where = lambda n, run=None, state="open", repo=None: (5, "lane/7", I)
 assert RU.merged_proof(7) == ""                                              # INFRA PR: text as today
 RU.remote.pr_where = saved_pw
+# #4416: the fresh closed-state read goes to the INFRA issue repo, never the lane's GAME PR repo
+api, run0 = [], RU.run
+RU.run = lambda cmd, **k: (api.append(cmd), (0, "closed"))[1]
+repos.set_pr_repo(G)
+try: assert RU.issue_closed_live(7, False) is True
+finally: repos.set_pr_repo(None); RU.run = run0
+assert api and api[0][:3] == ["gh", "api", f"repos/{I}/issues/7"] and G not in " ".join(api[0]), api
 closed = []
 RU.gh = lambda *a, **k: (closed.append(a), (0, json.dumps({"labels": [{"name": "pack"}], "comments": [{"body": "LIVE: ok", "author": {"login": "igalgerman"}}]})) if a[:2] == ("issue", "view") else (0, ""))[1]
 assert RU.finish_issue(7, f"Merged to main. PR: https://github.com/{G}/pull/5") and any(a[:2] == ("issue", "close") and "pull/5" in a[-1] for a in closed), closed

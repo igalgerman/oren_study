@@ -33,7 +33,7 @@ RUNS="${RUNNER_RUNS:-$(cd "$HERE/../../runner" && pwd)/.runs}"   # absolute; the
 if [ -n "$BOARD_PATH_FORM" ]; then RUNS="$BOARD_PATH_FORM"; elif command -v cygpath >/dev/null 2>&1; then RUNS="$(cygpath -m "$RUNS")"; fi
 BOARD="$RUNS/panel/board.json"   # #3398: a folder that holds only the mirror of board.json, so the view can watch it
 rm -rf "$DEST"; mkdir -p "$DEST"
-cp "$HERE/mod.json" "$HERE/board.js" "$DEST/"
+cp "$HERE/mod.json" "$HERE/board.js" "$HERE/icon-cloud.svg" "$HERE/icon-local.svg" "$DEST/"   # + the place icons (owner 21 Dec)
 ESC="$(printf '%s' "$BOARD" | sed 's/[&|\\]/\\&/g')"
 sed "s|__BOARD_JSON__|$ESC|" "$HERE/main.js" > "$DEST/main.js"
 echo "installed in $DEST; it reads $BOARD"

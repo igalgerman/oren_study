@@ -210,9 +210,10 @@ function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map
 const digestText=(top,days)=>'Where {{KID_NAME_EN}} got stuck most (last '+days+' days)\n'+(top.length?top.map((p,k)=>(k+1)+'. '+p.place+' - '+p.wrong+' wrong, '+p.silence+' silences (30 s), '+p.errors+' errors - '+(p.shot||'no screenshot')).join('\n'):'nothing yet')+'\n';
 async function evDigestReq(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const now=Date.now(),days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7)));
+ return evCached(env,u,now,async()=>{
  const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,si,ns FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
  const top=evDigest(rows,days,now,u.origin);
- if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
+ if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});});}
 /* #1069 G6 the weekly game-health page. PUT /api/log/health = the PC writes the page's json (parent key DIAG_KEY ONLY; the read token gets 403),
    meta row ghpage, or ghw:<YYYY-Www> with ?week= (the newest 12 weeks kept). GET = key or review cookie (read token allowed): ?fmt=json = the json
    (+stale:true after 48 h, worked out here so it works with the PC off), ?week= = that snapshot, else a Hebrew RTL page rendered here. No numbers from play. */
@@ -309,19 +310,31 @@ async function diag(req,env,u){
    LOG_READ_KEY (Pages secret, for the automated readers: tools/playlog.py, inbox, inspector, dashboard); no key = 401 and no data.
    GET /api/log/summary?days=7 = a daily summary (play minutes, missions with right/wrong, help, popups, errors, voice Google/browser share);
    &raw=N adds the newest N raw events; automated sessions (auto:1 on the session start, #1455) are left out unless &all=1. Raw batches older than 365 days are pruned
-   (#641; on a summary read, and on a batch at most once an hour).
+   (#641; on a summary read, and on a batch at most once an hour). #5379 summary and digest answers may be up to 5 minutes old (evCached).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
-   With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page. */
+   With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page.
+   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days. */
 const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
   if(typeof v==='number'&&isFinite(v))o[k]=v;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string')o[k]=v.slice(0,160);else continue;n++;}return o;}
 let evCols=false;/* #462: screenshot columns sh, si, ns (added once per worker start to an older table) */
 async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
- if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}}
+ if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}
+  try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();}catch(e){}}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
+/* #5379 rows_read: summary and digest read several days of evlog on every call. Each answer is kept 5 minutes per query string (never ?key=) in D1 meta,
+   so every isolate sees it. Call it only after the auth check. Old rows go on the next miss. */
+const RC_TTL=3e5;
+async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.delete('key');const k='rc:'+u.origin+u.pathname+'?'+q;
+ try{const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(k).first(),c=r&&JSON.parse(r.v);if(c&&Math.abs(now-c.at)<RC_TTL)return new Response(c.body,{headers:c.h});}catch(e){}
+ const res=await make(),body=await res.text(),h=Object.fromEntries(res.headers);
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='rc:' AND k<'rc;' AND CAST(json_extract(v,'$.at') AS INTEGER)<=?").bind(now-RC_TTL).run();
+  await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,JSON.stringify({at:now,h,body})).run();}catch(e){}
+ return new Response(body,{headers:h});}
 /* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<?").bind('raw:'+new Date(now-14*864e5).toISOString().slice(0,10)).run();}catch(e){}/* #5391 */
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -343,25 +356,33 @@ function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1]
  return Object.values(D).sort((a,b)=>a.day<b.day?1:-1).map(d=>{d.sessions=Object.keys(d._s).length;delete d._s;d.min=Math.round(d.min*10)/10;
   const v=d.voice,n=v.google+v.browser+v.claude;v.share=n?Math.round(v.google/n*100)/100:null;
   for(const x of Object.values(d.missions)){x.ms=x._n?Math.round(x._ms/x._n):0;delete x._ms;delete x._n;}return d;});}
+/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud> (tools/playlog.py http_get). */
+function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)$/.exec(ua);if(m)return m[1]==='health-tick'?m[1]:m[1]+'-'+m[2];
+ return /^Mozilla\\//.test(ua)?'browser':/^curl\\//i.test(ua)?'curl':/^python/i.test(ua)?'python':/^(node|undici)/i.test(ua)?'node':'other';}
 async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);
  if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const q=u.searchParams,num=k=>{const v=q.get(k);return v!=null&&v!==''&&isFinite(+v)?+v:null;};
+ if(!q.get('after')&&!q.get('before'))try{const now=Date.now(),end=num('to'),k='raw:'+new Date(now).toISOString().slice(0,10)+':'+rawCaller(req.headers.get('user-agent')||'')+':'+(end!=null&&end<now-3*864e5?'old':'new');
+  await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1").bind(k).run();}catch(e){}
  const from=num('from'),to=num('to'),sid=q.get('sid')||'',kk=q.get('k')||'',n=Math.max(1,Math.min(5000,Math.round(num('n')||5000))),asc=from!=null;
  /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
  const m=/^(\\d+)\\.(\\d+)$/.exec(String(q.get(asc?'after':'before')||'')),cr=m?+m[1]:null,cj=m?+m[2]:null;
  /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events, at most ~2 days late when offline) */
+ /* #5092 rows_read: SQLite seeks on ONE lower and ONE upper bound of id and only filters by the others, so with the window start, since and the page cursor as three bounds
+    every page walked the window from its start. lo (first id wanted) and hi (first id not wanted) hold the tightest of them; the query gets each once. */
+ let lo=0,hi=Infinity;if(cr!=null){if(asc)lo=cr;else hi=cr+1;}
  const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+2*864e5);}
  /* #2623 rows_read: ORDER BY id made SQLite walk the id key over the whole table (13-15 rows read per row returned). ids grow with arrival time, so one index lookup (1 row) gives the first id of the window and the paging starts there. */
- if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});W.push('id>=?');B.push(f0.id);
-  /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
-  if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0){W.push('id<?');B.push(t0.id);}}}
- if(since!=null){W.push('id>?');B.push(since);}
- const R=[];let next=null,last=cr,incl=cr!=null,scanned=0,full=false;
- while(!full&&scanned<3000){const W2=W.slice(),B2=B.slice();if(last!=null){W2.push('id'+(asc?'>':'<')+(incl?'=':'')+'?');B2.push(last);}incl=false;
-  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog'+(from!=null?' NOT INDEXED':'')+(W2.length?' WHERE '+W2.join(' AND '):'')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
+ if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});lo=Math.max(lo,f0.id);}
+ /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
+ if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0)hi=Math.min(hi,t0.id);}
+ if(since!=null)lo=Math.max(lo,since+1);
+ const R=[];let next=null,last=cr,scanned=0,full=false;
+ while(!full&&scanned<3000){const W2=W.concat('id>=?'),B2=B.concat(lo);if(hi<Infinity){W2.push('id<?');B2.push(hi);}
+  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog NOT INDEXED WHERE '+W2.join(' AND ')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
   if(!rows.length)break;
-  for(const r of rows){scanned++;last=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
+  for(const r of rows){scanned++;last=r.id;if(asc)lo=r.id+1;else hi=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
     if((from!=null&&t<from)||(to!=null&&t>=to)||(sid&&s!==sid)||(kk&&e.k!==kk))continue;
     if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e,{at:r.at,bsid:r.sid}));/* #1683 arrival time of the batch and the session that sent it */next=r.id+'.'+j;}
@@ -387,11 +408,12 @@ async function evlog(req,env,u){const now=Date.now();
   return J({ok:true,n:ev.length,sh:sh.length});}
  if(u.pathname==='/api/log/summary'){if(req.method!=='GET')return J({error:'method'},405);
   const days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7))),raw=Math.max(0,Math.min(500,Math.round(+u.searchParams.get('raw')||0)));
-  if(!env.DB)return J({error:'no db'},503);await evInit(env);if(now-evPruneAt>36e5)await evPrune(env,now);/* #2623 throttled like the POST route */
+  if(!env.DB)return J({error:'no db'},503);await evInit(env);
+  return evCached(env,u,now,async()=>{if(now-evPruneAt>36e5)await evPrune(env,now);/* #2623 throttled like the POST route */
   const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
   const out={days:evSummary(rows,days,now,u.searchParams.get('all')==='1')};
   if(raw){const R=[];for(let i=rows.length-1;i>=0&&R.length<raw;i--){let L=[];try{L=JSON.parse(rows[i].ev)||[];}catch(e){}for(let j=L.length-1;j>=0&&R.length<raw;j--)R.push(Object.assign({sid:L[j].osid||rows[i].sid},L[j]));}out.raw=R;}
-  return J(out);}
+  return J(out);});}
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}
  if(u.pathname==='/api/log/review'){if(req.method!=='GET')return J({error:'method'},405);return evReview(req,env,u);}
  if(u.pathname==='/api/log/digest'){if(req.method!=='GET')return J({error:'method'},405);return evDigestReq(req,env,u);}
@@ -695,6 +717,20 @@ async function list(req,env){
 /*FAM_PART*/
 /*MCP_PART*/
 /*PARENTPUSH_PART*/
+/* #3733 the console left this site (#3730: its own Pages project). The old addresses stay for a while so a bookmark, the home-screen icon or a connector finds the new one:
+   the PAGE answers 302 to the console address, every other console door (api, mcp + OAuth, the GitHub hook) answers 410 with a short JSON hint. Nothing of the console is served here.
+   Each hit is counted (table old_console_hits, migration 0020): one row per route kind and hour, the kind only (never a path, a query or a key). After 7 days with no row
+   a follow-up removes the console paste from this builder and deploy.sh (tools/runner/old_console_hits.py reads the count). The target is the CONSOLE_URL variable (a https pages.dev address), else the default. */
+const OC_HOME='https://sw-factory.pages.dev';
+function ocKind(p){if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return 'page';if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return 'mcp';if(p==='/api/gh-webhook'||p==='/api/gh-events')return 'hook';if(p.startsWith('/api/console/'))return 'api';return '';}
+function ocBase(env,u){try{const x=new URL(String(env&&env.CONSOLE_URL||'').trim());if(x.protocol==='https:'&&x.pathname==='/'&&x.hostname.endsWith('.pages.dev')&&x.hostname!==u.hostname)return x.origin;}catch(e){}return OC_HOME;}
+async function ocCount(env,k){if(!env||!env.DB)return;const now=Date.now();
+ if(await env.DB.prepare("SELECT 1 AS x FROM old_console_hits WHERE kind=? AND at>? LIMIT 1").bind(k,now-36e5).first())return;
+ await env.DB.prepare("INSERT INTO old_console_hits(at,kind) VALUES(?,?)").bind(now,k).run();}
+async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(env,u);
+ const rec=Promise.resolve().then(()=>ocCount(env,k)).catch(()=>{});if(ctx&&ctx.waitUntil)ctx.waitUntil(rec);else await rec;
+ if(k==='page')return new Response(null,{status:302,headers:{location:base+(u.pathname==='/console.webmanifest'?'/console.webmanifest':'/console'),'cache-control':'no-store'}});
+ return J({error:'moved',use:base+u.pathname,hint:'the console has its own address now: use the address in use'},410);}
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
@@ -707,10 +743,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
- if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
- if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
- if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
- if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
+ if(ocKind(p))return oldConsole(req,env,u,ctx);/* #3733 the old console address: the page redirects, every console door answers 410 (the console has its own site since #3730) */
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
@@ -730,13 +763,13 @@ MCPT=json.dumps(pa_catalog.mcp_tools(),ensure_ascii=False)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
-# answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+# has no console paste (its stub answers 404 if ever reached; the old routes redirect / answer 410 first, #3733) (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
 if (CON/'console_part.js').is_file():
   js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
   js=js.replace('/*GHHOOK_PART*/',(CON/'ghhook_part.js').read_text(encoding='utf-8'))
 else:
-  print('worker: no console folder ('+str(CON)+'): console routes answer 404',file=sys.stderr)
+  print('worker: no console folder ('+str(CON)+'): the old console routes still redirect / answer 410 (#3733)',file=sys.stderr)
   js=js.replace('/*CONSOLE_PART*/',"const consoleMcp=async()=>J({error:'no console in this build'},404),consoleApi=consoleMcp,conPage=()=>new Response('Not found',{status:404});")
   js=js.replace('/*GHHOOK_PART*/',"const ghHookApi=async()=>J({error:'no console in this build'},404);")
 js=kidname.fill(js,FORMS)

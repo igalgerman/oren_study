@@ -146,6 +146,38 @@ assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r", no
 assert not any(m == "PATCH" or m == "POST" for m, p, f in rest), rest
 fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "closed", "closed_at": iso(NOW_ - 25 * 3600)}]; rest.clear()
 assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r", now=NOW_) == ("reopened", 5), "past the window: reopened as before"
+# #5276: one card per red metric: an open `Health:` card takes the drift/step comment; no `Health regression:` card is created or reopened
+both = [{"number": 2161, "title": "Health regression: C2 x", "state": "closed"}, {"number": 2294, "title": "Health: C2 x", "state": "open"}]
+def two(path, method="GET", fields=None):
+    rest.append((method, path, fields))
+    if path.startswith("search/issues"):
+        key = "Health regression: " if "Health%20regression" in path else "Health: "
+        return {"items": [i for i in two.items if i["title"].startswith(key)]}
+    return {"number": 99}
+two.items = both; rest.clear()
+assert A.file_express("C2", "Health regression: C2 x (drift)", "drift body", two, "o/r", key="Health regression: ") == ("commented", 2294)
+assert [(m, p, f) for m, p, f in rest if m != "GET"] == [("POST", "repos/o/r/issues/2294/comments", {"body": "drift body"})], rest
+two.items = both[:1]; rest.clear()
+assert A.file_express("C2", "Health regression: C2 x", "b", two, "o/r", key="Health regression: ") == ("reopened", 2161), "no open Health: card: as before"
+# #5388: the other direction: an open `Health regression:` card takes a red reading (with express + P1); no second `Health:` card is created or reopened
+for old in ([], [{"number": 2161, "title": "Health: C2 x", "state": "closed"}]):
+    two.items = [{"number": 2294, "title": "Health regression: C2 x (drift)", "state": "open"}, *old]; rest.clear()
+    assert A.file_express("C2", "Health: C2 x", "red body", two, "o/r") == ("commented", 2294), rest
+    assert [(m_, p_, f) for m_, p_, f in rest if m_ != "GET"] == [("POST", "repos/o/r/issues/2294/labels", {"labels[]": ["express", "P1"]}),
+                                                              ("POST", "repos/o/r/issues/2294/comments", {"body": "red body"})], rest
+two.items = [{"number": 2161, "title": "Health regression: C2 x", "state": "closed"}]; rest.clear()
+assert A.file_express("C2", "Health: C2 x", "b", two, "o/r") == ("created", 99), "a closed regression card: as before"
+# #5276: a reopened card loses its past Due line; a future one stays
+old_body = "text\n\nDue: 2020-01-06 10:00\n**Due:** 2099-01-01 10:00\nmore"
+def due_gh(path, method="GET", fields=None):
+    rest.append((method, path, fields))
+    if path.startswith("search/issues"): return {"items": [{"number": 5, "title": "Health: T1 x", "state": "closed"}]}
+    return {"number": 5, "body": due_gh.body}
+due_gh.body = old_body; rest.clear()
+assert A.file_express("T1", "Health: T1 x", "b", due_gh, "o/r") == ("reopened", 5)
+assert [f for m, p, f in rest if m == "PATCH"] == [{"state": "open", "body": "text\n\n**Due:** 2099-01-01 10:00\nmore"}], rest
+due_gh.body = "no due line"; rest.clear(); A.file_express("T1", "Health: T1 x", "b", due_gh, "o/r")
+assert [f for m, p, f in rest if m == "PATCH"] == [{"state": "open"}], "body untouched when there is nothing to remove"
 # the ladder keeps a waiting filing in its own quiet stage and tries again next tick (no alarm, no `filed`)
 waiting = lambda id, t, b: ("wait", 5)
 stw = {}; A.ladder(stw, ms_(I4=("r", 94)), T0, {}, waiting, env={"now": T0}, log=lambda *a: None, sleep=lambda s: None)

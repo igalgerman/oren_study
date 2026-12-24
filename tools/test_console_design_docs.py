@@ -20,6 +20,7 @@ SCREENS = ["ראשי", "מחכה לך", "עבודה", "הסתיימו היום",
 screens_sec = guide.split("## מסכים", 1)[1].split("\n## ", 1)[0]
 for name in SCREENS:
     assert re.search(rf"^- \*\*{name}\*\*.*השאלה:", screens_sec, re.M), "screen without its question: " + name
+assert re.search(r"^- \*\*ראשי\*\*.*היום עד עכשיו", screens_sec, re.M), "home screen lacks the today-so-far block"
 assert "שבעה מסכים" in screens_sec and "7 שורות" in screens_sec and "עוד" in screens_sec
 # project switcher: one row, All + one button per project, kept in the URL, on every screen
 sw = guide.split("## מתג פרויקטים", 1)[1].split("\n## ", 1)[0]
@@ -27,9 +28,9 @@ for needle in ("הכול", "כפתור לכל פרויקט", "כתובת", "?p="
     assert needle in sw, "switcher: " + needle
 # parity map: every section of the PC panel (board.js view model) has a screen or a reason
 parity = guide.split("## מפת התאמה", 1)[1].split("\n## ", 1)[0]
-for key in ("header", "tiles", "strip", "needs", "working", "bar", "health", "list", "dialog", "topics", "credit", "headline", "footer", "sections"):
+for key in ("header", "tiles", "strip", "needs", "working", "bar", "budget", "health", "list", "dialog", "topics", "credit", "headline", "footer", "sections"):
     assert re.search(rf"^\| `{key}` \|", parity, re.M), "parity row missing: " + key
-assert "לא פרויקטים" in parity and "בריאות: חלק" in parity, "topics must map to a real screen, not to projects"
+assert "לא שורות הפרויקט" in parity and "פרויקטים: חלק" in parity, "#3735: topics are a section of the Projects screen, not project rows"
 assert "'self'" in guide and "nonce" in guide, "CSP vs inline mock"
 # best-practice checklist the review step uses
 chk = guide.split("## רשימת שיטות עבודה מומלצות", 1)[1].split("\n## ", 1)[0]

@@ -73,15 +73,15 @@ g = P.review_gate(roll(tools="FAILURE", tests=""), 7)
 check(g[0] == "fix" and "CI check failed" in g[1], f"a red check goes to the worker, no reviewer: {g}")
 check(P.review_gate({**GOOD, "statusCheckRollup": [{"name": "deploy preview", "status": "IN_PROGRESS"}]}, 7)[0] == "start", "a non-test check (preview deploy) does not hold the review")
 check(P.tests_pending(roll(tests="")) and not P.tests_pending(roll(tests="SUCCESS")) and not P.tests_pending(GOOD), "tests_pending")
-import runner as R
+import runner as R, prfake
 slept, orig_gh = [], R.gh
 started = []
 try:
-    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="")))
+    R.gh = prfake.gh(roll(tools="SUCCESS", tests=""))      # #5019: the wait reads the named checks by REST
     try: R.tests_gate(7, 5, sleep=slept.append, max_wait_s=180); started.append("review")
     except R.Blocked as e: check("no review is started" in str(e), f"blocked text: {e}")
     check(not started and len(slept) == 3, f"tests still pending after the wait: Blocked, no reviewer, waited {len(slept)} steps")
-    R.gh = lambda *a, **k: (0, json.dumps({**roll(tools="SUCCESS", tests="SUCCESS"), "state": "OPEN"}))
+    R.gh = prfake.gh({**roll(tools="SUCCESS", tests="SUCCESS"), "state": "OPEN"})
     check(R.tests_gate(7, 5, sleep=slept.append, max_wait_s=180) is None, "green: the gate lets the review start (no pre-check text)")
 finally: R.gh = orig_gh
 src = open(R.__file__, encoding="utf-8").read()
@@ -133,7 +133,7 @@ RED = {**GOOD, "body": "Fixes #7", "state": "OPEN", "statusCheckRollup": [{"name
 orig = (R.gh, R.flaky_rerun, R.stat, R.poll_sleep)
 events = []
 try:
-    R.gh = lambda *a, **k: (0, json.dumps(RED))
+    R.gh = prfake.gh(RED)      # #4275: the pre-check reads the PR by REST
     R.stat = lambda n, lane, ev, **kw: events.append((ev, kw))
     R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": ["tools"], "real": []}
     check(R.precheck_text(7, 5) is None and events and events[0][0] == "flaky_quarantine", f"flaky: no fix text, quarantine stat: {events}")
@@ -196,12 +196,12 @@ orig = (R.gh, R.wait_tools_green, R.flaky_rerun)
 try:
     R.wait_tools_green = lambda *a, **k: "green"
     R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": [], "real": list(names)}
-    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="")))
+    R.gh = prfake.gh(roll(tools="SUCCESS", tests=""))
     try: R.tests_gate(7, 5); check(False, "a pending test check on the pre-check read must not start the review")
     except R.Blocked as e: check("pending" in str(e) or "running" in str(e), f"Blocked names the pending check: {e}")
-    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="SUCCESS", tests="SUCCESS", check="SUCCESS")))
+    R.gh = prfake.gh(roll(tools="SUCCESS", tests="SUCCESS", check="SUCCESS"))
     check(R.tests_gate(7, 5) is None, "all test checks green on the read: the review starts")
-    R.gh = lambda *a, **k: (0, json.dumps(roll(tools="FAILURE", tests="")))
+    R.gh = prfake.gh(roll(tools="FAILURE", tests=""))
     try: check("CI check failed" in (R.tests_gate(7, 5) or ""), "a red check with another pending: FIX at once (no wait)")
     except R.Blocked: check(False, "a red check goes back to the worker, not Blocked")
 finally: R.gh, R.wait_tools_green, R.flaky_rerun = orig

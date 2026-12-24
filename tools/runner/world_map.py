@@ -12,6 +12,7 @@ import atomic_io as AW
 import calendar, hashlib, json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import no_lane as NL
 
 MAP, HIST, FAIL = "world_map.json", "hygiene_history.json", "world_map_fail.json"
 VERSION = 1
@@ -111,7 +112,7 @@ def runs_part(events, open_issues, state_of, now):
         r = out.setdefault(i["number"], {"starts": 0, "fix_rounds": 0, "fix_verdicts": 0, "tags": {}, "tokens": 0, "last_event": "", "last_ts": 0, "state": ""})
         if not r["state"] or r["state"] == "done":
             labs = set(_names(i.get("labels"))); op = [b for b in blockers(i.get("body")) if state_of(b) == "open"]
-            r["state"] = "blocked" if op else "ready" if "ready-for-agent" in labs and not {"blocked", "later", "manual", "in-progress"} & labs else "idle"
+            r["state"] = "blocked" if op else "ready" if "ready-for-agent" in labs and not ({"blocked", "later", "in-progress"} | NL.NO_LANE) & labs else "idle"
     return out
 
 def logs_part(lines_by_name, n=10):
@@ -384,7 +385,7 @@ def cap_note():
         fn = getattr(intake_cap, "would_have", None)
         if not fn: return ""
         r = fn()
-        if isinstance(r, dict) and "listed" in r: r = f"{r.get('listed', 0)} findings listed, {r.get('later', 0)} filed as later in {r.get('window_h', 24)} h"
+        if isinstance(r, dict) and "listed" in r: r = f"{r.get('listed', 0)} findings listed, {r.get('low', 0)} filed as P3 in {r.get('window_h', 24)} h"
         return "intake cap (log mode) would have: " + str(r)[:160]
     except Exception: return ""
 

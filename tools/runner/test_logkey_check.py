@@ -49,6 +49,7 @@ g = FakeGH(); g.issue = {"state": "CLOSED", "labels": []}                      #
 asked.clear(); st3 = os.path.join(tempfile.mkdtemp(), "s3.json")
 L.run(lambda u: 401, ask, st3, t0, g)
 assert g.issue == {"state": "OPEN", "labels": ["ready-for-human"]}, g.issue
+import stats; assert [(e["issue"], e["event"]) for e in stats.read_events()] == [(1567, "reopen")]      # #4213: marked for health Q5
 g.issue = {"state": "OPEN", "labels": ["ready-for-human"]}; g.calls.clear()
 L.run(lambda u: 401, ask, st3, t0 + DAY + 1, g)
 assert g.issue == {"state": "OPEN", "labels": ["ready-for-human"]} and not [c for c in g.calls if c[1] in ("edit", "reopen")]   # nothing to change

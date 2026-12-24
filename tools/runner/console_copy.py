@@ -4,7 +4,7 @@ twice and a row already answered on the new site is never changed. Keys and addr
   url / push_key / read_key = the NEW site (what the watchdog pushes to), old_url / old_read_key = the OLD site (the owner script keeps them when it switches).
 A merge card is not copied (the watchdog pushes a still-open one again); nothing here ever answers a question.
   python3 tools/runner/console_copy.py           copy once (a later run: 'nothing new')
-  python3 tools/runner/console_copy.py --live    the live check: the new address answers /api/console/now with fresh data (and the old one still answers)
+  python3 tools/runner/console_copy.py --live    the live check: the new address answers /api/console/now with fresh data (and the old one has moved: 410, #3733)
 No play data is involved (#786): questions, notices and to-dos only."""
 import json, sys, time
 from pathlib import Path
@@ -45,7 +45,7 @@ def copy(c, http=None):
     return 0, new
 
 def live(c, http=None, now=None):
-    """-> (ok, one plain line). The new address answers /api/console/now with data younger than FRESH_S; the old one still answers."""
+    """-> (ok, one plain line). The new address answers /api/console/now with data younger than FRESH_S; the old one answers 410 (it has moved, #3733)."""
     http = http or CM.http; now = time.time() if now is None else now
     d = _get(http, c.get("url", ""), "now", c.get("read_key") or "")
     if d is None: return False, "the new address does not answer /api/console/now"
@@ -55,8 +55,8 @@ def live(c, http=None, now=None):
     if age > FRESH_S: return False, f"the new address answers, but its data is {int(age // 60)} min old"
     if c.get("old_url") and c.get("old_read_key"):
         o = http("GET", c["old_url"].rstrip("/") + "/api/console/cmds?queued=1", c["old_read_key"])[0]
-        if o != 200: return False, f"the new address is fresh, but the old one answers HTTP {o or 'nothing'}"
-        return True, f"the new address answers /api/console/now, data {int(age)} s old; the old address still answers"
+        if o != 410: return False, f"the new address is fresh, but the old one answers HTTP {o or 'nothing'} (it should answer 410 once the game site is deployed, #3733)"
+        return True, f"the new address answers /api/console/now, data {int(age)} s old; the old address answers 410 (moved)"
     return True, f"the new address answers /api/console/now, data {int(age)} s old"
 
 def main(argv=None, http=None):

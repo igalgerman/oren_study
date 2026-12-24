@@ -85,11 +85,9 @@ export function planJson(statusText: string, nowMs: number): { plan: string; at:
   return typeof plan === 'string' && /^[\w-]{1,32}$/.test(plan) ? { plan, at: new Date(nowMs).toISOString() } : null
 }
 
-/** #329: the ONE GitHub reader (the watchdog) writes this once a minute; the panel never calls gh itself. */
-export const GH_CACHE = 'C:/work/Oren_study/a/tools/runner/.runs/gh_cache.json'
 const GH_MAX_AGE_S = 180
 
-/** #329: backlog, closed issues, open PRs from the cache text; throws when it is older than GH_MAX_AGE_S. */
+/** #329: the ONE GitHub reader (the watchdog) writes .runs/gh_cache.json once a minute; the panel never calls gh itself: backlog, closed issues, open PRs from the cache text; throws when it is older than GH_MAX_AGE_S. */
 export function fromCache(text: string, nowMs: number): { issues: Issue[]; closed: Issue[]; prs: Pr[]; closedTotal: number } {
   const c = JSON.parse(text)
   const age = Math.round(nowMs / 1000 - (c.ts ?? 0))
@@ -121,6 +119,29 @@ export const nextMode = (o: Gov['override'] | undefined): 'fast' | 'save' | 'nor
 export function parseGov(json: string): Gov | null {
   try { const g = JSON.parse(json); return g && typeof g === 'object' ? g as Gov : null } catch { return null }
 }
+
+/** #5315: where things are on this machine: the main checkout, its .runs folder, the terminal tool, python. */
+export type Machine = { main: string; runs: string; hc: string; py: string }
+
+/** A top-level text key of a toml file ('' when missing). */
+const str = (key: string, toml: string): string => {
+  const m = new RegExp(`^\\s*${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'm').exec(toml.split(/^\s*\[/m)[0]!)
+  return m?.[1] ?? m?.[2] ?? ''
+}
+
+/** The checkout this panel was loaded from: <checkout>/tools/mods/<name> -> <checkout>. */
+export const checkoutOf = (pluginRoot: string): string => pluginRoot.replace(/\\/g, '/').split('/').slice(0, -3).join('/')
+
+/** #5315: the paths from config.toml text with config.local.toml text over it; no file = the checkout this panel is in. */
+export function machineOf(toml: string, local: string, pluginRoot: string): Machine {
+  const get = (key: string, dflt: string) => str(key, local) || str(key, toml) || dflt
+  const main = get('main_checkout', checkoutOf(pluginRoot))
+  return { main, runs: `${main}/tools/runner/.runs`, hc: get('hc', 'hc'), py: get('owner_python', 'python3') }
+}
+
+/** Matches a cwd in the folder that holds the main checkout (the main checkout, a worktree next to it, the folder itself). */
+export const workFolder = (main: string): RegExp =>
+  new RegExp('^' + main.split(/[\\/]+/).slice(0, -1).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+') + '([\\\\/]|$)', 'i')
 
 /** #1837: the value of `re` in the local file (config.local.toml) wins, else in config.toml, else the default. */
 const num = (re: RegExp, toml: string, local: string, dflt: number) => { const m = re.exec(local) || re.exec(toml); return m ? Number(m[1]) : dflt }
@@ -392,8 +413,28 @@ export function statusLine(pn: Panel): string {
 }
 
 /** #305: a process call with no console window: pythonw (no console) -> quiet.py (CREATE_NO_WINDOW child). */
-export const quietArgv = (argv: string[]): string[] =>
-  ['C:/Users/97254/miniforge3/pythonw.exe', 'C:/work/Oren_study/a/tools/runner/quiet.py', ...argv]
+export const quietArgv = (m: Machine, argv: string[]): string[] =>
+  [m.py.replace(/python\.exe$/i, 'pythonw.exe'), `${m.main}/tools/runner/quiet.py`, ...argv]
+
+/** Is the watchdog to be started: not in `hc ls`, and the factory is here. #5326: `mark` = the text of .runs/moved_away.json ('' = no file); while it exists the factory runs on another machine. */
+export const watchdogMissing = (ls: string, mark: string): boolean => !mark && !/"name":\s*"watchdog"/.test(ls)
+
+/** #5327: the pane while the factory is on another machine. mark = .runs/moved_away.json ('' = here -> null), meta = .runs/away_view/meta.json of away_view.py.
+ *  down = the one line to show INSTEAD of the panel when that machine's data is not current. at = the time of its data (ms). */
+export function awayOf(mark: string, meta: string, now: number): { to: string; down: string; at: number } | null {
+  if (!mark) return null
+  let to = 'another machine', m: { to?: string; ok?: boolean; at?: number } = {}
+  try { to = JSON.parse(mark).to || to } catch { /* a torn mark still counts */ }
+  try { m = JSON.parse(meta) ?? {} } catch { /* not fetched yet */ }
+  const at = m.to === to && typeof m.at === 'number' ? m.at * 1000 : 0
+  const hhmm = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at))
+  const down = !at ? `No data from ${to} yet.` : !m.ok ? `No link to ${to}. Last data: ${hhmm()}` : now - at > 600000 ? `${to} has no new data. Last data: ${hhmm()}` : ''
+  return { to, down, at }
+}
+
+/** Starts the watchdog in the main checkout. */
+export const watchdogArgv = (m: Machine): string[] =>
+  [m.hc, 'run', '--bg', '--no-parent', '--outlive-parent', '--name', 'watchdog', '--cwd', m.main, m.py, 'tools/runner/watchdog.py']
 
 /** #3602: the watchdog asks for a new usage read (watchdog.usage_repair_tick writes .runs/usage_reread.request = {"at": epoch s, "n": ask number}) when checked_at is over 30 min old.
  *  -> the request time in ms, or 0 when there is none (junk, no file). */

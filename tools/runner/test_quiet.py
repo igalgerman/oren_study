@@ -253,8 +253,9 @@ R.notify_run(0, "run-7: STUCK no open PR", "orch1", send, b.append); assert len(
 R.notify_run(0, "run-7: DONE", "", send, b.append); assert len(sent) == 3 and len(b) == 2           # no target: herdr's own note
 # #1513: a run that crashes (process / issue_by_number raises) still wakes the orchestrator at once, never batched, and re-raises
 sent.clear(); b = []
-saved = (R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY)
+saved = (R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY, R.hc_json)
 R.USE_HERDR, R.TERM, R.NOTIFY, R.DRY = True, "run-7", "orch1", False
+R.hc_json = lambda *a, **k: {"state": "live"}     # #4202: the notify window is live (send_notify checks it)
 R.hc = lambda *a, **k: sent.append(a); R.tell_orchestrator = b.append
 R.issue_by_number = lambda n: iss(n, "ready-for-agent", "pack"); R.ensure_labels = lambda: None
 def boom(*a, **k): raise RuntimeError("disk full")
@@ -270,7 +271,23 @@ try:
     assert len(sent) == 1 and "CRASHED SystemExit" in sent[0][2] and b == [], (sent, b)
     sent.clear(); assert R.guard_run(7, lambda: 0) == 0 and sent == []      # a normal return sends nothing extra
 finally:
-    R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY = saved; R.TERM = ""
+    R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY, R.hc_json = saved; R.TERM = ""
+# #4202: the urgent end line (run end, pass line) goes through live_parent: a notify window closed mid-run -> the live orchestrator, else dropped
+sent.clear()
+saved = (R.USE_HERDR, R.NOTIFY, R.hc, R.hc_json)
+R.USE_HERDR, R.NOTIFY = True, "orch1"
+state = {"orch1": "live", "orchestrator": "live"}
+R.hc_json = lambda *a, **k: {"state": state.get(a[1], "")} if a[0] == "get" else {}
+R.hc = lambda *a, **k: (sent.append(a), (0, ""))[1]
+try:
+    R.tell_run_end(1, "run-7: BLOCKED x"); assert sent == [("send", "orch1", "run-7: BLOCKED x")], sent       # live window: as before
+    state["orch1"] = "gone"; sent.clear()
+    R.tell_run_end(1, "run-7: BLOCKED x"); assert sent == [("send", "orchestrator", "run-7: BLOCKED x")], sent   # closed: orchestrator fallback
+    sent.clear(); R.send_notify("orch1", "pass: FAILED"); assert sent == [("send", "orchestrator", "pass: FAILED")], sent
+    state["orchestrator"] = "gone"; sent.clear()
+    R.tell_run_end(1, "run-7: BLOCKED x"); assert sent == [], sent          # nobody live: nothing sent to a dead id
+finally:
+    R.USE_HERDR, R.NOTIFY, R.hc, R.hc_json = saved
 # a child run of a notify-off pass still reports to the orchestrator
 R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"
@@ -458,13 +475,14 @@ finally:
     (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
 print("pr-waiting issues are no pass candidates ok (#2001)")
 # #2679: a pass that crashes tells the orchestrator (`pass: error`), not only the log
-_sv = (R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit)
+_sv = (R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit, R.hc_json)
 sent = []
 R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit = (lambda *a, **k: sent.append(a) or (0, "")), True, "orchestrator", lambda e: None
+R.hc_json = lambda *a, **k: {"state": "live"}     # #4202: the notify window is live (send_notify checks it)
 try:
     def boom(): raise RuntimeError("kaput")
     try: R.one_pass(boom); raise SystemExit("one_pass swallowed the crash")
     except RuntimeError: pass
-finally: R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit = _sv
+finally: R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit, R.hc_json = _sv
 assert len(sent) == 1 and sent[0][:2] == ("send", "orchestrator") and sent[0][2].startswith("pass: error") and "kaput" in sent[0][2], sent
 print("a crashed pass tells the orchestrator ok (#2679)")

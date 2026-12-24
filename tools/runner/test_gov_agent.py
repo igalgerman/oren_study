@@ -111,6 +111,11 @@ opts = dict(A.options(snap()))
 assert opts[0] < opts[2] < opts[8] and abs(opts[2] - F.project(40, 80, 0.25, 0.125, 2)) < 1e-9, opts
 assert A.options(snap(r=None)) == []
 
+# #4949: the page tells the agent the longest time of an action (its 20 Dec change was refused: "hours must be above 0 and at most 48")
+pg = A.brief({**snap(), "rule_max_h": 12.0}, "t", [])
+assert "hours above 0 and at most 48" in pg and "hours above 0 and at most 12" in pg, pg
+assert A.snapshot(RUNS, {"governor_cap_max_h": 12}, T)["rule_max_h"] == 12.0
+
 # actions: only these five; bounds hold; there is no action for a model, an effort, settings, parking or stopping
 cfg = {"governor_floor": 1, "governor_ceiling": 24}
 acts = [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}, {"type": "set_model", "model": "haiku"}, {"type": "note", "text": "control sessions burn most"},
@@ -256,7 +261,7 @@ for f in (A.STATE,):
     try: (RUNS / f).unlink()
     except OSError: pass
 al = []; alarm3 = lambda *a: al.append(a)
-mid = lambda now: off(now)
+mid = lambda now: {**off(now), "reset": T + 200 * H}      # #5529: earlier than the last 3 days of the week (there a few hours are enough)
 A.tick(T, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T))
 A.tick(T + 20 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 20 * H))
 assert not [x for x in al if x[0] == "GOV-WORKERS-OFF"], al                                      # 20 h: no alarm yet

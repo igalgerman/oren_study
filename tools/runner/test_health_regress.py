@@ -46,6 +46,14 @@ assert HR.drift(busy, "F2", "low", NOW) is None, "worse than the rolling median 
 wild = series(lambda i: 100 + (60 if i % 2 else -60))
 assert HR.drift(wild, "F2", "low", NOW) is None
 
+# #2162: C4 (minutes in critical, 24 h) has a zero baseline, so any tick was a "drift"; a rise up to its red line (10 min) is no regression
+def c4(mins, hours=30): return series(lambda i: mins if i <= hours else 0, id="C4")
+for mins in (5, 10):
+    assert HR.drift(c4(mins), "C4", "low", NOW) is None, f"{mins} min in critical is under the red line"
+    assert HR.step_change(c4(mins, 4), "C4", "low", NOW) is None, f"{mins} min: no step either"
+assert HR.drift(c4(15), "C4", "low", NOW), "above the red line is still a drift"
+assert HR.step_change(c4(15, 4), "C4", "low", NOW), "and still a step"
+
 # ---------- H9: the cause (first match wins) ----------
 prs = [{"number": 77, "ts": H - 3 * HR_, "paths": ["tools/runner/runner.py", "tools/runner/test_runner.py"], "labels": []}]
 assert HR.drift_cause("F2", {"now": NOW, "prs": prs}) == "PR #77"
@@ -277,8 +285,14 @@ longrows = series(lambda i: 150.123456789123 + i if i <= 6 else 100.987654321987
 for r in longrows: r["max"], r["n"] = 123456789.123456789, 987654321
 lb = filed_body(longrows)
 lt = [l for l in lb.splitlines() if l.startswith("| 20")]
-assert len(lb) < 6000 and lt and lt[0].startswith(f"| {hrs(1)} |"), (len(lb), lt[:1])   # over the limit: the oldest rows are cut first
+assert len(lb) < 6000 and lt and lt[0].startswith(f"| {hrs(1)} |"), (len(lb), lt[:1])   # long numbers: still under 6000
 assert len(lb) + 250 < 6000, "room for the Acceptance block file_express adds on create"
+assert "| 123456789 | 987654321 |" in lb and "e+" not in lb, "#4870: large numbers read as plain integers, not 1.23457e+08"
+_cap = HR.BODY_MAX; HR.BODY_MAX = 2000                                   # #4870: a body really over the limit: the oldest rows are cut first
+try:
+    cb = filed_body(longrows); ct = [l for l in cb.splitlines() if l.startswith("| 20")]
+    assert len(cb) < 2000 and 0 < len(ct) < 48 and ct[0].startswith(f"| {hrs(1)} |") and ct[-1].startswith(f"| {hrs(len(ct))} |"), (len(cb), len(ct), ct[-1:])
+finally: HR.BODY_MAX = _cap
 
 # ---------- H10: the daily better/worse line ----------
 rows = series(lambda i: 100 if i > 24 else 150, id="F2") + series(lambda i: 2.0 if i > 24 else 1.0, id="T1") + series(lambda i: 100 if i > 24 else 60, id="F4") + series(lambda i: 100, id="F3")

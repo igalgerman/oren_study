@@ -36,6 +36,22 @@ L.run_check("python3 tools/owner_scripts/a.py --check", fake(0), "C:/main", "py.
 def boom(a, cwd=None, timeout=None): raise TimeoutError("timed out")
 assert L.run_check("grep -n x tools/a.py", boom, "C:/m", "p", "d")[0] is False
 
+# ---- #5159: the PC's PATH has Git\cmd but no grep: the grep that ships with Git is used; a missing program is "not run", by name
+import shutil, pathlib
+real_which = shutil.which
+with tempfile.TemporaryDirectory() as d:
+    grep = pathlib.Path(d, "Git/usr/bin/grep.exe"); grep.parent.mkdir(parents=True); grep.write_text("")
+    for git_rel in ("Git/cmd/git.exe", "Git/mingw64/bin/git.exe"):
+        try:
+            shutil.which = lambda p, *a, **k: str(pathlib.Path(d, git_rel)) if p == "git" else None
+            okc, line = L.run_check("grep -n def tools/runner/x.py", fake(0), "C:/main", "py.exe", "d")
+        finally: shutil.which = real_which
+        assert okc is True and seen[-1][0] == [str(grep.resolve()), "-n", "def", "tools/runner/x.py"], (git_rel, seen[-1])
+        assert "`grep -n def tools/runner/x.py`" in line, line
+def gone(a, cwd=None, timeout=None): raise FileNotFoundError(2, "The system cannot find the file specified")
+okc, line = L.run_check("grep -n x tools/a.py", gone, "C:/m", "p", "d")
+assert okc is None and line == "LIVE-CHECK not run: program not found: grep", (okc, line)
+
 # ---- finish_issue: a not-game issue closes from the check, no orchestrator note; a fail or no line keeps today's path
 import runner as r
 saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator", "merged_is_game", "reopened_at", "pr_live_check", "set_labels")}
@@ -60,6 +76,9 @@ try:
     r.pr_live_check = lambda n: (False, "LIVE-CHECK failed (2026-12-20): `grep -n x tools/a.py` exit 1")
     reset(); r.gh = gh(); assert r.finish_issue(7, "Merged.") is False
     assert told and not any(a[:2] == ("issue", "close") for a in calls) and any("LIVE-CHECK failed" in " ".join(map(str, a)) for a in calls), calls
+    r.pr_live_check = lambda n: (None, "LIVE-CHECK not run: program not found: grep")     # #5159: the issue comment names the missing program
+    reset(); r.gh = gh(); assert r.finish_issue(7, "Merged.") is False
+    assert any(a[:2] == ("issue", "comment") and "program not found: grep" in a[-1] for a in calls), calls
     r.pr_live_check = lambda n: (None, "LIVE-CHECK not run: no LIVE-CHECK line")
     reset(); r.gh = gh(); assert r.finish_issue(7, "Merged.") is False and told and not any(a[:2] == ("issue", "close") for a in calls)
     assert not any("LIVE-CHECK" in " ".join(map(str, a)) for a in calls), "no line: today's comment only"

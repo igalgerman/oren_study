@@ -1,14 +1,12 @@
 """#2052: cut conflict-resolve churn. (1) A daily line with the top causes of conflict-resolve runs (overlapping open PRs,
-shared built files, stale base). (2) At intake an open issue that names the same files gets `Blocked by: #n` automatically.
+shared built files, stale base). (2) At intake an open issue that names the same files is named in a note (#5268: no `Blocked by` line).
 Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
-import json, re, time
+import json, os, re, sys, time
 from collections import Counter
 from pathlib import Path
-import runner as R
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
-BLOCKED = re.compile(r"Blocked by:?\s*([#\d,\s and]+)", re.I)
 CAUSES = ("overlapping issues", "same files", "stale base")
 
 def cause_of(pr, others):
@@ -25,7 +23,9 @@ def shared_files(pr, others):
     mine = set(pr.get("files", [])) - set(BUILT)
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
-def log_path(): return R.RUNS / "churn.jsonl"
+def log_path():
+    R = sys.modules.get("runner")      # #5283, #5068 (g4): file.py and the pure readers below must not load the runner just to find the run folder
+    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())
@@ -59,8 +59,11 @@ def line_now(now=None, path=None):
 
 def paths_in(text): return {m.rstrip(".") for m in PATH.findall(text or "")}
 
-def already_blocked(body):
-    return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
+# #5068 (g4): the groomer's file guess for a task that names none is ONE line in its body; paths_in reads it like a normal Files line (the split and the tree check use it), but a guess never makes a task wait: intake, in-progress overlap
+GUESS = re.compile(r"(?im)^[ \t>*-]*files[ \t]*\(groomer-guessed\)[ \t]*:.*$")
+FILES_ANY = re.compile(r"(?i)^\W*files?\s*(?:\(groomer-guessed\)\s*)?:")      # a Files line, written by a person or guessed
+def strip_guess(text): return GUESS.sub("", text or "")
+def plain_paths(text): return paths_in(strip_guess(text))
 
 STOP = {"owner", "task", "batch", "that", "this", "with", "from", "into", "the", "and", "for", "please", "make", "add", "fix"}
 def title_words(title): return {w for w in re.findall(r"[a-z\u0590-\u05ff]{4,}", (title or "").lower())} - STOP
@@ -73,15 +76,9 @@ def title_overlap(title, open_issues):
         if mine and o and k >= 3 and k >= 0.6 * min(len(mine), len(o)): out.append(i["number"])
     return sorted(out)
 
-def overlap_blockers(title, body, open_issues):
-    """Open issues (dicts number/title/body) that name a file the new issue names (built outputs ignored), lowest number first.
-    Returns [] when the new issue already has a `Blocked by` line."""
-    if already_blocked(body): return []
-    mine = paths_in(f"{title}\n{body}") - set(BUILT)
+def overlaps(title, body, open_issues):
+    """#5268: the open issues (dicts number/title/body) that name a file this one names (built outputs ignored), or, when it names none, share its title words.
+    Only for a note at filing: a shared file never writes a `Blocked by` line, the start-time rule (doublework.overlap_why) keeps the two apart."""
+    mine = plain_paths(f"{title}\n{body}") - set(BUILT)      # #5068 (g4): a guessed file list is never read at filing
     if not mine: return title_overlap(title, open_issues)       # #2916: no file named -> compare title words
-    return sorted(i["number"] for i in open_issues if mine & (paths_in(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))
-
-def with_blocked_by(title, body, open_issues):
-    """The body with a `Blocked by: #a, #b` line at the top when it overlaps open issues (CLAUDE.md: one after the other)."""
-    bl = overlap_blockers(title, body, open_issues)
-    return (f"Blocked by: {', '.join(f'#{n}' for n in bl)}\n\n{body}" if bl else body), bl
+    return sorted(i["number"] for i in open_issues if mine & (plain_paths(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))

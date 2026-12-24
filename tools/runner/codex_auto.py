@@ -3,7 +3,7 @@
 (same model and effort as the approved run), within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
 Only an approved task (the owner's words of its first `run`) is ever touched; nothing here starts a new task. docs/agents/codex.md.
   tick(env, run_fix)  one pass over the approved tasks; run_fix(n, model, effort) -> exit code of codex_task fix. Pure decisions in why_fix / next_step."""
-import json, sys, time
+import json, os, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -80,7 +80,8 @@ LOCK_S = 70 * 60      # a fix run lasts at most 60 min (codex_task --minutes): o
 
 def run_tick():
     """The watchdog's step: starts ONE detached pass (a fix run is long; the step must not block the loop). No approved Codex task = nothing starts."""
-    import subprocess
+    import subprocess, codex_launch
+    if not codex_launch.set_up(): return []      # #5318, #5324: a Linux machine without the Codex settings file starts nothing
     runs = HERE / ".runs" / "codex"
     lock = runs / "auto.lock"
     if not list(runs.glob("approved-*.json")): return []

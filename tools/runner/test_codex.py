@@ -41,6 +41,7 @@ class Sys(L.System):
         self.codex, self.cred, self.calls, self.busy_lock, self.fail, self.python_ok = codex, cred, [], busy_lock, fail, python_ok
         self.top = b"OPEN:Windows\r\nOPEN:Users\r\nOPEN:$Recycle.Bin\r\nOPEN:CodexWorker\r\n"
         self.auth = AUTH
+    selected, rules_ok = "unelevated", True
     def credential(self, target): return self.cred
     def lock(self, path): return None if self.busy_lock else object()
     def unlock(self, h): pass
@@ -64,7 +65,10 @@ class Sys(L.System):
         if " sandbox " in line: (Path(cwd) / "probe.txt").write_text("ok"); return 0, b"", b"", False
         if str(CLOSED) in line: return 1, b"", b"", False
         if "auth.json" in line: return (0 if self.auth else 1), self.auth.encode(), b"", False
+        if "sandbox selection" in line: return 0, f"x.log:[2026-12-21 codex.exe] Windows sandbox selection: {self.selected}\r\n".encode(), b"", False
         if "findstr" in line: return (0, self.codex.tokens(line), b"", False) if self.codex and self.codex.tokens(line) else (1, b"", b"", False)
+        if "CODEX_HOME=" in line: return 1, b"", b"Not logged in", False      # #5061: the free start check
+        if "hardstops.rules" in line: return (0 if self.rules_ok else 1), b"", b"", False
         if " exec " in line: return self.codex.run(Path(cwd), stdin.decode("utf-8"), line)
         return 1, b"", b"", False
 
@@ -160,6 +164,11 @@ line = subprocess.list2cmdline(argv)
 for f in ("apps", "plugins", "remote_plugin", "browser_use", "computer_use", "hooks", "multi_agent"):
     check(f"--disable {f}" in line, f"{f} is off")
 check("web_search=disabled" in line and "windows.sandbox=unelevated" in line and "--ignore-user-config" in line, "web search off, sandbox set, no user config")
+check("approval_policy=never" in argv and "workspace-write" in argv, "#5061: asks nothing, sandbox on")
+check(argv.index("windows.sandbox=unelevated") < argv.index("exec"), "#5061: the sandbox switch is before exec (after it codex 0.177 ignores it and the run is read-only)")
+for k, v in (("selected", "disabled"), ("rules_ok", False)):
+    s5 = Sys(); setattr(s5, k, v); bad5 = [n for n, ok, _ in L.checks(CFG, s5) if not ok]
+    check(len(bad5) == 1, f"#5061: a run is refused when {k} = {v}: {bad5}")
 check(not any(w in line for w in ("dangerously", "danger-full-access", "--search", "--approve-for-me", "--add-dir")), "no bypass flag")
 check(argv[-1] == "-" and argv[argv.index("-m") + 1] == "some-model" and "model_reasoning_effort=high" in argv, "model and effort per run, prompt on stdin")
 check(len(L.with_python(CFG, line)) < L.CMD_MAX, "the run line with the PATH fits the limit")
@@ -285,8 +294,8 @@ NOW_ISO = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
 class Codex:
     def __init__(self, write, final="SUMMARY: did it, fixes #999\nRESULT: DONE", rc=0, done=True, extra=(), hang=False):
         self.write, self.final, self.rc, self.done, self.extra, self.prompt, self.folder = write, final, rc, done, extra, "", None
-        self.lines, self.folders, self.no_session = [], [], False
-        self.hang, self.killed = hang, threading.Event()
+        self.lines, self.folders, self.no_session, self.crash_resume = [], [], False, False
+        self.hang, self.killed, self.hang_s = hang, threading.Event(), 10
         self.pings, self.ping_fail, self.ping_pct = [], False, 10.0
     def run(self, folder, prompt, line):
         if "PING-ONLY" in prompt:      # #4613: the refresh call: tiny, no repo files, then a fresh reading
@@ -297,9 +306,11 @@ class Codex:
         self.prompt, self.folder = prompt, folder
         self.lines.append(line); self.folders.append(folder)
         if " resume " in line and self.no_session: return 1, b"", b"error: no session found", False
+        if " resume " in line and self.crash_resume:      # #4158: the session was found and started, then the run crashed
+            return 1, json.dumps({"type": "thread.started", "thread_id": "abc-123"}).encode(), b"boom", False
         check((folder / "AGENTS.md").exists() and not (folder / ".git").exists(), "Codex sees the rules and no git")
         for rel, text in self.write.items(): T._put(folder / rel, text.encode())
-        if self.hang: self.killed.wait(10)       # a long run: it ends only when the factory ends the Codex user's processes
+        if self.hang: self.killed.wait(self.hang_s)       # a long run: it ends only when the factory ends the Codex user's processes
         return self.rc, events(self.final, self.done, self.extra).encode(), b"", False
     def tokens(self, line):
         if self.pct == "none": return b""
@@ -317,7 +328,7 @@ class Env(T.Env):
         self.system, self.repo, self.main, self.codex = Sys(codex), "o/r", MAIN, codex
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
-        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05}
+        self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
         self.pr, self.state, self.labels, self._points = pr, state, labels, points
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
@@ -352,7 +363,7 @@ rc = go(env, 1)
 check(rc == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77", f"run: {env.said}")
 check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed to lane/1 only")
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
-check(any("manual" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
+check(any("hand" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
 check(any(" exec " in c[0] and c[0].find('set "PATH=') != -1 and c[0].find('set "PATH=') < c[0].find(" exec ") and c[1].lower().endswith("cmd.exe") for c in env.system.calls),
       "the real Codex run goes through with_python: the Python is first on PATH (#4149)")
@@ -432,6 +443,39 @@ check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with
 check(" resume " in env.codex.lines[0] and " resume " not in env.codex.lines[1] and len(env.codex.lines) == 2, "resume tried, then a new session")
 check(any("could not be resumed" in t for t in env.said) and env.stats[-1][2]["session"] == "new session (resume failed)", f"the log says which happened: {env.said}")
 check("fix this" in env.codex.prompt, "the new session gets the current prompt with the review points")
+def with_session(codex):
+    e = Env(codex, pr=77)
+    (TMP / "runs" / "sessions").mkdir(parents=True, exist_ok=True); (TMP / "runs" / "sessions" / "20.json").write_text(keep, encoding="utf-8")
+    T.record_approval(e, 20, "ok", "some-model", "high")
+    return e
+# #4158: a resume that started (thread.started) and then crashed is a failed run: no second full run
+env = with_session(Codex({"a.txt": "crashed\n"})); env.codex.crash_resume = True
+check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1 and " resume " in env.codex.lines[0], f"#4158: a crashed resume starts Codex once: {env.codex.lines}")
+check(env.said[-1].startswith("RESULT: FAILED") and not any("could not be resumed" in t for t in env.said), f"#4158: it is reported FAILED, no fallback line: {env.said}")
+check(remote("lane/20")[1] == "third\n", "#4158: a crashed resume pushes nothing")
+# #4158: a run folder that is still there after the delete refuses the run (before the first hand-in, and before the fallback hand-in)
+_rmtree = T._rmtree
+def leaky(skip_first=0):
+    calls = []
+    def rm(path, ignore_errors=False):
+        calls.append(path)
+        if len(calls) <= skip_first: return _rmtree(path, ignore_errors=ignore_errors)
+    return rm
+try:
+    env = with_session(Codex({"a.txt": "stale\n"}))
+    old = Path(json.loads(keep)["task"]); T._put(old / "stale.txt", b"left from an earlier run")
+    before = T.rounds(env, 20)
+    T._rmtree = leaky()
+    check(go(env, 20, "fix", quote="") == 1 and not env.codex.lines, f"#4158: a folder that cannot be removed: no Codex start: {env.codex.lines}")
+    check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the refusal names the folder: {env.said[-1]}")
+    check(T.rounds(env, 20) == before + 1, f"#4158: the refusal counts as a fix round: {T.rounds(env, 20)}")
+    check(remote("lane/20")[1] == "third\n" and not (MAIN.parent / "wt-codex-20" / "stale.txt").exists(), "#4158: nothing copied or pushed")
+    env = with_session(Codex({"a.txt": "stale\n"})); env.codex.no_session = True
+    T._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
+    check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1, f"#4158: no new session when the folder stays: {env.codex.lines}")
+    check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the fallback refusal names the folder: {env.said[-1]}")
+    check(T.rounds(env, 20) == 1 and remote("lane/20")[1] == "third\n", f"#4158: a round, nothing pushed: {T.rounds(env, 20)}")
+finally: T._rmtree = _rmtree
 # no stored session at all: a new session, no pretend resume
 env = Env(Codex({"b.txt": "x\n"}), pr=77)
 check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.stats[-1][2]["session"] == "new session", f"fix with no record: {env.said}")
@@ -461,7 +505,9 @@ for n, name, codex, word in (
         (8, "a question", Codex({"a.txt": "half\n"}, "QUESTION: which one? (recommend: a)"), "QUESTION: which one?")):
     env = Env(codex)
     check(go(env, n) == 1 and word in env.said[-1], f"{name}: {env.said[-2:]}")
-    check(remote(f"lane/{n}")[0] != 0 and not any(c[1:3] == ["pr", "create"] for c in env.gh), f"{name}: nothing is pushed, no PR")
+    made = [c for c in env.gh if c[1:3] == ["pr", "create"]]
+    if n == 7: check(remote("lane/7")[1] == "half\n" and len(made) == 1 and "--draft" in made[0], "a limit: the unfinished work is saved in a draft PR (#5061)")
+    else: check(remote(f"lane/{n}")[0] != 0 and not made, f"{name}: nothing is pushed, no PR")
     check(env.stats and env.codex.folder.exists(), f"{name}: usage recorded, Codex's files kept")
 env = Env(Codex({"a.txt": "leak gho_dummyOwnerToken0123456789\n"}))
 check(go(env, 9) == 1 and "known secret" in env.said[-1] and remote("lane/9")[0] != 0, f"the owner's GitHub token is refused: {env.said}")
@@ -480,7 +526,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 60}})())["max_pct"] == 80, "defaults 75 / 80, settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
@@ -548,11 +594,27 @@ env.plan = lambda cfg: (80.0 if c.folder else 50.0, time.time())     # the readi
 rc = go(env, 28)
 check(rc == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"at 80% the Codex user's processes are ended: {env.said[-1]}")
 check("RESULT: LIMIT" in env.said[-1] and "stopped" in env.said[-1] and "80%" in env.said[-1], f"the stop is reported: {env.said[-1]}")
-check(remote("lane/28")[0] != 0 and not any(x[1:3] == ["pr", "create"] for x in env.gh), "a stopped run pushes nothing and opens no PR")
+made28 = [x for x in env.gh if x[1:3] == ["pr", "create"]]
+check(remote("lane/28")[0] == 0 and len(made28) == 1 and "--draft" in made28[0] and "Refs #28" in env.body and "Fixes" not in env.body, "#5061: a run ended at the limit saves its work: a DRAFT PR that closes nothing")
+check(not any("--cloud-review" in x for x in env.ran), "unfinished work gets no review")
+env.standing = False
+check(go(env, 281, quote=T.STANDING) == 1 and "not the owner's start" in env.said[-1], f"#5061: the router's start is refused while the owner's switch is off: {env.said[-1]}")
+c281 = Codex({"a.txt": "x\n"}); env281 = Env(c281); env281.standing = True
+check(go(env281, 281, quote=T.STANDING) == 0, f"#5061: with the switch on the router starts a task: {env281.said[-1]}")
 check(c.folder.exists() and any("RESULT: LIMIT" in x for x in [*(c2[-1] for c2 in env.gh if c2[1:3] == ["issue", "comment"])]), "its files stay; the issue gets the fixed limit line")
 c = Codex({"a.txt": "fine\n"}, hang=False); env = Env(c)
 env.plan = lambda cfg: (79.9, time.time())
 check(go(env, 29) == 0, f"below 80% a running task is not stopped: {env.said[-1]}")
+# #4160: a reading that goes missing or stale during the run stops it as the 80% stop does (two polls in a row: one failed read is no stop)
+for n, name, reading, word in ((35, "missing", lambda: (None, 0.0), "unknown"), (36, "stale", lambda: (50.0, time.time() - 200 * 60), "min old")):
+    c = Codex({"a.txt": "half\n"}, hang=True); env = Env(c)
+    env.plan = lambda cfg, r=reading, c=c: r() if c.folder else (50.0, time.time())
+    check(go(env, n) == 1 and any("taskkill.exe" in x[0] for x in env.system.calls), f"#4160: a {name} reading mid-run ends the Codex user's processes: {env.said[-1]}")
+    check(env.said[-1].startswith("RESULT: FAILED") and "stopped" in env.said[-1] and word in env.said[-1], f"#4160: the {name} stop says why: {env.said[-1]}")
+    check(remote(f"lane/{n}")[0] != 0 and c.folder.exists(), f"#4160: a {name} stop pushes nothing, files kept")
+c = Codex({"a.txt": "fine\n"}, hang=True); c.hang_s = 0.6; env = Env(c); seen = []
+env.plan = lambda cfg: (seen.append(1), (None, 0.0) if len(seen) % 2 else (50.0, time.time()))[1]
+check(go(env, 37) == 0 and len(seen) >= 2, f"#4160: one missing reading between good ones does not stop the run: {env.said[-1]} {len(seen)}")
 
 # ---------------------------------------------------------------- one source for the rules
 ROOT = HERE.parent.parent

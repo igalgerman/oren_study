@@ -65,6 +65,13 @@ const { chromium } = require('playwright');
     return { newer: run(true), older: run(false) }; });
   for (const k of ['newer', 'older']) { const r = qs[k]; ok(r.q.includes(r.p1) && !r.t.includes(r.p1) && r.done.every(x => !x), '#2708 quit-fast mission of the other device (' + k + ' copy wins): swapped for another mission, no star for it', JSON.stringify(r)); }
 
+  /* #5446: the swap never picks another mission the other copy finished or left today (it would be ticked, or swapped again) */
+  const al = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d, pool = T.pathPool().filter(x => x !== 'math'), [p0, p1, keep] = pool, rest = pool.slice(3);
+    const run = mineNewer => { O.save.daily = { d: d0, t: ['math', p0, p1], done: [0, 0, 0], q: [p1] }; O.save.t = 100;
+      O.mergeIn({ t: mineNewer ? 50 : 200, daily: { d: d0, t: rest.slice(), done: rest.map(() => 1), q: [] } }); return O.save.daily; };
+    return { mine: run(true), keep, n: rest.length }; });
+  ok(al.n > 0 && al.mine.t[2] === al.keep && al.mine.done.every(x => !x), '#5446 the swap picks a mission neither copy finished or left, and ticks nothing', JSON.stringify(al));
+
   /* #2708 missions that draw their whole question list once before the quiz (blk-count, blk-view) offer "again" as a fresh run and are not a fixed set */
   const pl = {}; for (const id of ['blk-count', 'blk-view']) {
     await page.evaluate(id => { const T = window.TAL; window.__q = null; if (!window.__q0) window.__q0 = T.quiz; T.quiz = o => { window.__q = { redo: typeof o.redo }; }; T.ACT[id].run(() => { }); }, id);
@@ -183,6 +190,11 @@ const { chromium } = require('playwright');
       await new Promise(r => setTimeout(r, 400)); document.querySelector('#ov').hidden = true; return T.fixedSet(id); };
     return { fixed: await run('fx-t1', true), pooled: await run('fx-t2', false) }; });
   ok(fm.fixed === true && fm.pooled === false, '#1601 a fixed question set is marked by its own round (no review, no "again"); a drawn one is not', JSON.stringify(fm));
+  /* #5206 the save merge keeps the fixed mark from either copy */
+  const mg = await p2.evaluate(() => { const O = window.OREN, T = window.TAL, r = fx => Object.assign({ s: 1, n: 1, b: 1 }, fx ? { fx: 1 } : {});
+    T.S().tl['fx-mine'] = r(true); T.S().tl['fx-theirs'] = r(false); O.mergeIn({ v: 4, t: 1, tl: { 'fx-mine': r(false), 'fx-theirs': r(true), 'fx-new': r(true) } });
+    return ['fx-mine', 'fx-theirs', 'fx-new'].filter(id => !T.fixedSet(id)); });
+  ok(mg.length === 0, '#1601 a save merge keeps the fixed mark from either copy', 'lost: ' + mg.join(', '));
   ok(errs2.length === 0, 'no page errors (#1601 walk)', errs2.join(' | '));
   /* #1618 lesson quizzes: each draws from a bank with seen-item tracking: "again" offers a new round with other questions, also on a later day and on a synced second device; never marked fixed */
   const mk = async () => { const c = await b.newContext(L.VIEWPORT); await c.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__lessons = false; window.__off = 0; const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + window.__off); } static now() { return R.now() + window.__off; } }; });
