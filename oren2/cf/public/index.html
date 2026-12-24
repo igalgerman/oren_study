@@ -47,6 +47,8 @@ svg.px{shape-rendering:crispEdges;display:block}
 .ibtn svg{width:26px;height:26px}
 /* #404 a recording still missing (online): the text lights up with a 🔊 that tries again */
 .vmiss{outline:4px solid #ffd600!important;outline-offset:3px;background-color:#fff3b0!important}
+button.vmiss{color:var(--ink)!important}/* buttons only: the outlined headings keep their white fill (#5414) */
+button.vmiss :not(.vmissb){color:inherit!important}
 .vmissb{display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
 /* #44 pause: one big continue button over the game */
 #btnPause{margin-inline-start:8px}#btnPause[hidden]{display:none}
