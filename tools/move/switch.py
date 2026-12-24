@@ -48,7 +48,8 @@ prestart_rules.json unblock_priority.json blocker_hygiene.json label_first_seen.
 nightly.state.json trends.state.json observer.state.json ai_observer.state.json goals.json mission.json topics.json three_repos.json starts_per_pr.json
 [0-9]*/where [0-9]*/remote.json [0-9]*/record.json [0-9]*/answer.json [0-9]*/rung [0-9]*/rung.blocked [0-9]*/resume [0-9]*/stacked_on [0-9]*/tester_wait
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
-[0-9]*/wait_checkpoint.json""".split())
+[0-9]*/wait_checkpoint.json
+codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
@@ -290,7 +291,16 @@ class Side:
             if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
-        return {"files": files, "left": left}
+        return {"files": files, "left": left, "notes": self._own_settings()}
+
+    def _own_settings(self):
+        """#5755: the provider routing of this machine's own config.local.toml stays here, so say it: else the workers change provider unnoticed."""
+        import tomllib
+        conf = getattr(self.io, "conf_dir", None)
+        try: table = tomllib.loads((Path(conf) / localcfg.LOCAL).read_text(encoding="utf-8")).get("role_routing") if conf else None
+        except (OSError, ValueError): return []
+        if not isinstance(table, dict) or not table: return []
+        return [f"does not move: [role_routing] of {self.name}'s own {localcfg.LOCAL} (" + ", ".join(f'{k}="{v}"' for k, v in sorted(table.items())) + "); set it on the other machine too if wanted"]
 
     def op_write(self, files, frm):
         """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
@@ -415,6 +425,7 @@ def move(src, dst, say, clock, sleep, wait_s, stopped=False):
             step(4); stopped = True; src.do("stop", to=dst.name, phase="leaving")
         step(5); got = src.do("read")
         for k, why in got["left"].items(): say(f"   left out, {why}: {backup.shown(k, scrub.names())}")
+        for n in got.get("notes", []): say(f"   {n}")      # an older checkout on the other side sends none
         say(f"   {dst.do('write', files=got['files'], frm=src.name)} files copied")
         step(6); src.do("leave"); asked = True; note = dst.do("start")
         if note: say(f"   {dst.name}: {note}")
@@ -469,6 +480,7 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
             say("running here now: " + (", ".join(here.do("running")) or "nothing")); got = here.do("read")
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
             for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
+            for n in got.get("notes", []): say(n)
         except Failed as e: say(str(e))
         will = []; bad += window.register(cfg, here.io.hc, say, check=True, only=target, will=will)      # #5604: a list that fails is not `ready`
         for todo in will: say(f"the move will do it: {todo}")
