@@ -183,6 +183,25 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 oren2/ci/deploy_ci.py status
 
+  voice-move:
+    # #5789: after a deploy, the old voice clips move from the game database to their own two (POST /api/tts/move: copy, read back, then remove), a few a call,
+    # until done or the worker's daily limit (the rest on the next deploy). No secret; once all are moved it is one empty call.
+    needs: [plan, deploy]
+    if: needs.deploy.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: voice-move
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4   # game-tree-ok (#1378): runs only after a game deploy
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          sparse-checkout: oren2/ci
+      - name: Move the voice clips
+        if: hashFiles('oren2/ci/deploy_ci.py') != ''
+        run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
+
   preview-main:
     # #815 (#796 part B): every green main also goes to a separate PREVIEW Pages project (repo variable PREVIEW_PROJECT: own name and
     # address, own database `<project>-db`, never the production project or the saves) and is compared with the live site.
