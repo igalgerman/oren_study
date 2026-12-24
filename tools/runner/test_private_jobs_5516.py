@@ -71,7 +71,8 @@ assert nightly.playlog_if_due(logs.append, now=NOW, run=lambda argv: 0) == 0
 # 5. #5698: on a server with the play-data timers off, ONE named alarm a day reaches the orchestrator; on the PC, or with the timers on, none
 import private_jobs as PJ, alerts, owner_todo as OT, json
 TIMERS = [f"play-data-{j}.timer" for j in ("archive", "digest", "health", "review", "weekly")]
-def units(enabled=TIMERS, health="Result=success\nExecMainStartTimestamp=Thu 2026-12-24 10:00:00 UTC\n"):
+def shown(result="success", active="inactive", ended="Thu 2026-12-24 10:01:00 UTC"): return f"Result={result}\nActiveState={active}\nExecMainExitTimestamp={ended}\n"
+def units(enabled=TIMERS, health=shown()):
     def run(argv):
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled\n") if argv[2] in enabled else (1, "disabled\n")
         if argv[:3] == ["systemctl", "show", "play-data-health.service"]: return 0, health
@@ -106,7 +107,9 @@ assert any(cmd + " --check" in s for s in item["steps_he"]), item["steps_he"]
 done = lambda cfg, run: OT.run_check("play-timers", "o/r", OT.Ctx(cfg=cfg, run=run))
 assert done(server, units()) is True
 assert done(server, units(enabled=TIMERS[:4])) is False
-assert done(server, units(health="Result=exit-code\nExecMainStartTimestamp=Thu 2026-12-24 10:00:00 UTC\n")) is False   # no read key: the job fails
-assert done(server, units(health="Result=success\nExecMainStartTimestamp=\n")) is False                              # never ran yet
+assert done(server, units(health=shown("exit-code", "failed"))) is False   # a key or the Claude login is missing: the job fails (test_data_user.py)
+assert done(server, units(health=shown(ended=""))) is False             # never ran yet
+assert done(server, units(health=shown(active="activating"))) is False     # still running: it may yet fail
+assert "--check" in item["steps_he"][1] and "nothing to change" in item["steps_he"][1], "step 2 ends with a clean check"
 assert done(pc, units()) is None      # the PC cannot read the server's timers: stays open
 print("ok: private jobs (#5516, #5698)")

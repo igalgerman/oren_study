@@ -49,11 +49,11 @@ def tick(cfg, alarm, run=_run, now=None):
                  "or play review runs. Setup: the to-do card of #5698 (tools/move/data_user.py, docs/agents/two-machines.md).", every=24 * 60)
 
 def ready(cfg=None, run=_run):
-    """#5698, the card's done check: True when every timer is on AND the last hourly health job ran and succeeded (it fails with no read key);
-    None on the PC, which cannot read the server's timers."""
+    """#5698, the card's done check: True when every timer is on AND the last hourly health job has ended and succeeded (it fails while
+    a key or the Claude login is missing, data_jobs.setup_gap: the factory user cannot look into that folder itself). None on the PC, which cannot read the server's timers."""
     if on_pc(cfg): return None
     if not timers_on(run): return False
-    rc, out = run(["systemctl", "show", "play-data-health.service", "-p", "Result", "-p", "ExecMainStartTimestamp"])
+    rc, out = run(["systemctl", "show", "play-data-health.service", "-p", "Result", "-p", "ActiveState", "-p", "ExecMainExitTimestamp"])
     if rc: return None
     got = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
-    return got.get("Result") == "success" and bool(got.get("ExecMainStartTimestamp"))
+    return got.get("Result") == "success" and got.get("ActiveState") == "inactive" and bool(got.get("ExecMainExitTimestamp"))

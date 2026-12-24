@@ -94,6 +94,13 @@ def job(name, rc=0):
 # 6. no key: the job fails in one line and runs nothing
 got, out = job("archive"); assert got == 1 and "no read key" in out and calls == [], (got, out)
 os.environ["LOG_READ_KEY"] = "read-only-key"
+# 7a. #5698: the hourly health job runs, but counts as failed while the parent key or the Claude login is missing, so the owner's card stays open
+os.environ["HOME"] = str(HOME)
+for path, what in ((HOME / "diag.key", "no parent key"), (HOME / ".claude" / ".credentials.json", "no Claude login")):
+    del calls[:]; got, out = job("health")
+    assert got == 1 and what in out and len(out.splitlines()) == 1 and len(calls) == 1 and "Zorblat" not in out, (got, out)
+    assert job("archive")[0] == 0, "the other jobs do not depend on it"
+    path.parent.mkdir(exist_ok=True); path.write_text("secret-value", encoding="utf-8")
 # 7. every job: its command; what it printed stays in the private folder; its own output is one line with no play data and no key
 for name in JOBS:
     del calls[:]; got, out = job(name)
