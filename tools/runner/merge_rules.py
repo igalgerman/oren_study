@@ -80,11 +80,12 @@ def green(p, ignore=OWN_WORKFLOW):
 
 def level_of(p, review, diff=None):
     """The tester level of the head's review. With the PR diff: the runner's own rule (tester.effective_level, #746 raise to T3 + #1478 lower to T0).
-    Without: #1478 on the file list only (the watchdog merge-gap pass, which never merges itself)."""
+    Without: only the lowering, on the file list (tester.GAME_PATHS, the runner's own list, #5691); nothing is raised. The watchdog merge-gap pass lists PRs this way,
+    and it DOES merge (merge_where "pc"), so it reads the diff and asks this rule again right before each merge (mergegap.tester_hold)."""
     if diff: return tester.effective_level(review, diff)
     level = tester.parse_level(review)
     files = [f.get("path", "") for f in p.get("files") or []]
-    return "T0" if files and not any(f.startswith("oren2/") for f in files) else level  # game-tree-ok: path prefix only, no read
+    return "T0" if files and not any(f.startswith(tester.GAME_PATHS) for f in files) else level
 
 def review_refusal(p, diff):
     """Pure: why the PR must not be merged yet ('' = review, tester and tests are fine for its head). Needs the fields

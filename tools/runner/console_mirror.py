@@ -2,6 +2,7 @@
 when `console_answers = true`, pulls new D1 answers into `qwin.answer` (which writes the `owner-answer` record as today;
 `owner_q.py gate` is unchanged). Shadow mode (default): mirror only, nothing is pulled.
 Every payload goes through `scrub` and is refused without a names list (#783, #876). ONE alarm to the orchestrator after 30 min without a good sync.
+#5695: a 4xx answer to ONE card (push, notice, close, receipt) is logged with its key, raised once as CONSOLE-CARD-REFUSED and the pass goes on; only a 5xx or no answer fails it.
 Keys and url: ~/.oren/console.json {"url", "push_key", "read_key"}, never in the repo.
 #977: several repos: every console project (config.toml `[console.projects]`, console.json "projects"; owner_q.console_projects) is mirrored with its
 own repo + project name, and a pull takes the answered rows of every configured repo (the answer is written on the question's own repo). Every HTTP call is bounded (#365);
@@ -56,6 +57,25 @@ def http(method, url, key, body=None):
             return e.code, {}
     except Exception: return 0, {}
 
+def one_card(code):
+    """#5695: the console refused THIS card (4xx): the other cards and the answers go on."""
+    return 400 <= code < 500
+
+def refused(st, repo, key, code, what):
+    """#5695: the log line every time, the named alarm once per card (st["refused_alarmed"]; a deferred alarm is raised again next time). Never raises."""
+    log(f"{what} {key} refused by the console (HTTP {code}); the other cards go on")
+    seen = st.get("refused_alarmed") or []
+    if f"{repo}|{key}" in seen: return
+    try:
+        import alerts
+        out = alerts.raise_alarm("CONSOLE-CARD-REFUSED", key, f"the console refused the {what} {repo}|{key} (HTTP {code}): the owner does not get it; see the qwin log, shorten or fix the card")
+        if out != "deferred": st["refused_alarmed"] = (seen + [f"{repo}|{key}"])[-300:]
+    except Exception as e: log(f"alarm failed: {type(e).__name__}: {e}")
+
+def cut(text, n):
+    """#5695: at most n characters as the server counts them (JavaScript: UTF-16 units), never half a pair."""
+    return text.encode("utf-16-le", "surrogatepass")[:2 * n].decode("utf-16-le", "ignore")
+
 def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
@@ -93,13 +113,18 @@ def question_payload(q, project, repo=None, base=None):
     n = QW.issue_no(q)
     if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
-    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": text, "options": opts,
+    p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": cut(text, 2000), "options": opts[:10],
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
     import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
     mw, my = OW.merge_fields(q.get("text") or "")
     w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")) else OW.make(mw, "merge-system", my) if mw else {})
     if w: p["why"] = w
+    if q.get("more"):                                     # #5721: the added questions reach the card: under 'what is asked', with the first card's own 'asked' line
+        cd = dict((w or {}).get("card") or {}); asked = cd.pop("asked", "")
+        p["text_he"] = "\n".join(x for x in [text, " ".join(f"{i}) {o}" for i, o in enumerate(opts, 1)), asked, *(SC.scrub(m) for m in q["more"])] if x)[:2000]
+        p["options"], p["recommended"] = [], None         # a button would answer only the first question: he writes one answer to all of them
+        if w and w.get("card"): p["why"] = {**w, "card": cd}
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
     if mk and base: p["merge"]["link"] = card_link(base, q["key"])   # #3035: its own field: the chat card draws it as 'open in the console' (no key, no token in it)
@@ -134,24 +159,28 @@ def push(qs, c, st, project, now, repo=None, declined=()):
     digest = hashlib.sha1(json.dumps([question_payload(q, project, repo, c["url"]) for q in items], sort_keys=True).encode()).hexdigest()
     failed = False
     if digest != st.get("digest") or now - st.get("pushed_at", 0) >= EVERY_S:
+        no = []                                          # #5695: the cards the console refused in this push
         for q in items:
             code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question", c["push_key"], question_payload(q, project, repo, c["url"]))
-            if code != 200: failed = True; log(f"question {q['key']} not mirrored (HTTP {code}); retried next tick"); break
+            if one_card(code): no.append(q["key"]); refused(st, repo or R.REPO, q["key"], code, "question")
+            elif code != 200: failed = True; log(f"question {q['key']} not mirrored (HTTP {code}); retried next tick"); break
         else: st["digest"], st["pushed_at"] = digest, now
+        st["refused"] = sorted(set(no) | set(st.get("refused", []) if failed else []))
     sent = set(st.get("notices", []))
     for q in [q for q in qs if QW.is_note(q)]:
         if failed: break
         nk = hashlib.sha1((q["key"] + (q.get("text") or "")).encode()).hexdigest()[:16]
         if nk in sent: continue
         code, _ = http("POST", c["url"].rstrip("/") + "/api/console/notice", c["push_key"], notice_payload(q, project, repo))
+        if one_card(code): refused(st, repo or R.REPO, q["key"], code, "notice"); continue
         if code != 200: failed = True; log(f"notice {q['key']} not mirrored (HTTP {code}); retried next tick"); break
         sent.add(nk)
     st["notices"] = sorted(sent)[-500:]
     return failed
 
 def shown(qs, st):
-    """#3425: the cards push() really mirrored (not the round questions it held back, #1079)."""
-    return [q for q in qs if q["key"] not in set(st.get("held", []))]
+    """#3425: the cards push() really mirrored (not the round questions it held back, #1079, nor the ones the console refused, #5695)."""
+    return [q for q in qs if q["key"] not in set(st.get("held", [])) | set(st.get("refused", []))]
 
 LISTED_FRESH_S = 1200      # #3726: the saved list is current for 20 min (the watchdog loop can take 10 min); an older one is unknown
 
@@ -221,7 +250,7 @@ def fresh_pass(now=None, st=None):
         qs = OQ.open_list()
         if qs is None: keep({**f, "failed": now, "fails": f.get("fails", 0) + 1}); return False      # GitHub did not answer: see `wait` above
         have = {q.get("key") for q in st.get("listed") or []}
-        bad = unlisted(qs, declined_set(st)); held = set(st.get("held", []))
+        bad = unlisted(qs, declined_set(st)); held = set(st.get("held", [])) | set(st.get("refused", []))
         new = [q for q in qs if q.get("key") and q["key"] not in have and q["key"] not in bad and q["key"] not in held and not QW.is_note(q) and merge_ref(q.get("text") or "")]
         import modcache
         keep({"read": now, "cards": modcache.qs_of(new)})
@@ -278,6 +307,7 @@ def close_answered(now=None, c=None):
         k, repo = q.get("key"), q.get("repo") or R.REPO
         if not k or repo != R.REPO or f"{repo}|{k}" in done or not (k in qk or OQ.answered_elsewhere(k)): continue
         code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-close", c["push_key"], {"repo": repo, "key": k})
+        if one_card(code): refused(fs, repo, k, code, "close of the answered card"); continue
         if code != 200: log(f"answered card {k} not closed now (HTTP {code}); the mirror pass closes it"); failed = True; break
         done[f"{repo}|{k}"] = now; log(f"closed {repo}|{k} at once: answered on this PC")
     fs["closed"] = {dk: t for dk, t in done.items() if now - t < 86400}
@@ -286,9 +316,9 @@ def close_answered(now=None, c=None):
     return failed
 
 def post_receipt(c, repo, key, state, detail):
-    """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
+    """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> the HTTP status (200 = the console has it)."""
     code, _ = http("POST", c["url"].rstrip("/") + "/api/console/merge-receipt", c["push_key"], {"repo": repo, "key": key, "state": state, "detail": SC.scrub(detail)[:200]})
-    return code == 200
+    return code
 
 def merge_card_answer(c, st, r, mk, opens):
     """#2869: an answered D1 row of a merge card (mk = {repo, pr, head, prrepo}). Only the owner's console login counts (merge_ok.CONSOLE_VIA: the page or the
@@ -301,7 +331,9 @@ def merge_card_answer(c, st, r, mk, opens):
     why = MOK.card_refusal(r.get("via"), live, mk["head"])
     if why is None: return False                        # the PR could not be read: decide nothing now
     if why:
-        if not post_receipt(c, repo, k, "refused", why): return False
+        code = post_receipt(c, repo, k, "refused", why)
+        if one_card(code): refused(st, repo, k, code, "receipt")      # #5695: the refusal still takes effect here
+        elif code != 200: return False
         with OQ.in_repo(repo):
             if k in opens.get(repo, ()): OQ.mark_answered(k, MOK.CLOSED_BY_RUNNER)      # never an owner answer: the card goes, the gate stays shut
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
@@ -325,7 +357,9 @@ def receipts(c, st):
         if not out: continue
         site = None if e.get("old") else c                                # #3733: the old site answers 410 now: a receipt owed to it (a tap from before) is dropped
         if not site or not site.get("push_key"): rec.pop(dk); continue
-        if post_receipt(site, e["repo"], e["key"], *out): rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
+        code = post_receipt(site, e["repo"], e["key"], *out)
+        if code == 200: rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
+        elif one_card(code): refused(st, e["repo"], e["key"], code, "receipt")      # #5695: tried again until it is a day old
         else: failed = True
     return failed
 
@@ -431,6 +465,7 @@ def close_gone(opens, c, st, rows=None):
         repo, k = r.get("repo"), r.get("key")
         if repo not in opens or k in opens[repo] or not k or r.get("answered_at") is not None: continue
         code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-close", c["push_key"], {"repo": repo, "key": k})
+        if one_card(code): refused(st, repo, k, code, "close of the question"); continue
         if code != 200: log(f"question {k} not closed (HTTP {code}); retried next tick"); return True
         log(f"closed {repo}|{k}" + (f" (#{r['issue']})" if r.get("issue") else "") + ": no longer open locally")
     return False
@@ -488,7 +523,7 @@ def tick(now=None, answers=None):
             try: import card_push; card_push.tick([q for q in shown(qs, sub) if q["key"] not in bad], sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
             except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q) and q["key"] not in bad}
-            held_cards += [{**q, "repo": repo} for q in qs if q["key"] in set(sub.get("held", [])) and not QW.is_note(q) and q["key"] not in bad]      # #3927: held now; still on the console if pushed before
+            held_cards += [{**q, "repo": repo} for q in qs if q["key"] in set(sub.get("held", [])) | set(sub.get("refused", [])) and not QW.is_note(q) and q["key"] not in bad]      # #3927: held now (#5695: or refused); still on the console if pushed before
             listed += [{**q, "repo": repo} for q in listed_of(qs, sub, dec) if f"{repo}|{q['key']}" not in lat]      # #4443 later: still mirrored, not counted; #3954: a waiting card is labelled with its own repo
         rows = None
         if not failed:
