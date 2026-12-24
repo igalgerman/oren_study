@@ -203,6 +203,7 @@ export type PanelIn = {
   control?: string                // #890: .runs/control_health.json text (NEEDS-ATTENTION: control session ...), written by control_health.py
   canary?: string                 // #330: .runs/canary.json text, written by tools/runner/canary.py
   refusedAt?: number              // .runs/remote_refused.json 'at' (epoch s)
+  refusedUntil?: number           // the same file's 'until' (epoch s, #5596): the end of the pause; an older record has none = at + 1 h
   cfg: Cfg
 }
 
@@ -316,10 +317,11 @@ export function panel(p: PanelIn): Panel {
   // starts: will a new task start now?
   const cap = cfg.local + (p.gov?.lanes ?? cfg.remote) + cfg.express
   const stopped = !!p.gov?.stop && !(p.gov.reset && p.gov.reset * 1000 <= now)
-  const paused = p.refusedAt !== undefined && now - p.refusedAt * 1000 < 3600e3
+  const pauseEnd = p.refusedAt === undefined ? 0 : (p.refusedUntil ?? p.refusedAt + 3600) * 1000
+  const paused = now < pauseEnd
   const ready = nextAll.filter(i => !waitsOn(i).length)
   const starts: Row = stopped ? { text: `new starts STOPPED: 5h at ${Math.round(p.gov?.pct ?? 0)}%`, tone: 'red' }
-    : paused ? { text: `cloud starts paused until ${clock(p.refusedAt! * 1000 + 3600e3, now)}`, tone: 'amber' }
+    : paused ? { text: `cloud starts paused until ${clock(pauseEnd, now)}`, tone: 'amber' }
     : lanes.length >= cap ? { text: 'all lanes busy', tone: 'dim' }
     : ready.length ? { text: `next start: #${ready[0]!.number}`, tone: 'dim' }
     : { text: 'nothing ready to start — add work (/idea, /task)', tone: 'amber' }
