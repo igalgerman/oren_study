@@ -1,5 +1,6 @@
 {
  "id": "2886",
+ "pc_only": true,
  "file": "2886_disk_caches.py",
  "status": "standing",
  "kind": "owner-only",

@@ -1,5 +1,6 @@
 {
  "id": "4149",
+ "pc_only": true,
  "file": "4149_codex_python.py",
  "status": "pending",
  "kind": "owner-only",

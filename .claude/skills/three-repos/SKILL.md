@@ -20,7 +20,7 @@ The watchdog alarms (`THREE-REPOS-STALLED`) when a ready move issue has had no s
 | INFRA | `oren_study` today; the fresh `sw-factory` after the move end | runner, watchdog, panel, owner questions, agent rules, the ONE backlog, reports | public |
 | GAME | `learn-quest` (config `game_repo`) | the game and its website, placeholder instead of the kid's name, clean history | public |
 | DATA | `family-vault` (config `data_repo`) | documents and summaries about the kid's real play; never the raw play log, family codes or keys | private (Actions off) |
-Not in any repo: the play log on the PC and everything in Cloudflare (saves, event log, voice, Pages secrets).
+Not in any repo: the play log (the PC; on a server its own user, #5516) and everything in Cloudflare (saves, event log, voice, Pages secrets).
 
 ## Owner decisions (digest of plan sections 0 and 4b; neutral text)
 - The game keeps the kid's real name for the kid; the public source holds the placeholder, the build injects the name from a secret (#791). No rename, no re-voice.

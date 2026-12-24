@@ -1,5 +1,6 @@
 {
  "id": "3385",
+ "pc_only": true,
  "file": "3319_signin_after_update.py",
  "status": "pending",
  "kind": "owner-only",

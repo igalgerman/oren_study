@@ -183,7 +183,8 @@ class _R: returncode = 0
 subprocess.run = lambda cmd, **k: (got.append(cmd), _R())[1]
 try: assert G._add_card("T", "approver said no", d / "ag.py") == (True, "") and G._add_card("T", "needs an administrator terminal", d / "ag.py") == (True, "")
 finally: subprocess.run = _run
-steps = [c[c.index("--steps") + 1] for c in got]
+steps = [c[c.index("--steps") + 1] for c in got if "--steps" in c]     # #5516: the machine-name lookup may run git
+assert len(steps) == 2, got
 assert all("|" not in s and "ag.py" in s and "--check" not in s and len(s) <= 200 for s in steps) and "כמנהל" in steps[1] and "כמנהל" not in steps[0], steps
 print("ok #3972 gate")
 
