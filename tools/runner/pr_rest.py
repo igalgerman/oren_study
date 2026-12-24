@@ -7,6 +7,12 @@ LIGHT = {"number", "state", "isDraft", "mergeable", "headRefOid", "headRefName",
          "labels", "author", "url", "baseRefName", "isCrossRepository"}
 PAGES = 30
 
+def cross(pr):
+    """True when the head of a REST PR is not in its base repo; a head repo that is gone (null) counts too (#5883)."""
+    head = pr.get("head") or {}
+    if "repo" not in head: return False
+    return not head["repo"] or head["repo"].get("full_name") != ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+
 def parse(cmd):
     """`gh pr view <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field and a heavy one is asked, else None."""
     c = [str(x) for x in cmd]
@@ -56,7 +62,7 @@ def view(n, repo, fields, call, default_repo=None):
                 "baseRefName": (pr.get("base") or {}).get("ref", ""), "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
                 "createdAt": pr.get("created_at"), "updatedAt": pr.get("updated_at"), "mergedAt": pr.get("merged_at"), "closedAt": pr.get("closed_at"),
                 "author": {"login": (pr.get("user") or {}).get("login", "")}, "labels": [{"name": l.get("name", "")} for l in pr.get("labels") or []],
-                "isCrossRepository": bool((pr.get("head") or {}).get("repo") and pr["head"]["repo"].get("full_name") != (pr.get("base") or {}).get("repo", {}).get("full_name"))}
+                "isCrossRepository": cross(pr)}
         out = {f: full[f] for f in fields if f in full}
         if "commits" in fields:
             out["commits"] = [{"oid": c.get("sha", ""), "committedDate": ((c.get("commit") or {}).get("committer") or {}).get("date", ""),
