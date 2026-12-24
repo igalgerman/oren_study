@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "broken_merge", "slow_budget_gate")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -36,7 +36,7 @@ class NoProcess:
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
-import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run
+import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run, prfake
 starts.ON_LIMIT = None
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -475,6 +475,23 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def slow_budget_gate():
+    """#5019 (24 Dec: #5749 #5721 #5789 #5688 blocked 'a test check is still running'): a slow GitHub budget refused the tests gate's reads and the wait took that
+    for green. The gate waits for the running check and then lets the review start: no Blocked."""
+    running = {"state": "OPEN", "labels": [{"name": "pack"}], "body": "Fixes #7", "mergeable": "MERGEABLE", "files": [],
+               "statusCheckRollup": [{"name": "tools", "workflowName": "tests", "status": "IN_PROGRESS", "conclusion": ""}]}
+    green = {**running, "statusCheckRollup": [{"name": "tools", "workflowName": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    slept = []
+    fake = prfake.gh(lambda: green if slept else running)
+    def guarded(*a, **k):
+        if a and a[0] == "api":
+            ok, why = ghcache.read_allowed(["gh", *a], "owner")
+            if not ok: return 1, why
+        return fake(*a, **k)
+    R.gh = guarded
+    ghcache.budget.observe("owner", 1500, 5000)      # 30% left: slow
+    assert R.tests_gate(7, 5, sleep=slept.append, max_wait_s=1200) is None and len(slept) == 1, slept
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
