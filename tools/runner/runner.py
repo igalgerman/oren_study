@@ -748,7 +748,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
     if why: return why
     head, plain = sha or d.get("headRefOid") or "", not merge_ok_labels(d.get("labels")); import owner_q as OQ      # #5428: plain = this head needs no owner OK
-    why = stack_refusal(pr_issues(body)) or (plain and OQ.plain_reject_why(pr, head, pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it
+    why = stack_refusal(pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
     if why: return why
     bad = gate_status(body, GATE_APPROVED, pr, head) if by_approver else gate_status(body, OQ.plain_gate(pr, head, GATE) if plain else GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
     if not bad: return ""

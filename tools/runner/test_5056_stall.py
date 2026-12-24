@@ -10,22 +10,46 @@ import nocard_fix as NF, alerts as A, board as B, reason, dot_snapshot as DS
 
 T0 = 1_800_000_000; M = 60
 
-# ---- 1. the card is made by the watchdog itself
+# ---- 1. the card is made by the watchdog itself; #5721: a wait with no recorded question goes back to the agents, with no card
 import owner_q as OQ, owner_card, owner_auto, card_now
 LAB = {3600: ["ready-for-agent", "pack"], 4726: ["question", "ready-for-human"], 4666: ["ready-for-human"], 9: ["ready-for-agent"], 10: ["ready-for-human"]}
 PRS = {3600: 4700, 4666: 4701, 10: 4702}
 MERGE = "PR #{} head abc1234: merge-OK card asked".format
 NONE_DUE = card_now.outcome(4702, "abc1234def", False, False, False)
-asked_pr, asked_q = [], []
-def read(n): return {"labels": LAB[n], "title": f"title {n}"}      # an unknown issue raises, like a failed GitHub read
-out = NF.make_cards([3600, 4726, 4666, 9, 10, 77], read=read, find_pr=PRS.get, ask_pr=lambda pr: asked_pr.append(pr) or (NONE_DUE if pr == 4702 else MERGE(pr)),
-                    ask_q=lambda n, q: asked_q.append((n, q)) or "url")
-assert asked_pr == [4700, 4701, 4702] and [n for n, _ in asked_q] == [4726, 10], "an open PR gets its merge card, never the generic card in front of it"
-assert "merge-OK card asked" in out[3600] and "merge-OK card asked" in out[4666] and "question card asked" in out[4726] and "no open PR" in out[9], out
-assert "nothing to ask now" in out[10] and "question card asked" in out[10], "no merge card is due, but the issue waits: it still gets a card"
+asked_pr, returned = [], []
+def issue(labels, body="", comments=()): return {"labels": labels, "title": "t", "body": body, "author": {"login": "igalgerman"}, "comments": [{"body": c, "author": {"login": "igalgerman"}} for c in comments]}
+def read(n): return issue(LAB[n])      # an unknown issue raises, like a failed GitHub read
+def back(n, i): returned.append(n); return NF.RETURNED
+def make(nums, **kw): return NF.make_cards(nums, **{"read": read, "find_pr": PRS.get, "ask_pr": lambda pr: MERGE(pr), "give_back": back, "asked_about": lambda n: False, **kw})
+out = make([3600, 4726, 4666, 9, 10, 77], ask_pr=lambda pr: asked_pr.append(pr) or (NONE_DUE if pr == 4702 else MERGE(pr)))
+assert asked_pr == [4700, 4701, 4702] and returned == [4726, 10], (asked_pr, returned)
+assert "merge-OK card asked" in out[3600] and "merge-OK card asked" in out[4666] and out[4726] == NF.RETURNED and "no open PR" in out[9], out
+assert "nothing to ask now" in out[10] and NF.RETURNED in out[10], "no merge card is due, but the issue waits: it goes back to the agents"
 assert "failed" in out[77] and "correct the label" not in out[77], "a failed read never says that the owner wait is wrong"
+# #5721: what is owner-only, or has a recorded question, stays where it is
+returned.clear()
+KEEPS = {1: issue(["ready-for-human", "manual"]), 2: issue(["ready-for-human", "owner-action"]), 3: issue(["ready-for-human"], body="OWNER-ACTION: add the key"),
+         4: issue(["ready-for-human"], comments=["OWNER-ACTION: tap the button"]), 5: issue(["ready-for-human", "blocked"], comments=["QUESTION: a or b?"]),
+         6: issue(["ready-for-human"], comments=["Reviewer PURPLE question for the owner (hold, PR #3): x?"]), 7: issue(["ready-for-human"], comments=["Parked (cloud): the cloud session waits for the owner"]),
+         8: issue(["ready-for-human", "owner-merge"])}
+out = make(list(KEEPS), read=KEEPS.get, find_pr=lambda n: None)
+assert returned == [] and all(v.startswith("stays with the owner") for v in out.values()) and len(out) == 8, out
+assert make([4726], asked_about=lambda n: True)[4726].startswith("stays with the owner") and returned == [], "a question recorded in the question channel counts"
+untrusted = issue(["ready-for-human"]); untrusted["comments"] = [{"body": "QUESTION: from a stranger?", "author": {"login": "stranger"}}]
+make([1], read=lambda n: untrusted, find_pr=lambda n: None); assert returned == [1], "a stranger's text records nothing"
+assert "failed" in make([4726], asked_about=lambda n: (_ for _ in ()).throw(OSError("unreadable")))[4726], "an unreadable question channel changes nothing"
+# the real give-back: the orchestrator's labels, one comment, never a card; a refused label write says so
+import runner as RR
+_gh, _set, writes = RR.gh, RR.set_labels, []
+RR.gh = lambda *a, **k: (writes.append(a) or (0, "")); RR.set_labels = lambda n, add=(), remove=(): writes.append((n, list(add), list(remove))) or True
+assert NF.give_back(4726, issue(["question", "ready-for-human"])) == NF.RETURNED
+assert writes[0] == (4726, ["blocked", "needs-orchestrator"], ["question", "ready-for-human"]) and writes[1][:3] == ("issue", "comment", "4726") and len(writes) == 2, writes
+assert not NF.owner_record(issue(["ready-for-human"], comments=[writes[1][-1]])), "its own comment records no question"
+writes.clear(); RR.set_labels = lambda *a, **k: False
+assert "write failed" in NF.give_back(4726, issue(["ready-for-human"])) and writes == []
+RR.gh, RR.set_labels = _gh, _set
 # #5300: card_now could not read something: it says so (never "nothing to ask now"), and no generic question card is made
-import runner as RR, merge_ok as MO
+import merge_ok as MO
 _gh, _sweep_labels, _ensure, _rec = RR.gh, RR.ISSUE_LABELS, MO.ensure_item, MO.recorded
 PR = {"number": 4702, "headRefOid": "abc1234def" + "0" * 30, "body": "Fixes #10", "labels": [{"name": "owner-merge"}], "isDraft": False, "mergeable": "MERGEABLE",
       "title": "t", "statusCheckRollup": [{"name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}], "comments": [], "commits": [], "files": [], "baseRefName": "main"}
@@ -41,37 +65,21 @@ line2 = card_now.ask(4702)[1]
 assert "could not be read" in line2 and NF.NOTHING not in line2, line2
 MO.ensure_item = lambda *a, **k: ""
 assert NF.NOTHING in card_now.ask(4702)[1]
-generic = []
-got = NF.make_cards([10], read=read, find_pr=PRS.get, ask_pr=lambda pr: line, ask_q=lambda n, q: generic.append(n) or "url")
-assert generic == [] and "could not be read" in got[10], (generic, got)
+returned.clear()
+got = make([10], ask_pr=lambda pr: line)
+assert returned == [] and "could not be read" in got[10], (returned, got)
 RR.gh, RR.ISSUE_LABELS, MO.ensure_item, MO.recorded = _gh, _sweep_labels, _ensure, _rec
 RR.pr_resume_info, RR.APPROVER_FIRST, RR.resume_of = _info, _first, _resume_of
 
-# the generic card: Hebrew, one recommendation, two choices that match its yes / no lines, and no approval
-q = asked_q[0][1]; c = NF.card(4726)
-assert q.startswith("QUESTION:") and "#4726" in q and "title 4726" in q and q.count("המלצה") == 1 and "לא מאשר" in q, q
-assert owner_card.problems({**c, "asked": NF.question(4726, "כותרת"), "why": NF.WHY, "why_you": NF.WHY}) == []
-assert not OQ.non_decision(q, "#4726")
-# the real question channel (fake GitHub): held for the daily round, never a gate, one record
-import calendar, trust
+# #5721: the real "is there a recorded question" read (fake GitHub): a question of #n, or one that gates #n
+import trust
 from fake_gh import FakeGH
 _login = trust.login
-trust.login = lambda c: _login(c) or (("oren-study-bot" if (c.get("body") or "").startswith("NOTGATE") else "igalgerman") if isinstance(c, dict) else "")
+trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
 tmp = Path(tempfile.mkdtemp()); OQ.STATE = tmp / "owner_q.json"; OQ.CACHE = tmp / "c.json"; OQ.CACHE_TTL = 0; OQ.READ_SLEEP = lambda s: None; OQ.hebrew_of = lambda q: None
-OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True); g = FakeGH(); OQ.GH = g
-T7 = calendar.timegm((2026, 12, 17, 5, 0, 0)); KEY = OQ.key_of("#4726", q)
-def bodies(): return [c["body"] for i in g.issues.values() for c in i["comments"]]
-def ask(t): return OQ.post_not_gate("#4726", q, "approves nothing", gh=g, card=c, why=NF.WHY, keep="judgment", now=t)
-assert "held for the daily round" in NF.asked(ask(T7)) and "held for the daily round" in NF.asked(ask(T7 + 900))
-assert len(bodies()) == 1 and OQ.NOTGATE_RE.findall(bodies()[0]) == [KEY], "the not-a-gate record is out before the card, once"
-assert B._held_cards(tmp) == {4726}, "the board knows the card waits for the round"
-OQ.flush_pending(gh=g, now=T7 + 2 * 3600 + 300); cs = [c_ for i in g.issues.values() for c_ in i["comments"]]
-assert len(cs) == 2 and any(KEY in b and OQ.KEY_RE.search(b) for b in bodies()), bodies()
-yes = {KEY: {"answer": "1) כן", "final": True, "at": "2026-12-17T08:00:00Z"}}
-assert OQ.gate(4726, [], cs, yes) == [], "a yes to this card opens no gate"
-assert OQ.gate(4726, [], [x for x in cs if not x["body"].startswith("NOTGATE")], yes), "(without the record the same yes would open it)"
-assert "already asked" in NF.asked(ask(T7 + 3 * 3600)) and len(bodies()) == 2
-g.fail = True; assert OQ.post_not_gate("#4727", q, "x", gh=g, now=T7) is None and not any(p["window"] == "#4727" for p in OQ._state()["pending"]), "no record: no card"
+OQ.AUTO_HOME = Path(tempfile.mkdtemp()); g = FakeGH(); OQ.GH = g
+assert OQ.post("#4726", "QUESTION: צבע כחול או ירוק?", gates=(4727,))
+assert OQ.has_question(4726) and OQ.has_question(4727) and not OQ.has_question(4728)
 # the watchdog's handler: parses the issues of the board text, makes the cards, and the alarm text says what was done per issue
 TEXT = "WAITS-NO-CARD (board): 2 issue(s) wait for the owner but have no open question or merge card for 16 min: #3600, #4726. Action: create the card or correct the label/reason."
 done = []
