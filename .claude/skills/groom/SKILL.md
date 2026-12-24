@@ -25,7 +25,7 @@ Owner decisions of 16 Dec 2026 (they win over design v2, `reports/task-hygiene-d
 
 ## Who may be touched
 - Running tasks (D6): never. Money, privacy, secrets, the kid's safety (D5): looked at, never closed.
-- The owner's tasks and game tasks (D4): a close is a question to him, at most 1 a day and 5 a week, the costliest first; no answer = keep; never asked twice. A rewrite or split of his task keeps his words in full under "Owner's words" (fix d: the whole parent chain is walked to find his tasks).
+- The owner's tasks and game tasks (D4): with the self-managed switch off (`docs/agents/owner-asks.md`) a close is a question to him, at most 1 a day and 5 a week, the costliest first; no answer = keep; never asked twice. With it on he is asked nothing: a proven done or duplicate close (rule 1 or 2) that passed both keys applies (listed in the daily summary with its undo), everything else doubtful stays open. A rewrite or split of his task keeps his words in full under "Owner's words" (fix d: the whole parent chain is walked to find his tasks).
 - Game tasks (rule 18): rules 1-3 apply, rules 4, 5 and 6 do not; only the owner decides a drop.
 - A task the owner kept or reopened is not suggested again unless it changes (rule 22).
 
