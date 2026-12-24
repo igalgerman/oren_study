@@ -549,6 +549,7 @@ OTHER["watchdog.lock"] = LOCK_BEAT
 OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 OTHER["wording_gate.jsonl"] = APPEND_LOG
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
+OTHER["zero_lanes.json"] = "#5498: {since} the zero-lanes alarm's clock; a missing or bad file starts the 5 min clock again"
 # sorted-list: end
 GAP = {}         # #2566: every state file has a reader call; a new file with no isolated reader needs a small reader first, not a GAP entry
 GAP_MAX = 0

@@ -121,6 +121,7 @@ RULE_HE = {
     "WAITING-REVIEW": "סקירה מחכה",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס",
     "WEEK-FILL": "מילוי השבוע",
+    "ZERO-LANES": "אין אף עובד כשיש עבודה",
     # sorted-list: end
 }
 GENERIC = "התראה של סוכן"
