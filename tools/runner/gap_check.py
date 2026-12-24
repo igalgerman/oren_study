@@ -268,12 +268,14 @@ def collect(R, now=None, runs=None):
     running = len(run)
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
+    orders = doublework.ready_orders([{**i, "labels": [x["name"] if isinstance(x, dict) else x for x in i.get("labels") or []]} for i in open_])      # #5597
+    labs = {i.get("number"): str(i.get("labels")) for i in open_}
     tasks = {}
     for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started - run):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
-            if doublework.overlap_why(n, body, progress): f["same_file"] = True
+            if doublework.overlap_why(n, body, progress + ([] if "owner-order" in labs.get(n, "") else orders)): f["same_file"] = True
         except Exception: pass
         try:
             if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
