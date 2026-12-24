@@ -51,9 +51,9 @@ def test_all_writers_fit_the_daily_write_limit():                     # #5818
     W = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["writes"]; P = W["per_day"]; root = HERE.parents[1]
     total = sum(v["times"] * v["rows"] for v in P.values())
     assert W["limit"] == 100_000 and W["family_room"] >= 15_000 and total <= W["limit"] - W["family_room"], total
-    assert P["console_diary"]["times"] == JV.EVENTS_DAY and P["console_diary"]["rows"] == 14
     purge = int(re.search(r"CON_EVT_PURGE=(\d+)", (root / "tools/console/console_part.js").read_text(encoding="utf-8"))[1])
-    assert purge == JV.EVENTS_DAY, "a purge drops at most a day's cap: the uncapped days from before #5818 go bit by bit"
+    assert P["console_diary"]["times"] == JV.EVENTS_DAY + purge and P["console_diary"]["rows"] == 7
+    assert purge > JV.EVENTS_DAY, "the purge drops more than a full day adds, so the uncapped days from before #5818 shrink also when every day is full"
     gap = int(re.search(r"GH_GAP_MS=(\d+)", (root / "tools/console/ghhook_part.js").read_text(encoding="utf-8"))[1])
     assert P["console_gh_webhook"]["times"] == 86_400_000 // gap
     assert 86400 // OT.WAITS_WHEN_S <= P["console_waits"]["times"]

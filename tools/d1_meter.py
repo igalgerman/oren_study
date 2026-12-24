@@ -60,6 +60,11 @@ def top_writers(home=None, call=None, now=None, window=86400, n=5):
 
 def writers_text(top): return ", ".join(f"{k} {p}%" for k, p in top)
 
+def is_day(s):
+    """A date that exists, written YYYY-MM-DD."""
+    try: return bool(re.fullmatch(r"\d{4}-\d\d-\d\d", s)) and bool(time.strptime(s, "%Y-%m-%d"))
+    except ValueError: return False
+
 def writers_line(day, home=None, call=None):
     """-> (text, exit code) for one UTC day."""
     end = calendar.timegm(time.strptime(day, "%Y-%m-%d")) + 86400
@@ -77,5 +82,5 @@ def line(home=None, call=None, now=None):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a and (len(a) != 2 or a[0] != "--writers" or not re.fullmatch(r"\d{4}-\d\d-\d\d", a[1])): print("usage: d1_meter.py [--writers YYYY-MM-DD]", file=sys.stderr); sys.exit(2)
+    if a and (len(a) != 2 or a[0] != "--writers" or not is_day(a[1])): print("usage: d1_meter.py [--writers YYYY-MM-DD]", file=sys.stderr); sys.exit(2)
     t, rc = writers_line(a[1]) if a else line(); print(t); sys.exit(rc)

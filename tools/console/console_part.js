@@ -834,7 +834,7 @@ function conJournalAddClean(o){
  if(!id(o.task)||!id(o.corrects)||(o.corrects!=null&&o.kind!=='correction'))return null;
  return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
 /* #3736 the diary: limits (tools/runner/d1_budget.json `events` says the same numbers; a test compares), the plain-sentence builder (the wording of the page's #3408 table, as text) and the checks */
-const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60,CON_EVT_PURGE=2400;
+const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60,CON_EVT_PURGE=2500;
 const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
 const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
 const CON_PVN={claude:'Claude',codex:'Codex',agy:'Agy',opencode:'OpenCode'},CON_PVW={limit:'הגיע לגבול',error:'שגיאה',outage:'תקלה אצל הספק',login:'כניסה נכשלה',timeout:'לא ענה בזמן',busy:'עסוק'},conPvw=w=>CON_PVW[w]?' ('+CON_PVW[w]+')':'';      /* #5061 a fallback or a dead end of the provider router, one line in the hour it happened */

@@ -32,4 +32,8 @@ with tempfile.TemporaryDirectory() as d:
     assert rc == 0 and t == "D1 top writers 2026-12-24 (UTC): INSERT events @aaaaaaaa 50%, DELETE con_waits @aaaaaaaa 20%, INSERT events @bbbbbbbb 10%, INSERT saves @aaaaaaaa 10%, UPDATE todos @aaaaaaaa 10%", t
     assert asked[-1]["s"] == "2026-12-24T00:00:00Z" and asked[-1]["e"] == "2026-12-25T00:00:00Z", asked[-1]
     assert M.writers_line("2026-12-24", home=d, call=lambda b, t: (0, None))[1] == 1
+import subprocess, sys
+for bad in ("2026-13-40", "2026-02-30", "yesterday"):      # a date that does not exist: the usage line, no traceback
+    r = subprocess.run([sys.executable, str(Path(__file__).parent / "d1_meter.py"), "--writers", bad], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 2 and r.stderr.startswith("usage:") and "Traceback" not in r.stderr, (bad, r.stderr)
 print("ok top writers")

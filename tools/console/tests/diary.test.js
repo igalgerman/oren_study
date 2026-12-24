@@ -55,11 +55,11 @@ function fakeD1() {
     ok('retention: purge:true drops the rows older than 14 days (+1 h) and keeps the rest', pr.ok === true && pr.purged === 2 && count() === 3 && D1.db.prepare('SELECT MIN(ts) m FROM events').get().m < NOW - 14 * 86400, JSON.stringify(pr));
     ok('retention: the purge keeps a 1 h margin (a row 30 min past 14 days is left for the next purge, the table never meets a clock a little apart)', D1.db.prepare('SELECT COUNT(*) n FROM events WHERE ts<?').get(NOW - 14 * 86400).n === 1);
     // #5818 one purge drops at most CON_EVT_PURGE rows, the oldest first (7 row writes each, of the account's 100,000 a day); the rest go with the next purge
-    const cap = 2400, ins = D1.db.prepare("INSERT INTO events(id,ts,source,kind,event,severity,text) VALUES(?,?,'runner','work','x','info','x')"); clear();
+    const cap = 2500, ins = D1.db.prepare("INSERT INTO events(id,ts,source,kind,event,severity,text) VALUES(?,?,'runner','work','x','info','x')"); clear();
     for (let i = 0; i < cap + 3; i++) ins.run('old' + i, NOW - 20 * 86400 + i);
     const p1 = await (await post({ events: [], purge: true })).json(), left = count(), min = D1.db.prepare('SELECT MIN(ts) m FROM events').get().m;
     const p2 = await (await post({ events: [], purge: true })).json();
-    ok('retention #5818: a purge drops at most 2400 rows, the oldest first, the next purge takes the rest', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap && p2.purged === 3 && count() === 0, JSON.stringify([p1, left, p2]));
+    ok('retention #5818: a purge drops at most 2500 rows, the oldest first, the next purge takes the rest', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap && p2.purged === 3 && count() === 0, JSON.stringify([p1, left, p2]));
     ok('retention: purge needs the push key too', (await post({ events: [], purge: true }, 'jr')).status === 403); }
   clear();
   // ---------- one plain sentence per event (the #3408 sentence builder), the chip kind ----------
