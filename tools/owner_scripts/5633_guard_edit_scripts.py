@@ -53,7 +53,7 @@ _VARS = ("import re\np = 'tools/runner/merge_ok.py'\ns = open(p, encoding='utf-8
          "r('old', 'never `gh pr merge`; a push to main is refused: git push origin main')\nopen(p, 'w', encoding='utf-8', newline='\\n').write(s)")
 _WITH = ("from pathlib import Path\np = 'docs/agents/codex.md'\nwith open(p) as f:\n    s = f.read()\nq = 'tools/runner/test_x.py'\n"
          "def add(t):\n    return t + 'gh pr merge 5 stays refused'\nPath(q).write_text(add(s))")
-OK_STILL += [_PY % _VARS, "cd /home/user/oren_study && " + _PY % _VARS, _PY % _WITH]
+OK_STILL += [_PY % _VARS, "cd /home/user/repo && " + _PY % _VARS, _PY % _WITH]
 BYPASS += [
     # a real merge or push to main next to such a script, or the script's file run afterwards
     _PY % _VARS + "\ngh pr merge 5", "gh pr merge 5 && " + _PY % _VARS, _PY % _VARS + "\npython3 tools/runner/merge_ok.py", _PY % _VARS + " && git push origin main",
