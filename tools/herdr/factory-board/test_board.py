@@ -2043,11 +2043,12 @@ class Redesign3954(unittest.TestCase):
         import board_day as D
         smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
         h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
-        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertEqual([h[k] for k in ("run", "sug", "short_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertNotIn("below_min", h, "#4136: one key for the short minutes")
         none = D.hour_workers([], NOW - 3600, NOW)
         self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
         idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
-        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+        self.assertEqual(idle["short_min"], 0, "nothing to start is not a shortfall")
 
     def test_workers_say_why_more_or_fewer(self):
         import board_day as D
@@ -2131,6 +2132,7 @@ class Redesign3954(unittest.TestCase):
         w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
         self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
         self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        self.assertIn("היא לא נספרת", w["why_over"]); self.assertNotIn("הן לא נספרות", w["why_over"])
         o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
         self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
 

@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import approver as A, runner as R
+import time; time.sleep = lambda s: None   # #5547: no real retry waits (owner_q.gate_read waited 5 + 15 s per unreadable card; importing owner_q here changes what it binds)
 H1, H2 = "a" * 40, "b" * 40
 K, K2 = "0123456789abcdef", "fedcba9876543210"           # one-time codes of two approver runs
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]

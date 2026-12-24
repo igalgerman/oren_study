@@ -11,6 +11,8 @@ permissions:
   contents: read
 jobs:
   reuse:
+    # #5547: every step is for a push; on a PR the job took a runner only to say "not reused", one more wait in the runner queue. Skipped there,
+    # so the jobs below carry `!cancelled() && needs.reuse.result != 'failure'` (a skipped need would skip them too).
     # #2468: (a) a push to main whose tree is byte-identical to a PR merge tree that was green (status `tests-tree`, posted by the `tests` job of that PR run)
     # needs no second run: reused=true skips every job below and `tests` is green. (b) older QUEUED main runs are cancelled, only when none of their jobs
     # has started (#2667: the run status stays `queued` while some jobs wait): the newest main holds all their changes, deploy takes the newest green main,
@@ -19,6 +21,7 @@ jobs:
     # tree means main's parent is the base the PR tested, so `changes` on main sees exactly the PR's diff and the game files stay as the previous main run
     # tested them. This narrows #845 ("a push to main always runs the shards") to trees never tested in a PR.
     # Any failure here means reused=false: the full run happens, nothing is weakened.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -30,9 +33,7 @@ jobs:
       reused: ${{ steps.reuse.outputs.reused || 'false' }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name == 'push'
       - id: reuse
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -63,7 +64,7 @@ jobs:
           if [ "${n:-0}" -gt 0 ]; then echo reused=true >> "$GITHUB_OUTPUT"; echo "tree $tree was green in PR #$pr (head $head): tests reused"; else echo "no green PR result for tree $tree: full run"; fi
   changes:
     needs: reuse
-    if: needs.reuse.outputs.reused != 'true'
+    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' }}
     # #845: does this PR touch game files? (oren2/ci/changes.py: oren2/, .gitattributes, the shared actions, the game workflows.)
     # A tools-only or docs-only PR skips the 6 shards; a push to main always runs them. An empty or failed diff counts as game.
     runs-on: ubuntu-latest
@@ -85,7 +86,7 @@ jobs:
         run: echo game=false >> "$GITHUB_OUTPUT"
   shard:
     needs: [reuse, changes]
-    if: needs.reuse.outputs.reused != 'true' && needs.changes.outputs.game == 'true'
+    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' && needs.changes.result == 'success' && needs.changes.outputs.game == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8
     strategy:
@@ -135,7 +136,7 @@ jobs:
           if-no-files-found: ignore
   tools:
     needs: reuse
-    if: needs.reuse.outputs.reused != 'true'
+    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' }}
     # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
     # A game-only checkout has no tools/: the steps skip and the job is green.
     runs-on: ubuntu-latest
@@ -198,7 +199,7 @@ jobs:
         run: ./tools/setup/test_setup.ps1
   console:
     needs: reuse
-    if: needs.reuse.outputs.reused != 'true'
+    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' }}
     # #1379: the owner console lives in INFRA (tools/console/); its suites (worker routes + the /console page in a browser) run here,
     # not in the game shards. A game-only checkout has no tools/console: the steps skip and the job is green.
     runs-on: ubuntu-latest
@@ -231,7 +232,7 @@ jobs:
         run: |
           # #2468: reused = the tree was green in its PR; `reuse` itself must have succeeded
           if [ "${{ needs.reuse.outputs.reused }}" = true ]; then [ "${{ needs.reuse.result }}" = success ] || exit 1; echo "reused: tests of an identical tree were green in the PR"; exit 0; fi
-          [ "${{ needs.reuse.result }}" = success ] || { echo "the reuse job failed: ${{ needs.reuse.result }}"; exit 1; }
+          [ "${{ needs.reuse.result }}" = success ] || { [ "${{ needs.reuse.result }}" = skipped ] && [ "${{ github.event_name }}" = pull_request ]; } || { echo "the reuse job failed: ${{ needs.reuse.result }}"; exit 1; }
           [ "${{ needs.changes.result }}" = success ] || { echo "the changes job failed: ${{ needs.changes.result }}"; exit 1; }
           # #845: a skipped shard is success only when `changes` said no game files; failed or cancelled always fails
           shard="${{ needs.shard.result }}"
