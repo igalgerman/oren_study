@@ -26,6 +26,7 @@ RULE_HE = {
     "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "PHONE-PUSH": "הודעה לטלפון לא נשלחה",
+    "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "ZERO-LANES": "אין אף עובד כשיש עבודה",
     "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
