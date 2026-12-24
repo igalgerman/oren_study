@@ -17,6 +17,8 @@ Hard step limit (#1871): every tick step runs in a worker thread (`watchdog.step
 
 Watchdog of the watchdog (#365): every call inside a watchdog tick is bounded (`R.tick_mode`: default 60 s, a timeout is an error answer, no rate-limit sleeps, after one gh timeout the tick's other gh calls fail at once). The Windows task `Oren beatcheck` (`tools/runner/beatcheck.py`, every 5 min, installed by recover at logon) sees a `watchdog.beat` older than 5 min -> restarts the watchdog line ONCE (never `recover --open`) and tells the orchestrator to push the owner.
 
+When that one restart does not help (#5689): the same beat still stale 15 min after it -> restart again and push the owner directly (`owner_push`, not through a session), then at most once per hour. Before a self-restart the old watchdog imports the new code (#5689): a failed import = no restart, one alarm, the old process goes on.
+
 On a machine the factory moved away from, beatcheck runs `away_care.py` instead (#5715: code hourly, tools daily).
 
 Main sync (#326, `tools/runner/mainsync.py`): every `sync_minutes` the watchdog fast-forwards the main checkout; behind origin/main 10+ min or skipped twice in a row -> one alarm (hourly while it lasts) to the orchestrator + inspector naming the dirty files. A sync that changed `tools/mods/oren-lanes/**` sends `/reload-plugins` to the orchestrator; CLAUDE.md / ORCHESTRATOR.md / the inbox prompt (`INBOX_PROMPT` in recover.py) -> ONE re-read message to the sessions that read it (orchestrator, inbox); sends wait until the session is idle (`.runs/mainsync.json`). Nightly with the #304 prune: `.claude/worktrees/*` that are clean, pushed and whose PRs are all merged/closed are removed.
