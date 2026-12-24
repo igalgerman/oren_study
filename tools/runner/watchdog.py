@@ -802,13 +802,18 @@ def orphan_tick(rts):
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
     whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
+    refused = None
+    def live_lookup(n):               # #5857: GitHub refuses (budget): the other issues do not each wait for their own three tries; they are asked in the next run
+        nonlocal refused
+        if refused: raise refused
+        try: return R.resume_lookup(n)
+        except R.remote.ReadRefused as e: refused = e; raise
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
         pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
-            return R.resume_lookup(n)
-        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        if pj is _SNAP_UNKNOWN or pj is _PR_UNREAD: return live_lookup(n)
         return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
