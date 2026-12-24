@@ -40,8 +40,18 @@ const famOld=()=>J({error:'old build',why:'upload without field stamps over a co
 /* #4474 a restored save carries a restore stamp (rst, ms). An upload with an older stamp (a device that still holds the newer save) never replaces it:
    409, the device pulls (the game adopts the restored save) and uploads again */
 function famRestored(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!c&&(+c.rst||0)>(+o.rst||0);}
+/* #5772 only the restore route raises the stamp: an upload over an existing copy keeps the copy's own stamp, so no upload can shut the other devices out */
+function famStamp(o,cur,t){if(cur==null)return t;let c=null;try{c=JSON.parse(cur);}catch(e){}const cr=+(c&&c.rst)||0;if((+o.rst||0)<=cr)return t;if(cr)o.rst=cr;else delete o.rst;return JSON.stringify(o);}
 const famGone=()=>J({error:'restored',why:'upload older than a restore of the family save'},409);
 function famBody(t){if(t.length>300000)return J({error:'too big'},413);try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;return o;}catch(e){return J({error:'bad json'},400);}}
+/* #5772 test saves are small and do not stay: at most SMOKE_MAX characters each, the newest SMOKE_KEEP, for a day; no earlier versions of them are kept (save_hist is for
+   the family save). Any other row of saves is never touched here. */
+const SMOKE_MAX=40000,SMOKE_KEEP=200;let smokeAt=0;
+async function smokeTidy(env,id){if(!env.DB)return;try{await env.DB.prepare("DELETE FROM save_hist WHERE src='saves' AND id=?").bind(id).run();
+ const n=await env.DB.prepare('SELECT count(*) AS n FROM saves').first(),now=Date.now();if((+n.n||0)<=SMOKE_KEEP&&now-smokeAt<36e5)return;smokeAt=now;
+ const is="id NOT IN (?1,?2) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.smoke') END IS NOT NULL";
+ const gone=((await env.DB.prepare('DELETE FROM saves WHERE '+is+' AND (updated<?3 OR id NOT IN (SELECT id FROM saves WHERE '+is+' ORDER BY updated DESC,id LIMIT ?4)) RETURNING id').bind(MCP_FAM,MCP_TEST_FAM,now-864e5,SMOKE_KEEP).all()).results||[]).map(x=>x.id);
+ if(gone.length)await env.DB.prepare("DELETE FROM save_hist WHERE src='saves' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();}catch(e){}}
 /* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
    or an old per-device save that a device reads once to merge it */
 async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'bad id'},400);
@@ -51,18 +61,18 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
-   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
+   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();await famWrite(env,famStamp(o,cur,t),enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
   return J({error:'method'},405);}
  if(req.method==='GET'){const v=await kvGet(env,id);let o=null;try{o=JSON.parse(v);}catch(e){}
   if(v!=null&&enf&&!dev&&!(o&&o.smoke))return J({error:'device'},401);return new Response(v||'{}',{status:v!=null?200:404,headers:JH});}
- if(req.method==='PUT'){const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;if(!o.smoke)return J({error:'only smoke saves'},403);
-  try{if(famStale(o,await kvGet(env,id)))return famOld();await kvPut(env,id,t);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}return new Response('{"ok":true}',{headers:JH});}
+ if(req.method==='PUT'){const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;if(!o.smoke)return J({error:'only smoke saves'},403);if(t.length>SMOKE_MAX)return J({error:'too big'},413);
+  try{if(famStale(o,await kvGet(env,id)))return famOld();await kvPut(env,id,t);await smokeTidy(env,id);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}return new Response('{"ok":true}',{headers:JH});}
  if(req.method==='DELETE'){/* live smoke check (#150) cleans up its test save; only a save marked smoke can be removed */
   let o=null;try{o=JSON.parse(await kvGet(env,id));}catch(e){}if(!o||!o.smoke)return J({error:'only smoke saves'},403);
-  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();}if(env.SAVES.delete)await env.SAVES.delete(id);
+  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();await smokeTidy(env,id);}if(env.SAVES.delete)await env.SAVES.delete(id);
   return J({ok:true});}
  return J({error:'method'},405);}
 /* POST /api/pair {code,label}: the right family code connects this browser (new device row + cookie). At most 10 wrong codes an hour per
@@ -73,11 +83,13 @@ async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method
  let o=null;try{o=await req.json();}catch(e){}
  const code=String(o&&o.code||'').replace(/\D/g,''),label=String(o&&o.label||'').replace(/[\u0000-\u001f<>&"']/g,'').trim().slice(0,24)||'device';
  await famInit(env);const now=Date.now(),who=(await sha('pair|'+(req.headers.get('cf-connecting-ip')||''))).slice(0,16);
- const tries=async k=>{const r=await env.DB.prepare('SELECT count(*) AS n FROM famtry WHERE at>?'+(k?' AND k=?':'')).bind(...(k?[now-36e5,k]:[now-36e5])).first();return r?+r.n||0:0;};
- if((await tries(who))>=10||(await tries(''))>=100)return J({error:'later'},429);
+ /* #5772 one statement counts and takes the try before the code is compared, so tries sent at the same moment cannot pass the limit together; a right code gives its try back */
+ const T=await env.DB.prepare('INSERT INTO famtry(k,at) SELECT ?1,?2 WHERE (SELECT count(*) FROM famtry WHERE at>?3 AND k=?1)<10 AND (SELECT count(*) FROM famtry WHERE at>?3)<100').bind(who,now,now-36e5).run();
+ if(!(T&&T.meta&&T.meta.changes>0))return J({error:'later'},429);
  if(!code||(await sha(code))!==(await sha(String(env.FAMILY_CODE).replace(/\D/g,'')))){
-  await env.DB.prepare('INSERT INTO famtry(k,at) VALUES(?,?)').bind(who,now).run();await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
+  await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
   return J({error:'code'},403);}
+ await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
  const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
  await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
  return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}

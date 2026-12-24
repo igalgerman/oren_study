@@ -281,6 +281,10 @@ jobs:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}
           restore-keys: pregen-state-
+      - name: Voice key (#5772: the site's voice routes take calls only with a key; this one works for 3 hours)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Voice pregen
         env:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: pregen's own sentences with the name; it refuses a dummy build
@@ -346,6 +350,12 @@ jobs:
           path: ~/.cache/oren-voicecheck
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
+      - name: Voice key (#5772: the site's voice routes take calls only with a key; this one works for 3 hours)
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
+        continue-on-error: true        # the check never fails the job; without a key it stops by itself with one line
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Voice check (#405)
         # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
         # (Gemini via the site, no Gemini key here) and ends with the findings list in the job summary; never fails the job

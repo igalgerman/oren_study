@@ -61,7 +61,7 @@ STAMP.write_text(hashlib.sha256(idx.encode('utf-8')).hexdigest()+' '+KIND+'\n')
 print('injected',len(css),len(js),'name:',KIND)
 
 # standalone website copy for Cloudflare Pages (cf/public)
-head=('<!doctype html><html lang="he" dir="rtl" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate">'
+head=('<!doctype html><html lang="he" dir="rtl" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="robots" content="noindex,nofollow">'
  '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
  '<title>הַמַּסָּע שֶׁל {{KID_NAME_NIKUD}}</title><meta name="theme-color" content="#6aa84f">'
  '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png">'

@@ -72,7 +72,7 @@ function fakeD1() {
   const lower = await put({ v: 4, gems: 70, rst: j1.rst - 1, ft: { gems: Date.now() } });
   ok('an upload with an older stamp is refused too', lower.status === 409 && row('famsave').gems === 21);
   const newer = await put({ v: 4, gems: 70, rst: j1.rst + 1000, ft: { gems: Date.now() } });
-  ok('a newer stamp (a later restore taken by a device) is accepted', newer.status === 200 && row('famsave').gems === 70);
+  ok('#5772 an upload cannot raise the restore stamp: the save is stored, the stamp stays (only a restore raises it)', newer.status === 200 && row('famsave').gems === 70 && row('famsave').rst === j1.rst);
   DB.prepare('UPDATE famsave SET data=? WHERE id=?').run(JSON.stringify({ v: 4, gems: 21, rst: j1.rst }), FAM);
 
   // ---------- undo: restore the kept current save ----------

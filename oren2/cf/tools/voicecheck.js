@@ -92,14 +92,16 @@ function variants(word, want) {
 
 /* ---- site calls ---- */
 let lastG = 0, gStreak = 0;
+const KEY = () => process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {};   // #5772 the site's voice routes need it (voicekey.js makes it in the deploy)
 async function call(p, body, headers) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(SITE + p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
-      const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
-    } catch (e) { if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
+    try { const r = await fetch(SITE + p, body === undefined ? { headers: KEY() } : { method: 'POST', headers: { 'content-type': 'application/json', ...KEY(), ...(headers || {}) }, body: JSON.stringify(body) });
+      const tx = await r.text(); if (r.status === 401) throw new NoKey(p); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
+    } catch (e) { if (e instanceof NoKey) throw e; if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
   }
 }
 class Stop extends Error {}
+class NoKey extends Error { constructor(p) { super('the site refused ' + p + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
 /* #570 the full sweep (CI, after every deploy) runs once a day and leaves a reserve of each model's daily calls,
    so targeted runs (--pages, the parent's picks, regen) still work on a day with many deploys */
 const sweepDue = (st, day, had = true) => had && st.swept !== day;   // #815 never on the first run with an empty cache

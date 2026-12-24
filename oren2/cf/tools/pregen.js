@@ -31,7 +31,10 @@ const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
 const txt = x => typeof x === 'string' ? x : x.t, idOf = x => typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t;
 const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: x } : x; const t = String(o.t || '').slice(0, 400).trim(); if (!t) return null;
   const v = o.v || GV, r = +o.r || GR; return v === GV && r === GR ? t : { t, v, r }; };
-const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
+/* #5772 the voice routes need a key: VOICE_KEY, made by voicekey.js in the deploy. Refused = stop with an error, never the wait-and-retry loop */
+const HD = () => ({ 'content-type': 'application/json', ...(process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {}) });
+class NoKey extends Error { constructor(u) { super('the site refused ' + u + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
+const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) }); if (r.status === 401) throw new NoKey(u); return r.json(); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = a => process.argv.includes(a);
 /* #994 the daily 400 go to what the kid meets first: tiers in play order (home + daily path, then the journey, then the city and arcade,
@@ -209,16 +212,16 @@ async function upload(L, key) {
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const todo = L.filter(x => !st.done[idOf(x)]); let made = 0, chars = 0, hits = 0, used = '?';
-  try { console.log('download list:', JSON.stringify(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.message); }
+  try { console.log('download list:', JSON.stringify(await post('/api/tts/list', L))); } catch (e) { if (e instanceof NoKey) throw e; console.log('list upload failed:', e.message); }
   console.log(`site ${SITE} · to check ${todo.length} of ${L.length} · new today so far ${st.newToday}/${DAY_MAX}`);
   for (let i = 0; i < todo.length;) {
     if (st.newToday + BATCH > DAY_MAX) { save(); const rest = todo.slice(i); let q = {};
-      try { q = await post('/api/tts/queue', rest); } catch (e) { q = { error: e.message }; }
+      try { q = await post('/api/tts/queue', rest); } catch (e) { if (e instanceof NoKey) throw e; q = { error: e.message }; }
       console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${JSON.stringify(q)}`); return; }
     const part = todo.slice(i, i + BATCH); let j;
-    try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: part }) });
-      j = await r.json(); if (!r.ok || !j.ok) throw new Error(r.status + ' ' + JSON.stringify(j)); }
-    catch (e) { console.log('call failed:', e.message, '— waiting a minute'); await sleep(60000); continue; }
+    try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: HD(), body: JSON.stringify({ texts: part }) });
+      if (r.status === 401) throw new NoKey('/api/tts/pregen'); j = await r.json(); if (!r.ok || !j.ok) throw new Error(r.status + ' ' + JSON.stringify(j)); }
+    catch (e) { if (e instanceof NoKey) throw e; console.log('call failed:', e.message, '— waiting a minute'); await sleep(60000); continue; }
     let n = 0; j.res.forEach((x, k) => { if (x === 'hit' || x === 'new' || x === 'empty') st.done[idOf(part[k])] = 1; if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));

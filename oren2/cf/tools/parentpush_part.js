@@ -4,6 +4,9 @@
    POST /api/pp/<fam>/sub|unsub     {endpoint} (the parent panel's "לקבל התראות" button)
    POST /api/pp/<fam>/ask           {i,x}: the kid's game asks; one push per request
    GET  /api/pp/pending?ep=<endpoint> -> {i,x} for the service worker (the push has no body: it asks which request waits) */
+/* #5772 the push services browsers really use: an address anywhere else is never stored and never called */
+const PP_HOST=/^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)*notify\.windows\.com)$/;
+const ppHost=ep=>{try{const x=new URL(ep);return x.protocol==='https:'&&!x.port&&!x.username&&PP_HOST.test(x.hostname);}catch(e){return false;}};
 const PP_OLD=2*3600e3,PP_MAX=5;
 const ppB64u=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const r=atob(s),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;};
 const ppB64e=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -21,9 +24,10 @@ async function parentPush(req,env,u){
  if(p==='/api/pp/pending'&&get){const ep=u.searchParams.get('ep')||'';const fh=ep&&await env.SAVES.get('ppep:'+await sha(ep));const o=fh&&await ppGet(env,'pp:'+fh);
   const r=o&&o.req;return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x,t:'\u05e0\u05e2\u05d9\u05dc\u05d4?',a:['\u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05d0 \u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05e0\u05d3\u05e0\u05d3']}:{});}   /* t = the notification title, a = the three action titles (lock / no / nudge): kept here so the service worker has no new text */
  const m=/^\/api\/pp\/([a-f0-9]{32})\/(sub|unsub|ask)$/.exec(p);if(!m||req.method!=='POST')return J({error:'not found'},404);
+ if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);if((m[1]!==MCP_FAM&&m[1]!==MCP_TEST_FAM)||!(await famOk(req,env)))return J({error:'device'},401);/* #5772 the family's own page and id only, by the device rule of the family save */
  let b;try{b=await req.json();}catch(e){return J({error:'bad request'},400);}if(!b||typeof b!=='object')return J({error:'bad request'},400);
  const fh=await sha(m[1]),key='pp:'+fh,o=(await ppGet(env,key))||{subs:[]};
- if(m[2]==='sub'||m[2]==='unsub'){const ep=String(b.endpoint||'');if(!/^https:\/\/.{8,500}$/.test(ep))return J({error:'bad endpoint'},400);
+ if(m[2]==='sub'||m[2]==='unsub'){const ep=String(b.endpoint||'');if(ep.length>520||!(m[2]==='unsub'?/^https:\/\//.test(ep):ppHost(ep)))return J({error:'bad endpoint'},400);
   o.subs=o.subs.filter(s=>s.endpoint!==ep);
   if(m[2]==='sub'){o.subs.push({endpoint:ep});o.subs=o.subs.slice(-PP_MAX);await env.SAVES.put('ppep:'+await sha(ep),fh);}else await env.SAVES.delete('ppep:'+await sha(ep));
   await env.SAVES.put(key,JSON.stringify(o));return J({ok:true,n:o.subs.length});}
@@ -31,7 +35,7 @@ async function parentPush(req,env,u){
  if(o.req&&o.req.i===i)return J({ok:true,sent:0,dup:1});
  o.req={i,x,at:Date.now()};await env.SAVES.put(key,JSON.stringify(o));
  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return J({ok:true,sent:0});
- let sent=0;await Promise.all(o.subs.map(async s=>{try{
+ let sent=0;await Promise.all(o.subs.filter(s=>ppHost(s.endpoint)).map(async s=>{try{
   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await ppVapid(env,s.endpoint,u.origin),ttl:'3600',urgency:'high','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
   if(r.ok)sent++;else if(r.status===404||r.status===410){o.subs=o.subs.filter(y=>y.endpoint!==s.endpoint);await env.SAVES.delete('ppep:'+await sha(s.endpoint));}}catch(e){}}));
  if(o.subs.length!==undefined)await env.SAVES.put(key,JSON.stringify(o));return J({ok:true,sent});}
