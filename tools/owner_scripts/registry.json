@@ -579,11 +579,11 @@
   {
    "id": "4483",
    "file": "4483_groomer_rule.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-16T21:10:00Z",
-   "note": "writes the groomer rule (epic #4342) into CLAUDE.md by a PR the owner merges; --check, --diff, --undo"
+   "note": "done: the groomer rule is on main (PR #4491), nothing left to run. It writes the groomer rule (epic #4342) into CLAUDE.md by a PR the owner merges; --check, --diff, --undo"
   },
   {
    "id": "3317",
