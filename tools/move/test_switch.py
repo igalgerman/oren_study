@@ -283,7 +283,62 @@ for rel in words: put(lap.home / rel, "left over", 9000)
 put(pc.home / words[0], "as on the PC", 2000); assert w.to("laptop") == 0, w.text()
 assert (lap.home / words[0]).read_text() == "as on the PC", "an older word of the running machine beats a newer leftover"
 assert not (lap.home / words[1]).exists(), "a rule that is off where the factory ran is off where it goes"
-# ---- 14. #5585: the owner_apply approval goes with the factory, from and to where owner_apply.py keeps it (the data folder, not .runs)
+# ---- 14. #5604: a file that disappears while it is read (a job that was just done) is not sent, and the dry run goes on
+w = World(); pc = w.m["pc"]; pc.put(**{"jobq__3.json": "{}", "codex__auto.lock": "1"})
+real = Path.read_bytes, Path.stat
+def vanishing(f, name):
+    def call(self, *a, **k):
+        if self.name == name: self.unlink(missing_ok=True)
+        return f(self, *a, **k)
+    return call
+Path.read_bytes = vanishing(real[0], "3.json")
+try: assert w.to("server", check=True) == 0 and "ready; nothing was changed" in w.said, w.text()
+finally: Path.read_bytes = real[0]
+assert not (pc.runs / "jobq/3.json").exists()
+def stat(self, *a, **k):      # gone between the look whether it is there and the look at its age
+    if self.name == "auto.lock" and sys._getframe(1).f_code.co_name == "op_running": os.unlink(self)
+    return real[1](self, *a, **k)
+Path.stat = stat
+try: assert w.side("pc").do("running") == []
+finally: Path.stat = real[1]
+
+# ---- 15. #5604: the dry run is not `ready` when the herdr app's machine list fails or cannot be read
+for answer in ((1, "down"), (0, "No server added yet."), (0, '{"terminals": []}')):
+    w = World(); w.m["pc"].hc = lambda *a: answer; was = w.tree()
+    assert w.to("server", check=True) == 1 and "not ready; nothing was changed" in w.said and "ready; nothing was changed" not in w.said, (answer, w.text())
+    assert any(l.startswith("MISSING: server: `hc machine ls` failed") for l in w.said) and w.tree() == was, (answer, w.text())
+w = World(); assert w.to("server", check=True) == 0 and any(l.startswith("the move will do it: server: not in the herdr app yet") for l in w.said), w.text()
+
+# ---- 16. #5604, owner's decision: the named working files and notes go along although the name check marks them; nothing else does, and every other check stays
+listed = {"executor_queue", "runs/owner_todo.json", "memory/@-a/no-remotetrigger.md", "memory/@-a/recover-open-duplicates-inspector.md",
+          *(f"memory/@/{n}.md" for n in ("MEMORY", "dot-channels-factory-prefix", "executor-sonnet-default", "infra-no-redesign", "inspector-delegates",
+                                         "inspector-no-timers", "one-pr-path", "plan-table-replies", "quality-over-usage", "talk-in-english"))}
+assert S.NAME_OK == listed | {"work/executor_queue.md"}, "exact keys only"      # the queue's key when the settings do not name it
+w = World(); pc, srv = w.m["pc"], w.m["server"]
+for f in (pc, srv, w.m["laptop"]): private(f); f.files["executor_queue"] = f.work / "executor_queue.md"
+def place(f, key):
+    if key == "executor_queue": return f.files[key]
+    area, rel = key.split("/", 1)
+    if area == "runs": return f.runs / rel
+    if area == "work": return f.work / rel
+    suffix, rel = rel.split("/", 1); return mem(f, suffix[1:]) / rel
+unlisted = ("runs/owner_round.json", "memory/@-a/MEMORY.md", "memory/@/no-remotetrigger.md", "memory/@-b/no-remotetrigger.md", "work/NOTES.md")
+for key in (*listed, *unlisted): put(place(pc, key), "about Zorblat")
+for trip, (src, dst) in enumerate(((pc, srv), (srv, pc))):
+    if trip:
+        for key in listed: put(place(src, key), "Zorblat again", 5000)
+    assert (w.back() if trip else w.to("server")) == 0, w.text()
+    for key in listed: assert place(dst, key).read_text() == ("Zorblat again" if trip else "about Zorblat"), (trip, key)
+    if not trip:
+        for key in unlisted: assert not place(dst, key).exists(), key
+    assert "Zorblat" not in w.text()
+# a secret, the shape of a play event, of a session transcript, and bytes that are no text still keep a listed file at home
+for text in (KEY, '{"sid": "1", "k": "x"}', '{"sessionId": "1", "type": "user", "message": {}}', "a\0b"):
+    w = World(); pc = w.m["pc"]; private(pc); pc.put(**{"owner_todo.json": text}); put(mem(pc, "") / "MEMORY.md", text)
+    got = w.side("pc").do("read")
+    assert {"runs/owner_todo.json", "memory/@/MEMORY.md"} <= set(got["left"]) and not {"runs/owner_todo.json", "memory/@/MEMORY.md"} & set(got["files"]), (text, got["left"])
+
+# ---- 17. #5585: the owner_apply approval goes with the factory, from and to where owner_apply.py keeps it (the data folder, not .runs)
 import owner_apply as A
 w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
 allow = {"kinds": {"k": ["1_a.py"]}}
