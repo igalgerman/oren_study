@@ -42,6 +42,20 @@ assert len(Q.wait(runs, timeout_s=5, sleep=lambda s: None)) == 1
 clock = iter(range(0, 1000, 10))
 assert Q.wait(runs, timeout_s=30, sleep=lambda s: None, clock=lambda: next(clock)) == []
 
+# #3613: a read position that cannot be saved (Windows lock) never kills the waiter or loses a line; the line comes again until the save works
+send("inspector", "[watchdog>inspector ALARM m8] locked pos")
+real_replace, real_sleep = os.replace, __import__("time").sleep
+def locked_pos(a, b):
+    if str(b).endswith(Q.POS): raise PermissionError(13, "locked")
+    return real_replace(a, b)
+os.replace = locked_pos; __import__("time").sleep = lambda s: None
+try:
+    got = Q.wait(runs, timeout_s=5, sleep=lambda s: None); assert len(got) == 1 and "m8" in got[0], got
+    idle = Path(tempfile.mkdtemp()); clock = iter(range(0, 1000, 10))
+    assert Q.wait(idle, timeout_s=30, sleep=lambda s: None, clock=lambda: next(clock)) == [], "an empty queue with a locked pos file"
+finally: os.replace = real_replace; __import__("time").sleep = real_sleep
+assert len(Q.read(runs)) == 1 and Q.read(runs) == [], "once the lock goes the position is saved"
+
 # Slack: only the owner's own Slack words are marked as the owner's; the bridge's own lines are queued
 import slack_io, slack_bridge as B, runner as R
 seen = []; R.hc = lambda *a, **k: (seen.append(a[2]), (0, ""))[1]

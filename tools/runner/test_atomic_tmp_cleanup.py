@@ -29,6 +29,20 @@ try:
     except PermissionError: pass
 finally: os.replace = real_replace
 assert not tmps(d) and f.read_text() == "x"
+# 3b #3613: a lock longer than 5 quick tries is waited out by default, by write_text and by replace()
+real_sleep = time.sleep; slept = []; time.sleep = slept.append
+def locked(n):
+    left = [n]
+    def r(a, b):
+        if left[0] > 0: left[0] -= 1; raise PermissionError(13, "locked")
+        return real_replace(a, b)
+    return r
+try:
+    os.replace = locked(8); AW.write_text(f, "w"); assert f.read_text() == "w" and not tmps(d)
+    assert sum(slept) >= 6 and all(0.2 <= x <= 1 for x in slept), slept
+    t = d / "built.tmp"; t.write_text("b"); os.replace = locked(8); AW.replace(t, d / "built"); assert (d / "built").read_text() == "b" and not tmps(d)
+finally: os.replace = real_replace; time.sleep = real_sleep
+(d / "built").unlink(); AW.write_text(f, "x")
 # 4 replace() helper
 t = d / "other.tmp"; t.write_text("z"); failing(lambda: AW.replace(t, d / "other")); assert not t.exists()
 # 5 sweep: only own temp files older than 1 h
