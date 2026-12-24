@@ -860,7 +860,7 @@ print("ok owner_q #902 one decision = one question, no re-ask")
 g57 = FakeGH(); OQ.STATE = tmp / "owner_q_5721.json"; OQ.GH = g57
 b1 = OQ.post("#50", "QUESTION: צבע כחול או ירוק?")
 b2 = OQ.post("review-50", "QUESTION: כמה שלבים, 3 או 5?"); OQ.post("#50", "QUESTION: כמה שלבים, 3 או 5?")
-b3 = OQ.post("orchestrator", "QUESTION: עם מוזיקה או בלי?", gates=(50,))              # another session, the topic by its gate
+b3 = OQ.post("intake-50", "QUESTION: עם מוזיקה או בלי?")                             # another session
 assert b1 and b2 == b1 and b3 == b1 and len(posts(g57)) == 1, (b1, b2, b3)
 [q57] = OQ.open_list(g57)
 assert q57["text"].split("\n") == ["צבע כחול או ירוק?", "שאלה נוספת: כמה שלבים, 3 או 5?", "שאלה נוספת: עם מוזיקה או בלי?"], q57["text"]
@@ -885,6 +885,27 @@ assert len(refused) == 5 and len(posts(g57)) == 2
 assert isinstance(OQ.post("#70", "QUESTION: צבע?", card={"title": "להחזיר לסוכנים לבירור", "yes": "x"}), OQ.Refused), "the card fields count too"
 assert not OQ.non_decision("QUESTION: להחזיר את הכפתור הישן? המלצה: כן", "#1") and not OQ.non_decision("QUESTION: Should the game ask the kid to try again?", "#1")
 OQ.nd_alarm = _na
+# real owner questions that only sound alike are asked
+for q in ("May we ask you for the new API key?", "Should the agents ask you before paying more than 5 USD a day?", "Do you want us to ask the owner before every payment?",
+          "Should the agents ask you about every purchase?", "להעביר את המפתח לסוכנים?", "האם לשאול אותך לפני כל תשלום?"):
+    assert not OQ.non_decision("QUESTION: " + q, "#1"), q
+for q in ("להחזיר את המשימה לסוכנים?", "להעביר את #60 לבירור?", "May I ask the owner?", "Should we ask you whether to ask?"): assert OQ.non_decision("QUESTION: " + q, "#1"), q
+# a gated question joins only a card that already holds all its gates: the owner gate is never lost
+def _two(name, a, b):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_5721_{name}.json"; OQ.GH = g
+    OQ.post(a[0], "QUESTION: צבע כחול או ירוק?", gates=a[1]); OQ.post(b[0], "QUESTION: עם מוזיקה או בלי?", gates=b[1]); return g
+for name, a, b, n, cards in (("plain", ("#50", ()), ("inspector", (50,)), 50, 2), ("review", ("review-50", ()), ("inspector", (50,)), 50, 2),
+                             ("two", ("intake", (50,)), ("inspector", (50, 70)), 70, 2), ("same", ("#50", ()), ("#50", (50,)), 50, 2),
+                             ("reviewgate", ("review-50", (50,)), ("inspector", (50,)), 50, 2),      # a reviewer's own question is no gate, also with the marker
+                             ("held", ("intake", (50, 70)), ("inspector", (50,)), 50, 1)):
+    g = _two(name, a, b)
+    assert OQ.merge_state(n, [], OQ.comments(OQ.find_issue(g), g)) == "closed" and len(posts(g)) == cards, (name, len(posts(g)))
+# the added question keeps its keep kind and its urgent mark, and never lowers the card's
+g = FakeGH(); OQ.STATE = tmp / "owner_q_5721_keep.json"; OQ.GH = g
+OQ.post("#50", "QUESTION: צבע? 1) כחול 2) ירוק (מומלץ)", keep="judgment"); OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money", urgent=True); OQ.post("#50", "QUESTION: גודל?", keep="judgment")
+[qk] = OQ.open_list(g); assert qk["keep"] == "money" and qk["urgent"] and "כסף" in qk["why_you"] and len(qk["more"]) == 2, qk
+# no button can answer only the first of several questions; the choices stay in the text
+pk = CM57.question_payload(qk, "game"); assert pk["options"] == [] and "recommended" not in pk and all(x in pk["text_he"] for x in ("1) כחול", "2) ירוק", "1) כן")), pk
 print("ok owner_q #5721 one card per topic, no whether-to-ask card")
 
 # #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)

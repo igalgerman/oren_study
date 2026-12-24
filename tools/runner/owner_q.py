@@ -834,9 +834,12 @@ _KEEP_WORDS = re.compile(r"money|paid|budget|\bUSD\b|\$|credit|limit|secret|\bke
 _PR_REF = re.compile(r"PR\s*#?\d+|/pull/\d+|#\d+", re.I)
 _RECO = re.compile(r"recommend|המלצ", re.I)
 
+_ASK_END = r"(?=\s*(?:[?.!]|$|(?:a question|this|that|now|whether)\b|about\b(?! (?:every|each|all|any)\b)))"      # not "ask you for the key" / "ask you before paying": real questions
 _ASK_WHETHER = re.compile(      # #5721: a card that only asks whether to ask (or whether the agents should take the task back)
-    r"האם (?:לשאול|שאשאל|שנשאל) (?:אותך|את הבעלים)|(?:להחזיר|להעביר)[^.?!\n]{0,30}(?:לסוכנים|לבירור)|לא נרשמה שאלה"
-    r"|\b(?:should|shall|may|can) (?:i|we|the agents?) ask (?:you|the owner)\b|\bwant (?:me|us) to ask\b|\bno question (?:was |is )?recorded\b"
+    r"האם (?:לשאול|שאשאל|שנשאל) (?:אותך|את הבעלים)(?! (?:לפני|בכל|כל|על כל|מתי)(?!\w))"
+    r"|(?:להחזיר|להעביר)(?: (?:(?:את )?(?:ה?משימה|זה|זאת|אותה|אותו)(?: הזאת| הזו)?(?: #\d+)?|(?:את )?#\d+))?(?: בחזרה)? (?:לסוכנים|לבירור)|לא נרשמה שאלה"
+    r"|\b(?:should|shall|may|can) (?:i|we|the agents?) ask (?:you|the owner)\b" + _ASK_END +
+    r"|\bwant (?:me|us) to ask(?: (?:you|the owner))?\b" + _ASK_END + r"|\bno question (?:was |is )?recorded\b"
     r"|\b(?:return|send|give) (?:it|this|the task|#\d+) back to the agents\b", re.I)
 
 def non_decision(question, window=""):
@@ -1098,19 +1101,35 @@ def _topic(window, gates):
     ref = issue_ref(window)
     return {int(ref[1:])} if ref else {int(g) for g in gates}
 
+def _held_gates(window, gates):
+    """The gates a card really holds for merge_state: a reviewer's own question (window review-n) is no gate of n."""
+    return {int(g) for g in gates if window != f"review-{int(g)}"}
+
 def _same_decision(window, question, cs, gates=()):
-    """#902/#5721: the open question of the SAME topic (any window or session, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
+    """#902/#5721: the open question of the SAME topic (any window or session, English or Hebrew), else None. A merge-OK question is per PR head: never merged.
+    Only a card that already holds every gate of the new question: joined to any other card the gate would be lost (merge_state 'none'), so it is its own card."""
     want = _topic(window, gates)
     if not want or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
     tx, ng, qk = _state().get("texts", {}), notgate_keys(cs), queued_keys()
     for q in open_questions(cs):
         ref = issue_ref(q["window"])
         if (want & (({int(ref[1:])} if ref else set()) | set(q["gates"])) and not q.get("mark") and q["key"] not in ng | qk
+                and _held_gates(window, gates) <= _held_gates(q["source"], q["gates"])
                 and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג")): return q
     return None
 
-def _add_to_open(card, question, he):
-    """#5721: the second question of a topic is added to the open card, once, in the private state only (#877: never on GitHub)."""
+def _raise_meta(card_key, key):
+    """#5721: an added question keeps its urgent mark and its keep kind on the open card: an owner-only kind replaces 'judgment' / 'merge-system' / none, never the other way."""
+    import owner_why as OW
+    new, old = meta_of(key), meta_of(card_key); up = {}
+    if new.get("urgent") and not old.get("urgent"): up["urgent"] = True
+    if new.get("keep") and (not old.get("keep") or old["keep"] in OW.DECIDED and new["keep"] not in OW.DECIDED):
+        up.update({k: new[k] for k in ("keep", "why_you") if new.get(k)})
+    if up: _set_meta(card_key, up)
+
+def _add_to_open(card, question, he, key):
+    """#5721: the second question of a topic (its own key: `key`) is added to the open card, once, in the private state only (#877: never on GitHub)."""
+    _raise_meta(card["key"], key)
     t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0])
     text = " ".join(R.redact(t).split()); line = "שאלה נוספת: " + text
     s = _state(); more = s.setdefault("more", {}); have = more.get(card["key"], [])
@@ -1127,7 +1146,7 @@ def _add_if_open(window, question, gates, gh=None):
     with ghcache.quick(QUICK_S): cs = n and comments(n, gh or GH)
     same = _same_decision(window, question, cs, gates) if cs else None
     if not same: return ""
-    _add_to_open(same, question, hebrew_of(question))
+    _add_to_open(same, question, hebrew_of(question), key_of(window, question))
     return same["url"]
 
 def has_question(n):
@@ -1185,7 +1204,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
     same = _same_decision(window, question, cs, gates)
     if same:                                              # #902/#5721: one question per topic: it is added to the open card, print that url
-        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he)
+        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key)
         return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
