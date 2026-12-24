@@ -3,7 +3,7 @@
 Every model start for an issue (cloud launch, a message sent to its cloud session, a local claude window) calls take().
 The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
 all add to the same count (a per-head count alone is not enough: the head moves every fix round).
-#4957: a day rule on top: more than day_start_limit (5) real model starts of one task in one Israel day = no start, blocked + manual, one alarm line; and a wait throttle (note_wait / throttled).
+#4957: a day rule on top: more than day_start_limit (5) real model starts of one task in one Israel day = no start, blocked + manual, one alarm line; and a wait throttle (note_wait / throttled), #5329: at most 2 no-model waits an hour.
 #5279: the steps of an open PR (PR_STEPS: resolve, review, approver, test) are never refused by the run cap, the day limit, a park or the token
 ceiling. Their own brake: the same step on the same head starts at most STEP_MAX (2) times, then ON_STEP (the task is blocked, one line).
 #5280: once, a task that made progress gets 50% more (hold_rules.extend).
@@ -213,21 +213,44 @@ THROTTLE_S = 30 * 60
 
 def _throttle_file(n, runs=None): return Path(runs or RUNS) / str(n) / "next_try.json"
 
-def throttled(n, fp, runs=None, now=None):
-    """True while the last no-model wait of issue n is under THROTTLE_S old and its fingerprint (head + gate state) is unchanged. An empty fingerprint never throttles."""
-    if not fp: return False
+def _throttle_read(n, runs=None):
     try: t = json.loads(_throttle_file(n, runs).read_text(encoding="utf-8"))
-    except (OSError, ValueError): return False
-    return isinstance(t, dict) and t.get("fp") == fp and float(t.get("until") or 0) > (time.time() if now is None else now)
+    except (OSError, ValueError): return {}
+    return t if isinstance(t, dict) else {}
+
+def _throttle_write(n, t, runs=None):
+    f = _throttle_file(n, runs); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(t), encoding="utf-8")
+
+# Hourly limit (#5329): the fingerprint moves with every main merge, finished check and comment, so a waiting task was still entered 4 times in an hour (5254, 22 Dec).
+# After WAIT_RUNS no-model waits in WAIT_WINDOW_S the task is entered again only when its "gate" part changed (runner.wait_fp: verdict, red checks, owner / approver gate).
+WAIT_RUNS, WAIT_WINDOW_S = 2, 60 * 60
+
+def _gate_part(fp):
+    """The part of a fingerprint that beats the hourly limit ('' = none in it: never limited)."""
+    try: d = json.loads(fp or "{}")
+    except ValueError: return ""
+    return json.dumps(d["gate"]) if isinstance(d, dict) and d.get("gate") else ""
+
+def _recent(t, now): return [x for x in t.get("runs") or [] if 0 <= now - x < WAIT_WINDOW_S]
+
+def throttled(n, fp, runs=None, now=None):
+    """True while issue n must not be entered: its last no-model wait is under THROTTLE_S old and its fingerprint is unchanged, or it had WAIT_RUNS such waits
+    in WAIT_WINDOW_S and the gate part of its fingerprint is unchanged (#5329). An empty fingerprint never throttles."""
+    if not fp: return False
+    now = time.time() if now is None else now
+    t = _throttle_read(n, runs)
+    if t.get("fp") == fp and float(t.get("until") or 0) > now: return True
+    gate = _gate_part(fp)
+    return bool(gate) and _gate_part(t.get("fp")) == gate and len(_recent(t, now)) >= WAIT_RUNS
 
 def note_wait(n, fp, runs=None, now=None):
-    """The run of issue n ended WAITING / RETRY with no model call: do not enter it again for THROTTLE_S while `fp` stays the same."""
-    f = _throttle_file(n, runs)
-    if not fp: f.unlink(missing_ok=True); return
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"fp": fp, "until": (time.time() if now is None else now) + THROTTLE_S}), encoding="utf-8")
+    """The run of issue n ended WAITING / RETRY with no model call: one more wait of the hour; not entered again for THROTTLE_S while `fp` stays the same."""
+    now = time.time() if now is None else now
+    _throttle_write(n, {"fp": fp, "until": now + THROTTLE_S if fp else 0, "runs": _recent(_throttle_read(n, runs), now) + [now]}, runs)
 
-def note_ran(n, runs=None): _throttle_file(n, runs).unlink(missing_ok=True)
+def note_ran(n, runs=None):
+    """The run did work: the next pass may enter at once. The waits before it still count for the hour (#5329)."""
+    if t := _throttle_read(n, runs): _throttle_write(n, {"fp": "", "until": 0, "runs": t.get("runs") or []}, runs)
 
 def refund(n, base, runs=None, why="waiting"):
     """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no

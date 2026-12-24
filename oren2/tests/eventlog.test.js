@@ -174,6 +174,27 @@ function fakeD1() {
     const whole = await read(W + '&n=5000'); ok('#5092 raw: a whole window read looks at each row about once', span(whole, 0, N - 1) && whole.seen <= 2 * N, say(whole));
     const back = await read('n=100&to=' + (day + 864e5) + '&before=' + (lo + 500) + '.0'); ok('#5092 raw: a late page of the newest-first read looks at no more than 200 rows', span(back, 499, 400) && back.seen <= 200, say(back));
     D1.db.exec('DELETE FROM evlog'); }
+  // #5391 D1 reads: every FIRST page of /api/log/raw adds one to meta raw:<UTC day>:<caller>:<old|new> (who reads whole days again); later pages add nothing
+  { const counts = () => Object.fromEntries(D1.db.prepare("SELECT k,v FROM meta WHERE k>='raw:' AND k<'raw;'").all().map(r => [r.k, +r.v]));
+    const wipe = () => D1.db.exec("DELETE FROM meta WHERE k>='raw:' AND k<'raw;'"), today = new Date().toISOString().slice(0, 10), key = (who, age) => 'raw:' + today + ':' + who + ':' + age;
+    const read = (q, ua, e = env) => f('/api/log/raw?' + q, { headers: { 'x-admin-key': 'rd-key-675', ...(ua ? { 'user-agent': ua } : {}) } }, e);
+    const now = Date.now(), NEW = 'from=' + (now - 864e5) + '&to=' + now, OLD = 'from=' + (now - 9 * 864e5) + '&to=' + (now - 8 * 864e5);
+    wipe(); await read(NEW, 'game-playlog/pc'); await read(NEW, 'game-playlog/pc'); await read(OLD, 'curl/8.5.0');
+    const two = counts(); ok('#5391 raw: first pages from two callers give two counters (window of today = new, ended over 3 days ago = old)', JSON.stringify(two) === JSON.stringify({ [key('curl', 'old')]: 1, [key('playlog-pc', 'new')]: 2 }), JSON.stringify(two));
+    await read(NEW + '&after=1.0', 'game-playlog/pc'); await read('before=1.0', 'curl/8.5.0'); await read('n=1', 'curl/8.5.0', { ...env, LOG_READ_KEY: 'other' });
+    ok('#5391 raw: a later page (after / before) and a refused read add nothing', JSON.stringify(counts()) === JSON.stringify(two), JSON.stringify(counts()));
+    wipe(); const UA = { 'game-playlog/cloud': 'playlog-cloud', 'game-digest/pc': 'digest-pc', 'game-digest/cloud': 'digest-cloud', 'game-health-tick/pc': 'health-tick', 'Mozilla/5.0 (Windows NT 10.0) Chrome/130': 'browser', 'Python-urllib/3.12': 'python', 'python-requests/2.32': 'python', 'node': 'node', 'undici': 'node', 'Wget/1.21 private-words': 'other', '': 'other' };
+    for (const ua of Object.keys(UA)) await read('n=1', ua);
+    const want = {}; for (const who of Object.values(UA)) want[key(who, 'new')] = (want[key(who, 'new')] || 0) + 1;
+    ok('#5391 raw: the caller name comes from the closed list, never the user-agent text', JSON.stringify(Object.entries(counts()).sort()) === JSON.stringify(Object.entries(want).sort()), JSON.stringify(counts()));
+    const broken = { prepare: q => { if (/VALUES\(\?,'1'\)/.test(q)) throw new Error('count fails'); return D1.prepare(q); }, exec: D1.exec };
+    ok('#5391 raw: a failed count does not fail the read', (await read('n=1', 'curl/8', { ...env, DB: broken })).status === 200);
+    const later = Date.now() + 3 * 36e5, dayAgo = d => new Date(later - d * 864e5).toISOString().slice(0, 10); // days count from the prune's clock, also across UTC midnight
+    wipe(); for (const d of [20, 15, 14, 1]) D1.db.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('raw:' + dayAgo(d) + ':curl:new', '1');
+    D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%'");
+    { const real = Date.now; Date.now = () => later; try { await f('/api/log/summary?days=1', H); } finally { Date.now = real; } }
+    const left = Object.keys(counts()).map(k => k.slice(4, 14)).sort(); ok('#5391 prune: raw: counters older than 14 days are deleted', JSON.stringify(left) === JSON.stringify([dayAgo(14), dayAgo(1)]), JSON.stringify(left));
+    wipe(); D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%'"); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
     await post({ fam, sid: 'retry001', tz: 0, ev: [E(1, 'ss'), E(2, 'tap'), E(3, 'tap')] });

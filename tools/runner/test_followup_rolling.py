@@ -12,7 +12,13 @@ def check(ok, msg):
     if not ok: fails.append(msg)
 
 calls, openrows = [], []
+cmdline = []                 # #5340: the longest argument list of each write, as gh would get it on the command line
 def fake_gh(*a, **k):
+    if "--body-file" in a:       # the body as GitHub would read it; recorded as --body so the checks below read it
+        i = a.index("--body-file")
+        cmdline.append(sum(map(len, a)))
+        a = (*a[:i], "--body", Path(a[i + 1]).read_text(encoding="utf-8"), *a[i + 2:])
+    elif a[:2] != ("issue", "list"): cmdline.append(sum(map(len, a)))
     calls.append(a)
     if a[:2] == ("issue", "list"): return 0, json.dumps(openrows)
     return 0, "https://github.com/x/y/issues/9"
@@ -84,6 +90,53 @@ for path, lane in (("tools/runner/severity.py:2", "pack"), ("oren2/talents.js:1"
     cr = [c for c in calls if c[:2] == ("issue", "create")]
     labs = set(cr[0][cr[0].index("--label") + 1].split(",")) if cr else set()
     check({"followup", "P3", lane, "model:sonnet", "effort:medium", "ready-for-agent"} <= labs and "needs-triage" not in labs, f"#3988 {path}: filed triaged with lane {lane}: {labs}")
+
+# #5340: a rolling body longer than a Windows command line (32767) is appended through a body file, never on the command line
+line = "- [3/medium] " + "x" * 200 + " (PR #1) fp:%08x d:2026-12-22"
+long_body = "intro\n" + "\n".join(line % i for i in range(200))
+calls.clear(); cmdline.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": long_body}]
+R.post_followup(20, 21, F("FINDING: 3 @tools/runner/severity.py:2 appended to a long list"))
+w = writes()
+check(len(long_body) > 32767 and len(w) == 1 and w[0][:3] == ("issue", "edit", "9") and "appended to a long list" in w[0][-1], f"#5340 long append: {[c[:3] for c in w]}")
+check(cmdline and max(cmdline) < 32767, f"#5340 a body went on the command line: {max(cmdline, default=0)} chars")
+# ... and the PR comment of the findings that are only logged
+calls.clear(); cmdline.clear(); openrows[:] = []
+many = "\n".join(f"FINDING: 3 @tools/runner/severity.py:2 point {i} " + "y" * 150 for i in range(300))
+R.post_followup(20, 22, F(many), from_followup=True)
+com = [c for c in calls if c[:2] == ("pr", "comment")]
+check(com and max(cmdline) < 32767, f"#5340 the PR comment is a command-line body: {max(cmdline, default=0)}")
+# near GitHub's 65536 limit: the findings go to a NEW rolling issue, none dropped; a later finding is appended to that newest one
+full = "intro\n" + "\n".join(line % i for i in range(263))
+calls.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": full}]
+R.post_followup(20, 23, F("FINDING: 3 @tools/runner/severity.py:2 does not fit " + "z" * 100))
+w = writes()
+check(len(full) < 65536 and len(w) == 1 and w[0][:2] == ("issue", "create") and "does not fit" in w[0][-1] and len(w[0][-1]) < 65536, f"#5340 full list: a new rolling issue: {[c[:3] for c in w]}")
+calls.clear(); openrows[:] = [{"number": 30, "title": S.followup_title("runner"), "body": "intro"}, {"number": 9, "title": S.followup_title("runner"), "body": full}]
+R.post_followup(20, 24, F("FINDING: 3 @tools/runner/severity.py:2 goes to the newest"))
+check([c[:3] for c in writes()] == [("issue", "edit", "30")], f"#5340 the newest rolling issue takes the next finding: {[c[:3] for c in writes()]}")
+calls.clear()
+R.post_followup(20, 23, F("FINDING: 3 @tools/runner/severity.py:2 does not fit " + "z" * 100))
+openrows[1]["body"] = full + "\n" + S.followup_lines(F("FINDING: 3 @tools/runner/severity.py:2 already filed"), 25)[0]
+calls.clear(); R.post_followup(20, 25, F("FINDING: 3 @tools/runner/severity.py:2 already filed"))
+check(not writes(), "#5340 a finding already in an older full list is not filed twice")
+# a refused write is logged, not silent
+saved_gh = R.gh
+R.gh = lambda *a, **k: (0, "[]") if a[:2] == ("issue", "list") else (1, "HTTP 422 nope")
+logged = []; saved_log = R.log_line; R.log_line = logged.append
+R.post_followup(20, 26, F("FINDING: 3 @tools/runner/severity.py:2 refused write"))
+R.gh, R.log_line = saved_gh, saved_log
+check(any("PR #26" in l and "422" in l for l in logged), f"#5340 refused write logged: {logged}")
+
+# strike_followups writes the same long rolling body: through a file too
+calls.clear(); cmdline.clear(); openrows[:] = [{"number": 9, "title": S.followup_title("runner"), "body": long_body + "\n" + line % 999999, "labels": []}]
+R.strike_followups(1, "FIXED: fp:%08x" % 999999)
+check([c[:3] for c in writes()] == [("issue", "edit", "9")] and max(cmdline) < 32767, f"#5340 strike through a file: {max(cmdline, default=0)}")
+
+# the REST path of `gh issue edit` keeps the body in its file (`-F body=@file`), and a PATCH argument never carries it
+import issue_rest
+got = []
+issue_rest.write(["gh", "issue", "edit", "9", "--repo", "o/r", "--body-file", "b.md"], lambda c: got.append(c) or (0, "{}"), "o/r")
+check(got == [["gh", "api", "-X", "PATCH", "repos/o/r/issues/9", "-F", "body=@b.md"]], f"#5340 REST edit through the file: {got}")
 
 print("FAIL: " + "; ".join(fails) if fails else "ok test_followup_rolling")
 sys.exit(1 if fails else 0)

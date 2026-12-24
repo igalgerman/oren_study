@@ -141,7 +141,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const TL = await q.evaluate(() => { const bub = document.querySelector('.trio .tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(document.querySelector('.trio .tch.' + c)), br = window.__zr(bub);
     const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
     return { lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)) }; });
-  ok('#5512 first line of a visit: the bubble tail points at the speaker (real clock)', TL.lines === 1 && Math.abs(TL.off) <= 10, JSON.stringify(TL));
+  ok('#5512 first line of a visit: the bubble tail points at the speaker (real clock)', TL.lines === 1 && Math.abs(TL.off) <= 2, JSON.stringify(TL));
   await rc.close();
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('trio', res);
