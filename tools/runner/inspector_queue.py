@@ -43,7 +43,10 @@ def _unread(r):
 
 def read(runs=None):
     r = _runs(runs); r.mkdir(parents=True, exist_ok=True); (r / READER).touch()
-    recs, pos = _unread(r); AW.write_text(r / POS, str(pos))
+    recs, pos = _unread(r)
+    try: AW.write_text(r / POS, str(pos))
+    except OSError as e:      # #3613: a lock that outlasts the retries: hand the lines out anyway (they come again), the waiter lives on
+        print(f"inspector_queue: read position not saved ({type(e).__name__}); these lines may come again", file=sys.stderr)
     return [x.get("text", "") for x in recs]
 
 def wait(runs=None, timeout_s=WAIT_S, sleep=time.sleep, clock=time.time):
