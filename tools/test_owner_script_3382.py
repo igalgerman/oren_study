@@ -62,6 +62,16 @@ for f in list((HERE / "runner").glob("*.py")) + list(HERE.glob("*.py")):
 assert len(written) > 50, len(written)
 hit = {n for n in written if any(fnmatch.fnmatch(n, g) for g in S.PATTERNS)}
 assert hit <= S.LIVE and "credit_jobs.json" in hit, hit - S.LIVE
+# the files the credit lane code itself creates (state, log, job slot locks, review slot locks) survive a real run, however old
+runs, home, dead, live = setup()
+sys.path.insert(0, str(HERE / "runner")); import credit_jobs as CJ, credit_lane as CL
+old_runs, CJ.A.RUNS = CJ.A.RUNS, runs
+try: CJ._save({"runs": {}}, runs); CJ._log("x")
+finally: CJ.A.RUNS = old_runs
+real = {CJ._path(runs).name, "credit_jobs.log"} | {f"{m.slot_name(k)}.lock" for m in (CJ, CL) for k in range(1, 9)}
+for n in real: mk(runs, n, 10)
+assert not real & {p.name for p in S.dead_files(runs)}, real & {p.name for p in S.dead_files(runs)}
+rc, o = run(runs, home); assert rc == 0 and all((runs / n).exists() for n in real), o
 # an unknown flag exits 2 before any change
 r = subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True, text=True); assert r.returncode == 2, r
 print("ok #3382")
