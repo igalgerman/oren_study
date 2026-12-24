@@ -278,11 +278,10 @@ def unless_limit(s, line):
     if s.get("limit"): raise LimitHit(s.get("error", "?"))
     return line
 
-def no_window(): return 0x08000000 if os.name == "nt" else 0   # no console window (#1861)
-
 def _gh_edit(*args):
-    import subprocess
-    subprocess.run(["gh", *args], check=True, cwd=str(HERE), creationflags=no_window())
+    """The one gh write of this module, through runner.gh (#1861, test_no_gh_bypass)."""
+    rc, out = __import__("runner").gh(*args)
+    if rc: raise SystemExit(f"confirmed, but the labels were not written: {out.strip()[:200]}")
 
 def confirm(n, runs=None, edit=_gh_edit):
     """The orchestrator's `keep it parked`: remember it and put blocked + hand on the issue, so every script that skips a held task leaves it."""
