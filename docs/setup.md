@@ -21,6 +21,23 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 - The units' PATH is the installing shell's, with the user's `~/.local/bin` (and `~/bin`) in front and the folder of `hc` at the end, so a short ssh PATH works (#5515).
 - `--remove` (on both) switches the timer off and deletes the files; what is already running goes on. It leaves `loginctl enable-linger` on (it lets the timers run with nobody logged in).
 
+## A new server: day one (#5605)
+
+The owner's own commands, in order, with what a good result looks like: `docs/agents/two-machines.md`, "First day". Below: what each script does.
+
+In this order. Every script has `--check` (dry run, changes nothing) and can be run again. `SERVER` is the server's address; `factory` is the ssh name the PC uses for its factory user (`~/.ssh/config`).
+
+| # | Where | Command | What it does |
+|---|---|---|---|
+| 1 | PC, then root on the server | `scp tools/setup/server_users.py root@SERVER:server_users.py`, then `ssh root@SERVER python3 server_users.py` | the users `factory` (with root's SSH keys) and `codex`, and the base programs (git, gh, node 22, python, openssl, cron) |
+| 2 | server, as `factory` | `gh auth login`, `gh repo clone <owner/repo> ~/factory/a`, `bash ~/factory/a/tools/setup/setup.sh --install` | the rest of the machine (next section); it names every login and file that is still missing. herdr core is installed by hand |
+| 3 | PC, main checkout | `python tools/owner_scripts/5605_machines.py` | `[machines.server]` and `this_machine` in `config.local.toml` on both sides, backed up first; nothing changes if either side looks wrong |
+| 4 | PC, main checkout | `python tools/owner_scripts/5514_claude_user.py` | Claude's permission mode and rules, phone push and user instructions, to the server |
+| 5 | server, as `factory`, in `~/factory/a` | `python3 tools/setup/server_backup.py` | `~/.oren/backup.toml` with the server's paths; names `backup.pub` if it must be copied over. Run again after the move (it then lists the role handoff) |
+| 6 | server, as root | `python3 -B ~factory/factory/a/tools/move/harden.py --user factory` | SSH by key only, firewall, security updates, the login alarm. The alarm goes to the owner's phone from the server itself, so it works with the PC off; a missing step is printed as MISSING |
+
+The Codex work folder, sudo rule and settings are the owner's Codex setup (docs/agents/codex.md, "On Linux").
+
 ## New Linux factory machine (#5320)
 
 From a checkout:
@@ -34,12 +51,12 @@ From a checkout:
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
 - Names as MISSING until present (names only, no private text): the permission mode and rules, the phone-push setting, the user-level `CLAUDE.md` and the first-start dialogs (login, folder trust, remote control). The owner brings the first three over with `python3 tools/owner_scripts/5514_claude_user.py` on the old machine (backup, `--check`, `--undo`); `switch.py to NAME --check` names the same points.
 - Writes the autostart timers (`factory-recover`, `factory-beatcheck`) but does not switch them on: the first move here does, or `tools/recover.sh --install`.
-- Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: they stay on the PC.
+- Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: the factory never holds them. On a server they belong to their own user, set up by `tools/move/data_user.py` (docs/agents/two-machines.md, #5516).
 - Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and switches on no service.
 
 ## Move the factory to another machine, and back (#5326)
 
-Run it from a plain terminal on the machine that runs the factory now. The machines are the `[machines.<name>]` list of the settings; each needs its `switch` line (example in `tools/runner/config.toml`).
+Run `to` from a plain terminal on the machine that runs the factory now, and `back` from the machine it left. The machines are the `[machines.<name>]` list of the settings; each needs its `switch` line (example in `tools/runner/config.toml`).
 
     python3 tools/move/switch.py to NAME --check   # every step and what is missing; changes nothing
     python3 tools/move/switch.py to NAME           # wait for running work, stop here, copy, start there

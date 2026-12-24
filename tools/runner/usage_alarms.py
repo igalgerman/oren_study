@@ -98,7 +98,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             import ready_hold
             out.append(("IDLE-HELD", f"{live[1]} of {live[2]} lanes busy for {(now - st['held_since']) / 60:.0f} min: {sum(held.values())} ready issue(s) cannot start, "
                                      f"main holder: {ready_hold.main_cause(held)} (not the governor). Fix: none by the governor; answer the owner card / wait for the core limit", True))
-    else: st.pop("held_since", None)
+    elif live is not None: st.pop("held_since", None)       # GitHub unreadable (None): the clock stays
     a = gv.get("auto") or {}
     need_l, allowed = a.get("need_lanes"), gv.get("lanes")      # #5529: the governor itself allows fewer lanes than the target needs
     day = a.get("lanes") if a.get("far_below") else None      # #5486: usage far below today's share: the count must reach the plan, or a later step / cap holds it
@@ -250,8 +250,9 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
                          (lambda r, s, t: alarm(r, s, "ALARM (usage): " + t)) if alarm else (lambda r, s, t: tell("ALARM (usage): " + t)), runs=RUNS)
     except Exception as e: log(f"gov_route failed: {e!r}")
     texts_all = texts; texts = [x for x in texts if not gov_route.is_governor_kind(x.split(":")[0])]
+    notes = {r for r, _, info in found if info}       # #2726: the alarm path gets the same info-only mark evaluate() gave
     for x in texts:
-        if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.startswith("PLAN CHANGED")); continue   # #844: one alarm function
+        if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.split(":")[0] in notes); continue   # #844: one alarm function
         tell("ALARM (usage): " + x)
         try: (send or __import__("owner_push").send)("ALARM (usage): " + x)
         except Exception: pass
