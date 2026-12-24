@@ -17,6 +17,7 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
 A day under the limit catches up (the limit follows what is left).
   usage reset (#5529) = the week meter drops RESET_DROP points or more inside the same week. From then to the window end: no daily band and no pace cap; what is left to the
                    target is spread evenly over the hours left (rate = spare / hours to the reset), recomputed every pass.
+  far_below (#5486) = today's use is under half of the elapsed share of today's limit (usage_alarms LANES-SHORT then compares the plan with the lanes allowed).
   need_lanes (#5529) = the lanes that reach the target, before the ceiling and the step (usage_alarms LANES-SHORT compares it with the lanes allowed). Pure functions, no IO, never raise."""
 import pace, lane_cost
 
@@ -27,6 +28,7 @@ RESERVE_DEFAULT = 3.0   # #2437: end-of-week reserve, points of the week kept fr
 PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
 PACE_MAX = 2.0          # #4466: the lane rate never goes above this many times the even hourly rate of today's limit (a day that sat idle does not burst at its end)
+FAR_BELOW = 0.5         # #5486: today's use under this share of what the elapsed part of the day would have used = far below the day's share
 RESET_DROP = 10.0       # #5529: the week meter falling this much inside one week is a usage reset
 GLITCH_S = 3600         # #5529: a drop that is undone within this time was one bad reading
 WEEK_GRACE_S = 3600     # #5529: a late old-week reading just after the weekly reset is no drop
@@ -118,7 +120,8 @@ def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, marg
         need_rate, free = spare / all_h, True
         room = need_rate * hours_left
         limit = used + room + kept
-    return {"limit": limit, "used": used, "w0": w0, "room": room, "kept": kept, "hours_left": hours_left, "weight": weight,
+    far = used < FAR_BELOW * limit * max(0.0, min(1.0, (now - ds) / max(end - ds, 1.0)))      # #5486
+    return {"limit": limit, "used": used, "w0": w0, "room": room, "kept": kept, "hours_left": hours_left, "weight": weight, "far_below": far,
             "pace_rate": PACE_MAX * limit / day_h, "pace_free": free, "need_rate": need_rate, "reset_at": since}
 
 def plan(st, control, cost, lo, hi):
