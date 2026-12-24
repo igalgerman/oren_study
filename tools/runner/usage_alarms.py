@@ -149,6 +149,22 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
                               "Fix: add ready issues or more parallel lanes" + sp, False))
     return out, st
 
+READER_WAIT_S = 15 * 60      # the same limit as the governor's "the reader stopped": how long the reader gets after a wake, and from when usage_repair owns a silent one
+
+def after_sleep(found, woke, now, cfg=CFG):
+    """#5548 pure: `found` without the alarms that only measure a PC sleep: STALE while the reader has had no time since the wake; BEHIND / PACE while their window still holds sleep."""
+    drop = set()
+    if now - woke < READER_WAIT_S: drop.add("STALE")
+    if now - woke < cfg["behind_h"] * 3600: drop |= {"BEHIND", "PACE"}
+    return [f for f in found if f[0] not in drop]
+
+def reader_stopped(runs, now):
+    """#5548: True when usage.json exists but the reader stopped writing it: usage_repair then asks again and raises the ONE alarm (USAGE-READ-STUCK), so STALE sends none."""
+    import usage_repair
+    try: ra = usage_repair.read_at_of(json.loads((Path(runs) / "usage.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError): return False
+    return ra is not None and now - ra > READER_WAIT_S
+
 def due(found, sent, now, every_h=None):
     """Pure: found [(rule, text, info)] + {rule: last sent} -> ([texts to send now], new sent). At most once per rule per every_h."""
     every_h = CFG["every_h"] if every_h is None else every_h
@@ -211,17 +227,23 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     gap = frozen_s(last, now) if last and now > last else 0
     for k in ("stopped_since", "idle_since", "held_since", "short_since"):
         if gap and state.get(k): state[k] += gap
+    import pc_down
+    woke = pc_down.last_end(pc_down.load(RUNS))      # #5548: no clock starts before the end of a PC sleep
+    for k in ("stopped_since", "idle_since", "factory_since", "held_since", "short_since"):
+        if state.get(k): state[k] = max(state[k], woke)
     if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
         try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
         except OSError as e: log(f"usage alarms not saved: {e!r}")
         return []
     found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split, estimated=_cloud_estimated())
-    texts, sent = due(found, d.get("sent", {}), now)
+    found = after_sleep(found, woke, now)
+    repair = reader_stopped(RUNS, now)
+    texts, sent = due([f for f in found if not (repair and f[0] == "STALE")], d.get("sent", {}), now)
     firing = sorted({r for r, _, info in found if not info})
     resolve_ended(d.get("firing"), firing, now)         # #3401
     try:
         RUNS.mkdir(exist_ok=True)
-        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "firing": firing, "at": now}), encoding="utf-8")
+        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now) + [r for r, _, _ in found if repair and r == "STALE"], "firing": firing, "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
     import gov_route
     try: gov_route.route(found, gov_route.load(RUNS), now, wake or (lambda k, t: log(f"usage warning {k} -> governor")),
