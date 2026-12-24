@@ -11,7 +11,9 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 (owner questions: 10 s). Each real call is logged with its identity and caller: `python ghcache.py top [minutes]` = calls per minute per caller.
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
-that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
+that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader.
+#5704: beside the cache, .runs/gh_closed.json keeps number, title and state of EVERY closed task (closed_index(); filled one page per refresh). Only the filing warning
+(tools/file.py) reads it: it answers no gh read."""
 import atomic_io as AW
 import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
@@ -891,6 +893,41 @@ def merge_closed(prev, new, open_nums, keep=CLOSED_KEEP):
     by.update({i["number"]: i for i in new if i["number"] not in open_nums})
     return sorted(by.values(), key=lambda i: i.get("closedAt") or "", reverse=True)[:keep]
 
+# ---------- #5704: the index of every closed task ----------
+INDEX_RETRY_S = 3600       # short of GitHub's total after a full pass (closed while the watchdog was down): fill again, at most once an hour
+_IDX_Q = ("query($o:String!,$r:String!,$cc:String){repository(owner:$o,name:$r){closedIndex:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:CREATED_AT,direction:ASC})"
+          "{pageInfo{hasNextPage endCursor} nodes{number title}}} rateLimit{cost remaining limit resetAt}}")      # oldest first: a close or reopen never shifts the pages still to come
+
+def closed_index_path(): return CACHE.with_name("gh_closed.json")
+
+def _index_load():
+    try:
+        d = json.loads(closed_index_path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) and isinstance(d.get("items"), dict) else {"items": {}}
+    except (OSError, ValueError): return {"items": {}}
+
+def closed_index():
+    """-> [{number, title, state}] of every closed task known ([] when there is no index). It may be partly filled."""
+    return [{"number": int(n), "title": t, "state": "CLOSED"} for n, t in _index_load()["items"].items()]
+
+def _index_step(run, closed, open_nums, total, now):
+    """One refresh of the index: the closed tasks this refresh saw go in, the open ones out, and while it is short of GitHub's total ONE more page is read."""
+    old = _index_load(); items = {k: v for k, v in old["items"].items() if int(k) not in open_nums}
+    items.update({str(i["number"]): i.get("title") or "" for i in closed})
+    cur, done, err = old.get("cursor"), old.get("done_at"), ""
+    if len(items) >= total:
+        if cur: cur, done = None, now
+    elif cur or done is None or now - done > INDEX_RETRY_S:
+        o, r = REPO.split("/", 1)
+        try:
+            page = _gql(run, ["gh", "api", "graphql", "-f", f"query={_IDX_Q}", "-f", f"o={o}", "-f", f"r={r}", *(["-f", f"cc={cur}"] if cur else [])], label="closed-index")["repository"]["closedIndex"]
+            items.update({str(i["number"]): i.get("title") or "" for i in _nn(page) if i["number"] not in open_nums})
+            info = page["pageInfo"]
+            cur, done = (info["endCursor"], done) if info.get("hasNextPage") else (None, now)
+        except (RuntimeError, KeyError, TypeError) as e: err = str(e)[:200]      # kept in the index file, never over the refresh's own last error; the same page again at the next refresh
+    new = {"items": items, "cursor": cur, "done_at": done, "error": err}
+    if new != old: AW.write_text(closed_index_path(), json.dumps(new, ensure_ascii=False), retries=4)
+
 def _rate(run):
     rc, out = run(["gh", "api", "rate_limit"])                         # free: does not count against the limit
     try:
@@ -1001,6 +1038,8 @@ def _refresh(run, now=None, run_owner=None):
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
+    try: _index_step(run, closed, open_nums, total, now)                 # #5704: never fails the refresh
+    except Exception: pass
     write_main_ci(repo, now)
     keep = [l for l in _lines(CALLS) if _ts_ok(l, now - KEEP_CALLS)]     # trim the logs (#726: garbage lines are dropped)
     try:

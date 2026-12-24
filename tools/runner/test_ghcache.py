@@ -1511,3 +1511,46 @@ for _red in ("FAILURE", "ERROR"):
     assert G.pr_rollup(41, now=_n + 1) == _red, "the panel's cached rollup is untouched"
 _red_cache("PENDING"); assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is not None
 print("ok #4359 red rollup is read for real (named checks), green stays cached")
+
+# ---------- #5704: number, title and state of EVERY closed task, filled one page per refresh, kept across refreshes ----------
+def _cl(n, title=None): return {"number": n, "title": title or f"closed {n}", "state": "CLOSED", "url": "u", "createdAt": "2026-11-01T00:00:00Z", "updatedAt": "2026-11-02T00:00:00Z",
+                                "closedAt": f"2026-11-02T{n // 60 % 24:02d}:{n % 60:02d}:00Z", "labels": {"nodes": []}}
+class ClosedHub:
+    """GitHub with `n` closed issues: the refresh query answers the newest 100, the index query pages of 100, oldest first; it refuses a query without its variables."""
+    def __init__(s, n): s.closed = {k: _cl(k) for k in range(1, n + 1)}; s.open = []; s.pages = 0; s.fail = False
+    def __call__(s, cmd):
+        if cmd[:3] == ["gh", "api", "rate_limit"]: return fake_gh(cmd)
+        if cmd[:3] != ["gh", "api", "graphql"]: return 1, "unexpected"
+        v = dict(a.split("=", 1) for a in cmd[4::2]); nums = sorted(s.closed)
+        if "closedIndex:" in v["query"]:
+            assert "$o" in v["query"] and v["o"] and v["r"], v
+            s.pages += 1
+            if s.fail: return 1, "HTTP 404: boom"
+            at = int(v.get("cc") or 0); page = [k for k in nums if k > at][:100]
+            return 0, json.dumps({"data": {"repository": {"closedIndex": {"pageInfo": {"hasNextPage": bool(page) and page[-1] < nums[-1], "endCursor": str(page[-1]) if page else None},
+                                  "nodes": [None] + [{"number": k, "title": s.closed[k]["title"]} for k in page]}}, "rateLimit": {"cost": 1}}})
+        if "game:repository" in v["query"]: return 0, json.dumps({"data": {"game": None}})
+        after = int(v["cc"]) if v.get("cc") else None; page = [k for k in reversed(nums) if after is None or k < after][:100]
+        return 0, json.dumps({"data": {"repository": {"open": conn(s.open), "closed": conn([s.closed[k] for k in page], page[-1] > nums[0], str(page[-1]), len(nums)), "prs": {"nodes": []}, "refs": conn([])}}})
+for _f in (G.CACHE, G.closed_index_path()): _f.unlink(missing_ok=True)
+_hub, _t = ClosedHub(950), NOW + 50_000
+_c = G.refresh(_hub, now=_t)
+assert _hub.pages == 1 and len(_c["closed"]) == G.CLOSED_KEEP and 5 in {i["number"] for i in G.closed_index()} and 600 not in {i["number"] for i in G.closed_index()}, "one page of the index per refresh"
+_hub.fail = True; _e0 = G.last_error(); assert G.refresh(_hub, now=_t + 60)["ts"] == _t + 60 and G.last_error() == _e0, "a failed index page never fails the refresh nor hides its last error"
+assert "boom" in json.loads(G.closed_index_path().read_text(encoding="utf-8"))["error"]
+_hub.fail = False
+for k in range(2, 14): G.refresh(_hub, now=_t + 60 * k)
+_ix = {i["number"]: i for i in G.closed_index()}
+assert sorted(_ix) == list(range(1, 951)) and _ix[3] == {"number": 3, "title": "closed 3", "state": "CLOSED"}, len(_ix)
+_n0 = _hub.pages; assert _n0 <= 11, _n0
+_hub.closed[951] = _cl(951); _hub.closed[940]["title"] = "renamed"; _hub.open = [{**OPEN[1], "number": 7}]; del _hub.closed[7]
+G.refresh(_hub, now=_t + 60 * 20); _ix = {i["number"]: i["title"] for i in G.closed_index()}
+assert _hub.pages == _n0 and _ix[951] == "closed 951" and _ix[940] == "renamed" and 7 not in _ix and _ix[3] == "closed 3", "full: no more pages; new, renamed and reopened tasks follow the normal refresh"
+# a gap (the watchdog was down while many closed): short of GitHub's total -> filled again, not more than once an hour
+_p = G.closed_index_path(); _d = json.loads(_p.read_text(encoding="utf-8")); _d["items"].pop("50"); _p.write_text(json.dumps(_d), encoding="utf-8")
+G.refresh(_hub, now=_t + 60 * 21); assert _hub.pages == _n0, "not at once after a full pass"
+for k in range(12): G.refresh(_hub, now=_t + 8000 + 60 * k)
+assert 50 in {i["number"] for i in G.closed_index()} and _hub.pages <= _n0 + 11, _hub.pages
+_p.write_text("{broken", encoding="utf-8"); assert G.closed_index() == []; G.refresh(_hub, now=_t + 20000); assert len(G.closed_index()) >= 300, "a broken file starts again"
+assert G.answer(["gh", "issue", "view", "3", "--json", "state"], now=_t + 20001) is None, "the index answers no gh read"
+print("ok #5704 the index of every closed task")
