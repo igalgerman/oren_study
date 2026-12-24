@@ -19,4 +19,13 @@ B.observe_gql("app", 1500, 5000, T + 900, T); assert B.level(now=T) == "slow"
 # slow: the runner reads every 3 s (a pass gets through), another reader waits its 30 s
 at(400, 15); assert B.allow("runner", "app", T)[0] and not B.allow("runner", "app", T + 1)[0] and B.allow("runner", "app", T + 3)[0]
 assert B.allow("view", "app", T)[0] and not B.allow("view", "app", T + 20)[0]
+# both pools of one refresh count: a low GraphQL pool never hides behind a scaled core one, and the refusal names the pool that refused
+def two(core, gql, mins=15):
+    B.STATE.unlink(missing_ok=True); B.observe("app", 5000, 5000, now=T, reset=T + mins * 60)
+    B.observe_rate({"core": [core, 5000], "graphql": [gql, 5000]}, "app", now=T); return B.level(now=T)
+assert two(850, 900) == "critical", "core 17% is on pace, GraphQL 18% is not"
+assert "(app:graphql)" in B.allow("view", "app", T)[1], B.allow("view", "app", T)
+assert two(3000, 900) == "critical" and two(1372, 4500) == "normal"
+two(850, 900); B.observe("app", 840, 5000, now=T + 60); assert B.level(now=T + 60) == "critical", "a newer core header does not drop the GraphQL count"
+assert B.level(now=T + B.GQL_MAX_AGE + 1) == "normal", "an old GraphQL count is dropped"
 print("ok")
