@@ -5850,8 +5850,8 @@ def follow_open_pr(n, pr, log=None):
     return pr
 
 def groom_comments(n):
-    """#4314: the comment texts of a groom issue (the still-check reads them); [] when unreadable (then the close is refused)."""
-    try: return [c.get("body", "") for c in json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])]
+    """#4314: a groom issue's comment text (the still-check), [] when unreadable. #5570: live REST; `gh issue view` is answered from the watchdog's file, up to 180 s old."""
+    try: rc, out = gh("api", f"repos/{REPO}/issues/{n}/comments", "--paginate", "--jq", ".[].body"); return [] if rc else [out]
     except Exception: return []
 
 def ensure_pr_ready(n, line=""):
