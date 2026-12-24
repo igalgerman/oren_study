@@ -19,7 +19,7 @@ assert W.pick_intake([I(2, ["ready-for-agent"], "2026-11-01")], []) is None
 runs, told = [], []
 W.R.gh = lambda *a, **k: (0, '[{"number":3,"title":"t3","labels":[{"name":"needs-info"}],"createdAt":"2026-11-03"},{"number":4,"title":"t4","labels":[{"name":"needs-triage"}],"createdAt":"2026-11-04"}]')
 W.R.run = lambda cmd, **k: (runs.append(cmd), (0, ""))[1]
-W.R.space_args = lambda: ["--label", "herdr.space=sp1"]
+W.R.space_args = lambda name="": ["--label", "herdr.space=sp1"]
 W.tell = lambda t: told.append(t)
 W.log = lambda m: None
 W.check_intake([])

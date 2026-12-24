@@ -128,7 +128,8 @@ export const register: Register = on => {
         let pc: { text: string; alarm?: boolean } | null = null
         try { pc = JSON.parse(await readText(`${DIR}/pc.json`)) } catch { /* #293 not there yet */ }
         let refusedAt: number | undefined
-        try { refusedAt = JSON.parse(await readText(`${DIR}/remote_refused.json`)).at } catch { /* no refusal */ }
+        let refusedUntil: number | undefined
+        try { ({ at: refusedAt, until: refusedUntil } = JSON.parse(await readText(`${DIR}/remote_refused.json`))) } catch { /* no refusal */ }
 
         const prev = (await $.state.get(LIVE)).value ?? []
         if (!errors.some(x => x.startsWith('windows'))) {
@@ -144,7 +145,7 @@ export const register: Register = on => {
         } : {
           panel: panel({
             now, open: open ?? [], closed, prs, wins: windows, cloud, events: parseEvents(await readText(`${DIR}/stats.jsonl`)), where,
-            gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
+            gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, refusedUntil, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
             canary: [parseGov(await readText(`${DIR}/progress_alarm.json`))?.text, parseGov(await readText(`${DIR}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
             control: parseGov(await readText(`${DIR}/control_health.json`))?.text ?? '',   // #890
             cfg: parseConfig(await readText(away ? `${DIR}/lanes.toml` : CONFIG!), away ? '' : await readText(CONFIG_LOCAL!)),

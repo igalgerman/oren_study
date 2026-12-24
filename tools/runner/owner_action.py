@@ -9,7 +9,7 @@ import json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import owner_todo as OT, console_mirror as CM, trust
+import owner_todo as OT, console_mirror as CM, trust, owner_auto
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "owner_action.json"   # {"last": ts, "seen": {"<repo>#<pr>": "<issue updated_at>|<pr updated_at>"}}
 EVERY = 300                          # s between two scans (the watchdog ticks every 60 s)
@@ -58,7 +58,7 @@ def card(project, repo, issue, words, script=None):
     if script:      # #3972: an owner script = ONE ready command; a command is built only from a plain script file name, never from free text
         m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script)
         if m:
-            import owner_run as OR; steps.append("להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1]))
+            import owner_run as OR; steps.append(OR.paste_step(m[1]))
             slug, check = "oa-script-" + m[1][:-3].replace("_", "-"), script_check(m[1])
         else: steps.append(f"להריץ את הסקריפט: {script}")
     return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no)
@@ -116,7 +116,7 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
         if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
         if r == "added":
             n["added"] += 1
-            if send: send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])
+            if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # #5654: self-managed = the 09:00 text (owner_todo) carries it
         else: n["exists"] += 1
     return n
 

@@ -275,7 +275,7 @@ function capLines(x) {
   if (x.short_min == null && x.gap_min == null) return [x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`]
   const hole = Math.min(60, x.gap_min || 0), miss = Math.min(60 - hole, x.short_min || 0), all = Math.min(60 - hole - miss, x.run_min || 0), over = Math.min(all, x.over_min || 0)
   if (hole === 60) return ['לא נמדד']
-  const l = [miss ? `${miss} ד׳ חסר` : '', over ? `${over} ד׳ מעל` : '', all - over ? (all === 60 ? 'רץ כל השעה' : `${all - over} ד׳ רץ`) : '', hole ? `לא נמדד ${hole}` : ''].filter(Boolean)
+  const l = [miss ? `${miss} ד׳ חסר` : '', over ? `${over} ד׳ מעל` : '', all - over ? (all === 60 ? 'רץ כל השעה' : `${all - over} ד׳ רץ`) : '', ...(hole ? ['לא נמדד', `${hole} ד׳`] : [])].filter(Boolean)
   return l.length ? l : ['אין עובדים']
 }
 function hourParts(x) {

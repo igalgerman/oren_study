@@ -90,27 +90,82 @@ def wait_s(text, default=60):
 _TICK = globals().get("_TICK") or threading.local()
 def tick_cap(): return getattr(_TICK, "cap", None)
 
-# #5068: what a watchdog step waited for. step() sets _TICK.waits = {"s": longest finished call, "what": its label, "live": {thread id: (label, start)}}; a timed call (a subprocess, an HTTP request)
-# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself.
+# #5068: what a watchdog step waited for. step() sets _TICK.waits = new_waits(); a timed call (a subprocess, an HTTP request, a lock wait)
+# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself,
+# and (#5638) the seconds and count of each kind. A thread the step starts and waits for gets the step's counters with carry().
+KINDS = ("gh", "git fetch", "other git", "hc", "http", "lock")
+_WAITS_LOCK = globals().get("_WAITS_LOCK") or threading.Lock()
+
+def new_waits():
+    """s / what = the slowest finished call, live = calls in flight, kinds = {kind: [s, n]} finished, busy/depth/since = wall time inside any counted call (side by side calls once)."""
+    return {"s": 0.0, "what": "", "live": {}, "kinds": {}, "busy": 0.0, "depth": 0, "since": 0.0}
+
+def kind_of(argv, hc=""):
+    """Pure (#5638): the kind of a command, '' = none (it counts as the step's own code). hc = the herdr CLI's path."""
+    argv = [str(x) for x in argv]
+    if not argv: return ""
+    if hc and argv[0] == hc: return "hc"
+    prog = Path(argv[0]).stem.lower()
+    if prog != "git": return prog if prog in ("gh", "hc", "http", "lock") else ""
+    rest = iter(argv[1:])
+    for x in rest:
+        if x in ("-C", "-c", "--git-dir", "--work-tree"): next(rest, None)
+        elif not x.startswith("-"): return "git fetch" if x == "fetch" else "other git"
+    return "other git"
+
 @contextmanager
-def waiting(label):
+def waiting(label, kind=None):
     w = getattr(_TICK, "waits", None)
     if w is None: yield; return
-    me, t0 = threading.get_ident(), time.time()
-    w["live"][me] = (label, t0)
+    kind = kind_of(label.split()) if kind is None else kind
+    me, t0 = object(), time.time()
+    with _WAITS_LOCK:
+        w["live"][me] = (label, t0, kind)
+        if kind:
+            if not w.get("depth"): w["since"] = t0
+            w["depth"] = w.get("depth", 0) + 1
     try: yield
     finally:
-        w["live"].pop(me, None); d = time.time() - t0
-        if d > w["s"]: w["s"], w["what"] = d, label
+        t1 = time.time(); d = t1 - t0
+        with _WAITS_LOCK:
+            w["live"].pop(me, None)
+            if d > w["s"]: w["s"], w["what"] = d, label
+            if kind:
+                k = w.setdefault("kinds", {}).setdefault(kind, [0.0, 0]); k[0] += d; k[1] += 1
+                w["depth"] -= 1
+                if not w["depth"]: w["busy"] = w.get("busy", 0.0) + t1 - w["since"]
 
-def slow_text(w, now=None):
-    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None."""
+def sleep_while(held, every=20):
+    """A lock wait: sleep, then sleep again for as long as held()."""
+    time.sleep(every)
+    while held(): time.sleep(every)
+
+def carry(fn):
+    """#5638: fn for a thread started here: its calls are counted in THIS thread's step."""
+    w = getattr(_TICK, "waits", None)
+    def run(*a, **k):
+        prev = getattr(_TICK, "waits", None); _TICK.waits = w
+        try: return fn(*a, **k)
+        finally: _TICK.waits = prev
+    return run
+
+def slow_text(w, now=None, took=None):
+    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None.
+    took (the step's seconds) adds (#5638) the seconds and count per kind, calls in flight included, and the rest as own code."""
     if w is None: return ""
     now = time.time() if now is None else now
-    live = sorted(w["live"].values(), key=lambda v: v[1])
-    if live and now - live[0][1] >= w["s"]: return f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
-    if w["s"] > 0: return f"slowest call {w['what']} {w['s']:.0f} s"
-    return "no timed call: the time went in the step's own code or a lock"
+    with _WAITS_LOCK:
+        live = sorted(w["live"].values(), key=lambda v: v[1])
+        kinds = {k: list(v) for k, v in w.get("kinds", {}).items()}
+        busy = w.get("busy", 0.0) + (max(0.0, now - w["since"]) if w.get("depth") else 0.0)
+    if live and now - live[0][1] >= w["s"]: text = f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
+    elif w["s"] > 0: text = f"slowest call {w['what']} {w['s']:.0f} s"
+    else: text = "no timed call: the time went in the step's own code or a lock"
+    if took is None: return text
+    for v in live:
+        if v[2]: k = kinds.setdefault(v[2], [0.0, 0]); k[0] += max(0.0, now - v[1]); k[1] += 1
+    parts = ", ".join(f"{k} {kinds.get(k, [0.0, 0])[0]:.1f} s ({kinds.get(k, [0.0, 0])[1]})" for k in KINDS)
+    return f"{text}; time: {parts}, own code {max(0.0, took - busy):.1f} s"
 
 _clock = time.monotonic    # tests swap in a fake clock
 _sleep = lambda s: time.sleep(s)   # #3824: tests swap in a recorder
@@ -1345,6 +1400,14 @@ def pass_memo():
     prev = getattr(_TICK, "memo", False); memo_clear(); _TICK.memo = True
     try: yield
     finally: _TICK.memo = prev
+
+@contextmanager
+def pass_thread():
+    """#5504: a helper thread of a runner pass: it reads into the pass's memo (never clears it) and never waits for a rate limit."""
+    prev = getattr(_TICK, "memo", False), getattr(_TICK, "nowait", False)
+    _TICK.memo = _TICK.nowait = True
+    try: yield
+    finally: _TICK.memo, _TICK.nowait = prev
 
 def _memo_item(cmd):
     """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""

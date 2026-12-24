@@ -3,7 +3,7 @@ on Linux the user timer factory-recover runs it 1 minute after the machine start
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
+  3. layout (#5510): a session that show_sessions lists (default: the inspector) is a tab, in control_space (workers: herdr_space); the rest run in the background
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
@@ -12,14 +12,15 @@ Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and 
 Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
   Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
-import json, os, re, shutil, sys, time, uuid
+import fnmatch, json, os, re, shutil, sys, time, uuid
 import repos, localcfg, linux_units as LU   # #1837, #5317
+import model_pins
 from pathlib import Path
 
 TASK = "Oren recover"
 UNIT = "factory-recover"       # #5317: its Linux name
 LAUNCHER = "tools\\recover.cmd" if os.name == "nt" else "tools/recover.sh"
-CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
+CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions of the factory, started in this order
 FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
              "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
@@ -146,7 +147,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     def cl(role, *rest):
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
-        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = model_pins.model_id(subagent_model)
         if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         # #1482: the executor's sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md).
@@ -155,7 +156,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
         dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest]
+        return model_pins.pin([claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest])
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -343,12 +344,29 @@ def dead_runs(issues, live_names, lock_held):
     return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])
                   and f"run-{i['number']}" not in live_names and not lock_held(i["number"]))
 
+def shown(name, cfg):
+    """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
+    return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
+
+SERVER_SPACE = "factory"   # #5660: any space id works, also one the machine does not know: the PC herdr then lists the session under that machine
+
+def tab_space(name, cfg, space):
+    """#5660: the herdr.space id `name` starts with ('' = no label, in the background). space: the real space found by name, or ''.
+    A shown session on a machine where the herdr app is not installed (a server) gets SERVER_SPACE; with the app, never, also when its list is empty."""
+    if not shown(name, cfg): return ""
+    app = cfg.get("herdr_app")
+    return space or ("" if not app or Path(app).exists() else SERVER_SPACE)
+
+def herdr_ready(ls_rc, spaces, desktop):
+    """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
+    return ls_rc() == 0 and (not desktop or bool(spaces()))
+
 def start_tabs(d, lines):
     """The 3 tabs of the main space (control_space, 'oren'), in order, when missing. -> names of live terminals."""
     sp = d["spaces"]()
     ctl = pick_space(sp, d["control_space"])
     for s in (d["control_space"], d["worker_space"]):
-        if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
+        if not pick_space(sp, s) and not d.get("no_spaces"): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
     for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
         gone = d["clear"](addr)
@@ -371,7 +389,7 @@ def start_watchdog(d, live, lines):
     lines.append("started watchdog" + (f" (FAILED, rc {rc})" if rc else ""))
 
 def open_oren(d):
-    """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
+    """#25, tools/orchestrator.cmd (double-click): Herdr up, the control roles started (tabs: show_sessions, #5510); the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
     worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
@@ -455,7 +473,10 @@ def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=F
 
 # ---------- real wiring ----------
 def boot_time():
+    """The epoch this machine started, 0 when unknown: Linux reads `btime` of /proc/stat (#5515), Windows its tick counter."""
     try:
+        if os.name != "nt":
+            return float(next(l.split()[1] for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime ")))
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
@@ -470,7 +491,7 @@ def _R():
 def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
-    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
+    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}      # herdr-only UI mod: space ls
     except Exception: return {}
 
 def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
@@ -506,6 +527,7 @@ def start_control(R, name, space_id=None):
     import freeze
     if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
+    if name in CONTROL: space_id = tab_space(name, R.CFG, space_id)      # #5510: in the background unless shown; #5660: a server has no spaces
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
@@ -913,10 +935,11 @@ def main():
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
-    def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
+    desktop = __import__("quiet").has_desktop()
+    def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
         if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
-        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())      # herdr-only UI mod: app start
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
@@ -926,7 +949,7 @@ def main():
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -956,7 +979,7 @@ def main():
     cleared = stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
     try:
         with R.FileLock("recover"):
-            recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
+            recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,

@@ -1,5 +1,5 @@
 # Owner questions to almost zero (#4594)
-Code: `tools/runner/owner_auto.py`; test: `tools/runner/test_owner_auto.py`. Nothing here is on until the owner approves THIS class list (`owner_q.py gate #4594` OPEN, then `owner_auto.py approve`); a changed list needs his word again (digest).
+Code: `tools/runner/owner_auto.py`; test: `tools/runner/test_owner_auto.py`. Nothing here is on until the owner approves THIS class list (`owner_q.py gate #4594` OPEN, then `owner_auto.py approve`, or his script of #5487, see `owner-asks.md`); a changed list needs his word again (digest).
 
 ## Class list (the owner approves it)
 A card whose recommendation goes ahead WITHOUT a question, when it is in one class AND has a recommendation AND the review is PASS by an Opus approver AND CI is green AND the head is unchanged since the review:
@@ -8,6 +8,7 @@ A card whose recommendation goes ahead WITHOUT a question, when it is in one cla
 - `groom`: groomer close / merge / re-prioritise proposals (closing an issue is reversible).
 
 ## Always asked (exclusion list)
+The code's list today. By CLAUDE.md 'Self-managed' only money, logins / keys / secrets, privacy, irreversible deletes and settings / permissions are asked; the other entries are the agents', and the code follows in #5487.
 settings and permissions, CLAUDE.md / FLOW.md / HOWTO.md, secrets / keys / logins, money or paid limits, irreversible deletes, force pushes, stable release, hardware, external sends, the kid's privacy, merge OK of a merge-system PR. Checked on the card text, its keep kind and its file paths; a match always wins over a class.
 
 ## Digest and metric

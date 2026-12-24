@@ -312,7 +312,8 @@ async function diag(req,env,u){
    &raw=N adds the newest N raw events; automated sessions (auto:1 on the session start, #1455) are left out unless &all=1. Raw batches older than 365 days are pruned
    (#641; on a summary read, and on a batch at most once an hour). #5379 summary and digest answers may be up to 5 minutes old (evCached).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
-   With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page. */
+   With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page.
+   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days. */
 const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
@@ -333,6 +334,7 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
 /* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<?").bind('raw:'+new Date(now-14*864e5).toISOString().slice(0,10)).run();}catch(e){}/* #5391 */
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -354,9 +356,14 @@ function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1]
  return Object.values(D).sort((a,b)=>a.day<b.day?1:-1).map(d=>{d.sessions=Object.keys(d._s).length;delete d._s;d.min=Math.round(d.min*10)/10;
   const v=d.voice,n=v.google+v.browser+v.claude;v.share=n?Math.round(v.google/n*100)/100:null;
   for(const x of Object.values(d.missions)){x.ms=x._n?Math.round(x._ms/x._n):0;delete x._ms;delete x._n;}return d;});}
+/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud> (tools/playlog.py http_get). */
+function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)$/.exec(ua);if(m)return m[1]==='health-tick'?m[1]:m[1]+'-'+m[2];
+ return /^Mozilla\\//.test(ua)?'browser':/^curl\\//i.test(ua)?'curl':/^python/i.test(ua)?'python':/^(node|undici)/i.test(ua)?'node':'other';}
 async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);
  if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const q=u.searchParams,num=k=>{const v=q.get(k);return v!=null&&v!==''&&isFinite(+v)?+v:null;};
+ if(!q.get('after')&&!q.get('before'))try{const now=Date.now(),end=num('to'),k='raw:'+new Date(now).toISOString().slice(0,10)+':'+rawCaller(req.headers.get('user-agent')||'')+':'+(end!=null&&end<now-3*864e5?'old':'new');
+  await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1").bind(k).run();}catch(e){}
  const from=num('from'),to=num('to'),sid=q.get('sid')||'',kk=q.get('k')||'',n=Math.max(1,Math.min(5000,Math.round(num('n')||5000))),asc=from!=null;
  /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;

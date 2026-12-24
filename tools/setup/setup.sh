@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Factory setup for a new Linux machine (#5320), the Linux twin of setup.ps1. Run from a checkout; safe to run again.
 #   bash tools/setup/setup.sh [--install] [--check]
-#   --install  also installs the missing programs that apt / npm can give (root, or sudo without a password)
+#   --install  also installs the missing programs that apt (root, or sudo without a password) / npm (into ~/.local, no root) can give
 #   --check    dry run: changes nothing
 # Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING, 2 on an unknown flag.
 # Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
@@ -23,6 +23,7 @@ MAIN="$ROOT/a"                  # the checkout
 CONF="$(dirname "${BASH_SOURCE[0]}")/../runner/config.toml"
 LOCAL="$MAIN/tools/runner/config.local.toml"
 PRIV=~/.oren/                  # the private folder (keys, names list)
+export PATH="$HOME/.local/bin:$PATH"   # the user's own programs (Claude Code goes there, #5515); ssh gives a short PATH
 conf_value() { sed -n "s/^$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$2" 2>/dev/null; }
 REPO="$(conf_value repo "$CONF")"
 EMAIL="$(conf_value git_email "$CONF")"
@@ -74,8 +75,9 @@ fi
 program openssl "have openssl" openssl "apt-get install openssl (or rerun with --install)"
 if have claude; then ok claude
 else
-  if may_install && have npm; then $SUDO npm install -g @anthropic-ai/claude-code >/dev/null 2>&1; hash -r; fi
-  if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g @anthropic-ai/claude-code"; fi
+  # no root: the factory user owns this install, so the daily update (tool_update.py) can replace it
+  if may_install && have npm; then npm install -g --prefix "$HOME/.local" @anthropic-ai/claude-code >/dev/null 2>&1; hash -r; fi
+  if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
 # #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
@@ -161,7 +163,7 @@ github_app_key = "${PRIV}app.pem"
 # max_core = 8
 # auto_week_reserve = 0
 # fast_local = 1
-# this_machine = "server"                  # this machine's name in [machines] (needed by tools/move/switch.py, on both machines)
+# this_machine = "server"                  # this machine's name in [machines]; tools/owner_scripts/5605_machines.py on the PC writes it and the table below
 # [machines.server]                        # see "#5322 the machines of the factory" in config.toml; tables go below the plain keys
 # sessions = []
 # [slack.channels]
@@ -190,6 +192,23 @@ elif mkdir -p "$(dirname "$SETTINGS")" && printf '{\n  "enabledPlugins": {"mattp
 else missing "Claude settings $SETTINGS: cannot write it"
 fi
 
+# 5b the servers of the settings are in the herdr window here (#5510); a machine whose settings name none prints nothing
+if [ -f "$MAIN/tools/move/window.py" ] && have python3; then
+  flag=""; [ "$CHECK" = 1 ] && flag="--check"
+  out=$(python3 -B "$MAIN/tools/move/window.py" $flag 2>&1); rc=$?
+  [ -z "$out" ] || echo "$out"
+  if [ "$rc" != 0 ]; then missing "servers in the herdr window: python3 $MAIN/tools/move/window.py --check"; fi
+fi
+
+# 5c #5514: what the role sessions need from the user's Claude Code, and the first-start dialogs. Read only, names only: the owner's command writes them
+seen=0
+if have python3; then
+  while IFS=$'\t' read -r state text; do
+    case "$state" in OK) ok "$text"; seen=1 ;; MISSING) missing "$text"; seen=1 ;; esac
+  done < <(python3 "$(dirname "${BASH_SOURCE[0]}")/claude_user.py" "$ROOT" "$MAIN" 2>/dev/null)
+fi
+[ "$seen" = 1 ] || missing "Claude user settings: the check did not run (python3 tools/setup/claude_user.py)"
+
 # 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 for unit in recover beatcheck; do
@@ -203,7 +222,7 @@ for unit in recover beatcheck; do
 done
 
 # 7 the private files that a tool may need: named when missing or empty, never read out. Only the two in step 8 stop the setup.
-#   Not asked for: the play log and its read key stay on the PC (the kid's privacy).
+#   Not asked for: the play log and its read key: the factory never holds them (a server: their own user, tools/move/data_user.py, #5516).
 has() {   # <name under the private folder> [other places the tool accepts]
   local f; for f in "$@"; do [ -s "${PRIV}$f" ] && return 0; done; return 1
 }
