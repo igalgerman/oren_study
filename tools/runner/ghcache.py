@@ -149,6 +149,20 @@ def carry(fn):
         finally: _TICK.waits = prev
     return run
 
+def in_thread(fn):
+    """#5785: fn for a worker thread the caller waits for. The caller's whole tick state holds there (tick cap, quick deadline, no-wait, memo,
+    call count, waits, merge path), and a gh timeout seen there reaches the caller (#365)."""
+    home, state, merge = _TICK.__dict__, dict(_TICK.__dict__), in_merge_reads()
+    def run(*a, **k):
+        mine = _TICK.__dict__
+        prev, prev_merge = dict(mine), getattr(_MERGE, "n", 0)
+        mine.update(state); _MERGE.n = merge
+        try: return fn(*a, **k)
+        finally:
+            if mine.get("gh_down"): home["gh_down"] = True
+            mine.clear(); mine.update(prev); _MERGE.n = prev_merge
+    return run
+
 def slow_text(w, now=None, took=None):
     """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None.
     took (the step's seconds) adds (#5638) the seconds and count per kind, calls in flight included, and the rest as own code."""
@@ -1329,7 +1343,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                 sp = split_headers(out)
                 st, hs, body = sp if sp else (0, {}, out)
                 hd = budget.parse_headers(out) if sp else None                # #1104: the headers of every answer carry the free budget reading
-                if hd: budget.observe(who, *hd, now=now)
+                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out))
                 if st == 304 and use:
                     again = _etag_load(f, now)                                # the stored copy must still be there and whole
                     if again and again["etag"] == use["etag"]:
@@ -1429,7 +1443,8 @@ def memo_drop_for(cmd):
 
 def _tick_count(kind):
     c = getattr(_TICK, "count", None)
-    if c is not None: c[kind] = c.get(kind, 0) + 1
+    if c is not None:
+        with _WAITS_LOCK: c[kind] = c.get(kind, 0) + 1      # #5785: worker threads share one count
 
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """#3949: the memo around _call (see MEMO_S)."""
@@ -1500,7 +1515,7 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             if plan: rc, out = cond_run(cmd, plan, name, fn, now, caller)
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
-            if hd: budget.observe(name, *hd, now=now)
+            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out))
             if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):

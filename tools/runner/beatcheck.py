@@ -1,8 +1,11 @@
 """#365: who watches the watchdog. A Windows scheduled task ('Oren beatcheck', every 5 min; recover.py installs it at logon) runs this.
 On Linux the user timer factory-beatcheck runs it (#5317, linux_units.py).
-watchdog.beat older than STALE_S (5 min) -> ONCE per stale beat: the hung watchdog line is stopped (its herdr terminal by address, then
+watchdog.beat older than STALE_S (5 min) -> once per stale beat (again: #5689 below): the hung watchdog line is stopped (its herdr terminal by address, then
 its pid), ONE new watchdog is started (recover.start_control, never `recover --open`), and the orchestrator is told to push the owner
-(orchestrator unreachable -> a comment on the owner questions issue). Nothing else is touched. Log: .runs/beatcheck.log
+(orchestrator unreachable -> a comment on the owner questions issue). Nothing else is touched.
+#5689: still stale 15 min after that restart -> restart again and push the owner directly (owner_push), then at most once per hour.
+Log: .runs/beatcheck.log
+#5715: on a machine the factory moved away from it runs away_care.py instead (code fast-forward hourly, tool check daily).
 Usage: python beatcheck.py [--install [--write-only] | --remove]   (Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import json, os, sys, time
 import linux_units as LU, pc_down as PD
@@ -10,13 +13,18 @@ from pathlib import Path
 
 STALE_S = 300
 HEALTH_STALE_S = 900            # #1223 (H5): health.beat older than this while the watchdog is alive = the health job is silent
+AGAIN_S = 900                   # #5689: the beat is still stale this long after the restart: restart again and push the owner
+REPEAT_S = 3600                 # #5689: after that, at most once per hour
 TASK = "Oren beatcheck"
 UNIT = "factory-beatcheck"            # #5317: its Linux name
 
 def decide(beat, now, st):
-    """Pure: -> (actions, new state). One alarm + one restart per stale beat value; a fresh beat (or none yet) resets."""
+    """Pure: -> (actions, new state). One alarm + one restart per stale beat value; a fresh beat (or none yet) resets.
+    #5689: the same beat still stale AGAIN_S after that restart (the new watchdog died or hung) -> push + restart, then every REPEAT_S."""
     if beat is None or now - beat <= STALE_S: return [], {}
-    if st.get("beat") == beat: return [], st
+    if st.get("beat") == beat:
+        if now - st.get("at", 0) < (REPEAT_S if st.get("again") else AGAIN_S): return [], st
+        return ["push", "restart"], {"beat": beat, "at": now, "again": True}
     if st.get("seen") != beat: return [], {"seen": beat}      # #2033: first stale read (maybe sleep/wake): wait for the next run; a healthy watchdog writes a new beat meanwhile
     return ["alarm", "restart"], {"beat": beat, "at": now}
 
@@ -41,7 +49,7 @@ def parse_step(text):
 
 def check(d):
     """d = callables (fakes in tests): beat() -> int|None, now(), state (dict, updated in place), terminals(), kill(addr), rm(addr),
-    lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, comment(text), log(msg)."""
+    lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, push(text) -> 1 when delivered, comment(text), log(msg)."""
     beat, now = d["beat"](), d["now"]()
     _g = PD.load()      # #3564: the PC-off hours are not silence: an age restarts at the end of the gap
     _eff = lambda t: t if t is None else now - PD.up_age(t, now, _g)
@@ -58,7 +66,7 @@ def check(d):
                 text += f" A health pass began {int((now - began) / 60)} min ago and has not finished: slow, not dead."
             d["log"](f"health.beat is {mins} min old")
             if d["tell"](text) != 0: d["comment"](f"ALARM (beatcheck #1223): health.beat is {mins} min old. The orchestrator could not be told.")
-    acts, st = decide(beat, now, d["state"])
+    acts, st = decide(beat, now, dict(d["state"]))      # a copy: decide may hand its input back, and the clear below would wipe it
     d["state"].clear(); d["state"].update(st)
     if hst: d["state"]["health"] = hst
     if not acts: return []
@@ -74,6 +82,11 @@ def check(d):
     step = d["step"]() if d.get("step") else None
     what = f"watchdog.beat is {mins} min old (the watchdog loop hung" + (f" in step {step}" if step else "") + "); " + ("restarted it once" if rc == 0 else f"restart FAILED (rc {rc})")
     d["log"](what)
+    if "push" in acts:      # #5689: the first restart did not help: straight to the owner, no session in between
+        if not d["push"](f"שומר המערכת (watchdog) לא חזר לעבוד: כבר {mins} דקות בלי סימן חיים, גם אחרי הפעלה מחדש. " +
+                         ("הופעל שוב, צריך לבדוק." if rc == 0 else "ההפעלה מחדש נכשלה, צריך לבדוק.")):
+            d["comment"](f"ALARM (beatcheck #5689): {what}; still stale after the earlier restart. The owner push was not delivered.")
+        return acts
     text = (f"WATCHDOG STALE (#365, beatcheck): {what}. Send ONE PushNotification to the owner now: "
             f"'שומר המערכת (watchdog) נתקע {mins} דקות; " + ("הופעל מחדש.'" if rc == 0 else "ההפעלה מחדש נכשלה, צריך לבדוק.'")
             + " Then check that watchdog.beat moves again.")
@@ -112,7 +125,7 @@ def stop_pid(R, pid):
 
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import runner as R, recover
+    import runner as R, recover, owner_push
     if "--install" in sys.argv or "--remove" in sys.argv:
         fl = LU.flags(sys.argv); rc = install(R, **fl)
         done = f"removed: '{TASK}'" if fl["remove"] else f"written, not switched on: '{TASK}'" if fl["write_only"] else f"installed: '{TASK}' every 5 min"
@@ -124,6 +137,9 @@ def main():
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")); import away_view
             away_view.ensure(R.RUNS, R.CFG)
         except Exception as e: print(f"the board's mirror did not start: {e!r}")
+        try:      # #5715: with the watchdog stopped, this machine's code (hourly) and tools (daily) are kept current from here
+            import away_care; away_care.run(R)
+        except Exception as e: print(f"the code and tool check failed: {e!r}")
         return 0
     stf = R.RUNS / "watchdog.step"
     def step():
@@ -146,7 +162,7 @@ def main():
         check(dict(step=step, beat=beat, health_beat=health_beat, health_running=health_running, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
                    kill=lambda a: R.hc("kill", a, timeout=30), rm=lambda a: R.hc("rm", a, timeout=30),
                    lock_pid=lambda: (R.FileLock("watchdog").info() or (None,))[0], stop_pid=lambda p: stop_pid(R, p),
-                   start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0],
+                   start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0], push=owner_push.send,
                    comment=lambda t: R.gh("issue", "comment", str(R.CFG.get("owner_questions_issue", 205)), "--body", t), log=log))
     try: sf.write_text(json.dumps(state), encoding="utf-8")
     except OSError: pass

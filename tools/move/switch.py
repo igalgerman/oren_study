@@ -34,7 +34,7 @@ WAIT_MIN = 180           # default time for the running work to end
 
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
 ALLOW = tuple("runs/" + p for p in """
-roles/*-state.md inspector_queue.jsonl inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
+roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
 owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
@@ -333,8 +333,14 @@ class Side:
 
 
     def op_view(self):
-        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}}"""
-        files = {}
+        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}, missing: [name]}
+        `missing` (#5749): files whose side command was slow or failed; the caller keeps its last copy of them."""
+        files, missing = {}, []
+        def side(name, read):
+            try: got = read()
+            except (Failed, subprocess.TimeoutExpired) as e: got = None; print(f"view: {name}: {e}", file=sys.stderr)
+            if got is None: missing.append(name)
+            return got
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
@@ -349,12 +355,12 @@ class Side:
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
         except (OSError, ValueError): pass
-        files["cloud.json"] = self.io.cli("remote.py", "cloud")
-        asked = self.io.cli("owner_q.py", "open")
+        files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
+        asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))
         if asked is not None: files["questions.json"] = str(len(re.findall(r"(?m)^[0-9a-f]{12}\s", asked)))
-        try: files["windows.json"] = json.dumps({"terminals": self.io.terminals()})
-        except Failed: pass
-        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}}
+        terms = side("windows.json", self.io.terminals)
+        if terms is not None: files["windows.json"] = json.dumps({"terminals": terms})
+        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}, "missing": missing}
 
 
 # ---------- the other side ----------
@@ -369,12 +375,17 @@ def serve(request, cfg, side):
     except Exception as e: return {"failed": f"{me}: {r['op']}: {e!r}"[:300]}
 
 def _call(argv, request, timeout=CALL_S):
-    """Run the settings' command with the request on its stdin -> its answer, or None."""
+    """Run the settings' command with the request on its stdin -> its answer, or None (stderr then says why, #5749)."""
     import term_adapter, testguard, utf8run
     testguard.run("switch " + str(argv[0]))
+    def none(why): print(f"switch: {request.get('op')}: {why}", file=sys.stderr, flush=True)
     try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired): return None
-    return term_adapter.parse_json(p.stdout) if p.returncode == 0 else None
+    except subprocess.TimeoutExpired: return none(f"no answer in {timeout} s")
+    except OSError as e: return none(f"cannot start: {e}")
+    if p.returncode: return none(f"exit {p.returncode}: {((p.stderr or '').strip().splitlines() or [''])[-1][:200]}")
+    answer = term_adapter.parse_json(p.stdout)
+    if not isinstance(answer, dict) or not {"ok", "failed"} & set(answer): return none("the answer is not readable")
+    return answer
 
 class Remote:
     def __init__(self, name, me, argv, call=_call): self.name, self.me, self.argv, self.call = name, me, argv, call
