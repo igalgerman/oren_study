@@ -710,7 +710,7 @@ def probe_site(st, now, url, http):
 
 def _http(url):
     t0 = time.time()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
+    with __import__("ghcache").waiting("http health probe"), urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
         first = r.read(1); ttfb = time.time() - t0; r.read()
         return r.status, ttfb, time.time() - t0
 
@@ -725,7 +725,8 @@ def _beat(path):
     except (OSError, ValueError): return None
 
 def _git(args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
+    G = __import__("ghcache")
+    with G.waiting("git " + " ".join(args[:1]), G.kind_of(["git", *args])): r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
     return r.stdout if r.returncode == 0 else ""
 
 def _commits(out):
