@@ -50,7 +50,12 @@ def hold(to, text, runs=None, now=None):
         t = str(text); r = _runs(runs)
         if runs and Path(runs).resolve() == (HERE / ".runs").resolve(): r = _runs()      # a sender in a git worktree: the queue of the main checkout (msg.shared_runs, #4026)
         if to != "inspector" or t.startswith("/") or owners_words(t) or not (r / READER).exists(): return False
-        with _locked(r), open(r / LOG, "a", encoding="utf-8", newline="\n") as f: f.write(json.dumps({"ts": time.time() if now is None else now, "text": t}) + "\n")
+        with _locked(r):
+            base, data = _load(r)
+            if _pos(r) > base + len(data):      # repaired before the log grows past it and the lines below it count as read
+                try: AW.write_text(r / POS, str(base))
+                except OSError: pass
+            with open(r / LOG, "a", encoding="utf-8", newline="\n") as f: f.write(json.dumps({"ts": time.time() if now is None else now, "text": t}) + "\n")
         return True
     except Exception: return False
 
@@ -68,11 +73,15 @@ def _pos(r):
     try: return int((r / POS).read_text(encoding="utf-8"))
     except (OSError, ValueError): return 0
 
+def _done(r, base, data):
+    """-> how many bytes of the log are acknowledged. A position past the end belongs to another log (a machine switch): nothing is."""
+    n = _pos(r) - base
+    return n if 0 <= n <= len(data) else 0
+
 def _unread(r):
     """-> (records, position after them). A half-written last line stays for the next read."""
     base, data = _load(r); end = data.rfind(b"\n") + 1
-    start = max(_pos(r) - base, 0)
-    if start > len(data): start = 0      # the log was started again
+    start = _done(r, base, data)
     out = []
     for line in data[start:end].splitlines():
         try: out.append(json.loads(line))
@@ -92,7 +101,7 @@ def ack(pos, runs=None):
         with _locked(r):
             base, data = _load(r)
             new = min(int(pos), base + data.rfind(b"\n") + 1)
-            if new > _pos(r): AW.write_text(r / POS, str(new))
+            if new > base + _done(r, base, data): AW.write_text(r / POS, str(new))
     except OSError as e:      # #3613: a lock that outlasts the retries: the lines come again, the reader lives on
         print(f"inspector_queue: read position not saved ({type(e).__name__}); these lines may come again", file=sys.stderr)
 
@@ -104,7 +113,7 @@ def trim(runs=None, now=None):
     except (OSError, ValueError): pass
     if not (r / LOG).exists(): return
     with _locked(r):
-        base, data = _load(r); cut = min(_pos(r) - base, data.rfind(b"\n") + 1)
+        base, data = _load(r); cut = min(_done(r, base, data), data.rfind(b"\n") + 1)
         if cut > 0: AW.write_text(r / LOG, json.dumps({"base": base + cut}) + "\n" + data[cut:].decode("utf-8", "replace"), newline="\n")
     AW.write_text(r / TRIMMED, str(now))
 

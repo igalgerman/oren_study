@@ -129,6 +129,27 @@ tick(now + 3600); assert "later" in log_file.read_text(encoding="utf-8"), "not t
 tick(now + 24 * 3600 + 1); assert "later" not in log_file.read_text(encoding="utf-8")
 put("[watchdog>inspector ALARM e] after two trims"); assert [t[-15:] for t in take(tdir)] == ["after two trims"] and Q.read(tdir) == []
 
+# #5705: a position past the end of the log (the log came from another machine, the position did not) loses nothing
+sdir = Path(tempfile.mkdtemp()); (sdir / Q.READER).touch()
+def put2(t): assert Q.hold("inspector", t, sdir, now=now)
+def shorter(): (sdir / Q.LOG).write_text("", encoding="utf-8")
+for i in range(3): put2(f"[watchdog>inspector ALARM s{i}] old log")
+take(sdir); old = int((sdir / Q.POS).read_text(encoding="utf-8"))
+shorter(); put2("[watchdog>inspector ALARM s3] unread")
+Q.tick(sdir, lambda text: True, now=now)
+assert "unread" in (sdir / Q.LOG).read_text(encoding="utf-8") and len(Q.read(sdir)) == 1, "the trim keeps the unread line"
+assert len(take(sdir)) == 1 and Q.read(sdir) == [], "ack works"
+# the same with the stale position still there at ack and trim time, and with a log that grows past it
+for stale_first in (True, False):
+    shorter(); (sdir / Q.POS).write_text(str(old), encoding="utf-8"); (sdir / Q.TRIMMED).unlink(missing_ok=True)
+    if stale_first:
+        (sdir / Q.LOG).write_text('{"ts": 1, "text": "copied"}\n', encoding="utf-8")
+        Q.trim(sdir, now); assert "copied" in (sdir / Q.LOG).read_text(encoding="utf-8")
+        got = take(sdir); assert got == ["copied"] and Q.read(sdir) == [], got
+    else:
+        for i in range(6): put2(f"[watchdog>inspector ALARM g{i}] grows")
+        assert len(take(sdir)) == 6, "no line below the stale position is skipped"
+
 # Slack: only the owner's own Slack words are marked as the owner's; the bridge's own lines are queued
 import slack_io, slack_bridge as B, runner as R
 seen = []; R.hc = lambda *a, **k: (seen.append(a[2]), (0, ""))[1]
