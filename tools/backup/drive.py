@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""#5321 (part of #5303) the daily encrypted backup of tools/backup/backup.py on the owner's Google Drive; only the newest one is kept.
+"""#5321 (part of #5303) the daily encrypted backup of tools/backup/backup.py on the owner's Google Drive; the last 14 days are kept (#5490).
   python3 tools/backup/drive.py connect                 once: shows the backup size, asks, then signs in to Drive (a code typed on Google's page). Nothing is uploaded before this
   python3 tools/backup/drive.py upload                  makes, uploads and checks a backup now (the watchdog does this once a day by itself)
   python3 tools/backup/drive.py restore --key PRIVATE_KEY [--to DIR] [--overwrite]
         fetches the newest checked backup and restores it as `backup.py restore` does. On a fresh machine this one command also signs in (--to DIR: no settings file yet)
   python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     restores the newest backup to a temp folder, compares it with this machine, prints one line, removes the folder
-A new archive is uploaded, read back, compared and only then marked as checked; the older ones are removed after that, so any failure keeps the previous one.
+A new archive is uploaded, read back, compared and only then marked as checked; only after that are the copies more than 14 days older than it removed, so any failure
+removes nothing. Only files named the way this tool names them are removed.
 The login (OAuth client id + secret from the owner's Google Cloud project, device flow, scope drive.file = only files this tool made) stays in the private folder.
 No checked backup for over 26 h = one alarm (`tick`, run by the watchdog). The secrets are typed, never on a command line, never printed."""
-import argparse, contextlib, getpass, io, json, os, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, contextlib, getpass, io, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -16,6 +18,8 @@ import backup
 from backup import Refused, scrub
 
 TOKEN, STATE, PREFIX = "drive_token.json", "backup_drive.json", "factory-backup-"
+MADE = re.compile(re.escape(PREFIX) + r"\d{8}T\d{6}Z\.bin")      # exactly the names `upload` gives
+KEEP_S = 14 * 24 * 3600
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 OAUTH = "https://oauth2.googleapis.com"
 API = "https://www.googleapis.com/drive/v3/files"
@@ -98,8 +102,10 @@ def download(auth, fid): return _call("read the backup", "GET", f"{API}/{fid}?al
 
 def delete(auth, fid): _call("remove a backup", "DELETE", f"{API}/{fid}", auth)
 
+def _created(f): return datetime.fromisoformat(f["createdTime"]).timestamp()     # Drive's clock, not this machine's
+
 def upload(now):
-    """A new archive: made, uploaded, read back, marked checked; only then the others are removed. -> its size in bytes."""
+    """A new archive: made, uploaded, read back, marked checked; only then the copies more than 14 days older are removed. -> its size in bytes."""
     auth = access(); public, pack = backup.settings()
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
         out = Path(tmp) / "new"; backup.make(out, pack, public); blob = out.read_bytes()
@@ -116,9 +122,9 @@ def upload(now):
         raise
     with contextlib.suppress(Refused):          # the new one counts already; a left-over goes with the next good one
         found = backups(auth)
-        mine = next((f.get("createdTime", "") for f in found if f["id"] == fid), "")
-        for f in found:     # only older ones: an upload that runs at the same time keeps its newer copy
-            if f.get("createdTime", "") < mine: delete(auth, f["id"])
+        mine = next((_created(f) for f in found if f["id"] == fid), 0)      # not in the list: nothing is old enough
+        for f in found:
+            if MADE.fullmatch(f["name"]) and _created(f) < mine - KEEP_S: delete(auth, f["id"])
     return len(blob)
 
 def restore(key, to=None, overwrite=False):
@@ -231,7 +237,7 @@ def main(argv):
             if not public.is_file(): raise Refused("no key yet: run `python3 tools/backup/backup.py new-key <new file off this machine>` first")
             say = lambda line: print(line, flush=True)
             say("adding up the size of the backup (file sizes only) ...")
-            print(f"the backup is up to {size_mb(say):.1f} MB (before packing); one copy is kept on your Drive")
+            print(f"the backup is up to {size_mb(say):.1f} MB (before packing); your Drive keeps the copies of the last 14 days")
             if ask("connect Google Drive and upload it daily? [y/N] ").strip().lower() != "y": raise Refused("not connected: nothing was sent")
             login(daily=True)
         elif a.cmd == "upload":

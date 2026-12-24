@@ -171,7 +171,7 @@ print("ok held")
 # ---- the real registry (#4108, #4113) ----
 reg = R.load_registry(); by = {e["id"]: e for e in reg}; assert R.problems(reg) == []
 assert by["3290"]["status"] == "blocked" and "#3538" in by["3290"]["note"]
-assert by["2885"]["status"] == "pending" and by["2885"]["kind"] == "owner-only", "#3691: released; still his own run"
+assert by["2885"]["status"] == "done" and by["2885"]["kind"] == "owner-only", "#2885: its wording is committed in FLOW.md, nothing left to run"
 assert by["3295"]["status"] == "retired" and "3378" in by["3295"]["note"], "3295: the rule is already in CLAUDE.md (#3378)"
             # held until #3538
 for i in ("3586", "3589"): assert by[i]["status"] == "retired" and "3730" in by[i].get("note", ""), i              # replaced by 3730

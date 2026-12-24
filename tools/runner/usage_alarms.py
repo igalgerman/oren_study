@@ -1,5 +1,5 @@
 """#710 usage alarms: the owner hears early when the week budget is wasted or about to run out, one fix per alarm.
-Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
+Rules (pure, evaluate()): LANES-SHORT (#5529), UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + owner push), each rule at most once per `every_h` hours;
 active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
@@ -14,7 +14,7 @@ except Exception: _C = {}
 CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.get("usage_underuse_pct", 94)),
        "idle_min": float(_C.get("usage_idle_min", 20)), "stopped_min": float(_C.get("usage_stopped_min", 15)),
        "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
-       "behind_h": float(_C.get("usage_behind_h", 3)), "overuse": float(_C.get("usage_overuse_pct", 100))}
+       "behind_h": float(_C.get("usage_behind_h", 3)), "short_min": float(_C.get("usage_lanes_short_min", 30)), "overuse": float(_C.get("usage_overuse_pct", 100))}
 STATE = "usage_alarms.json"
 
 def burn_3h(hist, now, w, reset, cfg):
@@ -71,7 +71,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     bz = bool(gv.get("budget_zero"))       # #3501: the governor holds the workers on purpose (the week budget would run out): no under-use / stopped / idle / behind alarm
     if bz:
         live = None
-        for k in ("stopped_since", "idle_since", "held_since"): st.pop(k, None)      # the clocks start from zero when the budget 0 ends
+        for k in ("stopped_since", "idle_since", "held_since", "short_since"): st.pop(k, None)      # the clocks start from zero when the budget 0 ends
     if live and live[0] > 0 and live[1] == 0:                    # #1137: nothing runs at all, whatever the lane count says (also 0 lanes)
         st.setdefault("stopped_since", now)
         if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
@@ -99,6 +99,14 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("IDLE-HELD", f"{live[1]} of {live[2]} lanes busy for {(now - st['held_since']) / 60:.0f} min: {sum(held.values())} ready issue(s) cannot start, "
                                      f"main holder: {ready_hold.main_cause(held)} (not the governor). Fix: none by the governor; answer the owner card / wait for the core limit", True))
     else: st.pop("held_since", None)
+    need_l, allowed = (gv.get("auto") or {}).get("need_lanes"), gv.get("lanes")      # #5529: the governor itself allows fewer lanes than the target needs
+    if live is not None:                                                               # GitHub unreadable (None): the clock stays
+        if live[0] > 0 and not bz and not gv.get("stop") and need_l is not None and allowed is not None and need_l > allowed:
+            st.setdefault("short_since", now)
+            if now - st["short_since"] >= cfg["short_min"] * 60:
+                out.append(("LANES-SHORT", f"{need_l} lanes are needed to reach the week target but {allowed} are allowed, for {(now - st['short_since']) / 60:.0f} min "
+                                           f"with {live[0]} issue(s) ready. Fix: read the governor line for the step that holds the count; speed up with governor.py rule boost <N> --for 3h --reason ..", False))
+        else: st.pop("short_since", None)
     if gv.get("stale_since") is not None:
         out.append(("STALE", f"The usage reading is stale since {time.strftime('%H:%M', time.localtime(gv['stale_since']))}; lanes hold, then drop to the floor. "
                              + (f"Cause: {gv['stale_why']}." if gv.get("stale_why") else "Fix: check that the panel is open and writing .runs/usage.json"), False))      # #4171: names the source that stopped and what restarts it
@@ -198,7 +206,7 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     except Exception: split = ""
     state, last = dict(d.get("state") or {}), d.get("at")
     gap = frozen_s(last, now) if last and now > last else 0
-    for k in ("stopped_since", "idle_since", "held_since"):
+    for k in ("stopped_since", "idle_since", "held_since", "short_since"):
         if gap and state.get(k): state[k] += gap
     if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
         try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
