@@ -79,6 +79,11 @@ def _read_json(name): return lambda: m("runner")._read_json(name)
 def _sub(name, sub):
     """The reader looks in a sub-folder of .runs (issue folder, owner_apply): move the fixture there first."""
     d = RUNS / sub; d.mkdir(exist_ok=True); shutil.copy(RUNS / name, d / name)
+def _queued_job():
+    """#5283/#5309: a job left in the write queue (jobq/<time>-<id>.json) is read, posted once and removed."""
+    _sub("jobq_job.json", "jobq"); (RUNS / "jobq" / "jobq_job.json").rename(RUNS / "jobq" / "00001700000000000000000-j0a1b2c.json")
+    Q = m("jobq"); ran = []
+    assert Q.drain(lambda j: (ran.append(j["payload"]["repo"]), (True, ""))[1], lambda j: True, runs=RUNS, now=NOW) == ["j0a1b2c"] and ran == ["o/r"] and not Q.jobs(RUNS)
 def _answer(): _sub("answer.json", "1"); m("runner").pending_answer(1); m("runner").take_answer(1)
 def _approved(): _sub("approved.json", "owner_apply"); m("owner_apply").approved({"kinds": {}}, home=RUNS)
 def _remote(): _sub("remote.json", "1"); assert m("qwin").session_of(1) == "s"
@@ -292,6 +297,7 @@ STATE_FILES = {
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
                                  m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
+    "jobq_job.json": _queued_job,
     "msg_open.json": lambda: (m("msg").load(RUNS), m("msg").tick(RUNS, lambda *a: None, now=NOW)),      # #3344
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
     "remote.json": _remote,
