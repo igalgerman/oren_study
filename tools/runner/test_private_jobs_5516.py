@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#5516: on a server the factory's watchdog runs no job that reads the play log (they have their own user and timers there, tools/move/data_user.py):
-one log line, no alarm; on the PC nothing changes. Run: python3 tools/runner/test_private_jobs_5516.py"""
+one log line; #5698: while those timers are off, one alarm a day and one owner card; on the PC nothing changes. Run: python3 tools/runner/test_private_jobs_5516.py"""
 import os, sys, tempfile
 from pathlib import Path
 T = Path(tempfile.mkdtemp(prefix="private-jobs-"))
@@ -67,4 +67,46 @@ assert ran == list(STEPS), ran
 RG.tick(NOW, {}, lambda *a: ("ok", []), "o/r", lambda *a: told.append(a), reg=reg, root=T, runs=T / "runs")
 assert len(told) == 2, told
 assert nightly.playlog_if_due(logs.append, now=NOW, run=lambda argv: 0) == 0
-print("ok: private jobs (#5516)")
+
+# 5. #5698: on a server with the play-data timers off, ONE named alarm a day reaches the orchestrator; on the PC, or with the timers on, none
+import private_jobs as PJ, alerts, owner_todo as OT, json
+TIMERS = [f"play-data-{j}.timer" for j in ("archive", "digest", "health", "review", "weekly")]
+def units(enabled=TIMERS, health="Result=success\nExecMainStartTimestamp=Thu 2026-12-24 10:00:00 UTC\n"):
+    def run(argv):
+        if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled\n") if argv[2] in enabled else (1, "disabled\n")
+        if argv[:3] == ["systemctl", "show", "play-data-health.service"]: return 0, health
+        raise AssertionError(argv)
+    return run
+server, pc = {"this_machine": "server"}, {"this_machine": "pc"}
+sent, state = [], T / "alerts.json"
+def alarm(rule, subject, text, **kw):
+    return alerts.raise_alarm(rule, subject, text, path=state, now=clock[0], tell=lambda t: sent.append(t) or 0, orch_state="live", health={}, digest_h=0, **kw)
+clock = [NOW]
+for minutes in range(0, 24 * 60, 30):
+    clock[0] = NOW + minutes * 60
+    PJ.tick(server, alarm, run=units(enabled=()), now=clock[0])
+assert len(sent) == 1 and "play-data" in sent[0], sent
+assert json.loads(state.read_text(encoding="utf-8"))["items"].keys() == {"PLAY-JOBS-OFF|play-data"}
+clock[0] = NOW + 24 * 3600 + 60
+PJ.tick(server, alarm, run=units(enabled=TIMERS[:4]), now=clock[0])      # one timer off is enough, next day
+assert len(sent) == 2, sent
+del sent[:]
+clock[0] += 48 * 3600
+PJ.tick(server, alarm, run=units(), now=clock[0])
+PJ.tick(pc, alarm, run=units(enabled=()), now=clock[0] + 7200)
+assert sent == [], sent
+assert any(n == "play_jobs_tick" for n, _ in W._tail_steps()), "the watchdog tick runs it"
+
+# 6. #5698: the one owner card (seed list) and its done check, which reads the timers
+seed = [x for x in json.loads(OT.SEED.read_text(encoding="utf-8")) if x.get("issue") == 5698]
+assert len(seed) == 1 and seed[0]["check"] == "play-timers", seed
+item = OT.seed_item(seed[0], "o/r")
+cmd = "ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory"
+assert any(cmd + " --check" in s for s in item["steps_he"]), item["steps_he"]
+done = lambda cfg, run: OT.run_check("play-timers", "o/r", OT.Ctx(cfg=cfg, run=run))
+assert done(server, units()) is True
+assert done(server, units(enabled=TIMERS[:4])) is False
+assert done(server, units(health="Result=exit-code\nExecMainStartTimestamp=Thu 2026-12-24 10:00:00 UTC\n")) is False   # no read key: the job fails
+assert done(server, units(health="Result=success\nExecMainStartTimestamp=\n")) is False                              # never ran yet
+assert done(pc, units()) is None      # the PC cannot read the server's timers: stays open
+print("ok: private jobs (#5516, #5698)")

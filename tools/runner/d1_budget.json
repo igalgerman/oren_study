@@ -70,6 +70,7 @@
   "lock_tick": 0,
   "gap_check_tick": 0,
   "main_idle_tick": 0,
+  "play_jobs_tick": 0,
   "main_red_tick": 0,
   "merge_ok_sweep_tick": 0,
   "mergegap_tick": 0,

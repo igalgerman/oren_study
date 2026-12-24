@@ -41,12 +41,12 @@ The play log and its review jobs run on the server, so they run with the PC off.
 - **Its own user `play-data`**, with a folder only it can open (`/home/play-data`, mode 0700), its own read key (`/home/play-data/private/read.env`), its own copy of the code and its own Claude login. The factory user, the roles and the workers cannot read any of it.
 - **Its own timers** (systemd, Israel time): the daily archive 06:10, the parent digest 06:25, the game health check every hour, the play review 23:30, the weekly health review Sunday 20:30. Each one is `tools/move/data_jobs.py <job>`.
 - **Nothing leaves that folder:** what a job prints and the reports stay in `/home/play-data/private/logs` and `.../reports`; the system journal gets one line per job (ok or failed). That user has no GitHub login.
-- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line, no alarm, and no missing-report alarm.
+- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line and no missing-report alarm. While a `play-data-*.timer` there is not enabled, one `PLAY-JOBS-OFF` alarm a day goes to the orchestrator (watchdog step `play_jobs_tick`, #5698).
 
-Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key and the Claude login, each with its command.
+Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key, the parent key (for the health page on the site) and the Claude login, each with its command. The factory user has no sudo, so from the PC: `ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory` (`--check` first). The owner's to-do card for it (#5698) closes by itself when the timers are enabled and the hourly health job has succeeded.
 It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
 
-Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), the weekly page on the site is not updated (it needs the parent key, which is not there), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
 When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly}.timer`).
 
 ## What does not work after the first move
