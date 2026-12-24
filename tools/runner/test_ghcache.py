@@ -267,7 +267,7 @@ c = G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
 assert owner_seen == [["gh", "api", "rate_limit"]] and c["rate_owner"] == {"graphql": [3000, 5000], "core": [4000, 5000]}, c.get("rate_owner")
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]}, "the bots' own budget"
 assert "rate_owner" not in G.refresh(fake_gh, now=NOW + 62), "no App: one identity, no owner line"
-import budget; real_level = budget.level; budget.level = lambda who=None, now=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
+import budget; real_level = budget.level; budget.level = lambda who=None, now=None, path=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
 print("ok #363 budget per identity (app / owner)")
 # ---------- runner.run: the real entry point, with a fake gh ----------
 import subprocess, runner as RN, ghauth
@@ -1068,7 +1068,7 @@ print("ok #1610 merge guard reads are never slowed")
 # The fake gh applies the real guard (G.read_allowed, the one ghcache.call uses) before it answers.
 import contextlib
 def _slow_ci(labels, exempt=True):
-    B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000)                     # 30% left: slow
+    B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [1500, 5000], "graphql": [1500, 5000]}, "app")   # 30% left in both: slow (#5758: `gh pr view` is held by the GraphQL budget only)
     d = B._load(); d["_last"] = {"runner": time.time()}; B._save(d)                   # the runner read a moment ago
     assert B.level() == "slow"
     calls, posted = [], []
@@ -1404,7 +1404,7 @@ assert G.refused(_body + "\ngh: API rate limit already exceeded for installation
 assert G.refused(RLB + "\ngh: API rate limit exceeded (HTTP 403)"), "a message-only refusal with trailing stderr counts"
 assert G.refused("GraphQL: API rate limit already exceeded") and not G.refused("") and not G.refused("HTTP 404: Not Found")
 # end to end: rc 1 + data with the words in a body does not mark the identity; a real refusal does
-import budget as _B34; _lvl34 = _B34.level; _B34.level = lambda who=None, now=None: "normal"
+import budget as _B34; _lvl34 = _B34.level; _B34.level = lambda who=None, now=None, path=None: "normal"
 G.LIMITED.unlink(missing_ok=True)
 G.call(["gh", "api", "graphql", "-f", "query=x"], lambda: (1, _body + "\ngh: Resource limits for this query exceeded."), now=NOW + 50, alt=None, who="app")
 assert not G.is_limited("app", NOW + 51), "no marker from an issue body"
