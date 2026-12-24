@@ -1025,7 +1025,8 @@ def _carded_holder(n, gh, cards, runs):
 
 def _real_holds(n, open_blk, gh, runs):
     """#5458: the open blockers that hide issue n's missing card: those the runner holds it on. Not one that waits for the owner's merge OK (runner.owner_waiting and
-    _unchained: a merge_ok_hold that is not the approver's, on a blocker itself stacked on nothing open), and not one n is stacked on (runner_stack.stack_holders)."""
+    _unchained: a merge_ok_hold that is not the approver's, on a blocker itself stacked on nothing open), and not one n is stacked on (runner_stack.stack_holders; also a
+    record the merge guard released, #5425: the runner's start cover asks the record alone)."""
     if not runs or not open_blk: return []
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import runner_stack
     open_ = {i.get("number") for i in gh.get("open") or [] if isinstance(i, dict) and not BH.never_blocks(i)}
@@ -1036,7 +1037,7 @@ def _real_holds(n, open_blk, gh, runs):
     def waits_owner(b):
         h = read(b, "merge_ok_hold")
         return bool(h.get("pr") and h.get("sha") and not h.get("model")) and not any(int(g) != b and int(g) in open_ for g in read(b, "stacked_on"))
-    stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs))
+    stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
 
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
