@@ -2188,7 +2188,7 @@ def wait_fix_lane(n, labels, log=None, ended=None):
     """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express counts inside the cap (#3478), a stale count never blocks."""
     try:
         import lane_count
-        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        gv = lambda: json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))      # #5758: read at every poll, not once; no readable file = go (below)
         return lane_count.wait_for_fix_lane(RUNS, n, labels, gv, time.time, time.sleep, log=(lambda m: log_to(log, "[runner] " + m)) if log else None, ended=ended)
     except Exception: return True
 
@@ -3554,7 +3554,7 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         return _dates[sha]
     _busy = []
     def busy_list():                                      # #4172: built once (was a scan of every open issue per probed issue)
-        if not _busy: _busy.append([(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]])
+        if not _busy: _busy.append(__import__("runner_samefile").working_only(issues))      # #5758: a run that only waits holds no files
         return _busy[0]
     def lookup(n):
         hit = bulk_find_pr(n, prs_by_repo, (by.get(n) or {}).get("comments"))
@@ -6393,7 +6393,7 @@ def process_locked(issue, where="local"):
     eff = effort_of(issue["labels"]); reff0 = eff
     lint = __import__("label_lint").start_pick(issue["labels"], issue.get("title")) if CFG.get("label_lint", True) else None    # #4788 step 4: models.md table, owner order wins
     if lint: wm, eff = lint[0], lint[1]; log_to(log, f"[runner] #{n}: {lint[2]}")
-    wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff)
+    wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff); wm = smart_start(wm, log=log)      # #5758: smart_until, last: also over a kept Sonnet rung
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
         shift = governor_now().get("shift", 0)

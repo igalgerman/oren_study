@@ -3,6 +3,7 @@ On Linux the user timer factory-beatcheck runs it (#5317, linux_units.py).
 watchdog.beat older than STALE_S (5 min) -> ONCE per stale beat: the hung watchdog line is stopped (its herdr terminal by address, then
 its pid), ONE new watchdog is started (recover.start_control, never `recover --open`), and the orchestrator is told to push the owner
 (orchestrator unreachable -> a comment on the owner questions issue). Nothing else is touched. Log: .runs/beatcheck.log
+#5715: on a machine the factory moved away from it runs away_care.py instead (code fast-forward hourly, tool check daily).
 Usage: python beatcheck.py [--install [--write-only] | --remove]   (Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import json, os, sys, time
 import linux_units as LU, pc_down as PD
@@ -124,6 +125,9 @@ def main():
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board")); import away_view
             away_view.ensure(R.RUNS, R.CFG)
         except Exception as e: print(f"the board's mirror did not start: {e!r}")
+        try:      # #5715: with the watchdog stopped, this machine's code (hourly) and tools (daily) are kept current from here
+            import away_care; away_care.run(R)
+        except Exception as e: print(f"the code and tool check failed: {e!r}")
         return 0
     stf = R.RUNS / "watchdog.step"
     def step():
