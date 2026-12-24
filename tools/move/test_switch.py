@@ -45,7 +45,7 @@ class Fake:
     def missing(self): return list(self.bad)
     def notes(self): return list(self.note)
     def mirror(self): self.mirrored = True
-    def hc(self, *a): self.world.hc.append((self.name, a)); return 0, ""
+    def hc(self, *a): self.world.hc.append((self.name, a)); return 0, '{"machines": []}' if a == ("machine", "ls") else ""
 
 class World:
     n = 0
@@ -85,7 +85,7 @@ class World:
 # ---- 1. there and back: state and handoffs go along both ways, work done over there comes home, what ended there does not come back to life
 w = World(); pc, srv = w.m["pc"], w.m["server"]
 assert w.to("server") == 0, w.text()
-assert ("pc", ("machine", "add", "server", "--label", "server")) in w.hc, "the server is in the PC's herdr"
+assert ("pc", ("machine", "add", "server", "--name", "server")) in w.hc, "the server is in the PC's herdr"
 assert w.on() == ["server"] and F.moved(pc.runs) == "server" and not F.moved(srv.runs) and not F.is_frozen(srv.runs)
 assert (srv.runs / "governor.json").read_text() == '{"lanes": 3}' and (srv.runs / "7/remote.json").exists()
 assert (srv.runs / "roles/inbox-state.md").read_text() == "inbox saved by pc", "a fresh handoff, not the old one"

@@ -200,6 +200,15 @@ if [ -f "$MAIN/tools/move/window.py" ] && have python3; then
   if [ "$rc" != 0 ]; then missing "servers in the herdr window: python3 $MAIN/tools/move/window.py --check"; fi
 fi
 
+# 5c #5514: what the role sessions need from the user's Claude Code, and the first-start dialogs. Read only, names only: the owner's command writes them
+seen=0
+if have python3; then
+  while IFS=$'\t' read -r state text; do
+    case "$state" in OK) ok "$text"; seen=1 ;; MISSING) missing "$text"; seen=1 ;; esac
+  done < <(python3 "$(dirname "${BASH_SOURCE[0]}")/claude_user.py" "$ROOT" "$MAIN" 2>/dev/null)
+fi
+[ "$seen" = 1 ] || missing "Claude user settings: the check did not run (python3 tools/setup/claude_user.py)"
+
 # 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 for unit in recover beatcheck; do
