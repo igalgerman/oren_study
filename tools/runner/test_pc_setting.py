@@ -52,7 +52,11 @@ FN = "3765_week_stop_100.py"; DATA = CFG.encode()
 def pin(**kw): return PC.refusal(DATA, dict({"file": FN, "scope": "runner-config", "reason": "r"}, **kw), RULE_ON)
 assert pin() == ""
 assert "scope" in pin(scope=None) and "scope" in pin(scope="x") and "reason" in pin(reason="") and "secret" in pin(secret=True) and "scope" in pin(scope="own-task")
-never(mk(FN, CFG, kind="agent", scope="runner-config", config_key="governor_week_stop"))          # no kind pc-setting = nothing looser than today
+# no kind pc-setting = not the class prompt: the general approver judges what it does (#5726), with money and settings among its hard stops, and its DENY is the owner's card
+_p = mk(FN, CFG, kind="agent", scope="runner-config", config_key="governor_week_stop"); _seen = []; _cards = []
+_r = G.review(_p, "w", approver=lambda t: _seen.append(t) or "VERDICT: DENY money or a paid limit", home=T / "home", card=lambda t, why, s: _cards.append(why))
+assert _r["status"] == "owner_card" and _cards == ["money or a paid limit"] and len(_seen) == 1 and "PC-setting class" not in _seen[0], _r
+assert "- money or a paid limit" in _seen[0] and "- permissions or settings" in _seen[0] and "not run yet" in _seen[0]
 never(mk(FN, CFG, kind="owner-only", reason="settings", scope="runner-config", config_key="governor_week_stop"), "owner-only")
 # the other script rules still apply to the pinned files (a pinned file cannot lose them: the hash would change), the gate keeps checking them
 assert all(re.search(rx, CFG, re.I) for _, rx in G.RULES)
@@ -79,7 +83,7 @@ real = SCR / "3765_week_stop_100.py"
 cards.clear(); rev = G.review(real, "w", approver=approve, home=T / "home", card=card)
 assert rev["status"] == "approved" and not cards, rev
 assert "pc-setting" in calls[0] and "runner-config" in calls[0] and "governor_week_stop" in calls[0] and "CHECK:" in calls[0], calls[0][:300]
-assert G.PROMPT.format(name="x", head="h", src="s", code=0, chk="c", args=[]) != calls[0]                # the class has its own, stricter prompt
+assert "PC-setting class" in calls[0] and "HARD STOPS" not in calls[0]                # the class has its own, stricter prompt
 a = [json.loads(l) for l in (T / "home" / "script_gate.jsonl").read_text().splitlines()]; assert a[-1]["verdict"] == "APPROVE" and "pc-setting" in a[-1]["note"], a[-1]
 cards.clear(); r = G.review(real, "w", approver=deny, home=T / "home", card=card); assert r["status"] == "owner_card" and len(cards) == 1
 r = G.review(real, "w", approver=lambda p: "looks fine", home=T / "home", card=card); assert r["status"] == "owner_card"

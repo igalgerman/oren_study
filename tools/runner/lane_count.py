@@ -539,12 +539,13 @@ def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7
     """#2977: the fix round after a review FIX waits for a free lane (the run sits past review PASS = holds none, #2329; taking it back with no room check made
     working 2, allowed 1). Polls fix_room (P0 and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
     After max_wait_s it goes anyway (a lane never blocks the fix for ever); the wait is said once in the log.
+    #5758: gv may be a function: the decision is read again at every poll (one read before the wait kept a lifted stop alive for up to 2 h).
     #4694: while it waits it is a fix-wait marker (mark_fix_wait), so the start pass gives it the next free lane before a new issue (fix_first)."""
     log = log or (lambda m: None); t0 = clock(); said = False
     try:
         while True:
             if ended and ended(): return False
-            ok, why = fix_room(runs, n, clock(), labels, gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
+            ok, why = fix_room(runs, n, clock(), labels, gv() if callable(gv) else gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
             if ok or clock() - t0 >= max_wait_s:
                 if not ok: log(f"#{n}: no lane free after {int((clock() - t0) / 60)} min: the fix round goes anyway (#2977)")
                 claim(runs, n, clock()); return True
