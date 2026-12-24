@@ -23,7 +23,7 @@ RULE_HE = {
     "USAGE-HOOKS": "קריאת השימוש", "USAGE-IDLE": "שימוש נמוך", "USAGE-LANES-SHORT": "פחות עובדים מהנדרש", "GOV-UNFIXED-LANES-SHORT": "פחות עובדים מהנדרש", "USAGE-OVERUSE": "שימוש מעל הקצב", "USAGE-READ-STUCK": "קריאת השימוש תקועה", "USAGE_REVIEW": "סקירת שימוש",
     "USE-IT-IDLE": "מכסה לא מנוצלת", "WAITING": "חלון מחכה לבעלים", "WAITING-FIX": "תיקון מחכה", "WAITING-REVIEW": "סקירה מחכה", "WEEK-FILL": "מילוי השבוע",
     "API-CREDIT": "קרדיט ה-API", "GRAPHQL-CALLS": "קריאות GraphQL", "STARTUP-OVER-CAP": "קובץ הפתיחה גדול מדי", "CONTEXT-OVER": "ההקשר מלא", "PANEL-VIEW-OLD": "תצוגת הלוח ישנה",
-    "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
+    "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה", "HERDR-NOT-UPDATED": "כלי החלונות לא עודכן",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "ZERO-LANES": "אין אף עובד כשיש עבודה",

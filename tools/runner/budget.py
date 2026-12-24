@@ -6,6 +6,8 @@ a reading older than STALE_S counts as unknown = normal.
   #1247: the `rateLimit{remaining limit resetAt}` of real GraphQL answers counts too (the lower value wins) and gives the retry time.
   >= 40% left: normal.  < 40%: 'slow' - a background reader makes at most one real read per SLOW_GAP s.
   < 20%: 'critical' - only the merger and the canary read (CRITICAL_OK); a background read is refused at once (rc 1, no gh call).
+  #5758: both limits shrink with the time left to the token's REST reset (header x-ratelimit-reset, a fixed hour): 27% left with 15 min to go is on pace,
+  not low (24 Dec: every pass from minute 30 of the hour failed at 'slow' while 11 lanes stood empty). Reset unknown = the full limits, as before.
   Back to normal by itself when the reset raises the remaining budget. Writes are never slowed. No owner step.
 Rate log: one line per 5 min in .runs/gh_rate.log: `ts level pct who=remaining/limit readers: name=n ...`, kept 14 days."""
 import atomic_io as AW
@@ -18,11 +20,12 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE, LOG = RUNS / "gh_budget.json", RUNS / "gh_rate.log"
 SLOW_PCT, CRITICAL_PCT = 40, 20
 SLOW_GAP = 30                       # s between two real reads of one background reader while slow
-SHARES = {"runner": 2, "lanes": 2, "watchdog": 2}   # #1109: weight of a background reader's share while slow (default 1): its gap is SLOW_GAP / weight
+SHARES = {"runner": 10, "lanes": 10, "watchdog": 2}   # #5758: the runner starts the lanes: one read per 3 s (was 15 s: no pass got through); #1109: weight of a background reader's share while slow (default 1): its gap is SLOW_GAP / weight
 CRITICAL_OK = {"merge", "merge_ok", "canary"}   # caller names (script stems) that still read below 20%
 LOG_EVERY, KEEP_S = 300, 14 * 86400
 RESET_MAX_AGE = 3600                # #4267: the reset time of a real answer stays good this long (it is a clock time, not a count), so a rate-limit hit still waits for the real reset
 GQL_MAX_AGE = 150                   # #2095: a real GraphQL answer's reading older than this is stale (the refresh makes a new one every minute)
+WINDOW_S, MIN_SHARE = 3600, 0.15     # #5758: the REST hour; the limits never shrink below this part of themselves
 STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
 def parse_headers(text):
@@ -30,6 +33,11 @@ def parse_headers(text):
     rem = re.search(r"^x-ratelimit-remaining:\s*(\d+)", text or "", re.I | re.M)
     lim = re.search(r"^x-ratelimit-limit:\s*(\d+)", text or "", re.I | re.M)
     return (int(rem[1]), int(lim[1])) if rem and lim and int(lim[1]) else None
+
+def header_reset(text):
+    """#5758: `gh api -i` output -> epoch s of x-ratelimit-reset of the core (REST) pool, or None."""
+    res = re.search(r"^x-ratelimit-resource:\s*(\w+)", text or "", re.I | re.M); at = re.search(r"^x-ratelimit-reset:\s*(\d+)", text or "", re.I | re.M)
+    return int(at[1]) if at and (not res or res[1].lower() == "core") else None
 
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
@@ -41,10 +49,12 @@ def _save(d):
         AW.write_text(STATE, json.dumps(d))
     except OSError: pass
 
-def observe(who, remaining, limit, now=None, pool="core"):
-    """Store the newest reading of one token. #1610: `pool` = the resource it is from (a `gh api -i` REST header: core)."""
+def observe(who, remaining, limit, now=None, pool="core", reset=None):
+    """#5758: reset = the epoch s of the token's REST reset, kept until it passes. Store the newest reading of one token. #1610: `pool` = the resource it is from (a `gh api -i` REST header: core)."""
     d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]
-    d["_pool"] = {**(d.get("_pool") or {}), who: pool}; _save(d)
+    d["_pool"] = {**(d.get("_pool") or {}), who: pool}
+    if reset: d["_reset"] = {**(d.get("_reset") or {}), who: reset}
+    _save(d)
 
 def observe_rate(rate, who="app", now=None):
     """The cache refresh's {'graphql': [rem, lim], 'core': [rem, lim]}: the lower of the two counts."""
@@ -81,8 +91,18 @@ def pct(who=None, now=None):
     vals += [100 * v[0] / v[1] for v in _gql(d, who, now).values()]       # #1247: the real GraphQL reading counts too
     return round(min(vals)) if vals else None
 
+def _paced(who, now):
+    """#5758: pct() with each REST reading divided by the part of its hour that is left: 25% left with a quarter of the hour to go counts as 100%."""
+    d = _load(); vals = [100 * v[0] / v[1] for v in _gql(d, who, now).values()]
+    for k, v in _readings(d).items():
+        if (who is not None and k != who) or not v[1] or now - v[2] > STALE_S: continue
+        left = float((d.get("_reset") or {}).get(k) or 0) - now
+        share = max(MIN_SHARE, min(1.0, left / WINDOW_S)) if left > 0 and (d.get("_pool") or {}).get(k) == "core" else 1.0
+        vals.append(100 * v[0] / v[1] / share)
+    return round(min(vals)) if vals else None
+
 def level(who=None, now=None):
-    p = pct(who, now)
+    p = _paced(who, time.time() if now is None else now)
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
 
 def gap(reader):
@@ -111,10 +131,10 @@ def allow(reader, who=None, now=None, merge_path=False):
     lv = level(who, now)
     if lv == "normal" or reader in CRITICAL_OK or (merge_path and lv == "slow"): return True, ""
     pl = pool(who, now)
-    if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left ({pl}), only the merger and canary read until the reset"
+    if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left for the time to the reset ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
     wait = gap(reader) - (now - last.get(reader, 0))
-    if wait > 0: return False, f"GitHub budget guard: under {SLOW_PCT}% left ({pl}), {reader} reads at most every {gap(reader):g} s, retry in {max(1, round(wait))} s"
+    if wait > 0: return False, f"GitHub budget guard: under {SLOW_PCT}% left for the time to the reset ({pl}), {reader} reads at most every {gap(reader):g} s, retry in {max(1, round(wait))} s"
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
