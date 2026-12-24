@@ -11,6 +11,7 @@ HAND = "hand"
 LIST = "rolling-list"      # a rolling list (polish backlog, follow-ups, health readings, intake lists): collects notes, is never worked as one task, never blocks
 MAILBOX = "standing"       # a pinned system mailbox (owner questions, desk links, observer feed): never a task. Both are SYSTEM markers: outside every task count, never startable, never a blocker, never flagged
 NOT_TASK = "not-a-task"    # #5344: the ONE label of an issue that is not a task (standing list, epic, mailbox, record); set by file.py for a new one, by the watchdog's tree pass for an open one
+# Undoing a wrong mark (#5414): remove `not-a-task` itself. It wins over `ready-for-agent`; an epic/list title or label also needs `ready-for-agent` added.
 SYSTEM = frozenset((LIST, MAILBOX, NOT_TASK))
 NOT_TASK_LABELS = SYSTEM | {"retro", "epic", "tracker", "ai-observer"}
 NOT_TASK_TITLE = re.compile(r"^(Polish backlog \(|Follow-up \(|Epic\b|Daily retro( \d{4}-\d\d-\d\d)?$)")
