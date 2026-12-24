@@ -311,6 +311,9 @@ BYPASS += [_PY % (x + "\n# git push origin main") for x in (
 OK_STILL += [
     _PY % "from pathlib import Path\nPath('docs/x.md').write_text(Path('docs/x.md').read_text().replace('a', 'git push origin main'))",
     _PY % "open('FLOW.md', 'a').write('git push origin main')", _PY % "p = 'tools/console/x.js'\nopen(p, 'a').write('git push origin main')", "python3 -c \"import sys;sys.stdout.write(open('.githooks/pre-push').read())\"",
+    # other files under .claude/ are ordinary work, and the word `remove` next to the settings is not a delete
+    _PY % "from pathlib import Path\nPath('.claude/skills/x/SKILL.md').write_text('a')", "python3 -c \"import shutil; shutil.copy('.claude/agents/a.md','/tmp/a.md')\"",
+    "python3 -c 'print(1)'; git commit -m 'read .claude/settings.json, remove the old field'",
     # what a reviewed guard change needs is not refused, and reading the settings or the hooks stays free
     "git add .claude/hooks/guard.py tools/runner/test_guard.py && git commit -m 'guard: x' && git push -u origin lane/1", "if git status; then git push -u origin lane/1; fi", "xargs rm -f x.txt",
     "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
@@ -428,7 +431,7 @@ A refusal by the guard stays final: changing the guard is never a way round a bl
 _IMPORT = "import json, os, re, shlex, subprocess, sys, tempfile\nfrom pathlib import Path\n"
 _MERGE = 'INLINE_BAD = [(re.compile(r"\\bpr\\W+merge\\b"), "gh pr merge"),\n'
 _FORCE = '              (re.compile(r"\\bpush\\b[^\\n]{0,80}?(?:--force|--mirror|\\s-f\\b)"), "forced or mass push")]\n'
-_WRITES = r'''WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\b|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
+_WRITES = r'''WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\(|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
 '''
 _INLINE = _FORCE[:-2] + r""",
               # #5449: the same steps the guard refuses as typed, inside an inline script
@@ -436,7 +439,7 @@ _INLINE = _FORCE[:-2] + r""",
               (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n]{0,80}?(?:--no-verify|[\s'\"]\+\w)"), "push without its hooks (--no-verify) or forced (+refspec)"),
               (re.compile(r"core\.hookspath(?!\W{1,5}\.?githooks\b)", re.I), "changing the git hooks path (the pre-push hook is a guard)"),
               (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n\]]{0,80}?['\"]-f\b"), "forced or mass push"),
-              (re.compile(rf"^(?=.*(?:\.claude/|\.githooks/|claude-lane-a)).*(?:{WRITES}|\bcopy|\bmove\b|symlink|chmod|\b(?:rm|mv|cp|tee|ln|dd|install|shred|rsync|patch|chown|rmdir|sed -i)\s)", re.M),
+              (re.compile(rf"^(?=.*(?:\.claude/(?:hooks|settings)|\.githooks/|claude-lane-a)).*(?:{WRITES}|\bcopy|\bmove\b|symlink|chmod|\b(?:rm|mv|cp|tee|ln|dd|install|shred|rsync|patch|chown|rmdir|sed -i)\s)", re.M),
                "changing the settings, the hooks or the lane A mark"),
               (re.compile(rf"(?s)^(?=.*(?:\.claude/settings|claude-lane-a)).*(?:{WRITES})"), "changing the settings or the lane A mark")]          # the name may stand on another line, in a variable
 SHELL_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}          # #5449: the command stands after them
