@@ -43,7 +43,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### FLOW
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
-| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
+| F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) and only for as many tasks as there are free lanes, in the pass's queue order (#1832: the rest wait their turn) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
 | F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
@@ -76,7 +76,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 |---|---|---|---|---|---|---|---|
 | C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
 | C2 | idle minutes | usage_hist + ghcache | minutes per 24 h with busy < allowed and ready > 0 | <= 60 | <= 180 | > 180 | E (cause list) |
-| C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass); health logs it as a fixed event |
+| C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass; own thread, every 30 s, #5374); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
 | C5 | usage vs pace | `usage_alarms` output | rules UNDERUSE, IDLE, BEHIND, OVERUSE, STALE (#710) | none | UNDERUSE, BEHIND, PLAN CHANGED | OVERUSE, STALE > 1 h | exists (#710 alarms); A: none needed (governor re-plans every pass); E for UNDERUSE "add ready issues" |
 | C6 | usage per merged PR | `usage_hist` + stats | week-% moved in 24 h / merged PRs in 24 h (distinct PRs, not issues: `stats.merged_count`, #3557) | baseline only | > 1.25x baseline | > 1.5x baseline | E (names the model mix) |
@@ -150,7 +150,7 @@ Every hour, for each metric with >= 24 h of rollup: B = median of the 24 h befor
 **Revert: use /undo** (#3377). The automatic revert PR (H12) was removed: it never opened a PR; the review gate and /undo cover the same failure. A step that matches ONE suspect stays a neutral issue naming the PR.
 
 ### 7.3 Live infra flow: drift with no PR needed
-Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. Each drift names the likely cause, first match wins:
+Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. C4 has a floor of 10 min, its red line, for drift and step (#2162): its baseline is 0, so one 5-min tick in critical would count. Each drift names the likely cause, first match wins:
 1. a PR merged in the window whose paths map to the metric -> `PR #n` (feeds 7.2);
 2. a config change: the job stores a hash of `config.toml` and the governor inputs (`max_core`, lanes, `express_lanes`, stops) each tick -> `config: <key> changed`;
 3. an outside change: GitHub budget level changed (C4), `usage.json` plan changed (#710 PLAN CHANGED), the `model:` label mix changed (#717 `models_data`), or worker time per model rose with unchanged PR size (stats carries lines/files) -> `outside: budget | plan | model mix | model speed`;

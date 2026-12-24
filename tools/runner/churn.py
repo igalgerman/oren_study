@@ -4,10 +4,10 @@ Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
 import json, os, re, sys, time
 from collections import Counter
 from pathlib import Path
+import rundir
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
-BLOCKED = re.compile(r"Blocked by:?\s*([#\d,\s and]+)", re.I)
 CAUSES = ("overlapping issues", "same files", "stale base")
 
 def cause_of(pr, others):
@@ -25,8 +25,7 @@ def shared_files(pr, others):
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
 def log_path():
-    R = sys.modules.get("runner")      # #5283, #5068 (g4): file.py and the pure readers below must not load the runner just to find the run folder
-    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / "churn.jsonl"
+    return rundir.runs() / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())
@@ -65,9 +64,6 @@ GUESS = re.compile(r"(?im)^[ \t>*-]*files[ \t]*\(groomer-guessed\)[ \t]*:.*$")
 FILES_ANY = re.compile(r"(?i)^\W*files?\s*(?:\(groomer-guessed\)\s*)?:")      # a Files line, written by a person or guessed
 def strip_guess(text): return GUESS.sub("", text or "")
 def plain_paths(text): return paths_in(strip_guess(text))
-
-def already_blocked(body):
-    return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
 
 STOP = {"owner", "task", "batch", "that", "this", "with", "from", "into", "the", "and", "for", "please", "make", "add", "fix"}
 def title_words(title): return {w for w in re.findall(r"[a-z\u0590-\u05ff]{4,}", (title or "").lower())} - STOP

@@ -79,6 +79,11 @@ def _read_json(name): return lambda: m("runner")._read_json(name)
 def _sub(name, sub):
     """The reader looks in a sub-folder of .runs (issue folder, owner_apply): move the fixture there first."""
     d = RUNS / sub; d.mkdir(exist_ok=True); shutil.copy(RUNS / name, d / name)
+def _queued_job():
+    """#5283/#5309: a job left in the write queue (jobq/<time>-<id>.json) is read, posted once and removed."""
+    _sub("jobq_job.json", "jobq"); (RUNS / "jobq" / "jobq_job.json").rename(RUNS / "jobq" / "00001700000000000000000-j0a1b2c.json")
+    Q = m("jobq"); ran = []
+    assert Q.drain(lambda j: (ran.append(j["payload"]["repo"]), (True, ""))[1], lambda j: True, runs=RUNS, now=NOW) == ["j0a1b2c"] and ran == ["o/r"] and not Q.jobs(RUNS)
 def _answer(): _sub("answer.json", "1"); m("runner").pending_answer(1); m("runner").take_answer(1)
 def _approved(): _sub("approved.json", "owner_apply"); m("owner_apply").approved({"kinds": {}}, home=RUNS)
 def _remote(): _sub("remote.json", "1"); assert m("qwin").session_of(1) == "s"
@@ -136,6 +141,15 @@ def _alive():
     A.tick({"alive": {"machines": {"server": ["x"]}}}, NOW, probe=lambda a: {"beat_age": 1, "tools": {"Claude": "expired"}},
            alarm=lambda rule, *a: sent.append(rule) or "told", state=RUNS / "alive.json")
     assert sent == ["SERVER-UP"], sent
+
+def _harden():
+    """#5335: the login watch's state (where it read to, the logins told) keeps a told stranger quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); H = m("harden"); sent = []
+    (RUNS / "expected_logins").write_text("factory SHA256:ok\n", encoding="utf-8")
+    line = f"{NOW:.6f} box sshd[1]: Accepted password for root from 203.0.113.9 port 1 ssh2\n"
+    assert H.watch(run=lambda a: (0, line), send=lambda t: sent.append(t) or True, expected=RUNS / "expected_logins",
+                   state=RUNS / "harden_watch.json", now=NOW) == 0
+    assert sent == [], sent
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
@@ -260,6 +274,7 @@ STATE_FILES = {
     "ci_gate.json": _read_json("ci_gate.json"),
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
+    "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
@@ -273,6 +288,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
     "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
+    "harden_watch.json": _harden,                                             # #5335 (written by tools/move/harden.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
@@ -281,6 +297,7 @@ STATE_FILES = {
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
                                  m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
+    "jobq_job.json": _queued_job,
     "msg_open.json": lambda: (m("msg").load(RUNS), m("msg").tick(RUNS, lambda *a: None, now=NOW)),      # #3344
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
     "remote.json": _remote,
@@ -329,6 +346,15 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
+OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
+OTHER["zero_lanes.json"] = "#5498: {since} the zero-lanes alarm's clock; a missing or bad file starts the 5 min clock again"
+OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review reminder skips, rewritten by orch_idle_tick and only shown by startup.py state (older than 1 h is not shown); a missing or bad file means no held line until the next tick"
+OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
+OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
+OTHER["board_topics.json"] = "#5489: not runner state: the board topics in the private folder; switch.py only copies its bytes to the other machine (board_topics.py owns the format)"
+OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
+OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock and at worst one repeated alarm"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
 OTHER["jobq.beat"] = "#5283: one epoch in plain text; a missing or bad file means writes are posted by the caller, as before"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}, cards: [numbers]} rewritten on a change; read by runner_rungs.order_key via cards_seen; a missing or bad file means at worst one repeated log line and no card skip in the pick order"
@@ -341,10 +367,11 @@ OTHER["tree_state.json"] = "#5068 h: {at, total, outside, counts, faults, unconf
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
 OTHER["console_fresh.json"] = "#5060: {read, cards} the merge-OK cards the fast pass saw that the mirror list did not hold yet; a missing, old or bad file means no extra cards (the mirror pass lists them by itself)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
-OTHER["next_try.json"] = "#4957: {fp, until} read with a {} default; a missing or bad file means no throttle: the issue may be entered at once"
+OTHER["next_try.json"] = "#4957, #5329: {fp, until, runs: [epochs of the no-model waits]} read with a {} default (a file without runs counts none); a missing or bad file means no throttle: the issue may be entered at once"
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
 OTHER["hygiene_flags.json"] = "#4343: {flag: state} owner-written switches, read with a default; a missing or bad file means the built-in defaults"
 OTHER["owner_task_orphans.json"] = "#4031: [tab names] already reported once, read with a [] default (a non-list counts as []); a missing or bad file means a finished orphan tab is named once more"
+OTHER["owner_task_idle.json"] = "#5200: {tab name: idle since, epoch}, read with a {} default (a non-dict counts as {}); a missing or bad file means the idle clock of a finished worker starts again"
 OTHER["gate_unreadable.json"] = "#4974: {pr: {count, until, alarmed}}, read with a {} default (a broken or non-dict file counts as no back-off); a missing or bad file means an unreadable gate retries every pass as before"
 OTHER["fold_followups_undo.json"] = "#4343: one-shot undo file of fold_followups.py, written once and read only by its --undo; a missing or bad file means nothing to undo"
 OTHER["groom_health.json"] = "#5068 (b): {groomer: {first, tries, alarmed}} the open failed/missed groomer episodes (groom_health.py), read with a {} default; a missing or bad file means no episode is open (at worst one more re-run and one more alarm)"
@@ -373,6 +400,7 @@ OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipped, read with a {} default; a missing or bad file means each capped task is logged once more (the skip itself reads run_cap live)"
+OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more (the hold itself reads the body and GitHub live)"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
@@ -386,6 +414,7 @@ OTHER["tool_update_installs.json"] = "#4144: owner-written list of installs, rea
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"
+OTHER["pr_numbers.json"] = "#5196: {prs: [numbers read as PRs]}, a cache read with a default; a missing or bad file only reads each number once more"
 OTHER["conflict_refused.json"] = "#3807: {pr key: {head, main, reason}} of a refused resolve run, rewritten whole every tick and read with a default; a missing or bad file only asks the refused run once more"
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 OTHER["refresh_defer.json"] = "#4199: {role: {n, until}}, read with a default; a missing or bad file means no deferrals counted and no backoff"
@@ -404,6 +433,7 @@ OTHER["refreshing.json"] = "#3695: {role: epoch} marker of a planned refresh, re
 OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read with a default; a missing or bad file means one extra full scan"
 OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing, bad or older-than-10-min file means the role looks up itself"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
+OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER["gate_refused_hash.json"] = "#4119: {script file: sha256 its refusal mark was made for}, read with a default; a bad file means the marks stay (never dropped); a missing file or entry drops only the old mark of a pinned pc-setting script (#4196)"
 OTHER["task_trigger.json"] = "#4352: {seen, sent, alarmed: event key -> epoch; fail_since, fail_alarmed: the pass-failed clock (#4370); hand: {issue: epoch it was handed to the executor, #5068, one at a time}}, read with a default; a missing or bad file means each event may send its task one more time"
 OTHER["p0_watch.json"] = "#4371: {issue number: {since, reason, alerted}}, read with a default; a missing or bad file restarts each P0 two-hour clock"
@@ -415,6 +445,7 @@ OTHER["spam_seen.json"] = "#4162: {hash of agent+text: epoch it was last sent}, 
 OTHER["spam_dropped.jsonl"] = "#4162: append-only log of dropped messages; readers skip a bad line; a missing file means nothing was dropped"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
+OTHER["cloud.json"] = OTHER["questions.json"] = OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
@@ -431,8 +462,7 @@ _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json owner_notice_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json queue.json card.json page.json")
-_other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
-_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
+_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json pass.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
 _other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
        "askback.json console.json tick.json q.json q.answers.json ev_cache.json")   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read

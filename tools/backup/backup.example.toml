@@ -1,8 +1,10 @@
 # #5316 what tools/backup/backup.py packs. Copy to backup.toml in the private folder (~/.oren/) and set this machine's paths; the copy is never committed.
 # name = "folder or file" ("~" works, use / also on Windows). The names are the archive's: keep them the same on every machine, only the paths differ.
 # The play log, anything about the child and session transcripts are left out by the tool, whatever this list says; `size` shows what was left out.
+# The exact files of NAME_OK in backup.py are packed also when they hold the name (#5604). executor_queue is there also without its line.
 # A text that speaks of the kid without the name is packed and listed by `size`: look at it, and list narrower folders to leave it out.
 # public_key = "~/.oren/backup.pub"      # the default. It only locks; the private key that opens an archive is never on this machine (`new-key PRIVATE_KEY`)
+# Daily copy on Google Drive (#5321): `python3 tools/backup/drive.py connect` once; see the head of drive.py for restore and test-restore.
 
 [pack]
 runs = "/path/to/checkout/tools/runner/.runs"                       # runner state
@@ -10,4 +12,5 @@ private = "~/.oren/"                                                 # private s
 config = "/path/to/checkout/tools/runner/config.local.toml"         # the owner's config
 handoff = "/path/to/INSPECTOR_HANDOFF.md"                           # config.toml: inspector_handoff
 reports = "/path/to/reports"
+executor_queue = "/path/to/executor_queue.md"                       # config.toml: executor_queue
 claude = "~/.claude"                                                # only settings, agents, commands, skills, hooks and memory are taken

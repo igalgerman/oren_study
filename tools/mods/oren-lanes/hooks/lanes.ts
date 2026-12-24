@@ -416,6 +416,22 @@ export function statusLine(pn: Panel): string {
 export const quietArgv = (m: Machine, argv: string[]): string[] =>
   [m.py.replace(/python\.exe$/i, 'pythonw.exe'), `${m.main}/tools/runner/quiet.py`, ...argv]
 
+/** Is the watchdog to be started: not in `hc ls`, and the factory is here. #5326: `mark` = the text of .runs/moved_away.json ('' = no file); while it exists the factory runs on another machine. */
+export const watchdogMissing = (ls: string, mark: string): boolean => !mark && !/"name":\s*"watchdog"/.test(ls)
+
+/** #5327: the pane while the factory is on another machine. mark = .runs/moved_away.json ('' = here -> null), meta = .runs/away_view/meta.json of away_view.py.
+ *  down = the one line to show INSTEAD of the panel when that machine's data is not current. at = the time of its data (ms). */
+export function awayOf(mark: string, meta: string, now: number): { to: string; down: string; at: number } | null {
+  if (!mark) return null
+  let to = 'another machine', m: { to?: string; ok?: boolean; at?: number } = {}
+  try { to = JSON.parse(mark).to || to } catch { /* a torn mark still counts */ }
+  try { m = JSON.parse(meta) ?? {} } catch { /* not fetched yet */ }
+  const at = m.to === to && typeof m.at === 'number' ? m.at * 1000 : 0
+  const hhmm = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at))
+  const down = !at ? `No data from ${to} yet.` : !m.ok ? `No link to ${to}. Last data: ${hhmm()}` : now - at > 600000 ? `${to} has no new data. Last data: ${hhmm()}` : ''
+  return { to, down, at }
+}
+
 /** Starts the watchdog in the main checkout. */
 export const watchdogArgv = (m: Machine): string[] =>
   [m.hc, 'run', '--bg', '--no-parent', '--outlive-parent', '--name', 'watchdog', '--cwd', m.main, m.py, 'tools/runner/watchdog.py']

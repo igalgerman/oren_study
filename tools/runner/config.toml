@@ -10,7 +10,7 @@ branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
 local_lanes = 0                 # #133: worker windows on this PC (owner 26 Nov: 0, the PC froze; all workers in the cloud)
-remote_lanes = 6                # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud
+remote_lanes = 12               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; the governor keeps deciding the real count
 # #239/#705 usage governor: cloud lanes follow the remaining WEEK budget evenly, re-planned every pass (panel writes .runs/usage.json); the 5h window is only a cap
 governor_stop = 99              # 5h at/above this %: no new run (week-only plan: no 5h stop)
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
@@ -66,6 +66,7 @@ main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate a
 shots_dir = "C:/work/Oren_study/shots"       # #5315: screenshots of the workers, one folder per issue
 reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owner workers
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
+show_sessions = ["inspector"]    # #5510: the sessions that get a tab in the owner's herdr (names or patterns: "orchestrator", "issue-*"); the rest run in the background: `hc attach <name>`; no effect yet where there is no herdr app (a server)
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
@@ -229,10 +230,12 @@ health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
 
-# #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml):
+# #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml; a new server: tools/owner_scripts/5605_machines.py writes it):
 #   [machines.server]
 #   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
 #   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
+#   switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]      # #5326: to move the whole factory there and back
+#   herdr = "factory"                            # #5510, on the PC: the server's ssh host, added to the herdr app (tools/move/window.py)
 #   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
 [machines.pc]
 sessions = []
@@ -494,6 +497,8 @@ reviewer = "claude"
 tester = "claude"
 
 # #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
+# opus.*, sonnet.*: the 5.6 scores (#5112), page dated 23 Dec 2026, read 24 Dec 2026 by the orchestrator (#5112 comment; the page was not reachable from the
+# worker to check them again). Every opus/sonnet row has a 5.6 score; sonnet low has a score but no row (not added). Other rows: the 21 Dec read.
 # frozen = models whose grade never moves. Weekly proposal and the owner's OK: providers.py grades [--approve].
 [grades]
 frozen = []
@@ -507,11 +512,11 @@ need = { small = 40, standard = 60, strong = 80 }
 "sol.high" = 88.5
 "sol.medium" = 87.7
 "sol.low" = 86.0
-"opus.high" = 85.0
-"opus.medium" = 83.1
-"opus.low" = 76.5
-"sonnet.high" = 84.0
-"sonnet.medium" = 77.6
+"opus.high" = 91.24
+"opus.medium" = 91.63
+"opus.low" = 91.12
+"sonnet.high" = 89.14
+"sonnet.medium" = 86.35
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
 

@@ -444,6 +444,13 @@ with tempfile.TemporaryDirectory() as t:
     assert ot_run3(130_000, C + 100_000, said="All merged.\nRESULT: DONE https://x/pr/1") == [] and len(ot_sent) == n0, "RESULT: DONE: no notice"
     assert ot_run3(130_000, C + 100_060) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "working again (no DONE): the notice goes out"
     print("ok #5015 failed restart recorded once; RESULT: DONE gets no notice")
+    # ---- #5200: a failed record written before the fix (a bare time, no reason: all were "model of the old terminal unknown") is tried again; a new one is final
+    sf3.write_text(json.dumps({"_ot_failed": {"owner-task-77": C}})); n0, f0 = len(ot_sent), len(fails)
+    assert ot_run3(130_000, C + 110_000) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "the notice goes out again"
+    assert ot_run3(130_000, C + 110_120, saved=C + 110_030) == [] and len(fails) == f0 + 1, "and the restart is tried again"
+    assert json.loads(sf3.read_text())["_ot_failed"]["owner-task-77"] == "model of the old terminal unknown"
+    assert ot_run3(130_000, C + 111_000, saved=C + 110_900) == [] and len(fails) == f0 + 1 and len(ot_sent) == n0 + 1, "a new failure is final"
+    print("ok #5200 old failed record tried again")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"

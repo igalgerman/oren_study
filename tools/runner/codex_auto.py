@@ -80,8 +80,8 @@ LOCK_S = 70 * 60      # a fix run lasts at most 60 min (codex_task --minutes): o
 
 def run_tick():
     """The watchdog's step: starts ONE detached pass (a fix run is long; the step must not block the loop). No approved Codex task = nothing starts."""
-    import subprocess
-    if os.name != "nt": return []      # #5318: Codex is off on Linux until #5324
+    import subprocess, codex_launch
+    if not codex_launch.set_up(): return []      # #5318, #5324: a Linux machine without the Codex settings file starts nothing
     runs = HERE / ".runs" / "codex"
     lock = runs / "auto.lock"
     if not list(runs.glob("approved-*.json")): return []

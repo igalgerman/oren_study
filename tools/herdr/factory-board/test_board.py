@@ -1456,6 +1456,42 @@ class Snapshot3397(unittest.TestCase):
         self.assertNotIn(3, w["no_card"])
         self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["blocked"]["items"]}[3])
 
+    def blocked_task(self, extra_labels=("blocked",)):
+        """#5458: #10 has a PR held for a merge OK, no card, and is 'Blocked by' the open #3 (the 23 Dec case)."""
+        d = self.fixture(extra=[self.issue(10, list(extra_labels), "Blocked by: #3")]); self.held_owner(d, [10]); self.cards(d, [])
+        return d
+
+    def part_of_10(self, w):
+        return next((k, x["why"]) for k, p in w["parts"].items() for x in p["items"] if x["n"] == 10)
+
+    def test_5458_an_open_blocker_hides_the_missing_card(self):
+        for labels in (("blocked",), ("in-progress",)):
+            w = B.build(self.blocked_task(labels), NOW)["work"]
+            k, why = self.part_of_10(w)
+            self.assertEqual(k, "blocked"); self.assertIn("#3", why); self.assertNotIn(10, w["no_card"])
+            self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+
+    def test_5458_a_blocker_the_runner_does_not_hold_on_does_not_hide_the_missing_card(self):
+        for name, body in (("merge_ok_hold", {"pr": 8, "sha": "abc"}), ("stacked_on", {"3": {"pr": 8, "sha": "abc"}})):
+            d = self.blocked_task(); n = "3" if name == "merge_ok_hold" else "10"
+            (d / n).mkdir(exist_ok=True); (d / n / name).write_text(json.dumps(body), encoding="utf-8")
+            self.assertIn(10, B.build(d, NOW)["work"]["no_card"], name)
+
+    def test_5458_a_model_hold_or_a_chained_waiting_blocker_still_holds(self):
+        """runner.owner_waiting / _unchained: the Opus approver's wait is not the owner's, and a waiting blocker stacked on an open issue is not stacked on."""
+        d = self.blocked_task(); (d / "3").mkdir(exist_ok=True)
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc", "model": True}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc"}), encoding="utf-8")
+        (d / "3" / "stacked_on").write_text(json.dumps({"4": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+
+    def test_5458_no_open_blocker_or_ready_for_human_stays_in_the_no_card_list(self):
+        d = self.fixture(extra=[self.issue(10, ["blocked"], "Blocked by: #999"), self.issue(11, ["ready-for-human"], "Blocked by: #3")])
+        self.held_owner(d, [10]); self.cards(d, [])
+        w = B.build(d, NOW)["work"]
+        for n in (10, 11, 6): self.assertIn(n, w["no_card"])
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
@@ -1503,6 +1539,11 @@ class Snapshot3397(unittest.TestCase):
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
         self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertNotIn("slack", fn.lower())   # the orchestrator path only; no Slack copy (#5270)
+
+    def test_5435_a_member_of_a_blocked_batch_waits_with_it(self):
+        for labels, body in ((["blocked"], ""), ([], "Blocked by: #6\n")):
+            ops = [{"number": 20, "title": "Batch: x", "labels": labels, "body": body + "- [ ] #9"}, {"number": 6, "title": "t", "labels": [], "body": ""}]
+            self.assertEqual(B._batch_of(ops), {9: 20}, (labels, body))
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
@@ -2002,11 +2043,12 @@ class Redesign3954(unittest.TestCase):
         import board_day as D
         smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
         h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
-        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertEqual([h[k] for k in ("run", "sug", "short_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertNotIn("below_min", h, "#4136: one key for the short minutes")
         none = D.hour_workers([], NOW - 3600, NOW)
         self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
         idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
-        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+        self.assertEqual(idle["short_min"], 0, "nothing to start is not a shortfall")
 
     def test_workers_say_why_more_or_fewer(self):
         import board_day as D
@@ -2090,6 +2132,7 @@ class Redesign3954(unittest.TestCase):
         w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
         self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
         self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        self.assertIn("היא לא נספרת", w["why_over"]); self.assertNotIn("הן לא נספרות", w["why_over"])
         o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
         self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
 

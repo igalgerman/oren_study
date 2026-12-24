@@ -4,6 +4,7 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   core    - a core issue while the core limit is full (max_core, core_held),
   pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
+  due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
 import no_lane as NL
@@ -105,8 +106,10 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
     parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs)
     stacked = _stack_fn(prs, R, game_prs)
+    due = getattr(R, "due_hold", lambda n, body: "")
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
         if refused(i["number"]): out.setdefault("guard", []).append(i["number"])      # only present when used
+        elif due(i["number"], i.get("body")): out.setdefault("due", []).append(i["number"])      # #5455: merged, waits for its Due time
         elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
         elif _cap_why(i["number"], i["labels"], R): out.setdefault("run_cap", []).append(i["number"])      # #5222
         elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
@@ -131,10 +134,12 @@ def _parked_fn(R):
     return f if S is not None else (lambda n: False)
 
 def _same_file_fn(issues):
-    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs)."""
+    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs).
+    #5597: or, for a task that is no owner order, a ready owner order names it (the order goes first)."""
     import doublework
     others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
-    return (lambda i: bool(others and doublework.overlap_why(i["number"], i.get("body") or "", others)))
+    orders = doublework.ready_orders(issues)
+    return (lambda i: bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -168,7 +173,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -208,6 +213,7 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
         elif n in sp.get("pr_wait", []): out[n] = "its open PR waits (no resume step: an owner question on the PR)"
         elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
+        elif n in sp.get("due", []): out[n] = R.due_hold(n, i.get("body"))
         elif n in sp.get("run_cap", []): out[n] = "held by the run cap: " + _cap_why(n, i["labels"], R)
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"

@@ -153,7 +153,7 @@ seen = []
 def launch(cfg, system, line, app, timeout=0): seen.append((line, app)); return 0, "codex-cli 0.9.1\n", "", False
 fake.launch = launch
 sys.modules["codex_launch"] = fake
-real = T.Sys()
+real = T.Sys("nt")
 check(real.installed({"name": "u", "tool": "codex", "codex_user": True}) == "0.9.1", "codex user version read from text output")
 check(seen[0][1] == "C:\\cx\\codex.exe", "the Codex user's own codex.exe is run")
 fake.launch = lambda *a, **k: (0, b"codex-cli 0.9.2", b"", False)
@@ -168,7 +168,7 @@ os.environ["CODEX_SETTINGS"] = str(cfgp)
 fake.load_settings = lambda: json.loads(cfgp.read_text(encoding="utf-8"))
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, "w") as z: z.writestr(T.WIN_ASSET[:-4], b"NEW")
-real = T.Sys(); got = []
+real = T.Sys("nt"); got = []
 real.download = lambda url: got.append(url) or buf.getvalue()
 ui = {"name": "codex-user", "tool": "codex", "codex_user": True}
 p = real.fetch_exe(ui, "0.179.0")
@@ -194,6 +194,70 @@ check(not (d / "codex-0.170.0.exe").exists() and prev.exists() and new.exists() 
 import importlib.util
 _spec = importlib.util.spec_from_file_location("codex_launch_real", str(Path(T.__file__).parent / "codex_launch.py")); CLR = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(CLR)
 check(T.codex_settings_path() == CLR.settings_path() == cfgp, f"one settings rule: {T.codex_settings_path()} {CLR.settings_path()}")
+
+# #5525 Linux: with the Codex settings file the daily check covers the Codex user's program; without it nothing is looked at
+import tarfile
+lx = Path(tempfile.mkdtemp(prefix="lx-"))
+none = lx / "none.json"; os.environ["CODEX_SETTINGS"] = str(none)
+names = lambda: [i["name"] for i in T.load_installs(lx / "no-installs.json", "posix")]
+check(names() == ["owner-claude"], f"linux without Codex settings: no codex install {names()}")
+s = Sys(installed="1.1.0"); st, al, _ = run(s, T0, installs=T.load_installs(lx / "no-installs.json", "posix"))
+check(list(k for k in st if not k.startswith("_")) == ["owner-claude"] and not al, f"nothing checked, nothing alarms {st} {al}")
+old = lx / "codex"; old.write_bytes(b"OLD"); none.write_text(json.dumps({"user": "codex", "codex": str(old), "work": str(lx), "deny": [str(lx / "private")]}), encoding="utf-8")
+check(names() == ["owner-claude", "codex-user"], f"linux with Codex settings: the Codex user's program only {names()}")
+
+# the real Sys and the real codex_launch, only the start as the Codex user is faked
+sys.modules["codex_launch"] = CLR
+class LX:
+    linux = True
+    answer = "codex-cli 1.1.0"
+    def __init__(self): self.ran = []
+    def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
+        self.ran.append((user, list(line)))
+        said = "codex-cli 1.0.0" if line[0] == str(old) else LX.answer
+        return (0 if said else 1), said.encode(), b"", False
+lxs = LX(); CLR.here = lambda os_name=None: lxs
+def tgz(name, data):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t:
+        m = tarfile.TarInfo(name); m.size = len(data); t.addfile(m, io.BytesIO(data))
+    return b.getvalue()
+def linux(data, machine="x86_64"):
+    real = T.Sys("posix", machine); urls = []
+    real.download = lambda url: urls.append(url) or data
+    real.latest_of = lambda i: "1.1.0"; real.busy = lambda i: False
+    return real, urls
+cu = [{"name": "codex-user", "tool": "codex", "codex_user": True}]
+new = lx / "codex-1.1.0"
+good = tgz("codex-x86_64-unknown-linux-musl", b"NEW")
+
+# a failed download, unpack or version check keeps the old program and names the step
+for data, step in ((None, "download"), (b"not a tar", "unpacking"), (tgz("readme", b"x"), "unpacking")):
+    st, al, _ = run(linux(data)[0], T0, installs=cu); r = st["codex-user"]["result"]
+    check(step in r and "1.0.0 kept" in r and not new.exists() and json.loads(none.read_text())["codex"] == str(old), f"{step} failed: {r}")
+for said in ("", "codex-cli 0.9.0"):
+    LX.answer = said; st, al, _ = run(linux(good)[0], T0, installs=cu); r = st["codex-user"]["result"]
+    check("--version" in r and "1.0.0 kept" in r and json.loads(none.read_text())["codex"] == str(old) and [a[0] for a in al] == ["TOOL-UPDATE-FAILED"], f"failed version check: {r} {al}")
+
+LX.answer = "codex-cli 1.1.0"; real, urls = linux(good); lxs.ran.clear()
+st, al, _ = run(real, T0, installs=cu)
+check("updated to 1.1.0" in st["codex-user"]["result"] and not al, f"linux update {st['codex-user']} {al}")
+check(urls == ["https://github.com/openai/codex/releases/download/rust-v1.1.0/codex-x86_64-unknown-linux-musl.tar.gz"], f"linux release asset {urls}")
+check(new.read_bytes() == b"NEW" and old.read_bytes() == b"OLD", "new program next to the old one, old kept")
+check(os.name == "nt" or new.stat().st_mode & 0o777 == 0o755, "the Codex user can run the new program")
+check(lxs.ran == [("codex", [str(old), "--version"]), ("codex", [str(new), "--version"])], f"both asked as the Codex user {lxs.ran}")
+check(json.loads(none.read_text())["codex"] == str(new), "settings point at the new program")
+# older downloads are removed; the new one, the previous one and the plain program stay
+for v in ("0.9.0", "1.2.0"): (lx / f"codex-{v}").write_bytes(b"x")
+(lx / "codex-notes").write_bytes(b"x")
+check(real.switch_exe(cu[0], str(lx / "codex-1.2.0")), "second switch")
+left = sorted(f.name for f in lx.glob("codex*") if f.name != "none.json")
+check(left == ["codex", "codex-1.1.0", "codex-1.2.0", "codex-notes"], f"linux pruning {left}")
+
+real, urls = linux(good, "aarch64"); real.fetch_exe(cu[0], "1.3.0")
+check(urls and urls[0].endswith("codex-aarch64-unknown-linux-musl.tar.gz"), f"arm64 asset {urls}")
+real, urls = linux(good, "riscv64")
+check(real.fetch_exe(cu[0], "1.3.0") is None and not urls, "unknown processor: nothing downloaded")
 
 # busy: a plain program or node running the package; an unrelated list is not busy
 check(T.busy_in("node C:/x/node_modules/@anthropic-ai/claude-code/cli.js --resume", "claude"), "npm-installed Claude Code (node) is busy")
