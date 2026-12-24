@@ -1,0 +1,38 @@
+"""#5758: the governor's 'ready now' line asks GitHub nothing: a task with a Due time ahead and a stacked blocker are answered from the saved holds and the cached
+open list (its live reads made `governor.py status` take 106-200 s while GitHub refused). Run: python3 tools/runner/test_5758_status_no_gh.py"""
+import os, sys, json, time, tempfile
+from pathlib import Path
+_T = tempfile.TemporaryDirectory(); os.environ["RUNNER_RUNS"] = _T.name
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner as R, ready_hold as RH, ghcache, gh_http, due
+
+R.RUNS = Path(_T.name)
+asked = []
+def no_gh(*a, **k): asked.append(a); raise AssertionError(f"asked GitHub: {a}")
+R.gh = R.run = ghcache.call = gh_http._ask = no_gh
+
+when = time.strftime("%Y-%m-%d 12:00", time.localtime(time.time() + 3 * 86400))
+assert due.due_of(f"Due: {when}")[1] > time.time()
+def it(n, body="", *labels): return {"number": n, "title": f"t{n}", "body": body, "labels": [{"name": l} for l in ("ready-for-agent", "pack", *labels)]}
+for n, up in ((30, 29), (31, 28)):      # two tasks wait for the owner's merge-OK, stacked on 29 (still open) and on 28 (closed)
+    (R.RUNS / str(n)).mkdir(); (R.RUNS / str(n) / "merge_ok_hold").write_text(json.dumps({"pr": 900 + n, "sha": "a" * 40}), encoding="utf-8")
+R.stacked_on = lambda n: {30: [29], 31: [28]}.get(n, [])
+cache = {"prs": [], "open": [it(1), it(2, f"Due: {when}"), it(3, f"Due: {when}"), it(29, "", "in-progress"), it(30, "", "in-progress"), it(31, "", "in-progress"),
+                             it(4, "Blocked by: #30"), it(5, "Blocked by: #31")]}
+(R.RUNS / "due_skip.json").write_text(json.dumps({"2": f"waits for its live check: PR merged, Due: {when} (#5455)"}), encoding="utf-8")
+
+real = RH.split; got = {}
+def spy(*a, **k): got.clear(); got.update(real(*a, **k)); return got
+RH.split = spy
+line = RH.owner_line_cached(cache=cache)
+assert not asked, asked
+assert got.get("due") == [2], got                       # the last pass held it; 3 has a Due time but no merged PR: startable
+assert got["startable"] == [1, 3, 5], got               # 4 waits (30 stands on the open 29), 5 may start
+assert line.startswith("3 issues can run now of"), line
+
+# outside the status line the start checks still ask GitHub, and a broken file holds nothing
+assert R.due_hold(3, f"Due: {when}").startswith("waits: its Due time") and asked, "a real start check asks, and an unreadable answer is not started"
+asked.clear(); (R.RUNS / "due_skip.json").write_text("not json", encoding="utf-8")
+assert RH.owner_line_cached(cache=cache).startswith("4 issues can run now of") and not asked, asked
+assert getattr(R._OPEN_LIST, "v", None) is None
+print("ok #5758 status line without GitHub")
