@@ -33,6 +33,10 @@ def pause_why(state, now):
 def note_due(state, now, key="noted"):
     return now - state.get(key, -REFUSE_PAUSE_S) >= REFUSE_PAUSE_S
 
+def write_refusal(st):
+    _R().RUNS.mkdir(parents=True, exist_ok=True)
+    (_R().RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
+
 def record_refusal(n, error, now=None):
     """Remember the refusal (pauses cloud starts: 1 h; a network error far shorter, #5596); one orchestrator note + watchdog.log line per hour. -> True when noted."""
     now = _R().time.time() if now is None else now

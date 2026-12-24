@@ -3174,10 +3174,6 @@ def record_dead(n, now=None):
 def owner_push_send(text):
     import owner_push; return owner_push.send(text)
 
-def write_refusal(st):
-    RUNS.mkdir(parents=True, exist_ok=True)
-    (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
-
 def issue_specific(error):
     """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
     e = (error or "").lower()
