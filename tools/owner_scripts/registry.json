@@ -634,6 +634,15 @@
    "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
   },
   {
+   "id": "5449",
+   "file": "5449_guard_fixes.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T14:30:00Z",
+   "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
    "id": "5487",
    "file": "5487_self_managed.py",
    "status": "pending",
@@ -668,6 +677,25 @@
    "reason": "settings",
    "added": "2026-12-24T09:00:00Z",
    "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
+  },
+  {
+   "id": "5665",
+   "pc_only": true,
+   "file": "5665_pc_board.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T15:00:00Z",
+   "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
+  },
+  {
+   "id": "5755",
+   "file": "5755_codex_server.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T16:30:00Z",
+   "note": "#5755: sets up the Codex user on the server, run once as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
   }
  ]
 }
