@@ -1,6 +1,6 @@
 """#5904: does a PR quietly test less? Pure, no model. Input: the REST file list of the PR (`repos/<repo>/pulls/<n>/files`: filename, status, patch,
 previous_filename). Finds a deleted test file, a net loss of checks in a test, and a new skip (also a quarantine line or a game suite taken off the list).
-A move or rename is no removal. Called by precheck.weak_fails."""
+A move or rename is no removal, and a skip inside a brand-new test is none. Called by precheck.weak_fails."""
 import re
 from collections import Counter
 
@@ -34,6 +34,7 @@ def findings(files):
         if name.endswith(RUN_SH):
             gone = _suites(_diff(f.get("patch"), "-")) - _suites(_diff(f.get("patch"), "+"))
             if gone: out.append(f"new skip: suite(s) taken off the list in {name}: {', '.join(sorted(gone))}")
+    tests_in = list(tests)
     added = Counter(l for _, _, _, plus in tests for l in plus)
     for name, status, minus, plus in tests:
         if status == "removed" and not (minus and sum((Counter(minus) & added).values()) >= MOVED_SHARE * len(minus)):
@@ -51,5 +52,6 @@ def findings(files):
         if status != "removed":
             lost = _count(CHECK, minus) - _count(CHECK, plus)
             if lost > 0: out.append(f"{lost} fewer check(s) in {name}")
+        if status == "added" and not any(s == "removed" for _, s, _, _ in tests_in): continue      # a brand-new test cannot test less than main did
         if _count(SKIP, all_plus) > _count(SKIP, all_minus): out.append(f"new skip in {name}")
     return out

@@ -40,6 +40,11 @@ for path, line in (("oren2/tests/a.test.js", "  test.skip('a', fn)"), ("oren2/te
 assert W.findings([f("tools/test_a.py", "@@\n-@unittest.skip('later')\n+@unittest.skip('still later')")]) == [], "an old skip reworded is not new"
 assert W.findings([f("tools/test_a.py", "@@\n+assert r == 'skipped' and not R.SKIPPED")]) == [], "the word alone is no skip"
 assert W.findings([f("oren2/tests/quarantine.txt", "@@\n+# a comment")]) == []
+# a brand-new test that skips on some platform tests no less than main did (false alarm seen on real merged PRs); a moved test that gains a skip does
+SK = 'if os.name == "nt": print("skip"); sys.exit(0)'
+assert W.findings([f("tools/test_new.py", lines("+", SK), "added")]) == []
+got = W.findings([f("tools/runner/test_x.py", lines("-", *OLD), "removed"), f("tools/test_y.py", lines("+", SK, *OLD), "added")])
+assert got == ["new skip in tools/test_y.py"], got
 # a game suite taken off the list is a test no longer run
 got = W.findings([f("oren2/tests/run.sh", '@@\n-SUITES=(math-logic reading "chess desktop")\n+SUITES=(math-logic "chess desktop")')])
 assert len(got) == 1 and "reading" in got[0], got
