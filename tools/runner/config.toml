@@ -497,6 +497,8 @@ reviewer = "claude"
 tester = "claude"
 
 # #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
+# opus.*, sonnet.*: the 5.6 scores (#5112), page dated 23 Dec 2026, read 24 Dec 2026 by the orchestrator (#5112 comment; the page was not reachable from the
+# worker to check them again). Every opus/sonnet row has a 5.6 score; sonnet low has a score but no row (not added). Other rows: the 21 Dec read.
 # frozen = models whose grade never moves. Weekly proposal and the owner's OK: providers.py grades [--approve].
 [grades]
 frozen = []
@@ -510,11 +512,11 @@ need = { small = 40, standard = 60, strong = 80 }
 "sol.high" = 88.5
 "sol.medium" = 87.7
 "sol.low" = 86.0
-"opus.high" = 85.0
-"opus.medium" = 83.1
-"opus.low" = 76.5
-"sonnet.high" = 84.0
-"sonnet.medium" = 77.6
+"opus.high" = 91.24
+"opus.medium" = 91.63
+"opus.low" = 91.12
+"sonnet.high" = 89.14
+"sonnet.medium" = 86.35
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
 
