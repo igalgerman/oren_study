@@ -38,26 +38,30 @@ def free_gb_now(path=None):
     p = path or os.environ.get("DISKWATCH_PATH") or str(HERE)
     return shutil.disk_usage(p).free / 1024 ** 3
 
-def _size(p):
-    if p.is_file(): return p.stat().st_size
+WALK_BUDGET_S = 15      # #4587: walking every worktree took over 120 s on a busy PC (disk_tick was abandoned)
+
+def _size(p, deadline, clock):
+    """-> (bytes, whole): the walk stops at `deadline`, then the bytes are a lower bound."""
+    if p.is_file(): return p.stat().st_size, True
     n = 0
     for root, _, files in os.walk(p):
+        if clock() > deadline: return n, False
         for f in files:
             try: n += os.lstat(os.path.join(root, f)).st_size
             except OSError: pass
-    return n
+    return n, True
 
-def top_consumers(dirs, n=3):
-    """Biggest entries under dirs, as 'name 3.0 GB'. The pagefile is never listed (not ours to clean)."""
-    rows = []
+def top_consumers(dirs, n=3, budget_s=WALK_BUDGET_S, clock=time.monotonic):
+    """Biggest entries under dirs, as 'name 3.0 GB' ('name over 3.0 GB' when the time budget cut its walk). The pagefile is never listed (not ours to clean)."""
+    rows, deadline = [], clock() + budget_s
     for d in dirs:
         try: entries = list(Path(d).iterdir())
         except OSError: continue
         for e in entries:
             if "pagefile" in e.name.lower() or e.name.lower() in ("swapfile.sys", "hiberfil.sys"): continue
-            rows.append((_size(e), e.name))
+            sz, whole = _size(e, deadline, clock); rows.append((sz, e.name, whole))
     rows.sort(reverse=True)
-    return [f"{name} {sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{name} {sz / 1024 ** 2:.0f} MB" for sz, name in rows[:n]]
+    return [f"{name} {'' if whole else 'over '}" + (f"{sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{sz / 1024 ** 2:.0f} MB") for sz, name, whole in rows[:n]]
 
 def _load(path):
     try: d = json.loads(Path(path).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
