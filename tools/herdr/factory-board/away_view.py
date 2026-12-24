@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#5327: the PC window after the factory moved away (tools/move/switch.py). Reads the other machine's board and panel data over the same `switch` link
 (op `view`, read only) and puts it where this machine's screens read it. It starts no factory work, and it ends by itself after `switch.py back`.
-#5510: each round also types here the messages from that machine and plays its blocked / done sounds (tools/move/window.py).
+#5510: each round also types here the messages from that machine (tools/move/window.py).
   .runs/board.json, .runs/panel/board.json   the board view (main.js): the other machine's board; `link_down` = its name while it does not answer
   .runs/away_view/                           the oren-lanes pane: the other machine's files, and meta.json {to, ok, at = time of that data}
 Started by `switch.py to` and, after a restart of this machine, by the heartbeat check (beatcheck.py). By hand: python3 tools/herdr/factory-board/away_view.py --loop"""
@@ -71,7 +71,7 @@ def pull(runs, cfg, call=_call):
     return "ok"
 
 def loop(runs, cfg=None, pull_=pull, sleep=time.sleep, after=None):
-    import window      # #5510: the server's messages and sounds
+    import window      # #5510: the server's messages
     while F.moved(runs):
         try:
             now = link.load_cfg() if cfg is None else cfg
