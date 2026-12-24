@@ -4,7 +4,8 @@ issue link, the question, options if any, and a hidden key `<!-- owner-q:KEY -->
 A question is answered when its comment has a reaction, or a comment `ANSWERED owner-q:KEY ...` exists.
 Usage:
   python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
-                                                                # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
+                                                                # #3399: --keep = money|secret|privacy|delete|account-click|settings|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
+                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; --urgent skips the one daily round;
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
   python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
@@ -29,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import model_pins
 import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -146,7 +148,7 @@ def _claude_hebrew(text):
     if os.environ.get("OREN_TEST"): return None
     import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
     try:
-        p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
+        p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""]),   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
                                  "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT), creationflags=R.no_window())
@@ -509,7 +511,7 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
-_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already alarmed in this process; cleared by a good read
 
 def state_alarm(msg):
     """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
@@ -528,11 +530,17 @@ def _retry_perm(fn):
             if i == LOCK_TRIES - 1: raise
             _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
 
+class _Unloaded(dict):
+    """#3613: the empty state of a failed load. _save refuses it, even when the lock has ended by then."""
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
+    try:
+        s = json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8")))   # #3613: retried, one alarm only after the last try
+        _SEEN_BAD.difference_update([k for k in _SEEN_BAD if k[0] == str(path)])   # #3613: readable again: a later failure is a new one and alarms again
+        return s, True
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -547,16 +555,16 @@ def _read_state():
                     except Exception as ce: _log(f"state copy aside failed: {type(ce).__name__}: {ce}")
                 state_alarm(f"owner_q state file {path.name} is unreadable ({type(e).__name__}); it is left untouched"
                             + (f", a copy is kept as {aside.name}" if raw is not None else "") + ". Saves are blocked until it is fixed.")
-        return empty, False
+        return _Unloaded(empty), False
 
 def _state():
     return _read_state()[0]
 
 def _save(s):
-    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read (no empty state replaces the real one)."""
+    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read, nor saves the state of a failed load (no empty state replaces the real one)."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
-    if not _read_state()[1]: return
+    if isinstance(s, _Unloaded) or not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
@@ -879,6 +887,11 @@ def _round_on():
     try: import owner_auto; return owner_auto.approved(AUTO_HOME)
     except Exception as e: _log(f"round hold off, owner_auto unreadable: {type(e).__name__}: {e}"); return False
 
+def _self_managed():
+    """#5487: the owner's self-managed rules (owner_auto.self_managed)."""
+    try: import owner_auto; return owner_auto.self_managed(AUTO_HOME)
+    except Exception: return False
+
 def _cap_pending(pend):
     """#4597: pending keeps its last 50 entries, but a held card is never dropped (it waits up to 24 h)."""
     rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
@@ -1164,6 +1177,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         return None
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
+    import merge_ok, owner_count; owner_count.note("merge-ok" if merge_ok.is_merge_ok(question) else "question", key)   # #5487
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
 def _busy_text(why=None):
@@ -1525,11 +1539,14 @@ def main(argv):
         repo = repo_of(m[1])
         if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
         with in_repo(repo): return main(["gate", f"#{m[2]}"])
-    why = keep = ""; cf = {}
-    if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|merge-system|judgment
+    why = keep = ""; cf = {}; urgent = False
+    if argv[:1] == ["ask"]:      # #3399: --why "<one or two sentences>" --keep money|secret|privacy|delete|account-click|settings|merge-system|judgment [--urgent]
         import owner_why as OW
         argv, why, keep = OW.split_flags(argv)
         if OW.check(keep): print(OW.REFUSAL); return 2                         # the Owner load rule in code: no KEEP kind = the orchestrator decides
+        if keep in OW.DECIDED and _self_managed():                             # #5487
+            print(OW.REFUSAL + " (self-managed: take the recommended option and report it in one line)"); return 2
+        urgent = "--urgent" in argv; argv = [a for a in argv if a != "--urgent"]     # #5487: only this skips the one daily round
         import owner_card as OC
         argv, cf = OC.split_flags(argv)                                        # #3737: --title --reco --yes --no [--why-you]
     gates = []
@@ -1553,7 +1570,7 @@ def main(argv):
             print("refused: the card is not complete or not in Hebrew (" + "; ".join(bad) + "). " + OC.usage()); return 2
         card = OC.card_of(full)
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "")
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", release=urgent)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0
