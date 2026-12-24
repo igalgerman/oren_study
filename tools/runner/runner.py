@@ -43,7 +43,7 @@ from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_gra
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
-from runner_gate import *   # #5429: gate_message, owner_allow, head_gate, pr_owner_gate
+from runner_ownerok import *   # #5429: gate_message, owner_allow, head_gate, pr_owner_gate
 from runner_tests_hold import *   # #5544: tests_wait, held_tests
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait

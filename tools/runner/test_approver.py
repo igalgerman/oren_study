@@ -13,7 +13,7 @@ assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.p
 # #4806 (owner, 19 Dec 2026): the merge system (merge guard, approver, merge-OK, owner questions, runner, config, the console answer part) goes to the Opus approver,
 # kind merge-system: no owner reason, and the approver's APPROVE of the exact head is a must (approver_first)
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py",
-          "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
+          "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/runner_ownerok.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py"):
     assert A.needs_owner(F("tools/runner/watchdog.py", p)) == "", p
     assert A.approver_first(F("tools/runner/watchdog.py", p)) == "merge-system" and A.moved_path(p) and R.tier_r_path(p), p

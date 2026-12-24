@@ -1,5 +1,5 @@
 """The owner gate of one PR head: the merge guard's decision (runner._merge_block) and `owner_q.py gate #n --pr N` use the SAME functions (#5429), and the
-refusal text. runner.py re-exports every name here (`from runner_gate import *`); names of runner are read through _R() at call time (test_runner_split.py
+refusal text. runner.py re-exports every name here (`from runner_ownerok import *`); names of runner are read through _R() at call time (test_runner_split.py
 checks it). Tests: test_5424_gate_same_answer.py."""
 import json, sys
 
