@@ -1,15 +1,36 @@
-"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
+"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), the one claim before a review start (review_start, #5578), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
 here (`from runner_resume import *`); names of runner are read through _R() at call time (test_runner_split.py checks it). Tests: test_5149_test_carry.py."""
 import json, sys
 from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES']
+__all__ = ['pr_resume_info', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
+
+def review_start(n, pr, sha, who, local=False):
+    """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
+    the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
+    R = _R()
+    try:
+        diff = R.pr_diff(pr)
+        if diff and R.head_oid_live(pr) != sha: diff = ""
+    except Exception: diff = ""
+    return __import__("review_claim").take(R.RUNS, pr, sha, diff, who, local=local)
+
+def fix_resume(red0, info):
+    """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '')."""
+    R = _R()
+    v = (info or {}).get("verdict", "")
+    kind, text, _ = R.parse_verdict(v)
+    if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if kind == "fix" and R.has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
+    if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    return "review", "", ""
 
 def _head_carries(body, created, new):
     """True when head `new` is the head the VERDICT / TEST comment (`body`, made at `created`) judged plus merges of main only, by the test the review and the owner's

@@ -256,7 +256,7 @@ assert not (runner.RUNS / "credit-review.lock").exists()                        
 
 # the review round tries the lane first and only then the normal reviewer (the old path stays reachable)
 src = (here / "runner.py").read_text(encoding="utf-8")
-assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
+assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"remote\" or tk[0] == \"held\":   # #134: the reviewer is a cloud session too")
 # the reviewer prompt is the same task, only the comment is posted by the runner; same colours and gates
 p = runner.api_review_prompt(1460, 5, "")
 assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate '#1460'`" in p and "post nothing" in p and runner.review_colours("") in p
