@@ -12,7 +12,7 @@ marks the session; from then on every PreToolUse call that writes (owner_order.h
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
 #5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
-import json, os, re, shlex, subprocess, sys, tempfile
+import ast, json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
 PROTECTED = ("main", "master")
@@ -147,9 +147,107 @@ OWN_SETTINGS = re.compile(r"(?:LANE_A_MARKS|CLAUDE_PROJECT_DIR)(?:=|$)")
 PROT = r"(?:\.claude/(?:hooks|settings)|\.githooks|claude-lane-a|LANE_A_MARKS)"          # the guard, its settings, the hooks, the lane A marks
 TAMPER_REDIR = re.compile(r">>?\s*['\"]?[^\s'\"<>|;&]*" + PROT)
 MUTATORS = {"rm", "mv", "cp", "chmod", "chown", "chattr", "tee", "truncate", "ln", "dd", "install", "unlink", "rmdir", "shred", "rsync", "patch"}
-INLINE_BAD = [(re.compile(r"\bpr\W+merge\b"), "gh pr merge"),
+INLINE_BAD = [(re.compile(r"\bpr(?!(?<=\{pr)\}[ \t]*[(;]merge-OK[);])\W+merge\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate's message
               (re.compile(r"\bpush\b[^\n]{0,80}?(?<![\w/.-])(?:main|master)\b"), "push to the protected branch"),
               (re.compile(r"\bpush\b[^\n]{0,80}?(?:--force|--mirror|\s-f\b)"), "forced or mass push")]
+
+# ---------- #5449: text that is only data (#5076, #5311) and a plain lane push (#5118, #5175) ----------
+# Both exceptions need text that is plain from its first character: words, closed quotes with no expansion, simple separators. A comment, an open quote, `$`, a backtick,
+# a backslash, a bracket, a redirect or `&` = not plain, and then the guard reads everything, as before.
+WORD = r"""(?:[\w./:=@%+,~-]|'[^'\n]*'|"[^"$`\\\n]*")+"""
+PLAIN = re.compile(rf"[ \t]*(?:{WORD}(?:[ \t]+{WORD})*[ \t]*)?")
+SEP = re.compile(r"&&|\|\||[;|\n]")
+LANE_PUSH = re.compile(r"git push(?: -u| --set-upstream)? origin (?:HEAD:(?:refs/heads/)?)?(?:lane|claude)/[\w./-]+")
+
+def squeeze(c): return re.sub(r"[ \t]+", " ", c).strip()
+
+def plain_commands(text):
+    """-> ([(command, the separator after it)], the rest that is not plain)."""
+    out, i = [], 0
+    while i < len(text):
+        c = PLAIN.match(text, i); s = SEP.match(text, c.end())
+        if not s and c.end() < len(text): break
+        out.append((c[0], s[0] if s else "")); i = s.end() if s else len(text)
+    return out, text[i:]
+
+def drop_lane_push(cmd):
+    """A written-out push of a lane/ or claude/ branch is allowed whatever follows it: replaced by `true`, so its word `push` is not read together with a later command."""
+    cmds, rest = plain_commands(cmd)
+    return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
+
+DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
+# What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
+# runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
+QUIET = re.compile(r"(?:echo|mkdir|ls)(?: .*)?|cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?")
+GIT_ARGS = rf"(?: (?:-[Aamqs]+|(?!['\"]*-){WORD}))*"
+BEFORE_OK = re.compile(QUIET.pattern + r"|python3? tools/name_guard\.py(?: origin/main\.\.HEAD)?|git (?:add|commit|status)" + GIT_ARGS + "|" + LANE_PUSH.pattern)
+AFTER_OK = re.compile(r"git (?:add|status)" + GIT_ARGS)
+REDIRECT = re.compile(r"(?<=\bcat)[ \t]*>>?[ \t]*[\w./-]+[ \t]*$")                             # `cat > x.md <<'EOF'`
+TO_DOC = re.compile(r"[ \t]*>>?[ \t]*[\w./-]+\.(?:md|txt)[ \t]*")                            # a document: nothing here runs it
+GH_TEXT = r"gh (?:pr|issue) (?:create|comment|edit)\b"
+TEXT_FLAG = re.compile(rf"(?:{GH_TEXT}.* (?:--body|--title)|git commit\b.* (?:-m|--message))")
+BODY_FILE = re.compile(rf"{GH_TEXT}.* (?:--body-file|-F) -")
+PY_STDIN = re.compile(r"python[\d.]*(?: -)?")
+PY_NODES = ("Module Import ImportFrom alias Expr Assign AugAssign Name Load Store Constant Attribute Call keyword JoinedStr FormattedValue BinOp Add If IfExp For Assert Compare "
+            "Eq NotEq In NotIn Lt Gt LtE GtE BoolOp And Or UnaryOp Not USub Tuple List Dict Subscript Slice").split()
+PY_CALLS = {"Path", "open", "print", "len", "str"}
+PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
+PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
+PY_PATH = re.compile(r"[\w-][\w.-]*(?:/[\w-][\w.-]*)*")                                       # inside the current folder, no part that starts with a dot (.git, .claude, .githooks)
+PY_MODULES = getattr(sys, "stdlib_module_names", None)                                       # python looks for these in the current folder first (json.py, re.py, pathlib.py, traceback.py)
+
+def only_edits_files(src):
+    """A python script made only of the known pieces above, which can do no more than read and write files whose names are written out in it."""
+    if re.search(r"[\r\0]|^[ \t\f]*#.*coding[:=]", src, re.M): return False                      # python could read another text than the one checked here
+    try: tree = ast.parse(src)
+    except (SyntaxError, ValueError, RecursionError, MemoryError): return False
+    top = 0
+    while top < len(tree.body) and isinstance(tree.body[top], (ast.Import, ast.ImportFrom)): top += 1
+    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for x in tree.body[top:] for n in ast.walk(x)): return False   # an import after a write could run the written file
+    for n in ast.walk(tree):
+        if type(n).__name__ not in PY_NODES: return False
+        if isinstance(n, ast.Import) and any(a.name not in ("pathlib", "re", "json") or a.asname for a in n.names): return False
+        if isinstance(n, ast.ImportFrom) and (n.module != "pathlib" or n.level or [(a.name, a.asname) for a in n.names] != [("Path", None)]): return False
+        if isinstance(n, ast.Name) and (n.id.startswith("__") or (isinstance(n.ctx, ast.Store) and n.id in PY_CALLS | {"re", "json", "pathlib"})): return False
+        if isinstance(n, ast.Attribute) and (n.attr not in PY_ATTRS or not isinstance(n.ctx, ast.Load)): return False
+        if isinstance(n, ast.keyword) and n.arg not in PY_KEYS: return False
+        if isinstance(n, ast.Call):
+            name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else ""
+            if isinstance(n.func, ast.Name) and name not in PY_CALLS or not name: return False
+            if name == "replace" and len(n.args) < 2: return False                                   # Path.replace(target) moves a file
+            if name in ("Path", "open"):
+                if not n.args or not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in n.args): return False
+                if len(n.args) > (2 if name == "open" else 1) or not PY_PATH.fullmatch(n.args[0].value): return False
+                first = n.args[0].value.split("/")[0].split(".")[0].lower()
+                if not PY_MODULES or first in PY_MODULES or first.startswith("_"): return False       # python may import this file by itself (traceback.py when the script fails)
+    return True
+
+def drop_data_heredoc(cmd):
+    """-> the command without the body of its heredoc when that body is only data, else the command unchanged."""
+    m = DATA_HEREDOC.search(cmd)
+    if not m: return cmd
+    lines, end = cmd[m.end():].split("\n"), m[2]
+    if end not in lines: return cmd
+    body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
+    if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
+    head, tail, follow = cmd[:m.start()], m[3], after
+    text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
+    redirect = None if text else REDIRECT.search(head)
+    before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
+    if rest or not before or before[-1][1]: return cmd                                                 # not plain up to the marker
+    moved = any(squeeze(c).startswith("cd ") for c, _ in before[:-1])                                  # in another folder tools/name_guard.py and the git hooks are other programs
+    if any(s == "|" or (squeeze(c) and not (QUIET if moved else BEFORE_OK).fullmatch(squeeze(c))) for c, s in before[:-1]): return cmd
+    last = squeeze(before[-1][0])
+    if text:
+        ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
+        follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
+    elif last == "cat": ok = TO_DOC.fullmatch((redirect[0] if redirect else "") + tail)
+    elif tail.strip(): ok = False                                                                    # something else reads it on that line
+    elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
+    else: ok = BODY_FILE.fullmatch(last)
+    then, rest = plain_commands(follow)
+    if not ok or rest or any(s == "|" or (squeeze(c) and (moved or not AFTER_OK.fullmatch(squeeze(c)))) for c, s in then): return cmd
+    return cmd[:m.start()] + tail + after
 
 def base(t): return re.sub(r"\.exe$", "", t.replace("\\", "/").rsplit("/", 1)[-1]).lower()
 
@@ -198,6 +296,7 @@ def check_tok(tok, full, branch, depth):
 
 def check(cmd, branch=current_branch, depth=0):
     if depth > 4: return "commands nested too deep for the guard to read"
+    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed
     expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys((cmd, expanded)):
         for part in SPLIT.split(text):

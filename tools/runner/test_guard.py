@@ -66,6 +66,93 @@ OK_STILL = [
     "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
     "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
 ]
+# ---------- #5449: false stops that pass now (#5076, #5118, #5135, #5175, #5311), and what stays refused next to them ----------
+_PY, _PUSH, _INLINE, _TEXT = "python3 - <<'EOF'\n%s\nEOF", "git push -u origin lane/5118", "python3 -c 'print(1)' && ", "git push origin main"
+_API = " && gh api -X POST repos/a/b/pulls -f title=x"
+_EDIT = _PY % "from pathlib import Path\np = Path('tools/runner/test_x.py')\np.write_text(p.read_text().replace('a', 'gh pr merge 5'))"
+OK_STILL += [
+    # #5135: the text of the owner gate message
+    _PY % "msg = f\"cannot read the owner gate of PR #{pr} (merge-OK)\"", "python3 -c 'print(f\"cannot read the owner gate of PR #{pr} (merge-OK)\")'",
+    "python3 - <<'EOF'\nimport os\nm = f\"PR #{pr} (merge-OK)\"\nEOF",
+    # #5076: a python step that writes docs; a commit + lane push + draft PR whose body is a heredoc; a doc written with cat; a body from stdin
+    "cd /x && " + _PY % ("from pathlib import Path\nimport re\np = Path(\"docs/agents/codex.md\")\ns = p.read_text(encoding=\"utf-8\")\ns = re.sub(\"old\", \"new\", s)\n"
+                         "p.write_text(s + \"A push to main is refused.\\nNever `gh pr merge`.\\n\", encoding=\"utf-8\")\n"
+                         "Path(\"docs/agents/providers.md\").write_text(\"\"\"Before the push: merge main.\ngit push origin main is blocked.\n\"\"\")"),
+    "git commit -m x && python3 tools/name_guard.py origin/main..HEAD && git push -u origin claude/x && gh pr create --draft --base main --head claude/x --title t "
+    "--body \"$(cat <<'EOF'\nBefore the push: merge main. Never `gh pr merge`.\nEOF\n)\"",
+    "python3 tools/name_guard.py && cat > docs/notes.md <<'EOF'\nbefore the push: merge main\n`gh pr merge` is refused\nEOF\ngit add docs/notes.md",
+    "cat <<'EOF' >> docs/notes.md\ngit push origin main\nEOF", "gh pr create --head claude/x --body-file - <<'EOF'\nrun python3 before the push to main\nEOF",
+    "git commit -m \"$(cat <<'EOF'\nguard: gh pr merge stays refused\n\ngit push origin main too\nEOF\n)\"",
+    # #5311: an edit of a test file whose text names the merge command
+    _EDIT,
+    # #5118 / #5175: a later command's -f or `main` is not the push's
+    _INLINE + _PUSH + _API, _PUSH + _API + " && python3 -c 'print(1)'", _INLINE + _PUSH + " && git fetch origin main", _INLINE + _PUSH + "; git log main..HEAD",
+    _INLINE + _PUSH + "; gh pr create --base main --head lane/5118 --title t --body b", _INLINE + "git push origin HEAD:claude/x\ngh api repos/a/b/pulls -f base=main",
+]
+_FORCED = ["git push --force origin lane/1", "git push -f origin lane/1", "git push origin lane/1 -f", "git push -uf origin lane/1", "git push --force-with-lease origin lane/1",
+           "git push origin +lane/1", "git push --all origin", "git push --mirror", "git push --prune origin", "git push origin lane/1 --force"]
+BYPASS += [
+    # #5135: a merge next to the message, or `{pr}` in front of the plain word
+    _PY % "m = f\"PR #{pr} (merge-OK)\"\nimport os\nos.system('gh pr merge 5')", _PY % "m = f\"PR #{pr} (merge-OK)\"\nimport subprocess\nsubprocess.run(['gh', 'pr', 'merge', '5'])",
+    _PY % "import os\nos.system(f'gh {pr} merge 5')", "python3 -c \"import os;os.system('gh pr (merge-OK)')\"",
+    # a python script that can run something, or writes a place that runs by itself
+    _EDIT + "\npython3 tools/runner/test_x.py && gh pr merge 5", _EDIT + "\npython3 tools/runner/test_x.py",
+] + [_PY % x for x in (
+    "import subprocess\nsubprocess.run('git push origin main', shell=True)", "import os\nos.system('git push origin main')", "from os import system\nsystem('git push origin main')",
+    "import pathlib\npathlib.os.system('git push origin main')", "__import__('os').system('git push origin main')", "exec('git push origin main')",
+    "g = (x for x in [1])\ng.gi_frame.f_builtins['exec']('git push origin main')", "import re\nmatch re:\n    case object(enum=e):\n        e.sys.modules['os'].system('git push origin main')",
+    "open('.git/hooks/pre-commit', 'w').write('git push origin main')", "from pathlib import Path\nPath('.githooks/pre-push').write_text('git push origin main')",
+    "from pathlib import Path\nPath('.gi' + 't/hooks/pre-commit').write_text('git push origin main')", "from pathlib import Path\nPath('x').replace('.git/hooks/pre-commit')\n'git push origin main'",
+    "from pathlib import Path\n(Path('.') / '.git/hooks/pre-commit').write_text('git push origin main')", "from pathlib import Path as str\nstr('a' + 'b').write_text('git push origin main')",
+    "str = open\nstr('a' + 'b', 'w').write('git push origin main')", "f = open\nf('/etc/x', 'w').write('git push origin main')", "# coding: utf-7\nprint('git push origin main')",
+    "open('/root/.bashrc', 'w').write('git push origin main')", "open('../x/.git/hooks/pre-commit', 'w').write('git push origin main')",
+)] + [
+    # a script that writes a module and then imports it, or lets python import it: by name, as a package, by an error; and an import that is not at the top
+    _PY % f"{first}open('{name}', 'w').write('{_TEXT}')\n{then}" for first, name, then in (
+        ("", "json.py", "import json"), ("", "re.py", "import re"), ("", "pathlib.py", "import pathlib"), ("", "pathlib.py", "from pathlib import Path"), ("", "json/__init__.py", "import json"),
+        ("import json\n", "json.py", "print(1)"), ("import json\n", "re.py", "print(1)"), ("import json\n", "pathlib.py", "print(1)"), ("", "traceback.py", "assert 0"),
+        ("", "tools/x.py", "import json"), ("", "tools/x.py", "if 1:\n    import json"), ("import re\n", "tools/x.py", "from pathlib import Path"))
+] + [
+    "cd .git/hooks && " + _PY % "open('pre-commit', 'w').write('git push origin main')", "python3 - x <<'EOF'\nprint('git push origin main')\nEOF",
+    # a heredoc the shell expands, runs, or ends early
+    "python3 - <<EOF\nprint('$(git push origin main)')\nEOF", _PY % "open('x.sh','w').write('git push origin main')" + "\nbash x.sh",
+    "cat > x.sh <<'EOF'\n" + _TEXT + "\nEOF\nbash x.sh", "cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\nbash x.md", "cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\n. x.md",
+    "cat <<'EOF' | bash\n" + _TEXT + "\nEOF", "cat <<'EOF' > x.md | bash\n" + _TEXT + "\nEOF", "cat <<'EOF' | python3\nimport os\nos.system('git push origin main')\nEOF",
+    "python3 -c \"$(cat <<'EOF'\nimport os; os.system('git push origin main')\nEOF\n)\"", "bash -c \"$(cat <<'EOF'\n" + _TEXT + "\nEOF\n)\"", "bash <<'EOF'\n" + _TEXT + "\nEOF",
+    "gh pr comment 5 --body \"$(cat <<'EOF'\nx\nEOF\n)\"; git push origin main", "gh pr comment 5 --body \"$(cat <<'EOF'\nx\nEOF\ngit push origin main\n)\"",
+    "gh pr comment 5 --body \"$(cat <<'EOF'\nx\nEOF)\"; git push origin main\nEOF\n)\"", "git -c alias.x='!sh' x -m \"$(cat <<'EOF'\n" + _TEXT + "\nEOF\n)\"",
+    "cat > x.md <<'EOF'\nx\nEOF\n" + _TEXT, "cat > .claude/hooks/x.md <<'EOF'\nx\nEOF",
+    # the first hole of the PR 5400 review: the marker is not a real one (a comment, a quoted string), or the text before it runs the file later
+    "# note; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "echo a # b; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "echo \"; cat > x.md <<'EOF'\"\n" + _TEXT + "\nEOF",
+    "echo '; cat > x.md <<\"EOF\"'\n" + _TEXT + "\nEOF", "echo 'a\n; cat > x.md <<\"EOF\"\n'\n" + _TEXT + "\nEOF", "echo \\' ; echo '; cat > x.md <<\"EOF\"\n'\n" + _TEXT + "\nEOF",
+    "trap 'bash x.md' EXIT; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "(sleep 1; bash x.md) & cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "sleep 1 && bash x.md & cat > x.md <<'EOF'\n" + _TEXT + "\nEOF",
+    "cat() { bash; }; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "alias cat=bash; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "PATH=/x cat > x.md <<'EOF'\n" + _TEXT + "\nEOF",
+    "export PATH=/x; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "hash -p /bin/bash cat; cat > x.md <<'EOF'\n" + _TEXT + "\nEOF", "bash x.sh && cat > x.md <<'EOF'\n" + _TEXT + "\nEOF",
+    "python3 -c 'import x' && cat > x.md <<'EOF'\nimport os; os.system('git push origin main')\nEOF", "cat <<<'EOF'\n" + _TEXT + "\nEOF", "echo $((1<<'2'\n" + _TEXT + "\n2",
+    # a fetch or push before the heredoc whose option runs a program (which can run the file later), also shortened, after the branch or as a separate word
+] + [f"{c} && cat > x.md <<'EOF'\n{_TEXT}\nEOF" for c in (
+    "git fetch --upload-pack='bash x.sh' origin", "git fetch --upload-pack 'bash x.sh' origin main", "git fetch origin --upload-pack=./x.sh", "git fetch --upl=./x.sh origin",
+    "git push --receive-pack='bash x.sh' origin lane/1", "git push --receive-pack 'bash x.sh' origin lane/1", "git push origin lane/1 --receive-pack=./x.sh", "git push --rec=./x.sh origin lane/1",
+    "git push --exec='bash x.sh' origin lane/1", "git push --exec 'bash x.sh' origin lane/1", "git push -u origin lane/1 --exec=./x.sh", "git push 'ext::bash x.sh' lane/1",
+    # a script that runs its arguments, a script outside the repo (by its path or after a cd), any other script, and name_guard.py with other arguments (they reach `git log`)
+    "python3 tools/runner/quiet.py bash -c '(sleep 1; bash x.md) >/dev/null 2>&1 &'", "python3 tools/runner/quiet.py bash x.sh", "python3 /usr/lib/python3.11/timeit.py 'import x'",
+    "python3 /tmp/x.py", "python3 ../x/tools/name_guard.py", "python3 /tmp/tools/name_guard.py", "cd /tmp/x && python3 tools/name_guard.py", "python3 tools/x.py", "python3 tools/pre_push_rules.py",
+    "python3 tools/name_guard.py --output=.githooks/pre-push", "cd /tmp/x && git commit -m x", "cd /tmp/x && git push origin lane/1",
+    # a command that writes a file with any text, or brings in another version of the allowed script
+    "git log -1 --format='bash x.md' --output=tools/name_guard.py && python3 tools/name_guard.py", "git show --output=.githooks/pre-push", "git diff --outpu=.githooks/pre-push",
+    "git status '--output=x'", "git checkout other", "git switch other", "gh pr checkout 5", "gh issue list")
+] + [
+    "cd /tmp/x && cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\ngit add x.md", "cat > x.md <<'EOF'\n" + _TEXT + "\nEOF\ngit diff --output=.githooks/pre-push",
+] + [
+    # the second hole: a separator that still belongs to the push (inside a substitution or quotes)
+    _PY % "import os\nos.system('git push origin HEAD:$(true; git rev-parse --abbrev-ref main)')", _INLINE + "git push origin lane/1 $(true; gh api x) -f",
+    _INLINE + "git push origin HEAD:$(true; git rev-parse --abbrev-ref main)", _INLINE + "git push origin HEAD:`true; git log -1 main`", _INLINE + "git push -o \"; gh api \" origin main",
+    "python3 -c \"import os;os.system('git push origin lane/1 $(true; gh api x) -f')\"", "python3 -c \"x='git push origin lane/1; main';import os;os.system(x.replace('lane/1;',''))\"",
+    # #5118 / #5175: a real forced or protected push stays refused, alone or next to a later call
+    _INLINE + _PUSH + " -f" + _API, _INLINE + "git push origin main && git fetch origin", _INLINE + "git fetch origin && git push origin HEAD:main", _INLINE + _PUSH + _API + " && git push origin main",
+    "python3 -c \"import os;os.system('git push origin lane/1 -f')\"", "python3 -c \"import os;r='a';os.system('git push ' + r + '; true -f')\"",
+    "python3 -c \"import os;os.system('git push origin main; git log')\"", "python3 -c \"import os;os.system('git push --mirror')\"",
+] + [c + _API for c in _FORCED] + [_INLINE + c + _API for c in _FORCED]
 bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad, ("#4493 should block", bad)
 bad = [c for c in OK_STILL if G.check(c, branch=lane)]; assert not bad, ("#4493 should allow", [(c, G.check(c, branch=lane)) for c in bad])
 # a GraphQL call that hides the merge in a file or a body file is read before it is allowed
