@@ -29,8 +29,9 @@ def listed(out):
     rows = d.get("machines") if isinstance(d, dict) else None
     return [r.get("name") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else None
 
-def register(cfg, hc, say, check=False, only=None):
-    """hc(*args) -> (rc, out). -> what is (still) not done; empty = every server is in the herdr app."""
+def register(cfg, hc, say, check=False, only=None, will=None):
+    """hc(*args) -> (rc, out). -> what is (still) not done; empty = every server is in the herdr app.
+    will (with check): gets what a run without check would add; the return then holds only what failed."""
     bad = []
     for n, s in servers(cfg).items():
         if only not in (None, n) or not s.get("herdr"): continue
@@ -39,7 +40,7 @@ def register(cfg, hc, say, check=False, only=None):
         names = listed(out) if rc == 0 else None
         if names is None: bad.append(f"{n}: `hc machine ls` failed (rc {rc}): {(out or '').strip()[:200]}"); continue
         if n in names: say(f"{n} is in the herdr app already"); continue
-        if check: bad.append(f"{n}: not in the herdr app yet: hc {' '.join(add)}"); continue
+        if check: (bad if will is None else will).append(f"{n}: not in the herdr app yet: hc {' '.join(add)}"); continue
         rc, out = hc(*add)
         if rc: bad.append(f"{n}: `hc {' '.join(add)}` failed (rc {rc}): {(out or '').strip()[:200]}")
         else: say(f"{n} added to the herdr app")
