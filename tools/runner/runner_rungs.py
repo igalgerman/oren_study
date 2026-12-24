@@ -6,7 +6,7 @@ import causes, fast_path, owner_order, tester
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
+__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'smart_start', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
 
 def lane_a_cli(tools):
     """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
@@ -162,6 +162,12 @@ def apply_shift(shift, model, effort, lane):
     (sonnet -> opus medium -> opus high ...); 0 changes nothing; never lowers (no negative shift). Floors are applied by the caller."""
     if shift != 1 or lane != "core": return model, effort
     return next_rung(model, effort)
+
+def smart_start(model, now=None, until=None):
+    """#5758 (owner 24 Dec 2026): until config `smart_until` (ISO time) a worker starts at least on Opus: it wins over a model:sonnet label and the label lint. Never lowers;
+    past the time, "" or an unreadable value = unchanged, so it ends by itself."""
+    end = _R()._ts(_R().CFG.get("smart_until") if until is None else until)
+    return "opus" if end and (_R().time.time() if now is None else now) < end and model in ("haiku", "sonnet") else model
 
 def read_block_kind(n):
     """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
