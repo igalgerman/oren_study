@@ -388,6 +388,7 @@ OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a 
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
 OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read with a {} default; a missing or bad file means the 48 h trial starts again from the next tick"
 OTHER["review_trial.json"] = "#5615: {start, done}, read with a {} default; a missing or bad file means the 48 h review trial starts again from the next tick (one more comment on #5615 at most)"
+OTHER["move_check.json"] = "#5111: {sent: [who got the 48 h message]}, read with an empty list default; a missing or bad file means the message is sent once more"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
 OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"
