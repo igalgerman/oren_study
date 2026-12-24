@@ -355,8 +355,29 @@ M.code_tick(NOW, said.append, logs.append, lambda: False)
 assert any("CODE OLD" in t for t in said), said            # same boot head: restart failed, alarm stays
 diffs.clear()
 # restart_self (the real one): the child must not inherit the old BOOT_ENV; a failed spawn takes the lock back
-popens = []
-_popen = subprocess.Popen
+# #5689: the new code is imported (a real child process) BEFORE the old watchdog gives up; a broken import keeps it alive, one alarm
+assert W.import_check() == "", "the code in this checkout imports"
+_here, _alarm, told = W.R.HERE, W.alarm, []
+W.alarm = lambda rule, subject, text, **k: told.append((rule, subject, text))
+_popen, popens = subprocess.Popen, []
+W.R.FileLock("watchdog", note="watchdog loop").__enter__()
+for bad, word in (("watchdog.py", "no_such_module_5689"), ("mainsync.py", "no_such_module_5689")):
+    W.R.HERE = Path(tempfile.mkdtemp(prefix="broken-5689-"))
+    for f in ("watchdog.py", "mainsync.py"): (W.R.HERE / f).write_text(f"import {word}\n" if f == bad else "", encoding="utf-8")
+    told.clear()
+    spawned_ok = []
+    class NoChild(_popen):
+        def __init__(self, cmd, *a, **k):
+            if str(cmd[-1]).endswith("watchdog.py"): spawned_ok.append(cmd)
+            super().__init__(cmd, *a, **k)
+    subprocess.Popen = NoChild
+    assert W.restart_self() is False and not spawned_ok, (bad, spawned_ok)
+    subprocess.Popen = _popen
+    assert W.R.FileLock("watchdog").info()[0] == os.getpid(), "the old watchdog keeps its lock"
+    assert len(told) == 1 and word in told[0][2], told
+W.R.FileLock("watchdog").__exit__()
+W.R.HERE, W.alarm = _here, _alarm
+_check, W.import_check = W.import_check, lambda: ""      # below: Popen is a fake
 subprocess.Popen = lambda *a, **k: popens.append({**k, "argv": a[0]}) or None
 W.R.pythonw = lambda: "pythonw"
 os.environ[M.BOOT_ENV] = "OLDHEAD"
@@ -367,7 +388,7 @@ assert os.environ[M.BOOT_ENV] == "OLDHEAD", "own env untouched"
 def _boom(*a, **k): raise OSError("spawn failed")
 subprocess.Popen = _boom
 assert W.restart_self() is False and W.R.FileLock("watchdog").info() and W.R.FileLock("watchdog").info()[0] == os.getpid(), "lock taken back on failure"
-subprocess.Popen = _popen
+subprocess.Popen, W.import_check = _popen, _check
 # the new child (no BOOT_ENV) sets its boot head to the checkout head (also over a stale value) and then does not restart again
 os.environ[M.BOOT_ENV] = "OLDHEAD"; M.boot_head = lambda: "NEWHEAD"
 os.environ[M.BOOT_ENV] = M.boot_head()
