@@ -38,6 +38,7 @@ FLAGS = {   # name -> default state
     "start-gate": "log",   # 2C: the clock holds + the pick check: off | log | on (log: nothing is held or closed, the would-be is logged)
     "still-true": "on",   # 1B shared check
     "unblock-priority": "on",   # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
+    "value-gate": "on",           # #5716 (owner, 24 Dec): a factory task an agent opens shows its value, else parked on a list or dropped (value_gate.py, tools/file.py): off | on
     # sorted-list: end
 }
 

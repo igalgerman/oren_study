@@ -60,6 +60,11 @@ def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
 def _held(): m("runner").issue_held(7, 1700000100)
 def _login(): m("login_watch").active(RUNS / "login_revoked.json")
+def _login_days():
+    """#5722: the days-left state: a login told once stays told, its check still answers."""
+    L = m("login_watch"); told = []
+    assert L.days_ok("Claude", NOW, RUNS / "login_days.json") is False
+    L.days_tick(NOW, lambda now: {"Claude": (True, 1700300000)}, told.append, RUNS / "login_days.json", log=lambda t: None); assert not told, told
 def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
     assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
@@ -165,6 +170,7 @@ STATE_FILES = {
     "asks.json": call("ask_registry", "load", RUNS),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "away.json": lambda: m("away").active(1.0e9, RUNS),
+    "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
     "behind_fix.json": _read_json("behind_fix.json"),
@@ -242,6 +248,7 @@ STATE_FILES = {
     "journal_view.json": call("journal_view", "_load", RUNS),
     "lanes.json": _lanes,
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
+    "login_days.json": _login_days,
     "login_revoked.json": _login,
     "logkey_check.json": lambda: m("logkey_check").last_asked(RUNS / "logkey_check.json"),
     "main_ci.json": lambda: m("dot_reads").ci_state({}, now=NOW),
@@ -337,6 +344,7 @@ STATE_FILES = {
     "usage_review.json": call("usage_review", "load"),
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
+    "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
     "wait_checkpoint.json": _waitcp,
     "watchdog_self_restart.json": _self_restart,
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
@@ -363,6 +371,7 @@ WRITE_ONLY = "write-only or only renamed, nobody reads it back"
 OTHER_TOOL = "another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it"
 # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
 OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
+OTHER[".credentials.json"] = "#5722: not runner state: the Claude CLI's own login file; login_watch reads only the refresh token's expiry time; a missing or changed file means 'expiry cannot be read'"
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
