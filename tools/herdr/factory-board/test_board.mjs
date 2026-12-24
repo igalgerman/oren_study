@@ -198,6 +198,8 @@ t('4104 review 3: the caption under the squares is short lines that fit the 58 p
   const rows = L(b, { hours: Object.fromEntries(hrs.map(h => [String(h.ts), true])) }).panel.day.rows
   for (const r of rows) for (const line of r.capLines || []) assert.ok(line.length * 11 * 0.52 <= 58, `caption "${line}" is wider than the 58 px column`)
   assert.ok(rows.some(r => r.capLines && r.capLines.length >= 3), 'a busy hour has several short lines')
+  const gapLines = rows.flatMap(r => r.capLines || []), at = gapLines.indexOf('30 ד׳')      // #4136: the not-measured minutes carry the panel's minute unit
+  assert.ok(at > 0 && gapLines[at - 1] === 'לא נמדד', `no unit on the not-measured minutes: ${gapLines}`)
   const sent = Object.fromEntries(rows.filter(r => r.sentence).map(r => [r.time, r.sentence.text]))
   assert.ok(Object.values(sent).every(t => !t.includes('  ')), 'no double space')
   const withProb = rows.find(r => r.sentence && r.sentence.text.includes('08:00')).sentence.text, withGap = rows.find(r => r.sentence && r.sentence.text.includes('07:00')).sentence.text
