@@ -41,6 +41,10 @@ def skip_fresh(chosen, probe):
         else: keep.append(c)
     return keep, skipped
 
+def ready_orders(issues):
+    """Pure (#5597): [(n, body)] of the ready owner orders (label names): they keep the files they name."""
+    return [(i["number"], i.get("body") or "") for i in issues if {"owner-order", "ready-for-agent"} <= set(i["labels"]) and not {"in-progress", "blocked"} & set(i["labels"])]
+
 def keep_one(prs):
     """Pure: the open PRs of ONE issue [{number, createdAt, verdict}] (verdict = the head's VERDICT line or '') -> (keep, [drop]).
     Keep the one with a review PASS, else the oldest. Never closes anything: the caller drafts the rest."""
@@ -89,7 +93,7 @@ def files_of(text):
 
 SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
 
-def overlap_why(n, body, others):
+def overlap_why(n, body, others, what="is in progress and"):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
     `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line)."""
     mine = files_of(body)
@@ -97,5 +101,5 @@ def overlap_why(n, body, others):
     for m, b in others:
         if m == n: continue
         same = sorted(mine & files_of(b))
-        if same: return f"#{m} is in progress and {SAME_FILE} {same[0]}"
+        if same: return f"#{m} {what} {SAME_FILE} {same[0]}"
     return ""
