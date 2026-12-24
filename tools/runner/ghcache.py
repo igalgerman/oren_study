@@ -953,7 +953,7 @@ def read_allowed(cmd, who="app", now=None):
     if is_write(cmd) or _refreshing or cmd[1:3] == ["api", "rate_limit"]: return True, ""
     if getattr(_TICK, "use_it", False): return True, ""      # #2282: the launch read of the use-it window is never held by the budget guard (the window is the last hours before the budget is lost)
     if resource_of(cmd) == "core" and is_limited(who, now, "graphql") and not is_limited(who, now, "core"): return True, ""   # #2270: an empty GraphQL budget never holds a REST read
-    return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
+    return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads(), path="graphql" if resource_of(cmd) == "graphql" else endpoint_of(cmd))   # #5758: the budget group of this address
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
 def refresh(run, now=None, run_owner=None, clock=None):
@@ -1406,7 +1406,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                 sp = split_headers(out)
                 st, hs, body = sp if sp else (0, {}, out)
                 hd = budget.parse_headers(out) if sp else None                # #1104: the headers of every answer carry the free budget reading
-                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out))
+                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out), path=ep)
                 if st == 304 and use:
                     again = _etag_load(f, now)                                # the stored copy must still be there and whole
                     if again and again["etag"] == use["etag"]:
@@ -1584,7 +1584,7 @@ def _send(cmd, raw, now, sleep, alt, who):
             if plan: rc, out = cond_run(cmd, plan, name, fn, now, caller)
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
-            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out))
+            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out), path=endpoint_of(cmd))
             if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):
