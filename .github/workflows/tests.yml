@@ -163,8 +163,13 @@ jobs:
             echo "== $t"; python3 "$t" || { echo "FAILED: $t"; fail=1; }
           done
           exit $fail
+      - name: Install pyflakes (#5724, the names check in tools/test_names_check.py)
+        if: hashFiles('tools/runner/runner.py') != ''
+        run: pip install pyflakes==4.1.0
       - name: Python tool tests
         if: hashFiles('tools/runner/runner.py') != ''
+        env:
+          NAMES_CHECK_REQUIRED: '1'      # #5724: a missing pyflakes fails instead of skipping the names check
         run: python3 tools/run_tool_tests.py      # #2453: test_bench runs nightly (tests-nightly.yml). #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
       - name: Python tool tests again with the game tree removed (#1378, #797)
         # game-tree-ok: this step DELETES the game tree. INFRA must not read from the game tree: delete it and run every INFRA test once more (tools/test_infra_no_game_tree.py lists the files that read it)
@@ -184,6 +189,7 @@ jobs:
           node tools/herdr/factory-board/test_board.mjs
           python3 tools/herdr/factory-board/test_board.py
           python3 tools/herdr/factory-board/test_credit_figures.py
+          python3 tools/herdr/factory-board/test_away_view.py
       - name: Did this PR touch the setup files?
         id: touched
         if: hashFiles('tools/setup/test_setup.ps1') != ''
