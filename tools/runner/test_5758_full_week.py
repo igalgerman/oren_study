@@ -51,4 +51,12 @@ try:
     assert R.wait_fix_lane(30, ["P1"]) is True and not naps, "no governor.json: the round goes at once, as before"
     gov(stop=True); assert R.wait_fix_lane(31, ["P1"]) is True and len(naps) == 1, naps
 finally: R.time.sleep = real
+# the task's own Files line decides: a file only mentioned in the text locks nothing; no line (or one with no path) = the whole text counts
+F = D.files_of
+assert F("Keep the lines `tools/x/a.py` replaces.\n\nFiles: tools/y/b.py, CLAUDE.md") == {"tools/y/b.py", "CLAUDE.md"}
+assert F("Change tools/x/a.py as FLOW.md says") == {"tools/x/a.py"}
+assert F("Change tools/x/a.py\n## Files:\n- tools/y/b.py") == {"tools/x/a.py", "tools/y/b.py"}
+assert F("Change tools/x/a.py\nFiles: a.py, b.py") == {"tools/x/a.py"}
+assert not D.overlap_why(1, "Like tools/x/a.py.\nFiles: tools/y/b.py", [(2, "Files: tools/x/a.py")])
+assert D.overlap_why(1, "Files: tools/y/b.py", [(2, "Files: tools/x/a.py, tools/y/b.py")])
 print("ok")
