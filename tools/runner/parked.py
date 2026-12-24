@@ -1,7 +1,7 @@
 """#282 nothing put aside is forgotten. Issues without ready-for-agent on purpose (batch members, labels manual/later,
 the rolling polish lists) each need a reason; the watchdog checks them once an hour, the nightly job lists them once a day.
-- Batch members ('In batch #N', from the batch issue's title/member list) are safe only while their batch is open and
-  ready-for-agent (or running). Batch closed while a member stays open -> the member gets ready-for-agent back.
+- Batch members ('In batch #N', from the batch issue's title/member list) are safe while their batch is open and
+  ready-for-agent, running or blocked (#5435). Batch closed while a member stays open -> the member gets ready-for-agent back.
 - later (not manual: manual is parked on purpose, #1028) for PARK_H+ with no open owner question, no live run/PR and no future 'until/due YYYY-MM-DD' date -> alarm.
 - 'Polish backlog (<lane>)' becomes ready-for-agent (P3) at POLISH_MAX notes or when the oldest note is POLISH_H old; a note a completed polish list already had as its task is never served again (#5225).
 Pure functions take gh JSON with labels as names; tick() does the side effects through an injected gh."""
@@ -38,10 +38,15 @@ is_batch, is_polish, members, batch_map = BL.is_batch, BL.is_polish, BL.members,
 def batch_safe(b):
     return b is not None and b["state"] == "OPEN" and bool({"ready-for-agent", "in-progress"} & set(b["labels"]))
 
+def batch_holds(b, open_nums=frozenset()):
+    """#5435: the member waits with its batch: the batch is safe, or open and blocked (label, or an open blocker)."""
+    if b is None or b["state"] != "OPEN": return False
+    return batch_safe(b) or "blocked" in b["labels"] or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
+
 def kind(i, bm):
-    """Dashboard bucket of a not-started issue: 'batch' (member of a safe batch), 'manual', 'later', or None."""
+    """Dashboard bucket of a not-started issue: 'batch' (member of a safe or blocked batch), 'manual', 'later', or None."""
     L = set(i["labels"])
-    if batch_safe(bm.get(i["number"])): return "batch"
+    if batch_holds(bm.get(i["number"])): return "batch"
     if NL.system_item(L): return "standing"      # #5068: a rolling list or a pinned mailbox is outside every task count
     if NL.no_lane(L): return NL.OWNER_STEP if NL.is_owner_step(L) else NL.HAND
     if "later" in L: return "later"
@@ -215,7 +220,7 @@ def reason(i, issues, prs, qs, bm, now):
     if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
-    if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
+    if batch_holds(bm.get(n), open_nums): return f"batch #{bm[n]['number']}"
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
     if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"

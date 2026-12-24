@@ -2,13 +2,41 @@
 # (a) a runner_*.py module never calls a name the tests patch on runner (R.gh = fake ...) directly: it reads it through _R() at call time,
 #     so the fake still reaches the moved code. The patch list is computed from the tests, not typed.
 # (b) runner.py stays under a size ceiling; each move PR lowers it to its new size (the last move: 2,000).
+# (c) #5450: a PR may not make runner.py longer than at its merge base with main, unless it changes CEILING: two PRs that each fit can be over it together.
 import os; os.environ["OREN_TEST"] = "1"   # house rule (test_watchdog_guard): set before anything could import runner
-import ast, re
+import ast, re, subprocess, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
+ROOT = TOOLS.parent
+RUNNER, GUARD = "tools/runner/runner.py", "tools/runner/test_runner_split.py"
 CEILING = 7424          # runner.py lines after move 1 (runner_rungs.py), #4870 (runner_grace.py), the stack rules (runner_stack.py, #5066), the spent-budget start checks (runner_spent.py, #5047), pr_resume_info (runner_resume.py, #5149) and auto_resume, orphan_resumes (same module, #5418), the cloud skill check (runner_skills.py, #5390); the last move sets 2000
+
+def _git(root, *a):
+    return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+def _ceiling_in(src):
+    m = re.search(r"^CEILING = (\d+)", src, re.M)
+    return int(m[1]) if m else None
+
+def check_growth(root, ceiling, base="origin/main", in_ci=False, fail=True):
+    """#5450: '' when runner.py is not longer than at the merge base of HEAD and `base`, or CEILING changed since then. Longer: AssertionError
+    (fail=False: the message is returned). Merge base unreadable: AssertionError in CI, else the 'not checked' note is returned.
+    The working file is measured, so a tree with the PR merged but not committed (merged_tests.py) is judged too."""
+    mb = _git(root, "merge-base", base, "HEAD")
+    old, guard = (_git(root, "show", f"{mb.stdout.strip()}:{f}") for f in (RUNNER, GUARD))
+    if mb.returncode or old.returncode or guard.returncode:
+        why = f"cannot read {RUNNER} at the merge base of HEAD and {base} (CI needs a checkout with fetch-depth: 0)"
+        assert not in_ci, why
+        return f"runner.py growth rule not checked: {why}"
+    before = len(old.stdout.splitlines())
+    now = len((Path(root) / RUNNER).read_text(encoding="utf-8").splitlines())
+    if now <= before or _ceiling_in(guard.stdout) != ceiling: return ""
+    why = (f"runner.py has {now} lines, {before} at the merge base with main: a PR may not make it longer (#5450). "
+           "Move code into a runner_*.py module (or cut as many lines), or raise CEILING where the reviewer sees it")
+    assert not fail, why
+    return why
 
 def patch_list(files=None):
     """Every name a test replaces on runner: `<alias>.<name> =` (also in a tuple), setattr(<alias>, "<name>" (monkeypatch too),
@@ -59,6 +87,44 @@ assert direct_calls("def f():\n    return RUNS / 'x'\n", P) == [(2, "RUNS")], "a
 assert direct_calls("def f(n):\n    return _R().gh('issue', n), _R().RUNS\n", P) == [], "through _R(): fine"
 assert direct_calls("def f(gh):\n    return gh()\n", P) == [], "a parameter of the same name is local"
 
+# (c) #5450: a temporary repo, ceiling 14, runner.py 10 lines: branches a and b are each under the ceiling (13) but over it together (16)
+def _demo():
+    d = Path(tempfile.mkdtemp(prefix="split-grow-"))
+    def git(*a):
+        p = _git(d, "-c", "user.email=t@t", "-c", "user.name=t", *a)
+        assert p.returncode == 0, (a, p.stderr)
+    def commit(msg, lines=None, ceiling=None, extra=None):
+        if lines is not None: (d / RUNNER).write_text("".join(f"x{i} = 0\n" for i in lines), encoding="utf-8")
+        if ceiling: (d / GUARD).write_text(f"CEILING = {ceiling}          # note\n", encoding="utf-8")
+        if extra: (d / extra).write_text("y = 1\n", encoding="utf-8")
+        git("add", "-A"); git("commit", "-qm", msg)
+    (d / "tools" / "runner").mkdir(parents=True)
+    git("init", "-q", "-b", "main")
+    base = list(range(10))
+    commit("base", base, ceiling=14)
+    for name, added in (("a", [100, 101, 102]), ("b", [200, 201, 202])):
+        git("checkout", "-q", "-b", name, "main")
+        commit(name, added + base if name == "a" else base + added)
+        why = check_growth(d, 14, base="main", in_ci=True, fail=False)
+        assert "13 lines" in why and "10 at the merge base" in why and "runner_*.py" in why, why
+    git("checkout", "-q", "a"); commit("raise", ceiling=16)
+    assert check_growth(d, 16, base="main", in_ci=True) == "", "a PR that changes CEILING may grow runner.py"
+    git("checkout", "-q", "-b", "keep", "main"); commit("keep", extra="other.py")
+    git("checkout", "-q", "-b", "cut", "main"); commit("cut", base[:8])
+    git("checkout", "-q", "main"); commit("main grows", [300, 301] + base, ceiling=20)
+    for br in ("keep", "cut"):
+        git("checkout", "-q", br)
+        assert check_growth(d, 14, base="main", in_ci=True) == "", f"{br}: behind main"
+        git("merge", "-q", "--no-edit", "main")
+        assert check_growth(d, 20, base="main", in_ci=True) == "", f"{br}: main merged in"
+    # a merge base that cannot be read: red in CI, said out loud elsewhere, never silent
+    try: check_growth(d, 14, base="no/such", in_ci=True)
+    except AssertionError as e: assert "merge base" in str(e) and "fetch-depth: 0" in str(e), e
+    else: raise AssertionError("an unreadable merge base passed in CI")
+    note = check_growth(d, 14, base="no/such", in_ci=False)
+    assert "not checked" in note and "merge base" in note, note
+_demo()
+
 # (a) the real modules
 patched = patch_list()
 assert len(patched) > 50, f"patch list looks empty ({len(patched)} names): the scan is broken"
@@ -74,4 +140,6 @@ for m in mods:
 # (b) the size line
 lines = len((HERE / "runner.py").read_text(encoding="utf-8").splitlines())
 assert lines <= CEILING, f"runner.py has {lines} lines, ceiling {CEILING} (#4912: move code into a runner_*.py module, do not grow runner.py)"
+note = check_growth(ROOT, CEILING, in_ci=bool(os.environ.get("CI")))      # (c): the real tree
+if note: print(note)
 print(f"test_runner_split: OK ({len(mods)} module(s), {len(patched)} patched names, runner.py {lines}/{CEILING} lines)")

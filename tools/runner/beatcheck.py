@@ -53,6 +53,9 @@ def check(d):
             mins = int((now - hb) / 60)
             text = (f"HEALTH JOB SILENT (#1223, beatcheck): health.beat is {mins} min old while the watchdog is alive. The health_tick step "
                     f"is failing or stuck: look at .runs/health/state.json (error) and the watchdog log. No owner push needed.")
+            began = d.get("health_running", lambda: None)()
+            if began and began > hb and now - began <= HEALTH_STALE_S:      # #5527: a tick is under way on a loaded PC
+                text += f" A health pass began {int((now - began) / 60)} min ago and has not finished: slow, not dead."
             d["log"](f"health.beat is {mins} min old")
             if d["tell"](text) != 0: d["comment"](f"ALARM (beatcheck #1223): health.beat is {mins} min old. The orchestrator could not be told.")
     acts, st = decide(beat, now, d["state"])
@@ -134,10 +137,13 @@ def main():
     def health_beat():
         try: return int(hf.read_text(encoding="utf-8").strip())
         except (OSError, ValueError): return None
+    def health_running():
+        try: return int(hf.with_name("health.running").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError): return None
     def log(m):
         with open(R.RUNS / "beatcheck.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n")
     with R.tick_mode():                               # bounded calls: a hung herdr/gh never holds this check either
-        check(dict(step=step, beat=beat, health_beat=health_beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
+        check(dict(step=step, beat=beat, health_beat=health_beat, health_running=health_running, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
                    kill=lambda a: R.hc("kill", a, timeout=30), rm=lambda a: R.hc("rm", a, timeout=30),
                    lock_pid=lambda: (R.FileLock("watchdog").info() or (None,))[0], stop_pid=lambda p: stop_pid(R, p),
                    start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0],

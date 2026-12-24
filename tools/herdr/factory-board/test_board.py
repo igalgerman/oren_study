@@ -1540,6 +1540,11 @@ class Snapshot3397(unittest.TestCase):
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
         self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertNotIn("slack", fn.lower())   # the orchestrator path only; no Slack copy (#5270)
 
+    def test_5435_a_member_of_a_blocked_batch_waits_with_it(self):
+        for labels, body in ((["blocked"], ""), ([], "Blocked by: #6\n")):
+            ops = [{"number": 20, "title": "Batch: x", "labels": labels, "body": body + "- [ ] #9"}, {"number": 6, "title": "t", "labels": [], "body": ""}]
+            self.assertEqual(B._batch_of(ops), {9: 20}, (labels, body))
+
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
         gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
@@ -2038,11 +2043,12 @@ class Redesign3954(unittest.TestCase):
         import board_day as D
         smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
         h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
-        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertEqual([h[k] for k in ("run", "sug", "short_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertNotIn("below_min", h, "#4136: one key for the short minutes")
         none = D.hour_workers([], NOW - 3600, NOW)
         self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
         idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
-        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+        self.assertEqual(idle["short_min"], 0, "nothing to start is not a shortfall")
 
     def test_workers_say_why_more_or_fewer(self):
         import board_day as D
@@ -2126,6 +2132,7 @@ class Redesign3954(unittest.TestCase):
         w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
         self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
         self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        self.assertIn("היא לא נספרת", w["why_over"]); self.assertNotIn("הן לא נספרות", w["why_over"])
         o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
         self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
 

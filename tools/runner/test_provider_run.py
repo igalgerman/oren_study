@@ -171,7 +171,7 @@ for cfg in (C, ON):
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
-# #5113: a pick that run_pass drops frees the extra slot at once (the real run_pass; GitHub, the governor and the start are fakes)
+# #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)
 import json
 REAL.DRY, REAL.CANARY_SLOT, REAL.FACTORY_MAX, REAL.CFG = False, 0, 100, {**REAL.CFG, "role_routing": ON["role_routing"], "providers": ON["providers"]}
 REAL.stats.read_events = lambda *a, **k: []
@@ -180,7 +180,6 @@ REAL.migrate_human = REAL.dedupe_open_prs = lambda: []
 REAL.spawn_lanes = lambda: (0, "")
 REAL.held_refuse = lambda *a, **k: (lambda n: False)
 REAL.pr_waits = lambda n, *a, **k: False
-REAL.refuse_logged = lambda n: False
 REAL.resume_lookup = REAL.find_pr = lambda n, *a, **k: None
 REAL.pending_answer = lambda n: False
 REAL.governor_pass = lambda *a, **k: dict(one_lane)
@@ -193,11 +192,11 @@ X.begin_extra = lambda n, runs=None: (begun.append(n), real_begin(n, runs))[1]
 REAL.gh = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]], "updatedAt": i["createdAt"], "author": {"login": "igalgerman"}} for i in (iss(1), iss(2))])) if a[:2] == ("issue", "list") else (0, "{}")
 for step, over, fresh in (("closed", lambda n: "CLOSED" if n == 2 else "OPEN", lambda n: ""), ("fresh work", lambda n: "OPEN", lambda n: "a cloud session works on it" if n == 2 else "")):
     REAL.RUNS, started[:] = tmp(), []
-    REAL.issue_state_live, REAL.fresh_probe = over, lambda n, now=None: fresh(n)
+    REAL.issue_state_live, REAL.refuse_logged = over, lambda n: bool(fresh(n))
     begun.clear()
     check(REAL.run_pass() == 0 and started == [1], f"{step}: only Claude's pick starts: {started}")
-    check(begun == [2], f"{step}: the pass had picked it for the extra slot: {begun}")
-    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the dropped pick frees the extra slot at once, with no skip: {X.extras(REAL.RUNS)}")
+    check(begun == [], f"#5527 {step}: the live check refuses it before it takes the extra slot: {begun}")
+    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the refused task holds no extra slot and gets no skip: {X.extras(REAL.RUNS)}")
 P.usage_now, X.begin_extra = real_usage, real_begin
 
 print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))

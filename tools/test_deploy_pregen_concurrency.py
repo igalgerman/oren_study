@@ -27,14 +27,30 @@ p = job("pregen")
 assert re.search(r"Save pregen state\n\s+if: always\(\)", p), "pregen state must be saved even when the job is cancelled"
 assert re.search(r"restore-keys:\s*pregen-state-\s*$", p, re.M), "pregen state must restore from the newest earlier run"
 assert "needs: [plan, deploy]" in p and "deployed == 'true'" in p, "deploy order unchanged"
-# #5350: pregen state saved right after the pregen step; the voice check never runs on a cancelled job or an unrestored state
-steps = re.findall(r"^      - (?:name: )?(.*?)\n((?:        .*\n|\s*#.*\n)*)", p, re.M)
-names = [n for n, _ in steps]
-by = dict(steps)
+# #5350: pregen state saved right after the pregen step, and never over a state that was not restored
+def steps_of(body):
+    steps = re.findall(r"^      - (?:name: )?(.*?)\n((?:        .*\n|\s*#.*\n)*)", body, re.M)
+    return [n for n, _ in steps], dict(steps)
+def if_of(step):
+    m = re.search(r"^        if: (.*)$", step, re.M)
+    return m.group(1) if m else ""
+names, by = steps_of(p)
 assert names[names.index("Voice pregen") + 1] == "Save pregen state", "the state is saved right after the pregen step: %s" % names
-assert "id: vcstate" in by["Restore voice check state (#405)"]
-for name, need in (("Voice check (#405)", "!cancelled()"), ("Voice check (#405)", "steps.vcstate.outcome == 'success'"),
-                   ("Save voice check state", "steps.vcstate.outcome == 'success'"), ("Save pregen state", "steps.pgstate.outcome == 'success'")):
-    cond = re.search(r"^        if: (.*)$", by[name], re.M)
-    assert cond and need in cond.group(1), "%s: its if: must hold %s" % (name, need)
+assert "steps.pgstate.outcome == 'success'" in if_of(by["Save pregen state"])
+# #5415: the voice check is its own job: a newer deploy cancels the pregen job, not the sweep
+assert "voicecheck.js" not in p, "the voice check must not sit in the pregen job: a newer deploy cancels that job"
+v = job("voicecheck")
+assert re.search(r"^    needs: \[plan, deploy, pregen\]$", v, re.M), "the check runs after pregen"
+assert re.search(r"^    if: .*always\(\) && needs\.deploy\.outputs\.deployed == 'true'", v, re.M), "it runs also when pregen was cancelled, only after a real deploy"
+assert re.search(r"cancel-in-progress:\s*false", v), "a newer deploy must not cancel a running voice check"
+assert re.search(r"group:\s*voicecheck-main\s*$", v, re.M), "its own queue, never the pregen or deploy one"
+assert re.search(r"restore-keys:\s*pregen-state-\s*$", v, re.M), "the sentence list comes from the newest pregen state"
+assert "cache/save" not in v.split("voicecheck-state-")[0], "this job never writes the pregen state"
+names, by = steps_of(v)
+rs = by["Restore voice check state (#405)"]
+assert "id: vcstate" in rs and if_of(rs) == "always()", "the restore can never be skipped while the check runs: " + if_of(rs)
+assert names.index("Restore voice check state (#405)") < names.index("Voice check (#405)") < names.index("Save voice check state")
+for name in ("Voice check (#405)", "Save voice check state"):   # never an unrestored (empty) cache, never an empty state saved over a good one
+    assert "steps.vcstate.outcome == 'success'" in if_of(by[name]), name
+assert "!cancelled()" in if_of(by["Voice check (#405)"])
 print("ok")

@@ -80,7 +80,7 @@ def short(s):
     return s["w"] is not None and s["a"] is not None and s["w"] < s["a"] and (s["r"] or 0) > 0
 
 def hour_workers(samples, start, end):
-    """One hour from its samples, by minutes (5 per sample). -> {run, high, sug, below_min = short_min, run_min, gap_min, spans, why, short_from/to (first stretch), gap_from/to}.
+    """One hour from its samples, by minutes (5 per sample). -> {run, high, sug, short_min, run_min, gap_min, spans, why, short_from/to (first stretch), gap_from/to}.
     short_min = minutes with fewer workers than allowed while work could start; run_min = the other measured minutes in which a worker ran; gap_min = minutes with no count.
     spans = only the short stretches (never first-to-last short sample); why = the most common real blocker among the short samples ('' = no recorded reason)."""
     known = [s for s in samples if s["w"] is not None]
@@ -105,7 +105,7 @@ def hour_workers(samples, start, end):
     peak = lambda key, ss: max((s[key] for s in ss if s.get(key) is not None), default=None)
     cap = lambda n: min(n * SAMPLE_S // 60, 60)
     (sf, st), (gf, gt) = sp[0] if sp else ("", ""), (gp[0][0], gp[-1][1]) if gp else ("", "")
-    return {"run": run, "high": high, "sug": sug, "below_min": cap(len(miss)), "short_min": cap(len(miss)), "run_min": cap(ran), "gap_min": max(0, int((end - start - covered) // 60)), "why": why, "spans": sp,
+    return {"run": run, "high": high, "sug": sug, "short_min": cap(len(miss)), "run_min": cap(ran), "gap_min": max(0, int((end - start - covered) // 60)), "why": why, "spans": sp,
             "over_min": cap(len(over)), "over_n": max((s["w"] - s["a"] for s in over), default=0), "over_express": peak("ex", over), "over_owner": peak("ow", over),
             "short_from": sf, "short_to": st, "gap_from": gf, "gap_to": gt, "still": bool(miss) and known[-1] is miss[-1]}
 
@@ -151,11 +151,11 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
         w = hour_workers(samples.get(i, []), h0, min(h0 + 3600, now))
         evs = sorted(by_hour.get(i, []), key=lambda x: x["ts"])
         probs, is_now = [], i == 23
-        if w["below_min"]:
+        if w["short_min"]:
             k = max(1, (w["sug"] or 0) - (w["run"] or 0))
-            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['below_min']} דקות", "why": w["why"] or "אין סיבה רשומה",
+            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['short_min']} דקות", "why": w["why"] or "אין סיבה רשומה",
                           "from": w["short_from"], "to": w["short_to"], "spans": w["spans"], "open": is_now and w["still"], "missing": k})
-            if h0 >= midnight: below_min += w["below_min"]; below_hours += 1
+            if h0 >= midnight: below_min += w["short_min"]; below_hours += 1
         if w["gap_min"] >= GAP_MIN:
             probs.append({"t": "gap", "title": f"לא נמדד, {w['gap_min']} דקות", "why": w["why"] or "אין דגימות ביומן: המחשב ישן או כבוי, או שהדוגם לא רץ",
                           "from": w["gap_from"], "to": w["gap_to"], "open": is_now and w["run"] is None, "missing": 0})
@@ -164,7 +164,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
                 k = "prob" if e["t"] == "gap" else e["t"]
                 counts[k] += 1
                 if e.get("open"): counts["prob_open"] += 1
-        hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["below_min"] > 0,
+        hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["short_min"] > 0,
                       "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "over_min": w["over_min"], "over_n": w["over_n"], "over_express": w["over_express"], "over_owner": w["over_owner"], "gap_min": w["gap_min"], "events": probs + evs})
     return {"hours": hours[::-1], "below": {"minutes": below_min, "hours": below_hours}, "summary": counts}
 

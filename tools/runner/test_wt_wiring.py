@@ -1,4 +1,4 @@
-"""#5251: the watchdog runs tools/wt_clean.py --apply once a day; only folders the cleaner calls CLEAN go. Run: python3 tools/runner/test_wt_wiring.py"""
+"""#5251: once a day the watchdog LISTS the stale wt- folders in its log and deletes nothing (owner-q:97f5d4078e75). Run: python3 tools/runner/test_wt_wiring.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import subprocess, sys, time
 from pathlib import Path
@@ -7,19 +7,9 @@ import watchdog as W
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import wt_clean
 
-tmp = Path(tempfile.mkdtemp(prefix="wt-wiring-"))
-clean, fresh = tmp / "wt-old", tmp / "wt-new"
-for d in (clean, fresh): d.mkdir(); (d / "f.txt").write_text("x")
 old = time.time() - 3 * 86400
-for p in (clean / "f.txt", clean): os.utime(p, (old, old))
-orig = wt_clean.default_root; wt_clean.default_root = lambda: tmp
-try:
-    W.wtclean_tick()
-    assert not clean.exists() and fresh.exists(), "the CLEAN folder is deleted, the KEPT one stays"
-    clean.mkdir(); os.utime(clean, (old, old))
-    W.wtclean_tick(); assert clean.exists(), "once a day"
-finally: wt_clean.default_root = orig
-# the daily step over real git folders with local-only work: every one stays, only the fully pushed one goes
+orig = wt_clean.default_root
+# real folders: the daily step removes none of them; by hand (--apply) the cleaner still keeps every one with local-only work
 def sh(d, *a):
     env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
@@ -39,16 +29,28 @@ detached = clone("wt-detached"); sh(detached, "checkout", "--detach"); commit(de
 unpushed = clone("wt-unpushed"); commit(unpushed, "local")
 tagged = clone("wt-tag"); sh(tagged, "checkout", "--detach"); commit(tagged, "tagged"); sh(tagged, "tag", "keep"); sh(tagged, "checkout", "main")
 (root / "wt-nested").mkdir(); inner = clone("inner", root / "wt-nested"); commit(inner, "local")   # no .git on top, a clone inside
-clone("wt-pushed")
+pushed = clone("wt-pushed")
+write(pushed / ".git" / "info", "exclude", "secret.env\n"); write(pushed, "secret.env", "only copy")   # git-ignored file in a pushed clone
+(root / "wt-loose").mkdir(); write(root / "wt-loose", "notes.txt", "only copy")                        # loose files, no git repo
 for p in sorted(root.rglob("*"), reverse=True): os.utime(p, (old, old))
 kept = {"wt-dirty", "wt-untracked", "wt-untracked-hidden", "wt-stash", "wt-detached", "wt-unpushed", "wt-tag", "wt-nested"}
-(W.R.RUNS / "wt_clean.day").unlink(); wt_clean.default_root = lambda: root
-try: W.wtclean_tick()
-finally: wt_clean.default_root = orig
+listed_clean = {"wt-pushed", "wt-loose"}
+def files(): return {p.relative_to(root).as_posix() for p in root.rglob("*") if ".git" not in p.relative_to(root).parts}
+before, logged, W_log = files(), [], W.log
+assert {"wt-pushed/secret.env", "wt-loose/notes.txt"} <= before
+wt_clean.default_root, W.log = lambda: root, logged.append
+try:
+    W.wtclean_tick()
+    assert files() == before, "the daily step deletes nothing: " + str(sorted(before - files()))
+    for n in kept: assert any(f"KEPT  {n} " in l for l in logged), (n, logged)
+    for n in listed_clean: assert any(f"CLEAN {n} " in l for l in logged), (n, logged)
+    n = len(logged); W.wtclean_tick(); assert len(logged) == n, "once a day"
+finally: wt_clean.default_root, W.log = orig, W_log
+assert wt_clean.main(["--apply", "--root", str(root), "--checkout", str(W.R.ROOT)], out=lambda t: None) == 0
 assert {p.name for p in root.iterdir()} == kept, sorted(p.name for p in root.iterdir())
 
 # a cleaner error is logged, not raised; one folder that cannot be deleted does not stop the others
-lines, W_log, W_main = [], W.log, wt_clean.main
+lines, W_main = [], wt_clean.main
 W.log = lines.append
 def boom(*a, **k): raise PermissionError("locked")
 try:
