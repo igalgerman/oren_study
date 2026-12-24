@@ -142,5 +142,48 @@ check("protected hit: nothing is closed after it", gh.issues[1]["state"] == "OPE
 GL.resume(runs)
 check("resume brings closes back", not GL.closes_off(GL.load(runs), NOW))
 
+# ---- #5656: with the self-managed switch on (#5487) a proven close of an owner or game task is the agents' decision ----
+import owner_auto
+off_switch, owner_auto.self_managed = owner_auto.self_managed, lambda home=None: True
+done = lambda n: line(issue=n, action="CLOSE", rule=1, reason="the PR covers all points", evidence=[{"type": "pr", "ref": 5}])
+GAME_L = (sorted(G.GAME)[0], "pack", "P2")
+for name, labs in (("owner", OWN), ("game", GAME_L), ("owner-game", ("owner-order",) + GAME_L)):
+    runs = tempfile.mkdtemp(prefix="groom-runs-")
+    gh, rec, r = go([issue(1, labels=labs)], done(1), prs=[merged_pr(5, 9)], runs=runs)
+    check(f"on: {name} task proven done is closed, not asked", gh.issues[1]["state"] == "CLOSED" and rec["applied"] == 1 and rec["questions"] == 0 and OC.question_for_today(NOW, runs) is None, rec)
+    out = []
+    HS.send_summary(NOW + 60, Path(r), board={}, waste={}, send=lambda t: out.append(t) or True, path=Path(r) / HL.NAME)
+    check(f"on: {name} close is in the daily summary with its undo number", out and "undo 1" in out[0] and "במשימה שלך" in out[0] and "#1" in out[0], out)
+    check(f"on: {name} undo reopens it", "undone" in OC.reply("undo 1", Path(r), NOW + 120, gh) and gh.issues[1]["state"] == "OPEN")
+gh, rec, r = go([issue(1, title="same thing"), issue(2, title="same thing", labels=OWN)], "")
+check("on: an owner twin (a duplicate) is closed", gh.issues[2]["state"] == "CLOSED" and rec["questions"] == 0, rec)
+# doubtful: stays open, asks nothing
+for a, kw in (("DOUBT", {}), ("SHELF", {"rule": 13}), ("CLOSE", {"rule": 3, "evidence": [{"type": "pr", "ref": 5}]})):
+    for labs in (OWN, GAME_L):
+        runs = tempfile.mkdtemp(prefix="groom-runs-")
+        gh, rec, r = go([issue(1, labels=labs)], line(issue=1, action=a, **kw), prs=[merged_pr(5, 9)], runs=runs)
+        check(f"on: doubtful {a} {labs[0]}: stays open, no question", not gh.writes() and rec["questions"] == 0 and OC.question_for_today(NOW, runs) is None, rec)
+runs = Path(tempfile.mkdtemp(prefix="groom-runs-"))
+OC.save(runs, {"waiting": {"7": {"ts": NOW, "issue": 7, "action": "DOUBT", "class": "c", "cost": 1}}})
+check("on: a question queued before the switch is not asked", OC.question_for_today(NOW, runs) is None and not OC.load(runs).get("asked"))
+check("on: the weekly line speaks of no questions", "שאלות" not in OC.weekly_line(NOW + 86400, runs, {}) and OC.weekly_line(NOW + 86400, runs, {}).startswith("שבועי"))
+# a split of his task: the parts carry every point, so the parent is closed without a question
+K.FILED.clear(); runs = tempfile.mkdtemp(prefix="groom-runs-")
+gh, rec, r = go([issue(1, labels=OWN, body=body)], line(issue=1, action="SPLIT", children=[{"title": "queue", "body": "- [ ] the board shows the queue (test_board.py)"}, {"title": "lanes", "body": "- [ ] the board shows the lanes (test_board.py)"}]), runs=runs)
+check("on: split of his task closes the parent, no question", gh.issues[1]["state"] == "CLOSED" and OC.question_for_today(NOW, runs) is None, (rec, gh.issues[1]))
+# unchanged with the switch on: protected, running, shadow / off, two undos
+for p_ in (prot, issue(1, labels=OWN + ("in-progress",))):
+    gh, rec, r = go([p_], done(1), prs=[merged_pr(5, 9)])
+    check("on: protected and running tasks are never touched", not gh.writes() and rec["questions"] == 0, rec)
+for mode_ in ("shadow", "off"):
+    gh = FakeGH([issue(1, labels=OWN)]); K.flags(groom=mode_)
+    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, done(1), 10), root=ROOT)
+    rec = G.run("nightly", NOW, r)
+    check(f"on: groomer {mode_} still applies", not gh.writes() and OC.question_for_today(NOW, r) is None, rec)
+runs = tempfile.mkdtemp(prefix="groom-runs-"); OC.save(runs, {"ab_shadow_until": NOW + 86400})
+gh, rec, r = go([issue(1, labels=OWN)], done(1), prs=[merged_pr(5, 9)], runs=runs)
+check("on: after two undos the closes of his tasks are shadow", not gh.writes() and rec["shadow"] == 1 and rec["questions"] == 0, rec)
+owner_auto.self_managed = off_switch
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_owner_classes")
