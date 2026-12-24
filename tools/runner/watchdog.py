@@ -563,10 +563,13 @@ def check_intake(ts):
     except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
     import recover
-    prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then /to-tickets for what comes out of it, "
-              f"then close #{n} with links to the new tickets. Every ticket gets an '## Acceptance' section before ready-for-agent: 3-7 checkable points "
-              f"+ the tests that prove them, and 'Out of scope' (#186). If #{n} is only waiting because it has no Acceptance section, "
-              f"skip the grilling: write that section into #{n}'s body. " + recover.TRIAGE_STEPS)
+    prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then write the result into #{n} (#5438): "
+              f"#{n}'s body gets the '## Acceptance' section (3-7 checkable points + the tests that prove them) and 'Out of scope' (#186), #{n} stays open "
+              f"and becomes ready-for-agent. One piece of work = no new ticket. If there are really separate parts, #{n} keeps the first part and /to-tickets "
+              f"files new tickets only for further separate parts, each names #{n} and has the same sections; never a one-for-one replacement of #{n}, "
+              f"and #{n} is not closed for the split. If #{n} repeats a bug that already has an open issue: add a comment there, close #{n} as a duplicate, "
+              f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
+              f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
     args = model_pins.pin(["--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)])
@@ -1338,7 +1341,11 @@ def gh_stale_tick(now=None):
         c = ghcache.load()
         if not c: return False      # no cache file at all: nothing to be stale (fresh install / tests)
         msg = ghcache.stale_alarm(_ghstale, c.get("ts", 0), now, ghcache.last_error())
-        if msg: alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)")
+        if msg:
+            job = BO.load().get("gh-cache") or {}      # #5523: a failing refresh has its own alarm (GH-CACHE-FAILING): one fault, one alarm
+            if not job.get("alerted"):
+                if job and now - job.get("since", now) < _gh_quiet() * 60 + 300: _ghstale.clear(); return True      # it is about to speak; asked again next minute
+                alarm("STARVE", "cache-stale", msg + " · STARVE and lane counts cannot read the cache (cache stale)")
         return bool(_ghstale)
     except Exception as e: log(f"gh stale tick failed: {e!r}"); return False
 

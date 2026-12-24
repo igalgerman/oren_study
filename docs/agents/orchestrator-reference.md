@@ -3,14 +3,15 @@
 `ORCHESTRATOR.md` is the short start file. The detail below used to sit in it (#1466); nothing here is new.
 
 ## Where things are
-- Repo: `C:\work\Oren_study\a`. `origin` = **igalgerman/oren_study** (private), branch `main` = live. `old` = igalgerman/a (old history, never push there).
+- Settings named below are in tools/runner/config.toml, this machine's config.local.toml over it.
+- Repo: the main checkout (setting `main_checkout`). `origin` = **igalgerman/oren_study** (private), branch `main` = live. `old` = igalgerman/a (old history, never push there).
 - Rules: `CLAUDE.md`, `FLOW.md`. Owner guide: `HOWTO.md`.
 - Backlog: GitHub issues in igalgerman/oren_study. Labels: lane `core`/`pack`/`review`, `bug`, `ready-for-agent`, `ready-for-human`, `needs-triage`, `in-progress`, `blocked`. Dependencies as a `Blocked by: #n` line in the body.
 - Runner: `tools/runner/run.cmd <n>` (one issue) or `run.cmd` (one pass over the ready queue). Windows `run-<n>` -> `issue-<n>` (worker) -> `review-<n>` -> integrate (wait for green CI, squash-merge, ONE build + deploy; #74) -> pregen -> closes the issue. The `run-<n>` exit note lands in your terminal. Config: `tools/runner/config.toml`.
-- herdr CLI: `C:\Users\97254\AppData\Local\Programs\herdr-core\hc.exe` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
+- herdr CLI: the setting `hc` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
 - Panel mod: `tools/mods/oren-lanes` (loaded with --plugin-dir by `tools/orchestrator.cmd`; `/lanes` opens it).
-- PC notes: `python3` = `/c/work/Oren_study/bin` shim (export PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
-- Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude --model sonnet --effort medium "/grill-me"`.
+- PC notes: `python3` = the shim in the `extra_path` setting (put it on PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
+- Open the intake window: `hc run --bg --name intake --cwd "<main_checkout>" claude --model sonnet --effort medium "/grill-me"`.
   Model pin (#5110): in the command above, replace `sonnet` with what `python3 tools/runner/model_pins.py sonnet` prints (the same word when unpinned).
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
@@ -64,7 +65,7 @@ Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You 
 
 ## Code changes
 - runner.py changes apply to the NEXT run; the watchdog reloads runner.py itself; a change in watchdog.py needs the `watchdog` window restarted at a quiet moment.
-- Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `C:\work\Oren_study\wt-integrate` (branch `integrate`).
+- Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `../wt-integrate` next to the main checkout (branch `integrate`).
 
 ## What the watchdog already watches (#1592)
 The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or session cron for these (a later check = a `Due:` line on the issue, #241). Each thing it used to watch itself is already covered:

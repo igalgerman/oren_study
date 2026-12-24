@@ -262,24 +262,84 @@ FILING = re.compile(r"\bfile\.py['\"]?\s+(?:issue|pr|question)\b|\bgh\s+(?:issue
 LOOKUPS = 2               # #5398: gh / owner_q.py look-ups the inspector's main session makes itself per message to it (docs/agents/free-to-talk.md)
 TELLS = ("ask", "replace", "answered")          # owner_q.py: asking the owner and recording his answer are never held
 
-def _lookups(cmd):
-    """How many gh / owner_q.py look-ups this command makes. A reply (`gh issue|pr comment`) and asking the owner are not look-ups; words inside quotes are not commands."""
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([A-Za-z_]\w*)\1")
+
+def _no_heredocs(cmd):
+    """The command without heredoc bodies (they are text, not commands). A heredoc with no end line is left as it is."""
+    lines, out, i = cmd.split("\n"), [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        for m in HEREDOC.finditer(lines[i]):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
+            if end is None: break
+            i = end
+        i += 1
+    return "\n".join(out)
+
+def _scan(cmd):
+    """-> (the command with its shell comments cut, the `$(...)` / backtick bodies found inside double quotes; unquoted ones are seen as words anyway)."""
+    out, subs, q, i, n = [], [], "", 0, len(cmd)
+    while i < n:
+        c, j = cmd[i], i + 1
+        if c == "\\" and q != "'": j = i + 2
+        elif q == '"' and cmd.startswith("$(", i):
+            depth, j = 1, i + 2
+            while j < n and depth: depth += {"(": 1, ")": -1}.get(cmd[j], 0); j += 1
+            subs.append(cmd[i + 2:j - 1])
+        elif q == '"' and c == "`" and cmd.find("`", j) > 0:
+            j = cmd.find("`", j) + 1; subs.append(cmd[i + 1:j - 1])
+        elif c == q: q = ""
+        elif not q and c in "'\"": q = c
+        elif not q and c == "#" and (not i or cmd[i - 1] in " \t\n;|&("):
+            end = cmd.find("\n", i); i = n if end < 0 else end
+            continue
+        out.append(cmd[i:j]); i = j
+    return "".join(out), subs
+
+def _reply(rest):
+    """`gh ... comment` or a comment posted over `gh api`: the words after `gh`."""
+    while rest and (rest[0] in ("-R", "--repo") or rest[0].startswith("--repo=")): rest = rest[1 if "=" in rest[0] else 2:]
+    if rest[:1] in (["issue"], ["pr"]): return rest[1:2] == ["comment"]
+    return rest[:1] == ["api"] and any(re.search(r"/comments(/\d+/replies)?$", a) for a in rest) and any("body=" in a for a in rest)
+
+def _lookups(cmd, depth=0):
+    """How many gh / owner_q.py look-ups this command makes. A reply (a comment) and asking the owner are not look-ups; words inside quotes are not commands
+    (but a `$(...)` in double quotes and a `bash -c` script are)."""
+    if depth > 4: return 0
+    text, subs = _scan(_no_heredocs(cmd))
     try:
-        lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True
+        lex = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True; lex.commenters = ""
         parts = [[]]
         for t in lex:
             if t and all(c in "();<>|&" for c in t): parts.append([])
             else: parts[-1].append(t)
-    except ValueError: parts = list(segments(cmd))
-    n = 0
+    except ValueError: parts = list(segments(text))
+    n = sum(_lookups(s, depth + 1) for s in subs)
     for tok in parts:
         for i, t in enumerate(tok):
             b, rest = base(t), tok[i + 1:]
-            if b == "gh": n += not (rest[:1] in (["issue"], ["pr"]) and rest[1:2] == ["comment"])
+            if b == "gh": n += not _reply(rest)
             elif b == "owner_q.py": n += (rest[2:] if rest[:1] == ["--repo"] else rest)[:1] not in [[v] for v in TELLS]
-            elif ASSIGN.fullmatch(t) or b in WRAPPERS or INTERP.fullmatch(b) or re.fullmatch(r"-.*|\d+[smh]?|\$|then|do|if|!", t): continue
+            elif b in SHELLS:
+                k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-z]*c", a)), None)
+                if k is not None and rest[k + 1:]: n += _lookups(rest[k + 1], depth + 1)
+            elif ASSIGN.fullmatch(t) or b in WRAPPERS or INTERP.fullmatch(b) or re.fullmatch(r"-.*|\d+[smh]?|\$|then|do|if|elif|while|until|\{|!", t): continue
             break
     return n
+
+def _role(d, ask_gate):
+    """The session's role, remembered per session and transcript (reading a long transcript on every command is slow). An unknown role is not kept: a title may come later."""
+    session, tp = d.get("session_id"), str(d.get("transcript_path") or "")
+    f = MARKS / (_mark(session).name + ".role")
+    try:
+        role, path = f.read_text(encoding="utf-8").split("\n", 1)
+        if session and path == tp: return role
+    except (OSError, ValueError): pass
+    role = ask_gate.role_of(d)
+    if session and tp and role and role != "other":
+        try: MARKS.mkdir(parents=True, exist_ok=True); f.write_text(f"{role}\n{tp}", encoding="utf-8")
+        except OSError: pass
+    return role
 
 def _turn(session):
     return MARKS / (_mark(session).name + ".lookups")
@@ -304,7 +364,7 @@ def inspector_slow(d):
         if not n: return ""
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent)); import ask_gate
-        if ask_gate.role_of(d) != "inspector": return ""
+        if _role(d, ask_gate) != "inspector": return ""
         if n:
             f = _turn(d.get("session_id"))
             done = int(f.read_text(encoding="utf-8")) if f.exists() else 0

@@ -9,7 +9,7 @@ Goal: fewer runs close more issues. One worker does a whole batch in ONE PR; ind
 ## Pick the members
 1. `gh issue list -R igalgerman/oren_study --state open --limit 200 --json number,title,labels,body`
 2. Candidates: P2 or P3, labelled `ready-for-agent`, NOT `cloud`, `in-progress`, `blocked`, `manual`, and with no open PR (`gh pr list -R igalgerman/oren_study --search "#<n>"`).
-3. Never batch P0/P1, design/spec issues, or an issue another one is `Blocked by`.
+3. Never batch P0/P1, design/spec issues, an issue another one is `Blocked by`, or one an open `Batch:` issue already lists (title or list line, #5435).
 4. Group by AREA (same screen, same files or same kind of change: simplicity items, content fixes, parent panel polish, voice text, tests). 5-8 per batch; fewer than 3 = do not batch.
 
 ## Make the batch issue
