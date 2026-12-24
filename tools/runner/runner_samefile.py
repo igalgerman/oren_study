@@ -1,6 +1,7 @@
 """The same-file start rule (#2881, #5268): two issues that name one file never run at the same time. Split from runner.py (#4912), which re-exports
 every name here (`from runner_samefile import *`); runner's names are read through _R() at call time. The pure comparison is doublework.overlap_why."""
 import json, sys
+import owner_order
 
 def _R(): return sys.modules["runner"]
 
@@ -37,14 +38,17 @@ def file_clash(issue, running):
     why = _R().doublework.overlap_why(issue["number"], issue.get("body") or "", running)
     return "" if not why or _resumes(issue["number"]) else why
 
-def pick_clashes(picks, going, skip, due=None):
+def pick_clashes(picks, going, skip, due=None, orders=()):
     """#5268: -> {n: why} of the picks of ONE pass that name a file of a running issue or of an earlier pick (no pick has the in-progress label yet).
     skip(n) = a pick that is not started as work (already refused, or a tester wait): it neither waits nor takes its files.
-    #5343: due(n) True (its open PR is red or conflicting) = the fix run is not held; it takes its files."""
+    #5343: due(n) True (its open PR is red or conflicting) = the fix run is not held; it takes its files.
+    #5597: the owner's orders are checked first, and orders = [(n, body)] of the ready ones keep their files: no other task takes one while an order waits for it."""
     out, taken = {}, list(going)
-    for c in picks:
+    for c in sorted(picks, key=lambda c: not owner_order.is_order(c.get("labels"))):
         if skip(c["number"]): continue
         why = file_clash(c, taken)
+        if not why and not owner_order.is_order(c.get("labels")) and not _resumes(c["number"]):
+            why = _R().doublework.overlap_why(c["number"], c.get("body") or "", orders, "is an owner order that goes first and")
         if why and not (due and due(c["number"])): out[c["number"]] = why
         else: taken.append((c["number"], c.get("body") or ""))
     return out
