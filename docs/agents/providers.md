@@ -6,7 +6,7 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 |---|---|
 | each provider now: mode, week percent, state | `python tools/runner/providers.py show` |
 | workers to the router (`--off` = Claude only, `--check` = dry run) | `python tools/owner_scripts/5061_role_routing.py` |
-| the last weekly grade proposal; `--approve` applies it (the owner's OK) | `python tools/runner/providers.py grades` |
+| the last weekly grade proposal; `--approve` applies it (agents decide and report it in one line; CLAUDE.md 'Self-managed') | `python tools/runner/providers.py grades` |
 | prove that Codex runs without a question (one tiny real call) | `python tools/runner/codex_task.py dry --model gpt-6.3-astra` |
 
 ## Codex only adds (#5098)
