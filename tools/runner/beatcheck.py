@@ -157,4 +157,5 @@ def main():
     return 0
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     sys.exit(main())
