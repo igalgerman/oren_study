@@ -191,4 +191,6 @@ def main(argv):
         r = eta(n, issues, events, now, lanes=allowed_lanes()); print(format_eta(r, now)); log_eta(r, now)
     return 0
 
-if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
+    sys.exit(main(sys.argv[1:]))

@@ -8,5 +8,5 @@ If the task is fuzzy (you'd need to ask more than one question), say so and sugg
 Otherwise create a GitHub issue in igalgerman/oren_study: $ARGUMENTS
 - Body: the task + an `## Acceptance` section (3-7 checkable points + the tests that prove them, and `Out of scope`; the runner refuses an issue without it, #186).
 - Labels: `ready-for-agent` + one lane (`core` / `pack` / `review`, see FLOW.md). Priority `P0`-`P3` picks the rung of the ladder (#5720, docs/agents/triage-labels.md): factory `P3` = nice to have, no worker starts it; unsure -> `P2`. Add `Blocked by: #n` if it depends on an open issue. Add exactly one `area:<key>` label and, where that project has sub-projects, one `sub:<slug>` label; a new project or sub-project is only proposed to the owner (docs/agents/triage-labels.md, Area labels). The body gets one line of its own: `שם בעברית: <short Hebrew title in plain words>`.
-- Start the runner: `tools/runner/run.cmd` (one pass over the ready queue).
+- Start the runner: `tools/runner/run.sh` (Windows: `tools/runner/run.cmd`) (one pass over the ready queue).
 Answer the owner in one line: issue number + the tier with a one-line reason + what's running now.
