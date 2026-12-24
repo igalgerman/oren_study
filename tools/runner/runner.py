@@ -4900,6 +4900,19 @@ def fix_no_push_msg(pr, br, sha):
     return (f"the fix round said DONE, but PR #{pr} (head branch {br}, head {(sha or '')[:7]}): the fix round pushed no new commit and changed neither the PR description nor a label: "
             "the fix may have gone to another branch; not repeated, no new review (#4032, #4180, #4033)")
 
+def fix_moot(n, pr, verdict, res, before, sha, log=None):
+    """#5600: True when a fix round for a pre-check "CI check failed" found nothing to change and CI on the current head is green now: the points are gone, so the run
+    goes on to the review instead of STUCK. `before`/`sha` = pr_state_live / head before the round. Reviewer points, a QUESTION or a moved PR = False. Never raises."""
+    try:
+        if not (precheck.is_bounce(verdict) and precheck.ci_rule_fix(verdict) and res.startswith(("RESULT: DONE", "RESULT: STUCK"))): return False
+        now_ = pr_state_live(pr) if before else head_oid_live(pr)
+        if not now_ or now_ != (before or sha): return False
+        if wait_tools_green(n, pr, log=log) != "green": return False
+        rc, out = pr_rest.view(pr, cur_repo(), ["statusCheckRollup"], lambda c: gh(*c[1:], log=log))
+        return not rc and precheck.ci_green(json.loads(out))
+    except Exception as e:
+        log_to(log, f"[runner] #5600 #{pr}: CI not read after the fix round: {e!r}"); return False
+
 def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, prs_of=None, pr_view=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
@@ -6793,6 +6806,11 @@ def process_locked(issue, where="local"):
                 remote_question(res)
             else:
                 out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), (narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr), local=True) if _narrow else worker_prompt(n, lane, rv, bug="bug" in issue["labels"])), lane_cwd(n, wt, log, review=False), WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
+            if fix_moot(n, pr, verdict, res, state_before, reviewed["sha"], log):      # #5600: nothing to change, CI green: review, not STUCK (no no-push mark, no no-progress count)
+                log_to(log, f"[runner] #5600 #{pr}: the fix round found nothing to change and CI on the head is green: the review starts")
+                stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)
+                if bounced: rnd -= 1
+                step = "review"; tfail0 = False; continue
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784

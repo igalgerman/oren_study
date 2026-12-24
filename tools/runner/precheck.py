@@ -34,6 +34,11 @@ def tests_pending(pr):
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
 
+def ci_green(pr):
+    """Pure (#5600): True when a test check of the head (TEST_CHECKS) succeeded, none is still running and no check failed. No check read = not green."""
+    ran = any((c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
+    return ran and not tests_pending(pr) and not failed_names(pr)
+
 def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
