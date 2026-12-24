@@ -278,6 +278,12 @@ function Step-Herdr {
     $out = & $py (Join-Path $main 'tools\runner\recover.py') --open 2>&1 | Out-String
     if ($out -match 'everything was running') { Add-Result $s 'control sessions + watchdog' 'OK' } else { Add-Result $s 'control sessions + watchdog' 'FIXED' ($out.Trim() -replace '\s+', ' ') }
   } else { Add-Result $s 'control sessions + watchdog' 'MISSING' 'create the spaces above first' }
+  # the servers of the settings are added to the herdr app (#5510); settings that name none print nothing
+  $window = Join-Path $main 'tools\move\window.py'
+  if (Test-Path $window) {
+    $out = (& $py $window 2>&1 | Out-String).Trim() -replace '\s+', ' '
+    if ($LASTEXITCODE -ne 0) { Add-Result $s 'servers in the herdr app' 'MISSING' $out } elseif ($out) { Add-Result $s 'servers in the herdr app' 'OK' }
+  }
 }
 
 function Step-Tasks {
@@ -328,6 +334,11 @@ function Verify-All {
   if (Test-Path $app) { try { $sp = @(((& $app ls) | ConvertFrom-Json).spaces | ForEach-Object { $_.name }) } catch { $sp = @() } }
   foreach ($w in @($(if ($cfg.control_space) { $cfg.control_space } else { 'oren' }), $(if ($cfg.herdr_space) { $cfg.herdr_space } else { 'oren-workers' }))) {
     V "space $w" ($sp -contains $w) "create the herdr space '$w' by hand"
+  }
+  $window = Join-Path $main 'tools\move\window.py'
+  if ((Test-Path $window) -and (Test-Path $py)) {
+    $out = (& $py $window --check 2>&1 | Out-String).Trim() -replace '\s+', ' '
+    if ($out) { V 'servers in the herdr app' ($LASTEXITCODE -eq 0) $out }
   }
   return $v
 }
