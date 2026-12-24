@@ -6,10 +6,10 @@ Nothing here was tried on a real second machine: there is none yet. All tests us
 ## The PC window: herdr's remote machines (#5510)
 The PC is only the window: its herdr app has the server as a machine, so the owner sees the server's live sessions (orchestrator, inbox, inspector, executor, workers) and types into them.
 - **Settings on the PC** (`config.local.toml`, under `[machines.<name>]`): `switch` (the move), `open` (messages, `link.py serve`), `herdr` (the server's ssh host). On the server: `this_machine` and the same machine names.
-- **Registering:** `switch.py to` runs `hc machine add <herdr> --label <name>` before it moves anything, and refuses the move when that fails. By hand: `python3 tools/move/window.py` (`--check`: says what is missing). Both setup scripts run it too.
+- **Registering:** `switch.py to` runs `hc machine add <herdr> --name <name>` (after `hc machine ls`) before it moves anything, and refuses the move when that fails. By hand: `python3 tools/move/window.py` (`--check`: says what is missing). Both setup scripts run it too.
 - **Which sessions show:** `show_sessions` in the settings of the machine that runs the factory (default `["inspector"]`; names or patterns such as `"orchestrator"`, `"issue-*"`). The others start with no tab, in the background: open one with `hc attach <name>`. **It does not work yet on a server without the herdr app:** there are no spaces there, so every session, the inspector too, starts with no space label and the setting changes nothing; `switch.py to` (and `--check`) reports this as MISSING and still moves. A change takes effect at the session's next start (`python3 tools/runner/recover.py refresh <role>`).
 - **Messages:** `msg.py` works role to role on the server. From a PC session, a control role is found on the server by the move mark. The server never has to reach the PC: the PC collects (`away_view.py`, once a minute).
-- **Sounds:** the PC plays herdr's blocked and done sounds for server sessions (`hc notification show --sound`, from `away_view.py`, up to a minute late). If herdr already plays them by itself and each comes twice: `sound_relay = false`.
+- **Sounds:** none. herdr 0.1.23 has no notification command, so the PC plays no blocked or done sounds for server sessions (`window.py` says so).
 - **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down, or when the server stops writing for 10 min, they show one line with the time of the last data. `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
 
 ## The owner's approvals move with the factory (#5551)
@@ -20,7 +20,7 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 
 | Needs the PC | While it is off |
 |---|---|
-| The window: herdr, board, lanes pane, sounds | nothing to look at from the PC; the phone (Claude app remote control, push, Slack) still works |
+| The window: herdr, board, lanes pane | nothing to look at from the PC; the phone (Claude app remote control, push, Slack) still works |
 | A message from a server role to a PC session | waits on the server, delivered when the PC is back |
 | Jobs that read the play log (table below) | do not run |
 | Device and browser checks, PC-setting owner scripts | wait |
@@ -33,7 +33,7 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 | Owner scripts that change the PC (kind `pc-setting` and any that edits a PC setting, task or herdr) | the setting is on the PC |
 | The private play log (`~/.oren/playlog`) and its read key | the kid's privacy (#786, #5303): never copied, never set up on the other machine |
 | Every job that reads the play log: the daily archive (`nightly.playlog_if_due`), the play review (`play-review` skill, `game_retro.py`), the game health checks and their weekly run (`game_health*.py`), the parent digest (`tools/parent_digest.py`) | they need the log. The watchdog that starts them is off on the PC, so **they do not run by themselves after the move**; on the other machine they have no key and may log a failure. By hand on the PC: `python3 tools/playlog.py day <date>` |
-| Desktop popups and sounds | they are the PC's desktop; server sessions reach it through the relay above |
+| Desktop popups and sounds | they are the PC's desktop; server sessions do not reach it (no sounds, above) |
 
 ## What does not work after the first move
 - **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
@@ -60,12 +60,11 @@ Before the switch:
 
 Right after the switch:
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
-- [ ] `hc machine list` on the PC shows the server, and the PC herdr shows its live sessions: type into the inspector and see it answer. (`hc machine add` and its `--label` were never tried: if they differ, fix `tools/move/window.py`.)
+- [ ] `hc machine ls` on the PC shows the server, and the PC herdr shows its live sessions: type into the inspector and see it answer. (The `hc machine` commands follow herdr 0.1.23's schema and were never tried on a real server: if they differ, fix `tools/move/window.py`.)
 - [ ] Which sessions show on the PC and the phone herdr: on a server without the herdr app `show_sessions` changes nothing (above). Note whether herdr's machine view lists sessions with no tab, and file an issue with how `hc` can mark the shown ones. `hc attach <name>` opens a background one.
 - [ ] `hc ls --all --json` on the PC: note whether it lists the server's terminals, and that such a row has a `machine` field (the factory leaves those out by it).
 - [ ] After the switch, and again after a restart of the server, the roles and watchdog run without anyone logging in (`loginctl enable-linger` done).
 - [ ] `msg.py`: one message role to role on the server; one from a PC session to a server role, and its reply arrives.
-- [ ] A server session that blocks, and one that finishes, sound on the PC, once each.
 - [ ] **Switch the PC off** for an hour: on the server (by phone) the runner still starts work, the timers run and the daily backup runs.
 - [ ] Cut the link (turn the network off for a minute): both show the time of the last data. Turn it on: they recover.
 - [ ] Restart the PC: nothing starts there, and within 5 min the board shows the other machine again.
