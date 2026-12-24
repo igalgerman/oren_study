@@ -68,6 +68,26 @@ assert A.needs_owner([{"path": ".claude/settings.json", "status": "modified"}] +
 assert A.needs_owner([{"path": "CLAUDE.md", "status": "removed"}]), "deleting CLAUDE.md stays his"
 assert A.needs_owner(md, ["keep-owner"], mdp) and A.needs_owner(md) , "keep-owner and no patch stay his"
 
+# 3b2. #5655: a permission or spending line is never "wording"; one instruction script does not lift the owner-scripts rule of another script
+for line in ("+Agents have permission to run it.", "+Agents may spend up to 5 dollars.", "-Ask before any paid plan."):
+    for path in ("CLAUDE.md", "FLOW.md"):
+        f, fp = [{"path": path, "status": "modified"}], {path: P(line)}
+        assert A.instruction_kinds(f, fp) == {} and A.needs_owner(f, (), fp) and MR.owner_reason(f, (), fp) and A.approver_kinds(f, (), fp) == [], (path, line)
+    OA.self_managed = lambda home=None: False
+    assert A.needs_owner(md[:1], (), {"CLAUDE.md": P(line)}) and A.approver_kinds(md[:1], (), {"CLAUDE.md": P(line)}) == [], ("off", line)
+    assert A.approver_kinds(md[1:], (), {"FLOW.md": P(line)}) == ["working-rules"], ("off: FLOW.md as before", line)
+    OA.self_managed = on
+both = {"CLAUDE.md": mdp["CLAUDE.md"], "FLOW.md": P("+Agents may spend money.")}
+assert A.needs_owner(md, (), both) and A.approver_kinds(md, (), both) == [], "one owner-only file keeps the whole PR his"
+two = sc + [{"path": "tools/owner_scripts/5001_other.py", "status": "added"}]
+twop = {**scp, two[-1]["path"]: P("+x = 1")}
+for order in (two, two[::-1]):
+    assert set(A.approver_kinds(order, (), twop)) == {"instruction-script", "owner-scripts"}, A.approver_kinds(order, (), twop)
+assert "KIND owner-scripts" in A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", A.approver_kinds(two, (), twop))
+OA.self_managed = lambda home=None: False
+assert A.approver_kinds(two, (), twop) == ["owner-scripts"], "off: as before"
+OA.self_managed = on
+
 # 3c. the one re-run: an OWNER-ONLY REJECT from before the switch is set aside, the approver starts again, the owner card is moot
 import time, runner as R, merge_ok as MO
 H = "b" * 40; R._approver_files_read = lambda pr, log=None: (md, mdp, "ok"); R._approver_files = lambda pr, log=None: (md, mdp)

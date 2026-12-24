@@ -279,8 +279,14 @@ SWITCH_KINDS = {"instruction-wording", "instruction-script"}
 RE_INSTRUCTION_NAME = re.compile(r"\bCLAUDE\.md\b")
 KIND_HE.update({"instruction-wording": "ניסוח בקובצי ההוראות", "instruction-script": "סקריפט לשינוי ניסוח בהוראות"})
 
+def _owner_words(patch):
+    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...)."""
+    from wording_gate import OWNER_ONLY
+    ch = _changed(patch)
+    return ch is not None and any(OWNER_ONLY.search(x) for x in ch[0] + ch[1])
+
 def instruction_kinds(files, patches=None):
-    """Pure (#5487): {path: kind} of the instruction-wording files of a PR, {} while the switch is off. No patch, a new name, a delete = no kind (the old rule)."""
+    """Pure (#5487): {path: kind} of the instruction-wording files of a PR, {} while the switch is off. No patch, a new name, a delete, or an owner-only word on a changed line of CLAUDE.md / FLOW.md (#5655) = no kind."""
     if not _self_managed(): return {}
     out = {}
     for f in files or []:
@@ -289,7 +295,7 @@ def instruction_kinds(files, patches=None):
         if f.get("previous") and _p(f["previous"]) != p: continue
         ch = _changed((patches or {}).get(f["path"]))
         if ch is None: continue
-        if p in INSTRUCTION_FILES and f.get("status") != "added": out[p] = "instruction-wording"
+        if p in INSTRUCTION_FILES and f.get("status") != "added" and not _owner_words(patches[f["path"]]): out[p] = "instruction-wording"
         elif p.startswith("tools/owner_scripts/") and p != REGISTRY_FILE and any(RE_INSTRUCTION_NAME.search(x) for x in ch[0]): out[p] = "instruction-script"
     return out
 
@@ -338,7 +344,8 @@ def approver_kinds(files, labels=(), patches=None):
     """Pure (#3049): the list of kinds (in file order, no repeats) when the PR is NOT an owner card only because of relaxed kinds, else []."""
     kinds = {**moved_kinds(files, patches), **relaxed_kinds(files, patches)}       # #3295: the stricter per-file floor of a relaxed kind wins over the generic path kind
     kinds.update(instruction_kinds(files, patches))
-    if "instruction-script" in kinds.values():      # the plain owner-scripts rule forbids CLAUDE.md: the script's own rule replaces it
+    # the plain owner-scripts rule forbids CLAUDE.md: the script's own rule replaces it, but only when no other owner script is left (#5655)
+    if "instruction-script" in kinds.values() and not any(k == "owner-scripts" for p, k in kinds.items() if p != REGISTRY_FILE):
         kinds = {p: k for p, k in kinds.items() if k != "owner-scripts"}
     if _self_managed():
         for x in files or []:
@@ -366,6 +373,8 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if not q: continue
             if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening", "instruction-wording"): return f"changes the approval rules ({q})"
             if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, keys, logins or money ({q})"
+        if p in INSTRUCTION_FILES and _self_managed() and _owner_words(patches.get(f.get("path"))):      # #5655: FLOW.md would else reach the approver as 'working-rules'
+            return f"a permission, money, privacy or delete line in an instruction file ({p})"
         if _deletes(f) and not _self_managed():
             return f"deletes a file ({p})"
         if p.startswith(".github/workflows/") and workflow_sensitive(patches.get(p)): return f"changes a workflow's secrets, permissions or merge gate ({p})"
