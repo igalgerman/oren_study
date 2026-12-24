@@ -5392,7 +5392,7 @@ def day_park(n, limit):
 starts.ON_DAY = day_park
 
 starts.HEAD_OF = step_head = functools.partial(starts.step_head, sys.modules[__name__])      # #5279, #5885
-run_cap.HAS_PR = lambda n: bool(find_pr(n))
+run_cap.HAS_PR = lambda n: bool(find_pr(n)) if (prs := cached_prs()) is None else any(remote.belongs(n, p.get("headRefName"), p.get("body")) for p in prs)      # #5857: a status line asks the cached list
 hold_rules.STOP, hold_rules.TELL, hold_rules.LOG = lambda n, why: run_cap.on_cap(n, why, **cap_adapters()), tell_orchestrator, lambda t: log_line(t)      # #5280; #5279: the run cap and the token ceiling never stop a run of a task with an open PR
 
 def step_park(n, step, head, first):
@@ -7108,4 +7108,4 @@ import budget as _budget
 stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import
 
 if __name__ == "__main__":
-    sys.exit(main())
+    __import__("israel_time").use_il_clock(); sys.exit(main())      # #5688
