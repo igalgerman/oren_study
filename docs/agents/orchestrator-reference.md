@@ -12,6 +12,7 @@
 - Panel mod: `tools/mods/oren-lanes` (loaded with --plugin-dir by `tools/orchestrator.cmd`; `/lanes` opens it).
 - PC notes: `python3` = the shim in the `extra_path` setting (put it on PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
 - Open the intake window: `hc run --bg --name intake --cwd "<main_checkout>" claude --model sonnet --effort medium "/grill-me"`.
+  Model pin (#5110): in the command above, replace `sonnet` with what `python3 tools/runner/model_pins.py sonnet` prints (the same word when unpinned).
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)

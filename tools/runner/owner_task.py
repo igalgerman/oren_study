@@ -5,6 +5,7 @@ No fixed cap on the count; the governor only WARNS (once per crossing) when the 
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
 import localcfg, no_lane as NL
+import model_pins
 import term_adapter as TA
 import json, os, re, sys, time
 from pathlib import Path
@@ -65,8 +66,8 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="med
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
-    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
-            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first]      # #4513: the exact model + effort of the request; #5108: always named
+    return model_pins.pin([hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first])      # #4513: the exact model + effort of the request; #5108: always named
 
 def _run(cmd, timeout=30):
     """#4996: the default command runner: a seam argv (term_adapter.CMD) goes to runner.hc, anything else (herdr-app) to runner.run. -> (rc, out)."""
@@ -469,7 +470,7 @@ def resume_cmd(hc, issue, row, cwd):
     import recover
     argv = recover._argv(row or {})
     if not any(re.split(r"[\\/]", w)[-1].lower() in ("claude", "claude.exe", "claude.cmd") for w in argv): return None      # #5200: the foreground argv names claude by its full path
-    model, effort = _flag(argv, "--model"), _flag(argv, "--effort")
+    model, effort = model_pins.short(_flag(argv, "--model")), _flag(argv, "--effort")      # #5110: a pinned id back to its name, so an unpin holds
     if not model: model, effort = label_pick(issue)
     return spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
                     "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
@@ -481,7 +482,7 @@ def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     if not cmd: return False, "model of the old terminal unknown"
     for c in close_cmds(hc, issue): run(c)
     rc = run(cmd)
-    if rc == 0: note_who(issue, _flag(cmd, "--model"), _flag(cmd, "--effort"), logpath)
+    if rc == 0: note_who(issue, model_pins.short(_flag(cmd, "--model")), _flag(cmd, "--effort"), logpath)
     write_log(log_line("-", now or time.strftime("%Y-%m-%d %H:%M"), "owner worker", "local", issue, None, "restarted" if rc == 0 else f"restart-failed rc={rc}", rule="restart:120k"), logpath)
     return rc == 0, "" if rc == 0 else f"start rc={rc}"
 
