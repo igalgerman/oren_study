@@ -127,13 +127,30 @@ bad.refused("make", bad.dir / "blind.backup", says="names list"); assert not (ba
 # 2b. only the listed entry and what is under it is checked for such names, not the machine's folders above it; an archive with no files is refused
 up = Machine("family/kid/pc"); up.ok("new-key", up.key); up.ok("make", up.dir / "a.backup"); got = packed(up, up.dir / "a.backup")
 assert {"runs/owner_q.json", "private/app.pem", "notes/10-owner-load.md", "config"} <= set(got), sorted(got)
-up.settings(places={"kid": put(up.dir / "kid/a.md", "x").parent}); up.refused("make", up.dir / "none.backup", says="nothing to pack"); assert not (up.dir / "none.backup").exists()
+up.settings(places={"kid": put(up.dir / "kid/a.md", "x").parent, "config": put(up.dir / "kid/config.local.toml", "x")});      # its own `config`: no real checkout is read up.refused("make", up.dir / "none.backup", says="nothing to pack"); assert not (up.dir / "none.backup").exists()
 
 # 2c. a text that speaks of the kid without the name is packed (only a person can tell) and is listed for a look, by `size` too
 up.settings(); about = {"runs/note.md": "The kid liked it", "notes/b.md": "we saw that my child is tired", "private/roles/c.json": json.dumps({"q": "\u05dc\u05d9\u05dc\u05d3 \u05d4\u05d9\u05d4"})}
 for f, t in about.items(): n0, _, rel = f.partition("/"); put(up.places[n0] / rel, t)
 put(up.places["notes"] / "plain.md", "a childish kidney"); out = up.ok("size"); look = out.partition("PACKED")[2].partition("not in the archive")[0]
 assert ": 3 files" in look and all(f"  {f}\n" in look for f in about) and "plain.md" not in out and "PACKED" not in pc.ok("size"), out
+
+# 2d. #5604: the files of the one named list (shared with switch.py) skip the name check and no other one
+ok = Machine("ok"); ok.ok("new-key", ok.key); work = ok.dir / "work"; queue = work / "executor_queue.md"
+put(ok.dir / "checkout/config.toml", f"main_checkout = {json.dumps((work / 'a').as_posix())}\nexecutor_queue = {json.dumps(queue.as_posix())}\n")
+project = "claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work))
+def at(arc): return ok.dir / "user" / arc.replace("claude", ".claude", 1) if arc.startswith("claude/") else ok.places["runs"] / arc.partition("/")[2] if arc.startswith("runs/") else queue
+listed = ["executor_queue", "runs/owner_todo.json", f"{project}-a/memory/no-remotetrigger.md", f"{project}/memory/MEMORY.md", f"{project}/memory/talk-in-english.md"]
+unlisted = ["runs/owner_round.json", f"{project}-a/memory/MEMORY.md", f"{project}/memory/no-remotetrigger.md", f"{project}-b/memory/no-remotetrigger.md"]
+def look(text):
+    for arc in listed + unlisted: put(at(arc), text)
+    a = ok.dir / f"{len(OUTPUTS)}.backup"; ok.ok("make", a); return set(packed(ok, a))
+assert "executor_queue" not in (ok.home / "backup.toml").read_text(), "the queue needs no line in the settings file"
+got = look(f"{KID} was here")
+assert set(listed) <= got and not set(unlisted) & got, got                # a listed file with the name is packed; an unlisted one stays out
+assert not set(listed) & look(f"{KID}: ghp_{'x' * 30}"), "a listed file with a secret shape stays out"
+assert not set(listed) & look('{"k": "ans", "sid": "s1", "t": 1}'), "play data in a listed file stays out"
+queue.unlink(); ok.ok("size")                                             # no queue yet: the backup still works
 
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
@@ -251,7 +268,7 @@ was = (bare.home / "backup.pub").read_bytes(); put(bare.home / "backup.pub", "ju
 # 8. the example settings file is valid and names every group of the list
 import tomllib
 ex = tomllib.loads((TOOL.parent / "backup.example.toml").read_text(encoding="utf-8"))
-assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "claude"}, ex
+assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "executor_queue", "claude"}, ex
 said = "".join("".join(OUTPUTS).split()); assert not [x for x in lines if x in said], "the private key was printed"
 
 print("test_backup: ok")

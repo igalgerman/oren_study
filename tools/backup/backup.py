@@ -8,6 +8,7 @@
   python3 tools/backup/backup.py restore FILE --key PRIVATE_KEY [--to DIR] [--overwrite]
         every entry goes back to its place in the settings file, or under DIR/<entry name> with --to; a target that holds files is refused without --overwrite
 The list: backup.toml in the private folder (OREN_HOME, default ~/.oren/); copy tools/backup/backup.example.toml there.
+Left out whatever the list says: play data, session transcripts, a file that speaks of the child by name (not the exact keys of NAME_OK, #5604).
 Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. A new random key per archive does the AES-256-CTR (`openssl enc`, over a tar.gz) and
 the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
@@ -16,11 +17,12 @@ import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subproc
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
-import atomic_io, ghauth, scrub
+import atomic_io, ghauth, localcfg, scrub
 
 SETTINGS, PUBLIC = "backup.toml", "backup.pub"
 MAGIC = b"factory-backup-1\n"
 SHOW = 30                     # left-out files printed per reason
+QUEUE = "executor_queue"      # the entry that is there also without a line in the settings file (config.toml: executor_queue)
 EVERY_S, BIG_B = 10, 20e6     # `size`: a progress line at most this often; a file above this size gets its own line first
 
 
@@ -38,7 +40,15 @@ def settings():
     pack = d.get("pack")
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
-    return Path(d.get("public_key") or scrub.HOME / PUBLIC).expanduser(), {k: Path(v).expanduser() for k, v in pack.items()}
+    pack = {k: Path(v).expanduser() for k, v in pack.items()}
+    queue = Path(runner_config(pack).get(QUEUE) or "")
+    if queue.is_absolute(): pack.setdefault(QUEUE, queue)      # #5604
+    return Path(d.get("public_key") or scrub.HOME / PUBLIC).expanduser(), pack
+
+def runner_config(pack):
+    """-> the runner's settings beside the `config` entry of the list (this checkout's without one); {} when they cannot be read."""
+    try: return localcfg.load(pack["config"].parent if "config" in pack else localcfg.HERE)
+    except (OSError, ValueError): return {}
 
 def _openssl(*args, data=b"", env=None):
     """-> stdout, or None when openssl says no."""
@@ -108,6 +118,23 @@ def unseal(private, blob):
 
 
 # ---------- what goes in ----------
+# #5604, the owner's decision (24 Dec): working files that the name check wrongly marks may go to his own server (tools/move/switch.py) and into his
+# encrypted backup. These exact keys skip the name check and no other one. No folder or pattern; a new entry needs his word.
+# ("work/executor_queue.md" = the queue on a machine whose settings do not name it.)
+NAME_OK = frozenset((QUEUE, "work/executor_queue.md", "runs/owner_todo.json", "memory/@-a/no-remotetrigger.md", "memory/@-a/recover-open-duplicates-inspector.md",
+                     *(f"memory/@/{n}.md" for n in """MEMORY dot-channels-factory-prefix executor-sonnet-default infra-no-redesign inspector-delegates inspector-no-timers
+                       one-pr-path plan-table-replies quality-over-usage talk-in-english""".split())))
+SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
+
+def slug(work):
+    """Pure: the start of the name of Claude's memory folders for the checkouts in the work folder: the path with - for every other sign."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(work)) if work else ""
+
+def name_ok(arc, start):
+    """Pure: the archive name is a file of NAME_OK. start = slug(work folder): claude/projects/<start><suffix>/memory/X is the key memory/@<suffix>/X."""
+    m = re.fullmatch(r"claude/projects/([^/]+)/memory/(.+)", arc)
+    if m and start and m[1].startswith(start) and m[1][len(start):][:1] in ("", "-"): arc = f"memory/@{m[1][len(start):]}/{m[2]}"
+    return arc in NAME_OK
 # never packed, whatever the list says (owner rule: the play log, anything about the child, session transcripts); matched on the folder and file names of the real path, from the listed entry down
 CHILD = re.compile(r"playlog|private_names|dbexport|^diag\.key|^digest$|^shots|^recordings?$|^game[-_ ]?(health|retro|canary)|(^|[-_. ])(play|kid|child|children|family)([-_. ]|$)", re.I)
 TRANSCRIPT = re.compile(r"transcript|\.screen\.txt$", re.I)
@@ -207,6 +234,7 @@ def listing(top, found):
 def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
+        if name == QUEUE and not top.exists(): continue      # no queue yet: nothing to pack
         if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else listing(top, found):
@@ -241,6 +269,7 @@ def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
     stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since).
     say: gets lines that tell where the scan is and why it takes long."""
     names = child_names()
+    main = runner_config(pack).get("main_checkout"); start = slug(Path(main).parent if main else None)
     files, left, last = [], [], time.monotonic()
     def tell(line, now=False):
         nonlocal last
@@ -259,7 +288,8 @@ def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
                     st = f.stat()
                     if stats is not None: stats[arc] = st
                     if st.st_size > BIG_B: tell(lambda: f"{shown(arc, names)} is {st.st_size / 1e6:.1f} MB: it is read whole and searched for the names and for play data, so it is slow", True)
-                    data = f.read_bytes(); read += len(data); why = by_content(data, mark, names)
+                    data = f.read_bytes(); read += len(data); ok = name_ok(arc, start); why = by_content(data, mark, [] if ok else names)
+                    if ok and not why and SECRET.search(decode(data)): why = "looks like a secret"
                 except OSError as e: why = f"could not be read ({e.strerror})"
             if why: left.append((why, arc))
             else: files.append((arc, f, keep(data)))

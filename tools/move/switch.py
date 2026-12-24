@@ -56,13 +56,9 @@ PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.jso
                 "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
 # #5551: the owner's word on what runs without asking him. The machine that ran decides: it replaces also a newer file, and one it does not have is removed.
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json")
-# #5604, the owner's decision (24 Dec): working files that the name check wrongly marks may go to his own server. These exact keys skip the name check and
-# no other one, both ways. No folder or pattern; a new entry needs his word. ("work/executor_queue.md" = the queue on a machine whose settings do not name it.)
-NAME_OK = frozenset(("executor_queue", "work/executor_queue.md", "runs/owner_todo.json", "memory/@-a/no-remotetrigger.md", "memory/@-a/recover-open-duplicates-inspector.md",
-                     *(f"memory/@/{n}.md" for n in """MEMORY dot-channels-factory-prefix executor-sonnet-default infra-no-redesign inspector-delegates inspector-no-timers
-                       one-pr-path plan-table-replies quality-over-usage talk-in-english""".split())))
+NAME_OK = backup.NAME_OK      # #5604: the one list of the exact keys that skip the name check, here both ways; the backup uses it too
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
-SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
+SECRET = backup.SECRET
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
@@ -241,8 +237,7 @@ class Side:
 
     def _slug(self):
         """The start of the name of Claude's memory folders for the checkouts in the work folder: the path with - for every other sign."""
-        work = getattr(self.io, "work", None)
-        return re.sub(r"[^A-Za-z0-9]", "-", str(work)) if work else ""
+        return backup.slug(getattr(self.io, "work", None))
 
     def _private_path(self, key):
         """-> (the place's top folder, the file) on this machine, or None: not a private file, or this machine has no such place."""
