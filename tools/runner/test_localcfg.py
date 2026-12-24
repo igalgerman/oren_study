@@ -31,6 +31,14 @@ c = L.load(d)
 assert c["remote_lanes"] == 6 and c["credit_review"]["enabled"] is False, c
 assert "config.local.toml" in L.local_error(d)
 
+# an unchanged text is parsed once, each call gets its own copy, and an edit is read at once
+(d / "config.local.toml").write_text("[credit_review]\nenabled = true\n", encoding="utf-8")
+L.load(d)["credit_review"]["enabled"] = "changed by a caller"
+misses = L._parsed.cache_info().misses
+assert L.load(d)["credit_review"]["enabled"] is True and L._parsed.cache_info().misses == misses
+(d / "config.local.toml").write_text("[credit_review]\nenabled = false\n", encoding="utf-8")
+assert L.load(d)["credit_review"]["enabled"] is False
+
 # the real runner reads through it
 sys.argv.append("--dry-run")
 import runner as R
