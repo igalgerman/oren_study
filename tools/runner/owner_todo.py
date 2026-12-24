@@ -192,7 +192,7 @@ def run_check(check, repo, ctx):
             return bool(want) and want in text
         if name == "local-config":  # #1837: the owner's overrides moved out of the tracked config.toml; git unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
+            with CM.R.ghcache.waiting("git status"): p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
         if name == "drive-connected":  # #5321: `drive.py connect` turned the daily upload on; a restore's login does not count
@@ -207,7 +207,7 @@ def run_check(check, repo, ctx):
             except (OSError, ValueError): return None
         if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git remote"): p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
         if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
             rp = f"repos/{repo.split('/')[0]}/{arg}"
@@ -243,7 +243,7 @@ def run_check(check, repo, ctx):
             return all(has2(n) for n in (("owner_channel",) if name == "slack-owner-channel" else ("dot_channel", "dot_from_channel")))
         if name == "restarted-after-main":  # #1881: the watchdog's lock was taken after the PC checkout's main commit (the restart script ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git log"): p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             try: since = float((ctx.main / "tools" / "runner" / ".runs" / "watchdog.lock").read_text(encoding="utf-8").split("\n")[2])
             except (OSError, IndexError, ValueError): return None
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())

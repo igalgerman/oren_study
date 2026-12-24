@@ -56,9 +56,10 @@ def sh(cmd, env=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(cap or 600, left) if left is not None else cap or 600
         try:
-            p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               stdin=subprocess.DEVNULL, timeout=to,
-                               creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
+            with ghcache.waiting(f"{Path(cmd[0]).stem} {' '.join(cmd[1:3])}"[:80], ghcache.kind_of(cmd, HC)):   # #5638: time per kind in the step's line
+                p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   stdin=subprocess.DEVNULL, timeout=to,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
         except subprocess.TimeoutExpired:
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
