@@ -48,7 +48,7 @@ def drop_lane_push(cmd):
     cmds, rest = plain_commands(cmd)
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
-HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
+DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
 # What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
 # runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
 QUIET = re.compile(r"(?:echo|mkdir|ls)(?: .*)?|cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?")
@@ -97,7 +97,7 @@ def only_edits_files(src):
 
 def drop_data_heredoc(cmd):
     """-> the command without the body of its heredoc when that body is only data, else the command unchanged."""
-    m = HEREDOC.search(cmd)
+    m = DATA_HEREDOC.search(cmd)
     if not m: return cmd
     lines, end = cmd[m.end():].split("\n"), m[2]
     if end not in lines: return cmd
