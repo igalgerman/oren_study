@@ -3,7 +3,7 @@ Run: python3 tools/runner/test_5638_step_breakdown.py"""
 import os, re, sys, tempfile, threading, time
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import watchdog as W, runner as R, ghcache as G, pr_list, credit_cap
+import watchdog as W, runner as R, ghcache as G, pr_list, credit_cap, remote as M
 
 lines = []
 W.log = lines.append
@@ -104,5 +104,18 @@ assert n == 1 and s >= 0.15, (s, n)
 # runner.run names the kind from the whole argv (git -C <dir> fetch)
 def real_run(): R.run(["git", "-C", str(R.ROOT), "--version"])
 assert part(step_line("real_run", real_run), "other git")[1] == 1
+
+# remote.sh (watchdog's cloud list and comment reads) times its gh calls too
+def remote_sh():
+    real = M.subprocess.run
+    def stub(cmd, **k):
+        time.sleep(0.2)
+        return M.subprocess.CompletedProcess(cmd, 0, "[]", "")
+    M.subprocess.run = stub
+    try: assert M.sh(["gh", "api", "repos/x/y/t5638"])[0] == 0
+    finally: M.subprocess.run = real
+line = step_line("remote_sh", remote_sh)
+s, n = part(line, "gh")
+assert n == 1 and s >= 0.19, line
 
 print("ok #5638 step lines: time per kind")
