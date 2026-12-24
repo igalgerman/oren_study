@@ -61,8 +61,9 @@ def pull(runs, cfg, call=_call, clock=time.time):
         _down(runs, to, clock()); return "down"
     if not F.moved(runs): return "off"      # `back` ran while we waited
     files, view = got.get("files") or {}, runs / VIEW
+    kept = set(files) | set(got.get("missing") or [])      # #5749: a file whose command was slow there keeps its last copy here
     for p in [*view.glob("*.json*"), *view.glob("*.toml"), *view.glob("*/where")]:
-        if p.name != "meta.json" and p.relative_to(view).as_posix() not in files: p.unlink(missing_ok=True)
+        if p.name != "meta.json" and p.relative_to(view).as_posix() not in kept: p.unlink(missing_ok=True)
     for name, text in files.items():
         if ".." not in name.split("/") and not Path(name).is_absolute(): _write(view / name, text)
     try: b = json.loads(got.get("board") or "")

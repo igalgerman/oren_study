@@ -97,19 +97,31 @@ A.loop(pc, CFG, pull_=one_pull, sleep=lambda s: None); assert len(pulls) == 3
 (pc / "away_view.lock").write_text("900009\nloop\n1")
 io = Io(pc); io.alive = lambda pid: True; io.with_lanes = lambda t: []; io.terminals = lambda: []
 assert S.Side("pc", io).do("running") == []
-# #5749: a read command of the server that is too slow leaves only its own part out: the board still travels (it used to fail the whole fetch)
+# #5749: one slow or failed side command of the server never loses the board or the other files, and the file left out keeps its last copy here
 import contextlib, io as _io, subprocess, types, testguard, utf8run
-def too_slow(cmd, timeout=None, **k): raise subprocess.TimeoutExpired(cmd, timeout)
-class Slow(Io):
-    R = types.SimpleNamespace(run=too_slow)
-    cli = S.Machine.cli
-got = S.Side("server", Slow(srv)).do("view")
-assert json.loads(got["board"])["open_prs"] == 5 and "cloud.json" not in got["files"] and "questions.json" not in got["files"], sorted(got["files"])
+def slow(*a, **k): raise subprocess.TimeoutExpired("cmd", 30)
+def side(**over):
+    io = Io(srv); vars(io).update(over)
+    return lambda argv, request: json.loads(json.dumps(S.serve(request, {**CFG, "this_machine": argv[1]}, lambda n: S.Side(n, io))))
+F.set_moved(pc, "server")
+put(srv, board_DOT_json=json.dumps({"at": AT, "open_prs": 5}))
+assert A.pull(pc, CFG, remote) == "ok"
+kept = {n: view(n) for n in ("cloud.json", "questions.json", "windows.json")}
+one = lambda bad, how: lambda script, *a: how() if script == bad else Io(srv).cli(script, *a)
+for n, over in (("cloud.json", {"cli": one("remote.py", slow)}), ("cloud.json", {"cli": one("remote.py", lambda: None)}),
+                ("questions.json", {"cli": one("owner_q.py", slow)}), ("windows.json", {"terminals": slow})):
+    put(srv, board_DOT_json=json.dumps({"at": AT + 7, "open_prs": 6})); put(pc, board_DOT_json=json.dumps({"at": AT - 9000}))
+    assert A.pull(pc, CFG, side(**over)) == "ok", n
+    assert board()["open_prs"] == 6 and board()["at"] == AT + 7 and not board().get("link_down"), n
+    assert view(n) == kept[n], n
+    assert view("governor.json") == '{"text": "g"}' and all((pc / A.VIEW / k).exists() for k in kept), n
+# a file that is simply gone on the server still goes here
+(srv / "governor.json").unlink(); assert A.pull(pc, CFG, remote) == "ok" and not (pc / A.VIEW / "governor.json").exists()
 
 # #5749: the log names why a fetch got no answer: too slow, or the command's exit code and last error line (a dropped link)
 real = utf8run.run, testguard.run
 testguard.run = lambda *a, **k: None
-for run, want in ((lambda argv, **k: too_slow(argv, **k), "no answer in 150 s"),
+for run, want in ((slow, "no answer in 150 s"),
                   (lambda argv, **k: types.SimpleNamespace(returncode=255, stdout="", stderr="x\nssh: connection timed out\n"), "exit 255: ssh: connection timed out"),
                   (lambda argv, **k: types.SimpleNamespace(returncode=0, stdout="Welcome", stderr=""), "the answer is not readable")):
     utf8run.run, err = run, _io.StringIO()

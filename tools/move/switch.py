@@ -127,8 +127,7 @@ class Machine:
 
     def cli(self, script, *args):
         """-> what one of the runner's read-only commands printed, or None."""
-        try: rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
-        except subprocess.TimeoutExpired: return None      # #5749: one slow read must not fail the whole `view`
+        rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
         return out if rc == 0 else None
 
     def mirror(self):
@@ -334,8 +333,14 @@ class Side:
 
 
     def op_view(self):
-        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}}"""
-        files = {}
+        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}, missing: [name]}
+        `missing` (#5749): files whose side command was slow or failed; the caller keeps its last copy of them."""
+        files, missing = {}, []
+        def side(name, read):
+            try: got = read()
+            except (Failed, subprocess.TimeoutExpired) as e: got = None; print(f"view: {name}: {e}", file=sys.stderr)
+            if got is None: missing.append(name)
+            return got
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
@@ -350,12 +355,12 @@ class Side:
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
         except (OSError, ValueError): pass
-        files["cloud.json"] = self.io.cli("remote.py", "cloud")
-        asked = self.io.cli("owner_q.py", "open")
+        files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
+        asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))
         if asked is not None: files["questions.json"] = str(len(re.findall(r"(?m)^[0-9a-f]{12}\s", asked)))
-        try: files["windows.json"] = json.dumps({"terminals": self.io.terminals()})
-        except Failed: pass
-        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}}
+        terms = side("windows.json", self.io.terminals)
+        if terms is not None: files["windows.json"] = json.dumps({"terminals": terms})
+        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}, "missing": missing}
 
 
 # ---------- the other side ----------
