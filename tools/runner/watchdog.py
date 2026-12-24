@@ -75,6 +75,7 @@ def _pr_snap_reset():
     """#3153: a new loop starts: the next PR read is live again. Never waits for a read still running (it fills the old dict, nobody reads that)."""
     global _pr_snap_box
     with _pr_snap_lock: _pr_snap_box = {}
+    pr_list.new_pass()      # #4587: an unchanged PR read in this pass is not read again, however long the pass is
     _pass_drop()
 
 # #5036: net_due_tick and conflicts_tick answer from ONE per-pass snapshot of the gh cache (ghcache_tick keeps it): the full list above asks for check names and every
@@ -772,13 +773,15 @@ def orphan_tick(rts):
     import lanes
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
+    whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
-        pj = _SNAP_UNKNOWN if unreadable else _snap_pr(n, comments.get(n))
+        pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
             return R.resume_lookup(n)
-        return R.resume_info(n, pj) if pj else None
+        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
     try: f.write_text(json.dumps(seen), encoding="utf-8")
@@ -2014,7 +2017,7 @@ NET_EVERY_S = 300
 _netq = {"at": 0.0}
 
 def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None):
-    """#364 safety net: a live run-<n> that waits on its worker (stats phase start/review_fix) while its PR has been quiet
+    """#364 safety net: a live run-<n> that waits on its first worker (stats phase start, #1259) while its PR has been quiet
     R.NET_QUIET_MIN+ min with no VERDICT -> kill the run window, store 'resume at review' (#264 path) and give the issue
     back to the queue (the next pass starts the review, no new worker). Once per PR head. -> [n]."""
     import stats
@@ -2026,14 +2029,15 @@ def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None
     if snap:
         try: comments = {i["number"]: i.get("comments") for i in (_pass_snap() or {}).get("issues") or (ghcache_load() or {}).get("open") or []}      # ghcache.load never raises; only a bad row shape can
         except (KeyError, TypeError, AttributeError): comments = {}
-    done = []
+    done, unreadable = [], False
     for t in ts:
         m = re.match(r"^run-(\d+)$", t.get("name") or "")
         if not m or t.get("state") != "live" or not (t.get("address") or t.get("virtual")): continue
         n = int(m.group(1))
         phase = R.run_phase(events, n)
-        if phase not in ("start", "review_fix"): continue
-        pj = _snap_pr(n, comments.get(n), read=_pass_prs) if snap else _SNAP_UNKNOWN
+        if phase != "start": continue      # #4587: net_due ends only a first worker (#1259): no PR read for the other runs
+        pj = _snap_pr(n, comments.get(n), read=_pass_prs) if snap and not unreadable else _SNAP_UNKNOWN
+        unreadable = unreadable or (snap and pj is _SNAP_UNKNOWN)      # #4587: a failed list read is never kept: asking again read the whole list once more for EVERY run
         if pj is _SNAP_UNKNOWN:
             pr = find_pr(n)
             if not pr: continue
@@ -2999,7 +3003,10 @@ def ci_gate_tick():
     except Exception as e: log(f"state packet failed: {e!r}")
     try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
         last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
-        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now)), _cig.get("over"), now)      # #3501: runs already going finish during a budget 0
+        labels = last.get("running_labels") or []
+        extra = GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now))      # #3501: runs already going finish during a budget 0
+        extra = max(extra, __import__("lane_count").stale_extra(R.RUNS, labels, gv, extra))      # #5590: and during a stale usage reading
+        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], labels, extra, _cig.get("over"), now)
         if txt: alarm("GOVERNOR-OVER-ALLOWED", "governor", "ALARM (governor): " + txt)
     except IndexError: pass
     except Exception as e: log(f"over-allowed check failed: {e!r}")
@@ -3292,7 +3299,8 @@ def _allowed_or_none():
     return lane_count.allowed_of(gv) if gv else None
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
+    #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
@@ -3301,6 +3309,11 @@ def owner_order_tick():
     import merge_ok
     done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
+    import eta, owner_push
+    def note(text):
+        if not owner_push.send(text): raise OSError("owner note not sent")
+    late = OO.late_tick(c, eta.read_log(R.RUNS / "eta.jsonl"), now, st, lambda t: _send_to("orchestrator", t), note)
+    if late: OO.save_state(st, f); log(f"owner_order_tick: past the given ETA: {', '.join('#' + str(n) for n in late)}")
 
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""
@@ -3382,6 +3395,23 @@ def _snap_pr(n, comments=None, read=None):
         if prs[rp] is None: return _SNAP_UNKNOWN
     hit = R.bulk_find_pr(n, prs, comments, list(prs))
     return hit[0] if hit else None
+
+_PR_UNREAD = object()
+RESUME_FIELDS = "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,commits,comments,statusCheckRollup"   # what runner.resume_info reads
+def _orphan_pr(n, comments=None):
+    """#4587: issue n's open PR for orphan_tick, reading ONLY that PR: it is found in the pass snapshot (the gh cache), then read once. The list of every open PR with
+    its heavy fields cost ~5 calls a PR on the main loop. A full list this loop already read is used as it is. None = no open PR, _SNAP_UNKNOWN = a repo's list is
+    unreadable, _PR_UNREAD = this one PR is."""
+    import repos
+    prs = {}
+    for rp in repos.both(R.remote.REPO):
+        prs[rp] = _pass_prs(rp)
+        if prs[rp] is None: return _SNAP_UNKNOWN
+    hit = R.bulk_find_pr(n, prs, comments, list(prs))
+    if not hit: return None
+    pj, rp = hit
+    if pj in (_pr_snap_done("" if rp == R.remote.REPO else rp) or []): return pj
+    return _pr_read(pj["number"], rp, RESUME_FIELDS) or _PR_UNREAD
 
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""

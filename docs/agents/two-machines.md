@@ -13,7 +13,10 @@ The PC is only the window: its herdr app has the server as a machine, so the own
 - **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down, or when the server stops writing for 10 min, they show one line with the time of the last data. `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
 
 ## The owner's approvals move with the factory (#5551)
-`~/.oren/owner_auto/approved.json` and `self_managed.json` are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
+`~/.oren/owner_auto/approved.json` and `self_managed.json`, and the allow-list approval `~/.oren/owner_apply/approved.json` (#5585), are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
+
+## Notes that name the kid (#5604)
+A copied file that names the kid stays on its machine. Exception, the owner's decision of 24 Dec (copies to his own server and into his encrypted backup only): the exact files of `NAME_OK` in `tools/backup/backup.py` (one list; `tools/move/switch.py` and the backup use it) skip that one check. The secret, path, not-text and play-data checks still apply to them. A new entry needs his word. The backup has the entry `executor_queue` also without a line in `backup.toml`.
 
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
@@ -49,8 +52,38 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 - **Not yet:** there is no way to run a command on the other machine from the board or the console with one tap. Owner to-do "done" checks that look for a file in the PC's private folder do not see it from there.
 
 ## First day: everything still untested
-Before the switch:
-- [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
+### The owner's commands, in order
+Only what needs the owner: money, a login, a key file, root on the server, a setting, or their own eyes and hands. PC commands run in a plain PowerShell terminal in the main checkout; `SERVER` is the server's address. What each script does: docs/setup.md. None of this was tried on a real server.
+
+| # | Step | Command | A good result |
+|---|---|---|---|
+| 1 | Buy the server (Debian or Ubuntu) on the provider's site, with the PC's public SSH key as root's key; tell the inspector the address | `ssh root@SERVER exit` | returns with no password question and no error |
+| 2 | Copy the user script to the server | `scp tools/setup/server_users.py root@SERVER:server_users.py` | the file shows 100% |
+| 3 | Create the users and base programs | `ssh root@SERVER python3 server_users.py` | `CHANGED` lines, no `FAILED` or `MISSING` |
+| 4 | Install herdr core in this root shell, as https://herdr.dev says | `ssh root@SERVER` | `command -v hc` prints `/usr/local/bin/hc` (a copy in root's own folder does not count: the factory user would not find it) |
+| 5 | GitHub login of the factory user (after the factory added the `factory` ssh name) | `ssh -t factory gh auth login` | `Logged in as` your account |
+| 6 | Logins and keys: in a second terminal, after `cd ~/.oren/`, copy the private files (leave out a name the PC does not have; any other file the setup names goes the same way) | `scp -r app.pem private_names.txt console.json slack drive_token.json factory:~/.oren/` | every file shows 100% |
+| 7 | Machine settings on both sides | `python tools/owner_scripts/5605_machines.py` | `CHANGED wrote` (again: `nothing to change`) |
+| 8 | Claude's permission mode and rules, phone push and instructions, to the server | `python tools/owner_scripts/5514_claude_user.py` | `server: Backup:` and `server: Changed:` lines |
+| 9 | Claude login and first-start dialogs: answer them, trust the folder, type `/remote-control` and say yes, accept the permission warning, then leave | `ssh -t factory "cd factory && ../.local/bin/claude"` | a normal prompt, with remote control on |
+| 10 | Harden the server (after the factory's setup check in "after step 9" is clean) | `ssh root@SERVER python3 -B ~factory/factory/a/tools/move/harden.py --user factory` | `CHANGED` lines, no `FAILED` or `MISSING` |
+| 11 | Switch (after the factory said the switch check is `ready`) | `python tools/move/switch.py to server` | `DONE: the factory runs on server` |
+| 12 | Check: one test push arrives on the phone, and the inspector in the PC's herdr answers this typed into it | `git status` | it runs by itself, with no permission question |
+| 13 | Check: restart the server | `ssh root@SERVER reboot` | within 5 minutes the PC's board shows the server again, nobody logged in |
+| 14 | Check: switch the PC off for an hour | `shutdown /s /t 0` | by phone, the server still starts work |
+| 15 | Way back (to try it, and whenever the server must go), then look that the factory runs on the PC. It stays there: after a trial, run step 11 again | `python tools/move/switch.py back` | `DONE: the factory runs on pc` |
+
+The factory does the rest itself and is not asked of the owner:
+- After step 3: adds the ssh name `factory` (the address, user `factory`) to the PC's `~/.ssh/config`.
+- After step 5: `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
+- After step 6: `ssh factory "chmod 600 ~/.oren/app.pem"`, `scp ~/.oren/backup.pub factory:~/.oren/`, `ssh factory python3 factory/a/tools/setup/server_backup.py`.
+- After step 9: `ssh factory bash factory/a/tools/setup/setup.sh --check` (nothing `MISSING`, nothing left that only the owner can do).
+- Before step 11: `python tools/move/switch.py to server --check` (`ready; nothing was changed`).
+- After step 11 (also after every later run of it): `ssh factory python3 factory/a/tools/setup/server_backup.py` again (only now is the role handoff file there, so only now does the backup list it), then the rest of the list below.
+
+### Still to check
+Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):
+- [ ] `server_users.py --check`, `setup.sh --check`, `5605_machines.py --check`, `server_backup.py --check` and `harden.py --check` say nothing is left to do and nothing is MISSING.
 - [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
 - [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
 - [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
