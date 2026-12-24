@@ -7,8 +7,14 @@ import argparse, json, os, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
-for _d in ("setup", "runner", "owner_scripts"): sys.path.insert(0, str(TOOLS / _d))
-import _py, claude_user as CU, link, localcfg, scrub
+sys.path.insert(0, str(HERE))
+import _py
+
+def load():
+    """The other tool folders' modules, read after the flags are parsed: an unknown flag is exit 2 even where they are missing."""
+    global CU, link, localcfg, scrub
+    for d in ("setup", "runner"): sys.path.insert(0, str(TOOLS / d))
+    import claude_user as CU, link, localcfg, scrub
 
 def backups(): return scrub.HOME / "owner_backups"     # the private folder
 
@@ -59,4 +65,6 @@ if __name__ == "__main__":
     a = parse(sys.argv[1:])
     if (os.environ.get("CLAUDECODE") or os.environ.get("OREN_ROLE")) and not a.check:
         print("This writes Claude's own settings: the owner runs it in a terminal, agents do not. Nothing changed."); sys.exit(1)
+    try: load()
+    except ModuleNotFoundError as e: print(f"This checkout lacks the module {e.name}. Nothing changed."); sys.exit(1)
     sys.exit(receive(a.check, a.undo) if a.receive else main(a.check, a.undo, a.to, a.config))
