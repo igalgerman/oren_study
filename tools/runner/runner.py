@@ -39,6 +39,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
+from runner_pause import *   # #5596: the cloud start pause (refused: 1 h; a network error: minutes)
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_silent import *   # #5576: silent_action, push_silent, record_silence, silence_line, RED_DEAD_S
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
@@ -3056,6 +3057,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
             raise Refused(s.get("error", "?"))
+        note_started()
         if on_start: on_start(s)
         urls.append(s.get("url", "") or "?")
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, nudge, nudge_s)
@@ -3077,27 +3079,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
     return f"RESULT: STUCK cloud worker died twice without a RESULT line ({', '.join(urls)})"
 
-REFUSE_PAUSE_S = 3600   # #137: after a refused cloud start: no new cloud start, and at most one orchestrator note, per hour
-
-def refusal_state():
-    try: return json.loads((RUNS / "remote_refused.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-
-def remote_paused(state, now):
-    return now - state.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
-
-def pause_why(state, now):
-    """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
-    if not remote_paused(state, now): return ""
-    end = time.strftime("%H:%M", time.localtime(state["at"] + REFUSE_PAUSE_S))
-    if login_watch.active(): return f"cloud starts paused: login revoked, waiting for the owner to log in (probe every 5 min): {str(state.get('error', '?'))[:80]}"
-    return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
-
-def note_due(state, now):
-    return now - state.get("noted", -REFUSE_PAUSE_S) >= REFUSE_PAUSE_S
-
 def lanes_now(remote_lanes, state, now, dead=None):
-    """Remote slots for this pass: none while a refused start is less than an hour old (no retry storm), nor while dead lanes pause starts (#841)."""
+    """Remote slots for this pass: none while a refused start's pause is on (no retry storm), nor while dead lanes pause starts (#841)."""
     return 0 if remote_paused(state, now) or dead_paused(dead or {}, now) else remote_lanes
 
 # #841: dead cloud sessions. 2+ within DEAD_WINDOW_S -> no new cloud starts for DEAD_WINDOW_S, one alert per DEAD_NOTE_S.
@@ -3157,23 +3140,6 @@ def record_dead(n, now=None):
 
 def owner_push_send(text):
     import owner_push; return owner_push.send(text)
-
-def record_refusal(n, error, now=None):
-    """Remember the refusal (pauses cloud starts for an hour); one orchestrator note + watchdog.log line per hour. -> True when noted."""
-    now = time.time() if now is None else now
-    st = refusal_state(); due = note_due(st, now)
-    st.update(at=now, error=error[:300], issue=n)
-    if due: st["noted"] = now
-    RUNS.mkdir(parents=True, exist_ok=True)
-    (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
-    try: login_watch.on_refusal(error, now, login_watch.default_card, owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
-    except Exception: pass
-    if due:
-        msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused 1 h; issues run locally if a local lane is free, else wait"
-        with open(RUNS / "watchdog.log", "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now)) + msg + chr(10))
-        tell_orchestrator(msg)
-    return due
 
 def issue_specific(error):
     """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
@@ -3598,7 +3564,12 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         i = by.get(n) or {}
         if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
         return doublework.overlap_why(n, i.get("body", ""), busy_list())
-    return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
+    def waits(n):
+        # #4172: a merge-OK hold is counted read-only: an open PR = waits. held_merge_ok's owner gate read (retries, 5+15 s backoff, rate-limit waits), approver reads,
+        # compare and card post ran here for every held ready issue on every tick; the runner pass does the real check and release.
+        if _resume_file(n, "merge_ok_hold").exists(): return bool(lookup(n))
+        return pr_waits(n, lookup=lookup)
+    return stall_refuse(waits=waits, probe=probe)
 
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
