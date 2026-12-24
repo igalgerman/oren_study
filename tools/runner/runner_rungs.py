@@ -7,7 +7,7 @@ import prio_ladder
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'OWNER_ORDER', 'queue_key', 'raised_of', 'order_key', 'started', 'nice_only', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
+__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'OWNER_ORDER', 'queue_key', 'raised_of', 'ladder', 'ladder_rows', 'order_key', 'started', 'nice_only', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
 
 def lane_a_cli(tools):
     """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
@@ -33,10 +33,11 @@ def priority_of(labels):
 
 OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first in the queue, nothing else changes (no extra lane, no brake bypass)
 
-def queue_key(i, eff=None, marks=None):
+def queue_key(i, eff=None, marks=None, rungs=None):
     """#5720: the rung first (prio_ladder: show stopper, owner order, project, high, nice to have); inside a rung owner-now, owner-order, express, bug, P0..P3, oldest."""
     l = i["labels"]; own = priority_of(l); p = min(own, (eff or {}).get(i["number"], own))
-    return (prio_ladder.rung_of(l, p if p < own else None, marks), fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, "bug" not in l, p, i["createdAt"])
+    rung = (rungs or {}).get(i["number"]) or prio_ladder.rung_of(l, p if p < own else None, marks)
+    return (rung, fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, "bug" not in l, p, i["createdAt"])
 
 def raised_of(issues):
     """#5068 (i): {number: priority} of the tasks that block others (unblock_priority.py; never above P1). Unreadable = {} (the plain order), said in the log.
@@ -50,10 +51,24 @@ def raised_of(issues):
         except Exception: __import__("sys").stderr.write(msg + "\n")
         return {}
 
+def ladder(issues, eff, marks):
+    """#5720: {number: rung} of the open tasks. A rung 5 task that any task of rung 1-4 waits on, directly or through a chain, is rung 4: else neither would ever start."""
+    out = {i["number"]: prio_ladder.rung_of(i["labels"], eff.get(i["number"]), marks) for i in issues}
+    import unblock_priority as UP
+    for b, deps in UP.waiting_on(issues).items():
+        if out[b] == 5 and any(out[d] < 5 for d in deps): out[b] = 4
+    return out
+
 def order_key(issues):
     """The sort key of every start queue: queue_key with the effective priority (raised_of)."""
     eff, marks = raised_of(issues), prio_ladder.project_marks()
-    return lambda i: queue_key(i, eff, marks)
+    rungs = ladder(issues, eff, marks)
+    return lambda i: queue_key(i, eff, marks, rungs)
+
+def ladder_rows(issues):
+    """#5720: queue.json `ladder`: [[number, rung words]] of every open task in start order, rung 5 left out."""
+    eff, marks = raised_of(issues), prio_ladder.project_marks(); rungs = ladder(issues, eff, marks)
+    return [[i["number"], prio_ladder.RUNGS[rungs[i["number"]]]] for i in sorted(issues, key=lambda i: queue_key(i, eff, marks, rungs)) if rungs[i["number"]] < 5]
 
 def started(n):
     """True when a run of issue n saved its model rung on this machine (write_rung at the start)."""
@@ -63,7 +78,7 @@ def started(n):
 def nice_only(issues):
     """#5720: the numbers of the rung 5 tasks no worker starts. A task a worker already started (its run saved a model rung) still finishes."""
     eff, marks = raised_of(issues), prio_ladder.project_marks()
-    return {i["number"] for i in issues if prio_ladder.rung_of(i["labels"], eff.get(i["number"]), marks) == 5 and not started(i["number"])}
+    return {n for n, r in ladder(issues, eff, marks).items() if r == 5 and not started(n)}
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
 _MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]

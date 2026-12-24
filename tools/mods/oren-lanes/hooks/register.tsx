@@ -5,7 +5,7 @@ import type { OrenLanesData, Row } from '../types/index'
 import {
   finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, checkoutOf, machineOf, watchdogArgv, watchdogMissing, workFolder, awayOf,
 } from './lanes'
-import type { CloudLane, Gov, Issue, Limit, Machine, Pr, Win } from './lanes'
+import type { CloudLane, Gov, Issue, Ladder, Limit, Machine, Pr, Win } from './lanes'
 
 let planTriedAt = 0   // #3256: last plan read attempt (memory only)
 const PANE = 'oren-lanes'
@@ -131,6 +131,10 @@ export const register: Register = on => {
         let refusedUntil: number | undefined
         try { ({ at: refusedAt, until: refusedUntil } = JSON.parse(await readText(`${DIR}/remote_refused.json`))) } catch { /* no refusal */ }
 
+        let ladder: Ladder | null = null
+        try { ladder = JSON.parse(await readText(`${DIR}/queue.json`)).ladder ?? null } catch { /* said below */ }
+        if (!ladder) errors.push('queue order unavailable')   // #5720: UP NEXT is the runner's order
+
         const prev = (await $.state.get(LIVE)).value ?? []
         if (!errors.some(x => x.startsWith('windows'))) {
           for (const n of finishedRuns(prev, windows)) $.ui.toast(`${n} finished`)
@@ -145,7 +149,7 @@ export const register: Register = on => {
         } : {
           panel: panel({
             now, open: open ?? [], closed, prs, wins: windows, cloud, events: parseEvents(await readText(`${DIR}/stats.jsonl`)), where,
-            gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, refusedUntil, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
+            gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, ladder, refusedAt, refusedUntil, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
             canary: [parseGov(await readText(`${DIR}/progress_alarm.json`))?.text, parseGov(await readText(`${DIR}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
             control: parseGov(await readText(`${DIR}/control_health.json`))?.text ?? '',   // #890
             cfg: parseConfig(await readText(away ? `${DIR}/lanes.toml` : CONFIG!), away ? '' : await readText(CONFIG_LOCAL!)),

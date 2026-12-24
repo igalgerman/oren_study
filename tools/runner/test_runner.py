@@ -2844,7 +2844,7 @@ _qs = [I(1, [R], "2026-01-05"), I(2, [R, "express"], "2026-01-09"), I(3, ["in-pr
 assert r.queue_order(_qs) == [2, 5, 1], r.queue_order(_qs)
 _qp = __import__("pathlib").Path(_t.mkdtemp()) / "queue.json"
 r.write_queue(_qs, _qp, now=123)
-assert _j.loads(_qp.read_text()) == {"at": 123, "order": [2, 5, 1]}
+_q = _j.loads(_qp.read_text()); assert (_q["at"], _q["order"], [n for n, _ in _q["ladder"] if n in _q["order"]]) == (123, [2, 5, 1], [2, 5, 1]), _q
 r.write_queue(_qs, _qp.parent / "no" / "x.json")   # unwritable path: never raises
 print("ok #1120 queue.json written from the ready order")
 

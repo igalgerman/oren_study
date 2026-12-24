@@ -338,7 +338,7 @@ class Side:
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
-        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json"):
+        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json", "queue.json"):
             files[name] = text(self.runs / name)
         files.update({p.relative_to(self.runs).as_posix(): text(p) for p in self.runs.glob("[0-9]*/where")})
         stats = text(self.runs / "stats.jsonl")

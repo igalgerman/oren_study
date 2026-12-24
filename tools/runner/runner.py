@@ -247,9 +247,9 @@ def queue_order(issues):
     return [i["number"] for i in sorted(ready_issues(issues), key=order_key(issues))]
 
 def write_queue(issues, path=None, now=None):
-    """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
+    """#1120: .runs/queue.json {at, order, ladder (#5720: the panel's UP NEXT)} for the board, from the issues this pass already read. Never raises."""
     try:
-        (path or RUNS / "queue.json").write_text(json.dumps({"at": time.time() if now is None else now, "order": queue_order(issues)}), encoding="utf-8")
+        (path or RUNS / "queue.json").write_text(json.dumps({"at": time.time() if now is None else now, "order": queue_order(issues), "ladder": ladder_rows(issues)}), encoding="utf-8")
     except Exception: pass
 
 def glass_ok(labels, glass):

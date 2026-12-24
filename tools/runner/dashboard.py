@@ -89,7 +89,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     created = {i["number"]: epoch(i.get("createdAt")) for i in issues}
     bm = PK.batch_map(issues)
     eff, marks = RR.raised_of(every), PL.project_marks()      # #5720
-    rung = {i["number"]: PL.rung_of(i["labels"], eff.get(i["number"]), marks) for i in op}
+    rung = RR.ladder(every, eff, marks)
     left = [i["number"] for i in SK.leftovers(issues, [p for p in prs if p.get("state") == "OPEN"], set(qnums), now)]
     rows = sorted(({"n": i["number"], "title": i["title"], "state": state_of(i, pend, bm, set(left)), "prio": prio_of(i), "rung": PL.RUNGS[rung[i["number"]]],
                     "batch": bm[i["number"]]["number"] if i["number"] in bm else None,

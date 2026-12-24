@@ -1,6 +1,6 @@
 """#5720 (owner): ONE priority ladder for every task: 1 show stopper > 2 owner order > 3 project > 4 high > 5 nice to have (no worker starts it).
 Fails with the list of broken cases. Run: python3 tools/runner/test_5720_ladder.py"""
-import os, sys, tempfile
+import json, os, sys, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -30,6 +30,15 @@ check("tiers are gone", r.queue_order([I(1, "P2"), I(2, "P1", "tier-2")]), [2, 1
 check("nice never starts", nums(r.select([I(1, "P3")], 3, history={"game": 9, "infra": 0})), [])
 check("nice not ready", r.queue_order([I(1, "P3"), I(2)]), [2])
 check("nice that blocks a high task is raised", r.queue_order([I(1, "P3"), I(2, "P1", body="Blocked by: #1")]), [1])
+# a rung 5 blocker of any task of rung 1-4 is raised, directly or through a chain: else neither ever starts
+for waiting in (["area:game", "P3"], ["owner-order", "P3"], ["express", "P3"], ["showstopper", "P3"]):
+    check(f"factory P3 blocking {waiting} starts", r.queue_order([I(1, "P3"), I(2, *waiting, body="Blocked by: #1")]), [1])
+chain = [I(1, "P3"), I(2, "P3", body="Blocked by: #1"), I(3, "area:game", "P3", body="Blocked by: #2")]
+check("raised through a chain", (r.queue_order(chain), RR.nice_only(chain)), ([1], set()))
+check("game P3 blocker gets picked", nums(r.select([I(1, "P3"), I(2, "area:game", "P3", body="Blocked by: #1")], 3, history={"game": 9, "infra": 0})), [1])
+check("blocking only a nice task raises nothing", r.queue_order([I(1, "P3"), I(2, "P3", body="Blocked by: #1")]), [])
+r.write_queue([I(1, "P3"), I(2, "area:game", "P3", body="Blocked by: #1"), I(3, "P3"), I(4, "owner-order")])
+check("queue file ladder", json.loads((Path(TMP) / "queue.json").read_text())["ladder"], [[4, "owner order"], [2, "project"], [1, "high"]])
 RR.write_rung(8, "sonnet", "medium")
 check("work already started still finishes", r.queue_order([I(8, "P3")]), [8])
 check("why not started", startable.label_reason([R, "P3"]), "nice to have: no worker starts it")
