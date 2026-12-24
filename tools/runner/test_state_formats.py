@@ -318,6 +318,7 @@ STATE_FILES = {
     "pc_fail.json": _pc_tick,
     "pc_alarm.json": _pc_tick,
     "behind_fix.json": _read_json("behind_fix.json"),
+    "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
     "changed.json": _changed,
     "control_state.json": _wd("control_state.json"),
