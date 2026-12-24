@@ -5,7 +5,7 @@ Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all,
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -269,6 +269,17 @@ def runless_issue():
     t0 = CLOCK[0]; W.orphan_tick([])
     assert "701" in json.loads((R.RUNS / "orphans_seen.json").read_text(encoding="utf-8")), "the orphan is found"
     assert CLOCK[0] - t0 <= 60, f"orphan_tick took {CLOCK[0] - t0:.0f} s of GitHub reads"
+
+def unreadable_list():
+    """#4587 (24 Dec): three runs wait on their first worker and the open-PR list cannot be read: net_due_tick tries the list once, not once per run (65-120 s on the main loop)."""
+    runs = (701, 702, 703)
+    (R.RUNS / "stats.jsonl").write_text("".join(json.dumps({"issue": n, "event": "start", "ts": 1}) + "\n" for n in runs), encoding="utf-8")
+    tried, read = [], W._pass_prs
+    W._pass_prs = lambda rp: tried.append(rp) or read(rp)
+    R.run = lambda cmd, *a, **k: (1, "HTTP 503: Service Unavailable")
+    R.find_pr, R.repos.GAME = lambda n: None, None
+    W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
+    assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
