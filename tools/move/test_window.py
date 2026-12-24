@@ -104,7 +104,7 @@ link.load_cfg = lambda: CFG
 rc, out = TA.raw(("ls", "--all", "--json"), Back(), T / "runs")
 assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x", "mine", "other"]      # only rows that name another machine of the settings go
 # ---- 7. #5660: a server without the herdr app has no spaces: a shown session gets one fixed herdr.space label, so the PC and phone list it; the rest get none
-import handoff, quiet, runner as R
+import handoff, runner as R
 ran, live = [], []
 def fake_hc(*a, **k):
     if a[0] == "run": ran.append(a)
@@ -113,7 +113,8 @@ def fake_hc(*a, **k):
 mc = T / "main"; mc.mkdir()
 spaces_out = [""]                                   # what the herdr app prints: nothing, there is no app
 R.hc, R.run = fake_hc, lambda argv, **k: (0, spaces_out[0])
-R.CFG.update(main_checkout=str(mc), inspector_handoff=str(T / "INSPECTOR_HANDOFF.md"), show_sessions=["inspector", "intake-*"])
+app = T / "herdr-app"                            # not there yet: a server without the herdr app
+R.CFG.update(herdr_app=str(app), main_checkout=str(mc), inspector_handoff=str(T / "INSPECTOR_HANDOFF.md"), show_sessions=["inspector", "intake-*"])
 def label(run):
     got = [x for x in run if x.startswith("herdr.space=")]
     return got[0] if got else ""
@@ -123,7 +124,6 @@ def labels_of(*roles):
     return {r[r.index("--name") + 1]: label(r) for r in ran}
 def named(name): R._SPACE = None; return R.space_args(name)
 
-quiet.has_desktop = lambda *a, **k: False
 assert labels_of("inspector", "orchestrator", "watchdog") == {"inspector": "herdr.space=factory", "orchestrator": "", "watchdog": ""}
 assert named("intake-7") == ["--label", "herdr.space=factory"] and named("run-7") == [] and named("") == []
 
@@ -134,12 +134,12 @@ R.CFG["handoff_skip_save_roles"] = ["inspector"]; ran.clear()
 recover.refresh_role(R, "inspector", skip_save=True)
 assert [label(r) for r in ran] == ["herdr.space=factory"], ran
 
-# the PC (a desktop) keeps its behaviour: the real space, or no label at all
-quiet.has_desktop = lambda *a, **k: True
+# a machine with the herdr app keeps its behaviour, with or without a display: the real space, or no label at all, never the fixed id
+app.write_text("")
 assert labels_of("inspector") == {"inspector": ""} and named("intake-7") == []
 spaces_out[0] = json.dumps({"spaces": [{"name": R.CFG["control_space"], "id": "c1"}, {"name": R.CFG["herdr_space"], "id": "w1"}]})
-for desktop in (True, False):      # where the herdr app has spaces, they win on any machine
-    quiet.has_desktop = lambda *a, **k: desktop
+for installed in (True, False):      # where the herdr app has spaces, they win
+    if not installed: app.unlink()
     ran.clear(); assert recover.start_control(R, "inspector") == 0 and label(ran[0]) == "herdr.space=c1"
     assert named("intake-7") == ["--label", "herdr.space=w1"]
 print("test_window: all ok")

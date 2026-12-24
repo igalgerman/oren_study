@@ -352,9 +352,10 @@ SERVER_SPACE = "factory"   # #5660: any space id works, also one the machine doe
 
 def tab_space(name, cfg, space):
     """#5660: the herdr.space id `name` starts with ('' = no label, in the background). space: the real space found by name, or ''.
-    A shown session on a machine with no spaces and no desktop (a server without the herdr app) gets SERVER_SPACE."""
+    A shown session on a machine where the herdr app is not installed (a server) gets SERVER_SPACE; with the app, never, also when its list is empty."""
     if not shown(name, cfg): return ""
-    return space or ("" if __import__("quiet").has_desktop() else SERVER_SPACE)
+    app = cfg.get("herdr_app")
+    return space or ("" if not app or Path(app).exists() else SERVER_SPACE)
 
 def herdr_ready(ls_rc, spaces, desktop):
     """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""

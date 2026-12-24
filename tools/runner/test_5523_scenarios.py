@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "locked_state_file", "park_loop", "red_main_same_file", "server_tab")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "server_tab")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -360,6 +360,11 @@ def groom_waits():
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
     hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
 
+def net_blip():
+    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
+    R.record_refusal(701, "read ECONNRESET")
+    minutes(6); working("after one network reset")
+
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
     position does not kill its waiter, and the queued line is still handed out."""
@@ -409,7 +414,7 @@ def server_tab():
     import quiet
     quiet.has_desktop, ran = (lambda *a, **k: False), []
     R.hc = lambda *a, **k: (ran.append(a), (0, ""))[1]
-    R.CFG.update(main_checkout=tempfile.mkdtemp(prefix="main-test-"), inspector_handoff=str(Path(tempfile.mkdtemp(prefix="hand-test-")) / "h.md"), show_sessions=["inspector"])
+    R.CFG.update(herdr_app="/no/such/herdr-app", main_checkout=tempfile.mkdtemp(prefix="main-test-"), inspector_handoff=str(Path(tempfile.mkdtemp(prefix="hand-test-")) / "h.md"), show_sessions=["inspector"])
     with contextlib.redirect_stdout(io.StringIO()):
         W.check_control([{"name": "inspector", "state": "finished", "address": "s/1"}])
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
