@@ -51,8 +51,8 @@ def both(infra=None, game=None):
 FLIPPED = "route-flipped"   # #793: set once the runner has turned a wrong route around
 
 def route(labels, game=None, infra=None):
-    """#793: the ONE routing rule -> the repo (INFRA or GAME name) a session for an issue works in.
-    `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
+    """#793: the ONE routing rule -> the repo (INFRA, GAME or an added project's) a session for an issue works in.
+    A `project:<name>` label of an added project (#5832) wins: its own repo. Else `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
     game, infra = GAME if game is None else game, INFRA if infra is None else infra
     more = {f"project:{n}": r for r, n in extras().items()}       # #5832: an added project's task goes to its repo
     for l in labels or ():

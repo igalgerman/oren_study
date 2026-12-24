@@ -21,18 +21,21 @@ class GH:
         self.repos = {INFRA: True, NEW: True, "acme/readonly": False}
         self.labels = {INFRA: {"pack"}, NEW: {"bug"}}
         self.issues, self.writes, self.fail_label = [], [], ""
+        self.branch, self.apps = "main", None          # apps = the answer of user/installations (None = refused, as for an App token)
     def __call__(self, args, **kw):
         assert args[0] == "api", args
         method = args[args.index("-X") + 1] if "-X" in args else "GET"
-        path = next(a for a in args[1:] if a.startswith("repos/"))
+        path = next(a for a in args[1:] if a.startswith(("repos/", "user/")))
         fields = [args[i + 1] for i, a in enumerate(args) if a == "-f"]
         rc, out = self.answer(method, path, fields)
         if method != "GET": self.writes.append((method, path, fields))
         return subprocess.CompletedProcess(args, rc, json.dumps(out), "" if not rc else "HTTP 404")
     def answer(self, method, path, fields):
+        if path.startswith("user/installations?"): return (1, {}) if self.apps is None else (0, {"installations": self.apps})
+        if path.startswith("user/installations/"): return 0, {"total_count": 1, "repositories": [{"full_name": "acme/other"}]}
         m = re.match(r"repos/([^/]+/[^/?]+)(.*)", path); repo, rest = m[1], m[2]
         if repo not in self.repos: return 1, {}
-        if not rest: return 0, {"private": True, "permissions": {"push": self.repos[repo]}}
+        if not rest: return 0, {"private": True, "default_branch": self.branch, "permissions": {"push": self.repos[repo]}}
         if rest == "/labels" and method == "POST":
             name = next(f[5:] for f in fields if f.startswith("name="))
             if name == self.fail_label or name in self.labels.get(repo, set()) or not any(f.startswith("color=") for f in fields): return 1, {}
@@ -74,7 +77,19 @@ assert "OWNER (yes/no)" in out and "acme/nothing" in out, "the owner's access st
 gh.fail_label = "pack"
 rc, out = cli(*ADD)
 assert rc != 0 and REG.read_bytes() == BEFORE and "project:tally" not in gh.labels[INFRA] | gh.labels[NEW], ("a half-made project is taken back", out)
-gh.fail_label = ""; gh.writes.clear()
+gh.fail_label = ""; gh.writes.clear(); gh.branch = "master"
+rc, out = cli(*ADD)
+assert rc == 2 and "master" in out and REG.read_bytes() == BEFORE and not gh.writes, ("the prompts work on main only", out)
+gh.branch = "main"
+clones, real_run = [], A.utf8run.run
+A.utf8run.run = lambda cmd, **k: clones.append(cmd) or subprocess.CompletedProcess(cmd, 128, "", "no")
+rc, out = cli("tally", NEW, "--checkout", str(TMP / "nowhere"))
+A.utf8run.run = real_run
+assert rc == 1 and clones and REG.read_bytes() == BEFORE and "project:tally" not in gh.labels[INFRA] | gh.labels[NEW], ("a failed clone is a failed add", rc, out)
+gh.writes.clear()
+app = lambda sel, who="acme": [{"id": 1, "app_slug": "claude", "account": {"login": who}, "repository_selection": sel}]
+for apps, want in ((None, None), (app("all"), True), (app("selected"), False), (app("all", "someone"), False), ([], False)):
+    gh.apps = apps; assert A.app_on(NEW) is want, (apps, want)
 print("ok #5832 refusals and a failed label leave nothing behind")
 
 # ---- the one command: registry, labels, access, path, test
@@ -84,7 +99,7 @@ p = P.get("tally")
 assert p["repo"] == NEW and p["paths"] == ["tally/"] and p["test"] == "npm test" and p["labels"] == ["pack", "project:tally"] and p["private"] is True, p
 assert P.checkout("tally") == str(TMP / "tally")
 assert "project:tally" in gh.labels[INFRA] and {"project:tally", "pack"} <= gh.labels[NEW], gh.labels
-assert "OWNER (yes/no)" in out, "the GitHub App access stays the owner's step: " + out
+assert "OWNER (yes/no)" in out, "the App is missing on the repo: the owner's step: " + out
 assert P.project_for_path("tally/a.py") == ("tally", "") and P.project_for_path("tools/file.py") == ("infra", "")
 assert cli(*ADD)[0] != 0, "a second add is refused"
 print("ok #5832 one command adds and prepares the project")
@@ -119,7 +134,70 @@ assert "oren2" not in prompt and "build_talents" not in prompt, prompt
 assert f"Fixes {INFRA}#7" not in RU.remote_worker_prompt(7, "pack", labels=["pack"]) or repos.GAME, "other tasks as before"
 assert "oren2" not in RU.remote_resolve_prompt(7, ["a.py"], "lane/7", repo=NEW) and "game repo" not in RU.remote_resolve_prompt(7, ["a.py"], "lane/7", repo=NEW)
 assert RU.project_start_where(LABELS, "local") == "remote" and RU.project_start_where(["pack"], "local") == "local"
+assert "LIVE-CHECK:" in prompt and "worker-sheet" not in RU.remote_resolve_prompt(7, ["a.py"], "lane/7", repo=NEW) and "worker-sheet" in RU.remote_resolve_prompt(7, ["a.py"], "lane/7")
 print("ok #5832 the factory starts a task of the new project")
+
+# ---- fix round and resume: a new session starts in the project's checkout with the project's repo in its prompt
+RU.CFG.update(cfg); r.CFG.update(cfg)
+went, DONE, nosleep = [], (lambda: {"state": "done", "line": "RESULT: DONE https://p"}), (lambda s: None)
+go = lambda n, t, cwd, **k: went.append((t, cwd)) or {"ok": True}
+FIX = "VERDICT: FIX a.py:3 the total is wrong"
+fresh = {"full": None, "fresh": lambda: RU.fresh_fix_prompt(7, FIX, "lane/7", "## Acceptance\n- it adds up", [], 9), "narrow": lambda: RU.narrow_brief(7, FIX, "lane/7", 9, "+x")}
+with RU.in_repo(NEW):
+    for how, f in fresh.items():
+        for model in (None, "opus"):
+            went.clear()
+            assert RU.remote_fix(7, "", FIX, None, go, DONE, nosleep, lambda: 0, br="lane/7", pr=9, model=model, fresh=f) == "RESULT: DONE https://p"
+            (text, cwd), = went
+            assert cwd == str(TMP / "tally"), (how, cwd)
+            for want in (f"in repo {NEW}", "the total is wrong", "lane/7", f"gh issue comment 7 --repo {INFRA}"): assert want in text, (how, want, text)
+            assert "build_talents" not in text and "worker-sheet" not in text, (how, text)
+    assert "it adds up" in fresh["fresh"]()
+    os.rmdir(TMP / "tally"); went.clear()
+    res = RU.remote_fix(7, "", FIX, None, go, DONE, nosleep, lambda: 0, br="lane/7", pr=9)
+    assert res.startswith("RESULT: STUCK") and "no checkout" in res and not went, res
+    (TMP / "tally").mkdir()
+went.clear(); RU.remote_fix(7, "", FIX, None, go, DONE, nosleep, lambda: 0, br="lane/7", pr=9)
+assert went[0][1] == cfg["main_checkout"] and "build_talents" in went[0][0] and NEW not in went[0][0], "a factory PR as before"
+real_where, real_head, RU.head_oid = r.pr_where, RU.head_oid, (lambda pr: "d" * 40)
+r.pr_where = lambda n, run=None, state="open", repo=None, merged_since=None: (9, "lane/7", NEW)
+went.clear(); said = RU.cloud_job(7, "fix", FIX, start=go, prs_of=lambda n: []); repos.set_pr_repo(None); RU.head_oid = real_head
+assert went and went[0][1] == str(TMP / "tally") and NEW in went[0][0], ("a fix round by hand", said, went)
+def resume(labels):
+    went.clear(); assert RU.remote_resume(7, "pack", False, "", "use cents", None, go, DONE, nosleep, lambda: 0, labels=labels) == "RESULT: DONE https://p"
+    return went[0]
+text, cwd = resume(LABELS)
+assert cwd == str(TMP / "tally") and "task of project tally" in text and f"--repo {NEW}" in text and "use cents" in text, (cwd, text)
+text, cwd = resume(["pack"])
+assert cwd == cfg["main_checkout"] and "project tally" not in text, "a factory task as before"
+src = (ROOT / "tools/runner/runner.py").read_text(encoding="utf-8")
+assert 'on_start=save_session, ended=over, labels=issue["labels"])\n            remote_question(res)' in src, "the lane passes the labels to the resume"
+print("ok #5832 a fix round and a resume start in the project's repo")
+
+# ---- approver: the PR is judged in its own repo, the issue is read in the backlog
+import approver
+p = approver.prompt(7, 9, "a" * 40, INFRA, "c0de", pr_repo=NEW)
+assert f"gh pr diff 9 --repo {NEW}" in p and f"gh pr comment 9 --repo {NEW}" in p and f"repos/{INFRA}/issues/7" in p, p
+assert f"gh pr diff 9 --repo {INFRA}" in approver.prompt(7, 9, "a" * 40, INFRA, "c0de")
+seen, real_run = [], RU.run
+RU.run = lambda cmd, **k: seen.append(cmd[2]) or (0, '{"changed_files": 0}' if "/files" not in cmd[2] else "[]")
+with RU.in_repo(NEW): RU._approver_files_read(9)
+RU.run = real_run
+assert seen and all(s.startswith(f"repos/{NEW}/pulls/9") for s in seen), seen
+assert "pr_repo=cur_repo()" in src
+
+# ---- LIVE-CHECK: runs on the project's own fresh main (a real git repo), not in the factory checkout
+def git(*a, cwd): subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd, check=True, capture_output=True)
+up = TMP / "up"; up.mkdir(); git("init", "-q", "-b", "main", cwd=up); git("commit", "-q", "--allow-empty", "-m", "a", cwd=up)
+os.rmdir(TMP / "tally"); git("clone", "-q", str(up), str(TMP / "tally"), cwd=TMP)
+(up / "total.txt").write_text("sum line"); git("add", ".", cwd=up); git("commit", "-q", "-m", "b", cwd=up)      # merged after the clone
+real_find, real_trust = r.find_pr, RU.trust.ok
+r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt"}; RU.trust.ok = lambda p: True
+ok_live, line = RU.pr_live_check(7)
+assert ok_live is True and "total.txt" in line, (ok_live, line)
+assert len(list((TMP / "tally" / ".git" / "worktrees").glob("*"))) == 0, "the throw-away worktree is gone"
+r.find_pr, RU.trust.ok, r.pr_where = real_find, real_trust, real_where
+print("ok #5832 approver and LIVE-CHECK look at the project's repo")
 
 # ---- merge: the PR is found, gated and merged in the project's repo
 url = f"https://github.com/{NEW}/pull/9"
@@ -132,6 +210,18 @@ def fake_find(cmd, env=None):
     return 0, "[]"
 r.find_pr_repo(7, fake_find, line="")
 assert any(f"repos/{NEW}/pulls" in c or f"--repo {NEW}" in c for c in calls), calls
+# an added repo that cannot be read stops only its own project's tasks
+def refused(labels):
+    def run(cmd, env=None):
+        line = " ".join(map(str, cmd))
+        if NEW in line: return 1, "HTTP 404: Not Found"
+        if "/issues/7" in line and "comments" not in line: return 0, json.dumps({"number": 7, "title": "t", "state": "open", "labels": [{"name": l} for l in labels]})
+        return 0, "[]"
+    return run
+assert r.find_pr_repo(7, refused(["pack"]), line="") == (None, None) and r.open_prs(7, refused(["pack"])) == []
+for look in (lambda: r.find_pr_repo(7, refused(LABELS), line=""), lambda: r.open_prs(7, refused(LABELS))):
+    try: look(); raise SystemExit("the project's own task must see the refused read")
+    except r.ReadRefused: pass
 RU.REVIEW_OK = lambda *a, **k: True
 sent = []
 def fake_run(cmd, **k):

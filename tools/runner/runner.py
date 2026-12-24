@@ -51,7 +51,7 @@ from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashe
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
-from runner_projects import *   # #5832: mech_root, project_worker_prompt, project_start_where
+from runner_projects import *   # #5832: mech_root, project_worker_prompt, fix_start, live_tree ...
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 import passlog as PL   # #5527: .runs/pass_steps.log
@@ -478,12 +478,12 @@ def _approver_files_read(pr, log=None):
     or 'failed' (a gh read failed or the count differs: transient). Files None unless 'ok'. No read is repeated inside a pass (the watchdog's gh budget counts calls,
     test_watchdog_gh_budget.py): a 'failed' read is the caller's to try again on the next pass, and no owner card is made from it (merge_ok.card_info)."""
     import approver
-    rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
+    rc, out = run(["gh", "api", f"repos/{cur_repo()}/pulls/{pr}"], log=log)
     if rc: return None, {}, "failed"
     try: total, raw = json.loads(out).get("changed_files"), []
     except (ValueError, AttributeError): return None, {}, "failed"
     for page in range(1, 31):                                   # GitHub lists at most 3000 files
-        rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
+        rc, out = run(["gh", "api", f"repos/{cur_repo()}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
         try: js = json.loads(out) if rc == 0 else None
         except ValueError: js = None
         if not isinstance(js, list): return None, {}, "failed"
@@ -862,7 +862,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
             log_to(log, f"[runner] #1607: PR #{pr} stays with the owner: {why}"); return False
         code = secrets.token_hex(8)
         mark.write_text(code, encoding="utf-8")
-        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
+        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt), pr_repo=cur_repo()), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
         if not (started := approver.note_start(sys.modules[__name__], res, pr, sha, log)):      # #5114
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
@@ -1199,7 +1199,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} of {REPO}; the PR is in repo {repo}, and you start in its checkout" if project
              else f"for GitHub issue #{n} in repo {REPO}")
-    return (f"You are an unattended resolve worker {where}. Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). "
+    return (f"You are an unattended resolve worker {where}. " + ("" if project else "Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). ") +
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if project else ("" if ci else RESOLVE_KEEP) + REBUILD) + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
@@ -2351,7 +2351,7 @@ def pr_live_check(n):
         p = remote.find_pr(n, run=run, state="merged", fields="number,body,author")
         if not p or not trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
         day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, MAIN_CHECKOUT, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
+        with live_tree(n) as cwd: return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, cwd, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))   # #5832: a project PR: its own repo's main
     except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
 
 def reopened_at(n, min_closed=3600):
@@ -4625,7 +4625,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
             if pr_for is None:                        # #4033: more than one open PR and none named: nothing starts
                 prs = (prs_of or remote.open_prs)(n)
                 if len(prs) > 1: return f"refused: #{n} has {len(prs)} open PRs, name one with --pr=<number>: " + "; ".join(f"#{p['number']} ({p['headRefName']})" for p in prs)
-            pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
+            pr, br = (pr_for or project_pr_for)(n)
             hv = None
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
@@ -4636,13 +4636,13 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
-    lk = None
+    lk, (start, cwd) = None, (start, CFG.get("main_checkout", ".")) if kind == "review" else fix_start(start)      # #5832
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
         lk = fix_lock(n, pr, "cloud-fix by hand")
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
     rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else read_rung(n) or label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}"} if kind == "review" else {}))
+    try: s = (start or remote.start)(n, task, cwd, model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}"} if kind == "review" else {}))
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -4879,7 +4879,7 @@ def narrow_brief(n, points, br, pr, diff, local=False):
     """#4338: the whole prompt of a narrow fix run: the review points and the PR diff, nothing else of the task (narrow_fix.prompt). Same model and effort as before.
     local=True: a local run (staged_call reads the RESULT from its last line): that instruction instead of TOKEN_NOTE (the cloud-only token line)."""
     import narrow_fix
-    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, tail=NARROW_LOCAL_TAIL if local else " " + TOKEN_NOTE)
+    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, project=pr_project(), tail=NARROW_LOCAL_TAIL if local else " " + TOKEN_NOTE)
 
 def narrow_on():
     """#4338: narrow fix rounds on? config `fix_narrow` (default true, the owner's override) and the quality guard file (narrow_fix.guard). Never raises."""
@@ -4919,6 +4919,7 @@ def narrow_script(n, pr, br, text, log=None):
 def remote_fix_prompt(n, review_text, br=None, pr=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
+    if pr_project(): return project_fix_prompt(n, fix_text_first(review_text), br, pr)      # #5832
     where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
@@ -4941,6 +4942,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
         return f"RESULT: STUCK {why}"
+    start, cwd = fix_start(start)            # #5832: in the checkout of the PR's project
     red = doublework.red_p0(labels)
     if red and dead_s: dead_s = RED_DEAD_S      # #5576
     mine = False
@@ -4956,15 +4958,15 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
             sent_ok = bool(session and not model and not fresh and (send(session, text).get("ok") or (warm and send(session, text).get("ok"))))   # #4355: warm = the session is still hot: one retry before a cold start
             if info is not None: info["fix_session"] = "resumed" if sent_ok else "fresh"      # #3349
             if model or not sent_ok:
-                s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
-                if model and not s.get("ok") and not s.get("limit"): s = start(n, text, CFG.get("main_checkout", "."))
+                s = start(n, text, cwd, model=model) if model else start(n, text, cwd)
+                if model and not s.get("ok") and not s.get("limit"): s = start(n, text, cwd)
                 if not s.get("ok"):
                     return starts.unless_limit(s, f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}")
                 if on_start: on_start(s)
             if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
         st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)      # #4355: wall cap
         if st["state"] == "dead" and red and (not lock or mine):      # #5576: one new fix session at once
-            s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
+            s = start(n, text, cwd, model=model) if model else start(n, text, cwd)
             if s.get("ok"):
                 if on_start: on_start(s)
                 st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)
@@ -4986,14 +4988,15 @@ def fix_lock(n, pr, who):
         return fixlock.take(n, head[0], who)
     return take, lambda: fixlock.release(n, head[0] if head else "", who), lambda: fixlock.mark_started(n, head[0] if head else "", who)
 
-def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None):
+def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, labels=()):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
     a new cloud session that reads the issue thread and continues lane/<n>. -> marker line, like remote_worker."""
     text = (f"OWNER ANSWER to your QUESTION on #{n}: {answer}\nContinue the issue with this answer. Report on the issue as before, on its own line: "
             "`RESULT: DONE <PR url>`, `RESULT: STUCK <why>`, or `QUESTION: <short question, with options>` and stop. " + NO_MERGE + TOKEN_NOTE)      # #4884: the resumed run reports tokens too
     if not (session and send(session, text).get("ok")):
-        s = start(n, remote_worker_prompt(n, lane, bug) + f"\nThe owner already answered a QUESTION on this issue (read its comments): {answer}\n"
-                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR).", CFG.get("main_checkout", "."))
+        cwd, pre, why = resume_where(labels)      # #5832: the checkout of the issue's route, as at its first start
+        s = {"error": why} if why else start(n, pre + remote_worker_prompt(n, lane, bug, labels=labels) + f"\nThe owner already answered a QUESTION on this issue (read its comments): {answer}\n"
+                  f"If lane/{n} is on GitHub, continue it (`git fetch {REMOTE} lane/{n} && git checkout lane/{n}`; no second PR).", cwd)
         if not s.get("ok"):
             return f"RESULT: STUCK remote resume start failed: {s.get('error', '?')}"
         if on_start: on_start(s)
@@ -6231,7 +6234,7 @@ def process_locked(issue, where="local"):
         elif answer:                                       # #135: parked on a QUESTION, the owner answered: same session continues
             launch["up"] = True                          # #4220: the answer goes to the live session (on_start fires only for a new one)
             res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, lambda s_, t_: remote.send(s_, t_, n=n), rstart,
-                                lambda: fresh_remote().status(n, since=started), poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over)
+                                lambda: fresh_remote().status(n, since=started), poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over, labels=issue["labels"])
             remote_question(res)
             out = res
         elif where == "remote":                          # #133: the cloud worker needs no worktree here; it is made after the review (resolve uses it, #134)
