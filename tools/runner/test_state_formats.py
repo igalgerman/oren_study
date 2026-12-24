@@ -412,6 +412,7 @@ OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} d
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipped, read with a {} default; a missing or bad file means each capped task is logged once more (the skip itself reads run_cap live)"
 OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more and the governor's status line counts them as startable until the next pass writes it (#5758; a start itself reads the body and GitHub live)"
+OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"

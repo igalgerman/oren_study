@@ -127,4 +127,94 @@ class WatchdogWiring(unittest.TestCase):
         del by[1]; once()
         self.assertEqual({l["name"] for l in by[2]["labels"]}, {"ready-for-agent"})
 
+class Picker:
+    """The runner as holds() and ready_hold.split see it."""
+    def __init__(self, used=0, waits=()):
+        self.RUNS = Path(tempfile.mkdtemp()); self.used, self.waiting, self.capped = used, set(waits), set()
+        self.run_cap = self
+    def core_limit_now(self): return 1
+    def core_held(self): return self.used
+    def ready_issues(self, issues): return [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+    def lane_of(self, labels): return "core" if "core" in labels else "pack"
+    def side_of(self, labels): return "infra"
+    def pr_waits(self, n): return n in self.waiting
+    def refused(self, n, labels): return "at the cap" if n in self.capped else ""
+    def _resume_file(self, n, k): return self.RUNS / f"{n}_{k}"
+
+class PickerHolds(unittest.TestCase):
+    """The ready count leaves out what the pick holds, and gives ready-for-agent back when the hold ends."""
+    def run_holds(self, g, R, prs=(), now=0):
+        issues = [dict(i) for i in g.by.values()]
+        held = AW.holds(issues, R, list(prs), now=now)
+        g.tick(held=held)
+
+    def check(self, labels, line, hold, free, prs=()):
+        g = Repo(issue(2, ["ready-for-agent", *labels], "x")); R = Picker(); hold(R)
+        self.run_holds(g, R, prs, now=1000)
+        self.assertEqual(set(g.by[2]["labels"]), {"blocked", AW.MARK, *labels}); self.assertIn(line, g.by[2]["body"])
+        n = g.edits; self.run_holds(g, R, prs, now=1060); self.assertEqual(g.edits, n, "the mark does not flip")
+        free(R); self.run_holds(g, R, prs, now=2000)
+        self.assertEqual(set(g.by[2]["labels"]), {"ready-for-agent", *labels}); self.assertEqual(g.by[2]["body"], "x")
+
+    def test_core_limit(self):
+        self.check(["core"], AW.CORE, lambda R: setattr(R, "used", 1), lambda R: setattr(R, "used", 0))
+
+    def test_free_core_slot_marks_none_the_pick_chooses(self):
+        g = Repo(issue(2, ["ready-for-agent", "core"]), issue(3, ["ready-for-agent", "core"])); self.run_holds(g, Picker())
+        self.assertEqual(g.edits, 0)
+
+    def test_run_cap(self):
+        self.check([], AW.CAP, lambda R: R.capped.add(2), lambda R: R.capped.clear())
+
+    def test_merge_ok_and_own_pr(self):
+        pr = [{"number": 9, "state": "OPEN", "headRefName": "lane/2", "labels": [{"name": "owner-merge"}], "body": ""}]
+        self.check([], AW.MERGE, lambda R: R.waiting.add(2), lambda R: R.waiting.clear(), prs=pr)
+
+    def test_an_owner_labelled_pr_the_pick_would_start_stays_ready(self):
+        g = Repo(issue(2, ["ready-for-agent"]))
+        self.run_holds(g, Picker(), [{"number": 9, "state": "OPEN", "headRefName": "lane/2", "labels": [{"name": "owner-merge"}], "body": ""}])
+        self.assertEqual(g.edits, 0)
+
+    def test_the_run_cap_park_owns_its_task(self):
+        g = Repo(issue(2, ["blocked", AW.MARK], "x")); g.tick(owned=lambda n: True)
+        self.assertEqual(g.by[2]["labels"], ["blocked"])
+
+class SecondHoldAndOtherPasses(unittest.TestCase):
+    def test_later_manual_hand_leave_no_bare_blocked(self):
+        for extra in ("later", "manual", "hand"):
+            g = Repo(RUN, READY); g.tick()
+            g.by[2]["labels"].append(extra); g.tick()
+            self.assertEqual(set(g.by[2]["labels"]), {"pack", "ready-for-agent", extra})
+            self.assertEqual(g.by[2]["body"], READY["body"])
+
+    def test_parked_pass_leaves_the_mark(self):
+        import parked
+        rows = [{"number": 1, "state": "CLOSED", "labels": []}, {"number": 2, "state": "OPEN", "labels": ["blocked", AW.MARK], "body": "Blocked by: #1"}]
+        self.assertEqual(parked.unblockable(rows), [])
+
+    def test_the_callers_order_list_decides(self):
+        order = issue(1, ["owner-order", "ready-for-agent", "later"], "Files: tools/a.py")
+        g = Repo(order, READY); g.tick(orders=[])
+        self.assertEqual(g.edits, 0)
+
+class WatchdogCoreHold(unittest.TestCase):
+    """The real runner and ready_hold.split behind watchdog.auto_wait_pass: core limit full, then free."""
+    def test_core_full_then_free(self):
+        import watchdog
+        from unittest import mock
+        by = {2: {"number": 2, "state": "OPEN", "labels": ["ready-for-agent", "core"], "body": "## Acceptance\n- [ ] x"}}
+        def gh(*a):
+            if a[0] == "label": return 0, ""
+            i = by[int(a[2])]
+            for flag, val in zip(a[3::2], a[4::2]):
+                if flag == "--add-label": i["labels"].append(val)
+                elif flag == "--remove-label": i["labels"].remove(val)
+                else: i["body"] = Path(val).read_text(encoding="utf-8")
+            return 0, ""
+        R = watchdog.R
+        for used, want in ((R.core_limit_now(), {"core", "blocked", "auto-wait"}), (0, {"core", "ready-for-agent"})):
+            with mock.patch.object(R, "gh", gh), mock.patch.object(R, "core_held", lambda: used):
+                watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
+            self.assertEqual(set(by[2]["labels"]), want)
+
 if __name__ == "__main__": unittest.main()

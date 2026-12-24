@@ -3174,8 +3174,16 @@ def auto_wait_pass(c, read, log):
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh(*args, "--body-file", str(f))[0] == 0
+    held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
+    # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
+    seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
+    ready = R.ready_issues(R.gate(seen)[0], R.pending_nums(seen))
+    no_start = {n for n, line in held.items() if line != AW.CORE} | {i["number"] for i in ready if R.run_cap.refused(i["number"], i["labels"])}
+    import pace, fast_path
+    hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
     AW.tick(issues, read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
-            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log)
+            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit)
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
