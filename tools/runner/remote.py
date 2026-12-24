@@ -105,6 +105,12 @@ def checkout_for(repo, cfg=None, exists=None):
     cfg = CFG if cfg is None else cfg
     exists = exists or os.path.isdir
     infra_dir, game_dir = cfg.get("main_checkout", "."), cfg.get("game_checkout", "")
+    name = repos.extras().get(repo)
+    if name:                                  # #5832: an added project: its own checkout, the INFRA one read-only next to it
+        import projects
+        cwd = repos.project_folder(repo, projects.checkout(name), cfg)
+        if not exists(cwd): return "", None, f"cloud start: no checkout for {repo} (clone it into {cwd})"
+        return cwd, infra_dir, ""
     game = bool(repos.GAME) and repo == repos.GAME
     cwd = game_dir if game else infra_dir
     if not cwd or (game and not exists(cwd)):
