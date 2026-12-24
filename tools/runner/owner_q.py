@@ -367,7 +367,7 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
     Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
@@ -377,6 +377,12 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     gq = [c for c in question_comments if (m := KEY_RE.search(c.get("body") or "")) and m[1] not in ng and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
+    if no_owner_ok and pr is not None and head:     # #5428: the head needs no owner OK (no owner label): a merge card the runner retired for an older head, never answered, is no gate
+        kept = _drop_retired_cards(n, pr, head, qs, issue_comments, question_comments, local)
+        if len(kept) < len(qs):
+            ans = gate(n, issue_comments, question_comments, local)
+            if not kept and not ans: return "none"
+            return "open" if approved(ans) else "closed"
     if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
         import merge_ok as MO
         # #3768: a merge card the runner retired (ANSWERED `retired:` / closed as stale; never an owner answer) is no open gate card: the approver decides. A card the owner answered (a 'no') is not dropped.
@@ -394,6 +400,20 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
     return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
+
+def _drop_retired_cards(n, pr, head, cards, issue_comments, question_comments, local):
+    """#5428: -> the cards that still gate. An answer noted only locally (merge_ok.noted) keeps its card too.
+    Dropped: a merge-OK card retired by an App-bot line (trust.answer_ok, #3913), never answered by him, of an older head of `pr` (not carried forward to
+    `head`) or of another PR (#4901)."""
+    import merge_ok as MO
+    keep, bot_lines = MO.chain(pr, head, MO.carry_map()), [c for c in question_comments if trust.answer_ok(c)]
+    kept = []
+    for c in cards:
+        mk = MO.mark_of(c.get("body")); key = KEY_RE.search(c.get("body"))[1]
+        if not mk or (mk[0] == int(pr) and mk[1] in keep): kept.append(c); continue
+        if (gate(n, issue_comments, [c], local) or MO.noted(*mk) or owner_reacted(c) or answered_elsewhere(key) or key in (local or {}) or MO.owner_answered_line(key, question_comments)
+                or not MO.closed_stale(c, bot_lines)): kept.append(c)
+    return kept
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
@@ -425,10 +445,28 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, approver_ok=False, pr=None, head=None, **kw):
+def merge_gate(n, approver_ok=False, pr=None, head=None, no_owner_ok=False, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head)
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head, no_owner_ok=no_owner_ok)
+
+def gate_no_owner_ok(n, pr, head):
+    """#5428: merge_gate without the retired merge cards of older heads. Tests swap this."""
+    return merge_gate(n, pr=pr, head=head, no_owner_ok=True)
+
+def plain_gate(pr, head, gate_of):
+    """#5428: the merge guard's gate check for a head that needs no owner OK: `gate_of(n)` (runner.GATE); only a 'closed' one is read again."""
+    def check(n):
+        st = gate_of(n)
+        return gate_no_owner_ok(n, pr, head) if st == "closed" and head else st
+    return check
+
+def plain_reject_why(pr, head, issues):
+    """#5428: the refusal when the approver rejected this head (or one it was carried from) and the owner's own yes is not open; '' otherwise."""
+    import merge_ok as MO
+    for h in MO.chain(pr, head, MO.carry_map()) if head else []:
+        if why := R.approver_head_rejected_why(pr, h, issues): return "" if R.MERGE_OK(pr, head, issues) == "open" else why
+    return ""
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""

@@ -3,7 +3,7 @@
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
-(async()=>{const b=await chromium.launch();const ctx=await b.newContext(L.VIEWPORT);await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;/* the friend moments (#572) have their own tests */});
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;/* the friend moments (#572) have their own tests */});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(L.URL);await p.waitForFunction(()=>window.TAL&&window.TAL.S);await sleep(300);
  const home=()=>p.evaluate(()=>window.OREN.showMap());
  // --- first-time tour ---
@@ -156,7 +156,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // --- #677 an old save (made before the map: the story chapter + today's path half done) keeps its progress ---
  {const sv=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().set.offW={};const ids=T.dailyPool().filter(x=>!/^(en-|read-pw)/.test(x)).slice(0,3);
     O.persist();const s=JSON.parse(localStorage.getItem('oren4-v1'));s.mix={c:5,s:3};s.daily={d:O.today(),t:ids,done:[1,1,0],claimed:0,ch:'plan',cr:[]};delete s.dom;return s;});
-  const ctx2=await b.newContext(L.VIEWPORT);await ctx2.addInitScript(s=>{window.__fast=true;window.__noFamily=true;window.__moments=false;if(!sessionStorage.getItem('fx')){sessionStorage.setItem('fx',1);localStorage.clear();localStorage.setItem('oren4-v1',JSON.stringify(s));}},sv);
+  const ctx2=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx2);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx2.addInitScript(s=>{window.__fast=true;window.__noFamily=true;window.__moments=false;if(!sessionStorage.getItem('fx')){sessionStorage.setItem('fx',1);localStorage.clear();localStorage.setItem('oren4-v1',JSON.stringify(s));}},sv);
   const p2=await ctx2.newPage();p2.on('pageerror',e=>errs.push('old save: '+e.message));await p2.goto(L.URL);await L.noCoach(p2);
   await p2.evaluate(()=>{const F=window.FRIEND,f=F.stepStart;F.stepStart=i=>{window.__st=i;return f(i);};window.OREN.showMap();});await sleep(400);
   const o1=await p2.evaluate(()=>{const q=s=>document.querySelectorAll('#sHome '+s);const d=window.TAL.S().daily;return {mix:window.OREN.save.mix,done:d.done,map:q('.lmap').length,played:[...q('.lmap .lvl.done')].map(x=>x.dataset.ch).reverse().join(),cur:(q('.lmap .lvl.cur')[0]||{dataset:{}}).dataset.ch,big:q('.bigbtn.huge').length};});
@@ -336,7 +336,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('ship: kid text has nikud and every sentence is in the pregen list',kt.n>=60&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt).slice(0,300));
   // saved and restored: a fresh page with this save shows the same ship; family merge keeps the newest
   const saved=await p.evaluate(()=>{window.OREN.persist();return localStorage.getItem('oren4-v1');});
-  const ctx2=await b.newContext(L.VIEWPORT);await ctx2.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;/* the friend moments (#572) have their own tests */},saved);
+  const ctx2=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx2);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx2.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;/* the friend moments (#572) have their own tests */},saved);
   const p2=await ctx2.newPage();p2.on('pageerror',e=>errs.push(e.message));await p2.goto(L.URL);await p2.waitForFunction(()=>window.TAL&&window.TAL.S&&window.SHIP);await sleep(300);
   const rs=await p2.evaluate(()=>{window.OREN.showMap();return {s:window.SHIP.get(),shp:document.querySelectorAll('#sHome .hship .shp').length,shx:document.querySelectorAll('#sHome .hship .shx').length};});
   ok('ship: saved and restored on reload',rs.s.n===2&&rs.s.x.length===1&&rs.shp===2&&rs.shx===1,JSON.stringify(rs));await ctx2.close();
@@ -415,7 +415,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   // saved and restored on reload; family merge takes the newest save
   await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:5,d:'2026-11-30',c:['math#1'],s:5};O.persist();});
   const saved=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
-  const ctx3=await b.newContext(L.VIEWPORT);await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved);
+  const ctx3=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx3);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved);
   const p3=await ctx3.newPage();p3.on('pageerror',e=>errs.push(e.message));await p3.goto(L.URL);await p3.waitForFunction(()=>window.TAL&&window.TAL.S&&window.GARDEN);await sleep(300);
   const rs3=await p3.evaluate(()=>{window.OREN.showMap();return {n:window.GARDEN.get().n,gi:document.querySelectorAll('#sHome .hship .gi').length};});
   ok('garden: saved and restored on reload (old saves of other keys keep working)',rs3.n===5&&rs3.gi===5,JSON.stringify(rs3));await ctx3.close();
@@ -475,7 +475,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   res.push(W.walkLine('album: every sticker is shown in the album and is spoken',w));
   const rs=await p.evaluate(()=>{const O=window.OREN;document.querySelector('#ov').hidden=true;O.save.garden.k=3;O.persist();return window.GARDEN.get().k;});
   const saved4=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
-  const ctx4=await b.newContext(L.VIEWPORT);await ctx4.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved4);
+  const ctx4=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx4);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx4.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved4);
   const p4=await ctx4.newPage();p4.on('pageerror',e=>errs.push(e.message));await p4.goto(L.URL);await p4.waitForFunction(()=>window.TAL&&window.TAL.S&&window.GARDEN);await sleep(300);
   const rs4=await p4.evaluate(()=>window.GARDEN.get().k);
   ok('album: saved and restored on reload',rs===3&&rs4===3,JSON.stringify([rs,rs4]));await ctx4.close();
@@ -524,7 +524,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const kt=await p.evaluate(()=>{const B=window.BAG,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk,all=B.says();return {n:all.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x)),names:B.ARTS.filter(a=>!L.has(window.TAL.lab?window.TAL.lab(a.n):a.n)).length};});
   ok('bag: kid text has nikud and every sentence is in the pregen list',kt.n>=27&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt).slice(0,300));
   const saved=await p.evaluate(()=>{window.OREN.save.bag.h=['lamp','rainbow'];window.OREN.persist();return localStorage.getItem('oren4-v1');});
-  const ctx3=await b.newContext(L.VIEWPORT);await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;},saved);
+  const ctx3=await b.newContext(L.VIEWPORT);await L.fixedClock(ctx3);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;},saved);
   const p3=await ctx3.newPage();p3.on('pageerror',e=>errs.push(e.message));await p3.goto(L.URL);await p3.waitForFunction(()=>window.TAL&&window.TAL.S&&window.BAG);await sleep(300);
   ok('bag: saved and restored on reload',await p3.evaluate(()=>window.BAG.get().h.join()==='lamp,rainbow'),'');await ctx3.close();
   ok('bag: family merge takes the newest save',await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,bag:{h:['lamp','rainbow','kite']}});return window.BAG.get().h.join()==='lamp,rainbow,kite';}));}
