@@ -16,7 +16,7 @@ From retro_hour on the watchdog looks for that issue (every RELAY_MIN) and only 
 after retro_hour -> one note to the orchestrator. "local" = the old headless run here.
 Usage: python tools/runner/nightly.py retro   (one local retro run now)
        python tools/runner/nightly.py post-retro <YYYY-MM-DD> <file>   (#4313: post the day's report as a comment on the standing 'Daily retro' issue; REST only)
-       python tools/runner/nightly.py dirty-prs   (#4817: dirty PRs with no resolve run = symptom; held on purpose = owner merge-OK / issue parked, own line)
+       python tools/runner/nightly.py dirty-prs   (#4817: dirty PRs with no resolve run = symptom; held on purpose = #5430's two skip reasons / issue parked, own line)
 """
 import atomic_io as AW
 import base64, calendar, json, re, shutil, subprocess, sys, threading, time
@@ -26,7 +26,9 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner as R
+import model_pins
 import creator   # #4315
+import private_jobs   # #5516
 
 STATE = R.RUNS / "nightly.state.json"
 MAX_PROPOSALS, TIMEOUT_S, MODEL = 3, 900, "sonnet"
@@ -256,8 +258,8 @@ def build_prompt(now):
 
 def command():
     m, eff = R.floors("retro", MODEL)    # #714
-    return [shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
 
 def ask_claude(prompt):
     import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482
@@ -402,7 +404,7 @@ def open_retro_issue(props, date, log):
     return url
 
 def write_inspector_handoff(text, log):
-    p = Path(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"))
+    p = Path(R.CFG["inspector_handoff"])
     try:
         import recover; tpl = Path(R.CFG.get("main_checkout", str(R.ROOT))) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md"
         try:
@@ -656,19 +658,22 @@ def game_line_now(now=None, prs=merged_prs):
         return "" if got is None else game_line(got, now or time.time())
     except Exception: return ""
 
-HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
+HELD_PARKED = "issue parked"   # #4817: conflicts.py never writes it (#4870): dirty_split's parked-label check is what finds a parked issue
 PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on purpose
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
-    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside."""
+    (the cloud retro has no file); parked = issue numbers put aside (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's).
+    #5431: held only while the skip reason is one of #5430's two (waiting out the 3 hours, the owner said no / not now) or the issue is parked;
+    an owner label alone holds nothing."""
     import conflicts as C
     sym, held = [], []
     for p in prs:
         if not C.is_dirty(p): continue
         why = (skips or {}).get(C.key_of(p))
-        if why not in (HELD_OWNER, HELD_PARKED):
-            why = HELD_PARKED if C.issue_of(p) in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+        if why not in (C.SKIP_HELD_WAIT, C.SKIP_DECLINED, HELD_PARKED):
+            ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
+            why = HELD_PARKED if ik in set(parked) else None
         (held.append((p["number"], why)) if why else sym.append(p["number"]))
     return sym, held
 
@@ -694,11 +699,30 @@ def dirty_lines_now(api=_rest):
                 full = api(f"repos/{rp}/pulls/{q['number']}")      # the conflict state is only on the single-PR read
                 prs.append({"number": q["number"], "headRefName": (q.get("head") or {}).get("ref"), "body": q.get("body") or "", "labels": q.get("labels") or [],
                             "autoMergeRequest": q.get("auto_merge"), "mergeStateStatus": (full.get("mergeable_state") or "").upper(), **({"repo": rp} if rp != repo else {})})
-        parked = {i["number"] for l in sorted(PARKED_LABELS) for i in api(f"repos/{repo}/issues?state=open&labels={l}&per_page=100")}
+        parked = {i["number"] if rp == repo else (rp, i["number"]) for rp in dict.fromkeys([repo, game])      # #4870: each repo's own parked issues
+                  for l in sorted(PARKED_LABELS) for i in api(f"repos/{rp}/issues?state=open&labels={l}&per_page=100")}
         sp = R.RUNS / "conflict_skips.json"
         skips = json.loads(sp.read_text(encoding="utf-8")) if sp.exists() else None
         return dirty_lines(*dirty_split(prs, skips, parked))
     except Exception: return ""
+
+PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
+
+def precheck_log_report(st, events, now, mode, post):
+    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
+    if mode != "log" or st.get("precheck_log_posted"): return
+    since = st.setdefault("precheck_log_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    import precheck
+    n, by = precheck.would_counts(events, since)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
+              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_log_posted"] = True
+
+def _post_5282(text):
+    rc, out = R.gh("issue", "comment", "5282", "--body", text)
+    if rc: raise RuntimeError(out)
 
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
@@ -711,6 +735,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     d = data()
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
+    try:
+        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+    except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
@@ -818,6 +845,7 @@ PLAYLOG_RETRY_MIN = 60
 def playlog_if_due(log, now=None, run=None):
     """#641, every watchdog tick: once a day archive yesterday's play events on this PC (tools/playlog.py day <yesterday>
     -> ~/.oren/playlog/<day>.json, private, never in the repo). A failed run is tried again at most once an hour. -> rc or None."""
+    if private_jobs.skip(R.CFG, log): return None   # #5516
     now = now or time.time()
     lt = time.localtime(now); day = time.strftime("%Y-%m-%d", time.localtime(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - 1, 12, 0, 0, 0, 0, -1))))
     st = load_state()
@@ -863,7 +891,9 @@ def followup_prune_if_due(log, now=None):
     for i in json.loads(out):
         if not (i.get("title") or "").startswith(severity.FOLLOWUP_ROLL) or any((l.get("name") if isinstance(l, dict) else l) == "in-progress" for l in i.get("labels") or []): continue
         body, n = severity.prune_body(i.get("body") or "", day)
-        if n and gh("issue", "edit", str(i["number"]), "--body", body)[0] == 0:
+        if not n: continue
+        with R.body_file(body) as path: rc = gh("issue", "edit", str(i["number"]), "--body-file", path)[0]     # #5340: too long for a command line
+        if rc == 0:
             edited.append(i["number"]); log(f"follow-up #{i['number']}: dropped {n} finding(s) older than {severity.FOLLOWUP_DAYS} days, never started")
     st["followup_prune_day"] = day; save_state(st)
     return edited

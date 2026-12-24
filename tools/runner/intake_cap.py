@@ -17,6 +17,7 @@ import calendar, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import rundir
 
 MACHINE_CAP = 30          # machine-made issues in 24 h, all creators together (steps down to 25, 20)
 CAP_STEPS = (30, 25, 20)
@@ -123,8 +124,7 @@ def alarms(cnt, cap, new_prev, closed_now, closed_prev):
 # ---------- state ----------
 def _path(path=None):
     if path: return Path(path)
-    import runner as R
-    return R.RUNS / "intake_cap.json"
+    return rundir.runs() / "intake_cap.json"
 
 def load(path=None):
     try:

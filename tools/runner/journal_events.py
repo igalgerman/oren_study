@@ -431,7 +431,7 @@ def incidents_view(runs, now=None):
     except Exception: return {"open": []}
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
-SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
+SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "express", "owner")   # #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
 
 WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero", "pc load", "disk", "dead sessions", "pass stale")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
@@ -449,7 +449,7 @@ def why_kind(why):
         if w.startswith(k): return v
     return "unknown"
 
-PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
+PASS_WHY = {"NO-READY": "none ready", "CLOUD-PAUSE": "paused", "GH-REFUSED": "poller", "TIME-LIMIT": "no start", "NO-START": "no start", "PC-LOAD": "pc load", "DISK": "disk", "DEAD-SESSIONS": "dead sessions",
             "PR-WAIT": "start refused", "START-GATE": "start refused", "START-GUARD": "start refused", "STALE-SESSION": "start refused", "SAME-FILE": "start refused", "CORE-FULL": "start refused"}      # #5061 the runner pass's own reason code (reason.py) -> a word of WHY_WORDS
 
 def why_of_pass(kind, runs, now):
@@ -546,7 +546,7 @@ def status_lines(runs=None, now=None):
     now = time.time() if now is None else now
     b, bad = _snapshot(runs, now)
     if b is None: return [bad]
-    c = b.get("counts") or {}; w = b.get("work") or {}
+    c = b.get("counts") or {}; w = (b.get("work") or {}).get("parts") or {}      # #5313: the parts; work.blocked itself is a plain count
     out = [f"factory at {_clock(b['at'])} (snapshot)",
            f"working {_n(c.get('working'))} / allowed {_n(c.get('allowed'))} / can start {_n(c.get('can_start'))}"]
     for t in b.get("tiles") or []:
@@ -608,6 +608,13 @@ def main(argv=None):
     if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
     if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
     if len(a) >= 3 and a[0] == "note":      # #3357: an agent's status/FYI line goes to the factory journal instead of waking the inspector: note <source> <text...>
+        wait = "--wait" in a; a = [x for x in a if x != "--wait"]
+        import jobq      # #5283: queued while the watchdog drains; a refusal is still told at once
+        if not wait and jobq.alive():
+            try: J.check_text("note", _short(" ".join(a[2:]), 100)); ok = bool(J.ID_RE.match(a[1]))
+            except J.Refused: ok = False
+            if not ok: print("refused (looks private or too long)"); return 1
+            print("queued " + jobq.enqueue("note", {"source": a[1], "text": " ".join(a[2:])})); return 0
         e = note(None, a[1], "note", detail={"note": " ".join(a[2:])}); print("noted" if e else "refused (looks private or too long)"); return 0 if e else 1
     print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>|note <source> <text>", file=sys.stderr); return 2
 

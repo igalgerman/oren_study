@@ -28,7 +28,7 @@ for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
     assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
 assert "update it after every step, and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab" in c[-1] and "C:/work/Oren_study/reports/owner-task-9001-progress.md" in c[-1]
-assert c[-1].endswith("keep-open <issue>.") and "30 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 30 quiet minutes, unless the owner says keep open"
+assert c[-1].endswith("keep-open <issue>.") and "10 quiet minutes" in c[-1], "#4964: the worker is told: RESULT: DONE closes the tab after 10 quiet minutes (#5200), unless the owner says keep open"
 assert "read it FIRST" in c[-1], c[-1]   # #4830
 # #5069: the start message and every follow-up tell the worker to go on until the goal is met; the idle nudge says it in short
 for w in ("Keep going until every Acceptance line is done", "handed to the merge gate", "not a stopping point", "real owner question"): assert w in O.KEEP_GOING, w
@@ -125,6 +125,13 @@ assert warns == 1 and O.warn(120, base, st)[0] == "" and O.warn(50, 80, st)[1]["
 w = [{"issue": 9001, "where": "local", "pr": "#7", "state": "running"}]
 assert "owner-task-9001 (local, #9001, PR #7" in O.state_line(w) and O.panel_rows(w)[0]["kind"] == "owner-worker" and O.state_line([]) == "owner workers: none"
 
+# #4105: the panel row carries the issue title
+assert O.panel_rows([{"issue": 9001, "where": "local", "pr": None, "state": "running", "title": "Fix the thing"}])[0]["title"] == "Fix the thing"
+assert O.workers_of({"open": [{"number": 9002, "title": "Owner job", "labels": [{"name": "owner-worker"}]}], "prs": []})[0]["title"] == "Owner job"
+
+w4 = O.workers_of({"open": [{"number": 9003, "title": "B", "labels": [{"name": "owner-worker"}, {"name": "blocked"}]}], "prs": []})
+assert w4[0]["state"] == "parked" and w4[0]["blocked"] is True and O.panel_rows(w4)[0]["blocked"] is True
+
 # ---- #2654 part 2: wiring (governor warning, usage numbers, state line / panel rows / alarms)
 import json, usage_entities as UE
 NOW = 1_800_000_000; runs = tempfile.mkdtemp(prefix="o2654-")
@@ -210,6 +217,11 @@ RES = ["DONE x"]; R.process({"number": 9005, "title": "t", "labels": ["owner-now
 assert calls["finish"] == 1 and calls["end"] == ["merged"] and calls["close"][-1][-1] == "owner-task-9005", calls
 RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owner-now"]})
 assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
+# #5224 the tab follows the owner task's where (its labels), not the poller's: the cloud-lanes poller calls process(i, "remote")
+calls["close"].clear(); RES = ["DONE x"]; R.process({"number": 9007, "title": "t", "labels": ["owner-now"]}, "remote")
+assert calls["close"] and calls["close"][-1][-1] == "owner-task-9007", calls
+calls["close"].clear(); R.process({"number": 9008, "title": "t", "labels": ["owner-now", "cloud"]}, "local")
+assert not calls["close"], "a cloud owner task has no tab here"
 print("ok")
 # #2887: a local worker that is finished closes its own tab (the runner never reaches `end` for no-PR tasks and skips `manual` issues)
 def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b, "author": {"login": "oren-study-bot"}} for b in comments]}
@@ -315,6 +327,11 @@ assert "waiting for the owner" not in O.state_line(_nf) and O.reconcile(_nf, {},
 _cl = []; assert O.close_finished(_nf, {"owner-task-9003": {"status": "done", "idle_s": 4000}}, lambda c: _cl.append(c) or 0, "hc", "2026-12-14 12:00", os.path.join(runs, "o4.log")) == [9003]
 # an open PR still runs
 assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"
+# #5198: a second PR open on a lane/<n>-suffix branch after the first merged = still running, tab kept
+_sfx = _multi((77, "MERGED", "lane/9004", "no word"), (84, "OPEN", "lane/9004-board", "Refs #9004"))
+assert (_sfx["state"], _sfx["pr"]) == ("running", "#84"), _sfx
+_c6 = []; assert O.close_finished([_sfx], {"owner-task-9004": {"status": "idle", "idle_s": 4000}}, lambda c: _c6.append(c) or 0, "hc", "t", os.path.join(runs, "o7.log")) == [] and not _c6
+assert _multi((77, "MERGED", "lane/9004", "no word"), (84, "OPEN", "lane/90041-board", "no word"))["state"] == "finished"      # another issue's branch
 # #4821: a reported worker whose tab saw activity (the owner typing wakes it) in the last 30 min (#4964: was 60) keeps its tab; the close log line names the rule
 _rp = [w for w in O.workers_of(gh) if w["issue"] == 8001]
 _c4 = []; _lg5 = os.path.join(runs, "o5.log")
@@ -372,7 +389,7 @@ print("ok 4964")
 # #5069: the keep-going rule: in the start prompt, in a follow-up, and re-sent ONCE to an idle running worker whose progress file still lists open items
 RULE = "Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate"
 assert RULE in O.spawn_cmd("hc", 9301, "t", "local", ".")[-1], "the start prompt says keep going"
-assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING, O.KEEP_GOING
+assert "summary is not a stopping point" in O.KEEP_GOING and "real owner question" in O.KEEP_GOING and "fresh restart at a context notice" in O.KEEP_GOING, O.KEEP_GOING      # review of 5116: the restart needs the turn to end
 assert RULE in O.follow_up_cmd("hc", 9301, "fix the title")[3]
 # the one idle nudge is now the stuck ladder's (#5068 area f: stuck_wire sends OT.CONTINUE through follow_up_cmd after 10 idle minutes with open items), so it carries the rule, once
 _nc = O.follow_up_cmd("hc", 9301, O.CONTINUE); assert _nc[:3] == ["hc", "send", "owner-task-9301"] and O.CONTINUE in _nc[3] and _nc[3].count(RULE) == 1, _nc
@@ -387,3 +404,73 @@ assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9301, lambd
 _who = _PV.record(9301, _d1)["implementer"]; assert (_who["provider"], _who["mode"], _who["model"], _who["effort"]) == ("claude", "local", "opus", "medium"), _who
 assert O._start("v", "go", "local", {"via": "chat"}, OWN, lambda *a: 9302, lambda c: 0, logpath=_lg1)[0] and _PV.record(9302, _d1)["implementer"]["model"] == "sonnet"
 print("ok 5061")
+
+# ---- #5200: the live record's foreground argv starts with the full path to claude.exe: the restart command is still built (model + effort kept, or the labels')
+for _exe in (r"C:\Users\u\.local\bin\claude.exe", "/usr/local/bin/claude", r"C:\Program Files\claude\claude.cmd"):
+    _fp = {"name": "owner-task-9201", "argv": ["claude", "--model", "opus"], "foreground": {"argv": [_exe, "--model", "opus", "--effort", "high", "Owner task: x"]}}
+    _c = O.resume_cmd("hc", 9201, _fp, "."); assert _c and _c[_c.index("--name") + 1] == "owner-task-9201" and O._flag(_c, "--model") == "opus" and O._flag(_c, "--effort") == "high", (_exe, _c)
+    _c = O.resume_cmd("hc", 9201, {"foreground": {"argv": [_exe, "Owner task: x"]}}, "."); assert _c and (O._flag(_c, "--model"), O._flag(_c, "--effort")) == ("sonnet", "medium"), ("labels' model", _c)
+assert O.resume_cmd("hc", 9201, {"foreground": {"argv": [r"C:\x\node.exe", "claude-notes.txt"]}}, ".") is None, "no claude start: no restart"
+print("ok 5200 full path")
+
+# ---- #5200: a finished window closes within 30 min of its last merge: RESULT: DONE = a shorter quiet wait; the owner talking and keep-open still hold it
+assert O.DONE_S <= 600 and O.KEEP_S == 1800
+_w5 = O.workers_of(_gh91())
+def _close(idle_s, window, ws=_w5, lg=os.path.join(runs, "o8.log")):
+    cl = []; r = O.close_finished(ws, {"owner-task-9101": {"status": "idle", "idle_s": idle_s}}, lambda c: cl.append(c) or 0, "hc", "t", lg, progress=_none, window=lambda n: window)
+    assert bool(cl) == bool(r); return r == [9101]
+_quiet, _done = {"owner_s": float("inf"), "done": False}, {"owner_s": float("inf"), "done": True}
+assert _close(660, _done), "said RESULT: DONE in the window: closed after 10 quiet minutes"
+assert not _close(500, _done), "not before them"
+assert not _close(660, _quiet) and _close(1900, _quiet), "no DONE: 30 quiet minutes, as before"
+assert _close(660, _quiet, ws=[{**_w5[0], "reported_done": True}]), "RESULT: DONE on the issue counts too"
+assert not _close(660, {"owner_s": 720.0, "done": True}) and not _close(1900, {"owner_s": 720.0, "done": True}), "the owner wrote 12 min ago: kept"
+assert not _close(660, None), "window unreadable (owner unknown): the long wait"
+assert not _close(4000, _done, ws=_k), "keep-open still holds it"
+assert [r.get("rule") for r in O.parse_log(open(os.path.join(runs, "o8.log")).read())][0] == "close_finished:idle>=10min"
+print("ok 5200 close rule")
+
+# ---- #5200: a live terminal with no name does not stop the unregistered-tab check (4031)
+_texts, _ = O.orphan_tabs([], {None: {"status": "idle", "idle_s": 4000}, "owner-task-7002": {"status": "idle", "idle_s": 4000}}, [])
+assert len(_texts) == 1 and "owner-task-7002" in _texts[0], _texts
+print("ok 5200 nameless")
+
+# ---- #5200: the watchdog step itself: the idle clock survives a watchdog restart, a nameless terminal is harmless, and the window (transcript) is read
+_clock = [1_900_000_000.0]
+_real_time, W.time = W.time, __import__("types").SimpleNamespace(time=lambda: _clock[0], strftime=__import__("time").strftime, sleep=__import__("time").sleep)
+_logs, _hc, _rows = [], [], []
+W.log = _logs.append; W.alarm = lambda *a, **k: None
+RR.hc = lambda *a, **k: (_hc.append(a) or (0, ""))
+W.windows = lambda: list(_rows)
+_rows[:] = [{"name": "owner-task-9001", "state": "live", "status": "idle"}, {"state": "live", "status": "idle"}]
+RR.RUNS = W.R.RUNS = Path_ = __import__("pathlib").Path(tempfile.mkdtemp(prefix="wd5200-")); O.RUNS = Path_
+def _restart_and_tick(after_s):
+    _clock[0] += after_s; W._otask.clear(); W._otask.update(last=0.0, idle={}); W.owner_task_tick()
+    return json.load(open(Path_ / "owner_task.json"))
+startup._cache = lambda: gh_run
+assert _restart_and_tick(0)["alarms"] == []
+_rows_saved, _rows[:] = list(_rows), []; _restart_and_tick(60); _rows[:] = _rows_saved      # herdr unreadable once: the clock is kept
+_al = _restart_and_tick(900)["alarms"]; assert [a["kind"] for a in _al] == ["idle"] and "16 min" in _al[0]["text"], ("the idle time survives a restart", _al)
+assert not [l for l in _logs if "orphans" in l], _logs
+print("ok 5200 idle clock")
+_pj = __import__("pathlib").Path(tempfile.mkdtemp(prefix="pj5200-")); os.environ["CLAUDE_PROJECTS"] = str(_pj)
+import handoff as _H, usage_entities as _UE2, datetime as _dt
+_mc = W.R.CFG.get("main_checkout", str(W.R.ROOT))
+_dir = _pj / _H.slug(_mc); _dir.mkdir(parents=True)
+def _iso(t): return _dt.datetime.fromtimestamp(t, _dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _transcript(owner_ago_s):
+    first = "Owner task: run it (issue #9003; branch lane/9003; x)"
+    lines = [{"type": "user", "timestamp": _iso(_clock[0] - 7200), "message": {"content": first}},
+             {"type": "user", "timestamp": _iso(_clock[0] - owner_ago_s), "message": {"content": "one more thing"}},
+             {"type": "assistant", "timestamp": _iso(_clock[0] - 700), "message": {"content": [{"type": "text", "text": "All merged.\nRESULT: DONE"}]}}]
+    f = _dir / "s9003.jsonl"; f.write_text("".join(json.dumps(x) + "\n" for x in lines)); os.utime(f, (_clock[0] - 700,) * 2)
+startup._cache = lambda: {"open": [{"number": 9003, "state": "OPEN", "labels": lbl("owner-worker"), "comments": []}], "closed": [],
+                          "prs": [{"number": 9, "state": "MERGED", "headRefName": "lane/9003", "mergedAt": "2026-12-09T10:00:00Z"}]}
+_rows[:] = [{"name": "owner-task-9003", "state": "live", "status": "done"}]
+_restart_and_tick(60); _hc.clear()
+_clock[0] += 660; _transcript(owner_ago_s=800); _restart_and_tick(0)
+assert not [c for c in _hc if c[0] in ("kill", "rm")], ("the owner wrote 13 min ago: kept", _hc)
+_transcript(owner_ago_s=3600); _restart_and_tick(60)
+assert [c[:2] for c in _hc if c[0] in ("kill", "rm")] == [("kill", "owner-task-9003"), ("rm", "owner-task-9003")], _hc
+W.time = _real_time
+print("ok 5200 watchdog close")

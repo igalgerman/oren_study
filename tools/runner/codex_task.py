@@ -4,7 +4,7 @@ Usage: python3 tools/runner/codex_task.py run <issue> --model M --effort E --quo
        python3 tools/runner/codex_task.py fix <issue> --model M --effort E [--quote "<owner words>"]   (the review's points on the open PR; resumes the run's Codex session, #4151; no words
                                                                                      needed once `run` was approved; a run stops at 80%, #4152)
        python3 tools/runner/codex_task.py usage                                                     (plan percent now; no run)
-Codex runs as the separate Windows user (codex_launch.py) in a plain copy of the files: no .git, no token. The factory does the git work
+Codex runs as its own separate user (codex_launch.py; Windows, or Linux #5324) in a plain copy of the files: no .git, no token. The factory does the git work
 in its own worktree: copy back, push checks (protected files, the name guard, known secrets), commit, push to lane/<n> (never forced, every
 command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; merge.yml merges as for any other. Nothing from the
 task folder is ever executed by the factory, and its git hooks are off.
@@ -45,7 +45,17 @@ HARD_STOPS = (([_names("rm", "rmdir", exe=True) + _names("rd", "del", "erase", "
               *(([_GIT, *[_GIT_FLAGS] * n, "push"], _NO_PUSH) for n in range(3)), *(([_GIT, *[_GIT_FLAGS] * n, _GIT_VALUES], _GIT_FIRST) for n in range(3)),
               ([_names("gh", "curl", "wget", "ssh", "scp", exe=True) + _names("Invoke-WebRequest", "iwr", "Invoke-RestMethod", "irm")], "no GitHub, no network, no paid API"),
               ([_names("cmdkey", "VaultCmd", "bw", exe=True)], "no secrets"))
-RULES = "".join(f'prefix_rule(pattern={json.dumps(p)}, decision="forbidden", justification="hard stop: {why}")\n' for p, why in HARD_STOPS)
+# #5324 what only a Linux machine has: the same programs by their full path, and more programs that delete, use the network, hold secrets or leave this user
+def _at(*names, bare=False): return [d + n for n in names for d in (*([""] if bare else []), "/bin/", "/usr/bin/", "/usr/local/bin/")]
+_GIT_AT = _at("git")
+LINUX_STOPS = (([_at("rm", "rmdir") + _at("unlink", "shred", bare=True)], HARD_STOPS[0][1]),
+               *(([_GIT_AT, *[_GIT_FLAGS] * n, "push"], _NO_PUSH) for n in range(3)), *(([_GIT_AT, *[_GIT_FLAGS] * n, _GIT_VALUES], _GIT_FIRST) for n in range(3)),
+               ([_at("gh", "curl", "wget", "ssh", "scp") + _at("sftp", "rsync", "nc", "ncat", "netcat", "socat", "telnet", "ftp", bare=True)], "no GitHub, no network, no paid API"),
+               ([_at("bw") + _at("secret-tool", "pass", "keyctl", bare=True)], "no secrets"),
+               ([_at("sudo", "su", "doas", "pkexec", "runuser", "systemd-run", "crontab", "at", bare=True)], "no other user, nothing that goes on after this run"))
+def _rules(stops): return "".join(f'prefix_rule(pattern={json.dumps(p)}, decision="forbidden", justification="hard stop: {why}")\n' for p, why in stops)
+RULES = _rules(HARD_STOPS)
+def rules(linux=False): return _rules((*HARD_STOPS, *LINUX_STOPS)) if linux else RULES
 
 # ---------------------------------------------------------------- the hand-off
 def generated(src, files):
@@ -62,6 +72,15 @@ def generated(src, files):
 def _put(path, data):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes(data)
+
+def _keep_x(src, dst):
+    """#5324 Linux: a script stays a script on both sides (Windows has no such bit)."""
+    if os.name != "nt" and os.stat(src).st_mode & 0o100: os.chmod(dst, os.stat(dst).st_mode | 0o110)
+
+def _plain(src, rel):
+    """A tracked file that goes to Codex: never .git, and never a link (#5324: on Linux it would show the file it points to, in the repo or not)."""
+    p = Path(src) / rel
+    return ".git" not in rel.split("/") and p.is_file() and not p.is_symlink()
 
 def _inside(rel):
     """A relative path that stays under the task folder: no absolute path, drive, `..` part or backslash tricks."""
@@ -82,10 +101,9 @@ def hand_in(src, task, files):
     manifest = {}
     for rel in files:
         _inside(rel)
-        p = Path(src) / rel
-        if ".git" in rel.split("/") or not p.is_file(): continue
-        data = p.read_bytes()
-        _put(Path(task) / rel, data)
+        if not _plain(src, rel): continue
+        data = (Path(src) / rel).read_bytes()
+        _put(Path(task) / rel, data); _keep_x(Path(src) / rel, Path(task) / rel)
         manifest[rel] = hashlib.sha256(data).hexdigest()
     for rel, data in generated(src, manifest).items():
         _put(Path(task) / rel, data)
@@ -133,7 +151,10 @@ def hand_back(system, task, dest, manifest, made, skipped=None):
     gone = sorted(r for r in manifest if r not in found)
     bad = [r for r in changed + new + gone if r.lower().startswith(NO_WRITE_DIRS) or r.rsplit("/", 1)[-1].lower() in NO_WRITE_NAMES]
     if bad: raise Refused("Codex changed files it may not change: " + ", ".join(bad[:5]))
+    through = [r for r in changed + new + gone if any((Path(dest) / Path(*Path(r).parts[:i])).is_symlink() for i in range(1, len(Path(r).parts) + 1))]
+    if through: raise Refused("Codex wrote over a link of the repo: " + ", ".join(through[:5]))      # #5324: the write would land where the link points
     for rel in changed + new: _put(Path(dest) / rel, data[rel])
+    for rel in new: _keep_x(found[rel], Path(dest) / rel)
     for rel in gone: (Path(dest) / rel).unlink(missing_ok=True)
     return changed + new + gone
 
@@ -204,11 +225,12 @@ def exec_argv(cfg, folder, model, effort, resume=None):
     Resume carries the same fences: every switch sits before the subcommand.
     #5061 windows.sandbox goes BEFORE `exec`: codex 0.177 ignores it after it (its log: "Windows sandbox selection: disabled"), and the run is then
     silently read-only. No -C: the launcher
-    starts it in the task folder (the line has to fit CMD_MAX)."""
+    starts it in the task folder (the line has to fit CMD_MAX). On Linux (#5324) -s alone turns the sandbox on: there is no Windows switch."""
     off = [x for f in L.off_features(cfg) for x in ("--disable", f)]
     conf = [x for c in (f"model_reasoning_effort={effort}", f"approval_policy={APPROVAL}", "web_search=disabled",
                         "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1]) for x in ("-c", c)]
-    return [cfg["codex"], "-c", f"windows.sandbox={cfg['sandbox']}", "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-s", SANDBOX_MODE,
+    box = [] if cfg.get("linux") else ["-c", f"windows.sandbox={cfg['sandbox']}"]
+    return [cfg["codex"], *box, "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-s", SANDBOX_MODE,
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
 def parse(out, err, rc, late):
@@ -255,9 +277,9 @@ def save_session(env, n, thread, task):
 
 # ---------------------------------------------------------------- usage (#4086: the plan percent before and after, and the tokens)
 def worker_lines(cfg, system, name="*.jsonl"):
-    """The token_count lines of the Codex user's session files (the owner cannot open that profile: findstr runs as that user)."""
-    line = L.cmd_line(f'findstr /s /c:token_count "%USERPROFILE%\\.codex\\sessions\\{name}"')
-    rc, out, _, late = L.launch(cfg, system, line, L.system32("cmd.exe"), timeout=L.CHECK_S)
+    """The token_count lines of the Codex user's session files (the owner cannot open that profile: findstr / grep runs as that user)."""
+    cmd = L.home_cmd(cfg, f'findstr /s /c:token_count "%USERPROFILE%\\.codex\\sessions\\{name}"', 'grep -rhF --include="$1" token_count "$HOME/.codex/sessions"', name)
+    rc, out, _, late = L.launch(cfg, system, *cmd, timeout=L.CHECK_S)
     return [] if rc != 0 or late else [l[l.index("{"):] for l in out.splitlines() if "{" in l]
 
 def _epoch(iso):
@@ -435,8 +457,7 @@ def ping(env, cfg, n, model, before, read_at, now):
     if folder.exists(): shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     try:
-        rc, _, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, "low"))),
-                                    L.system32("cmd.exe"), cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
+        rc, _, err, late = L.launch(cfg, env.system, *L.codex_cmd(cfg, exec_argv(cfg, folder, model, "low")), cwd=folder, stdin=PING_PROMPT, timeout=PING_S)
     finally: shutil.rmtree(folder, ignore_errors=True)
     if rc != 0 or late:
         why = "it ran too long" if late else f"Codex exited with {rc}"
@@ -452,9 +473,11 @@ class Env:
     def __init__(self):
         import runner as R, pcload, fast_path as F
         self.R, self.repo, self.main = R, R.REPO, ROOT
-        self.system, self.busy, self.owner_id = L.System(), pcload.busy, F._owner_id()
+        self.system, self.owner_id = L.here(), F._owner_id()
+        self.busy = lambda: pcload.codex_block(ram_min=(R.CFG.get("codex_limits") or {}).get("ram_min_pct"))      # #5346: the Codex floor, and it names the cause
         self.runs, self.private, self.owner_sessions = HERE / ".runs" / "codex", scrub.HOME, None
         self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
+        if self.system.linux: self.gh_hosts = Path(os.environ.get("GH_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gh") / "hosts.yml"
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
         self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
@@ -490,7 +513,7 @@ def handback_only(env, cfg, n, model, effort, workspace):
     if not re.fullmatch(r"[0-9a-f]{40}", base): raise Refused("the recorded base commit of the workspace is not a commit id")
     _sh(env.sh, ["git", "checkout", "-q", "-B", f"lane/{n}", base], wt)      # the manifest is the workspace's own base, never today's main
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
-    manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if ".git" not in r.split("/") and (Path(wt) / r).is_file()}
+    manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if _plain(wt, r)}
     made = set(generated(wt, manifest))
     out_dir = env.runs / f"{n}-handback-{time.strftime('%m%d-%H%M%S')}"; out_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -515,8 +538,7 @@ def dry(env, cfg, model, effort="low"):
     folder.mkdir(parents=True)
     rules = L.install_rules(cfg, env.system)
     try:
-        rc, out, err, late = L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(exec_argv(cfg, folder, model, effort))),
-                                      L.system32("cmd.exe"), cwd=folder, stdin=DRY_PROMPT, timeout=PING_S * 2)
+        rc, out, err, late = L.launch(cfg, env.system, *L.codex_cmd(cfg, exec_argv(cfg, folder, model, effort)), cwd=folder, stdin=DRY_PROMPT, timeout=PING_S * 2)
         made = (folder / "hello.txt").is_file()
         return [(rules[0], rules[1])] + dry_verdict(rc, out, err, late, made)
     finally:
@@ -535,7 +557,7 @@ def _pr_open(env, n):
 def known_secrets(env, cfg):
     """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
     Without the last one there is no push."""
-    rc, auth, _, _ = L.launch(cfg, env.system, L.cmd_line('type "%USERPROFILE%\\.codex\\auth.json"'), L.system32("cmd.exe"), timeout=L.CHECK_S)
+    rc, auth, _, _ = L.launch(cfg, env.system, *L.home_cmd(cfg, 'type "%USERPROFILE%\\.codex\\auth.json"', 'cat "$HOME/.codex/auth.json"'), timeout=L.CHECK_S)
     if rc != 0 or not secret_values([auth]): raise Refused("the Codex login could not be read for the secret check: nothing pushed")
     gh = [env.gh_hosts] if env.gh_hosts else []
     token = env.sh(["gh", "auth", "token"], cwd=env.main)
@@ -572,7 +594,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         before, read_at = ping(env, cfg, n, model, before, read_at, now)
     why = check_plan(mode, before, read_at, time.time(), lim)
     if why: raise Refused(why)
-    if env.busy(): raise Refused("the PC is busy (memory or CPU): try later")
+    if why := env.busy(): raise Refused(f"the PC is busy ({why if isinstance(why, str) else 'memory or CPU'}): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
@@ -604,8 +626,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     def go(resume):
         argv = exec_argv(cfg, task, model, effort, resume=resume)
-        return watch(env, cfg, n, lambda: L.launch(cfg, env.system, L.with_python(cfg, subprocess.list2cmdline(argv)),
-                                                   L.system32("cmd.exe"), cwd=task, stdin=ask, timeout=minutes * 60), lim)      # #4149: the Codex user's own Python is first on PATH
+        try: return watch(env, cfg, n, lambda: L.launch(cfg, env.system, *L.codex_cmd(cfg, argv), cwd=task, stdin=ask, timeout=minutes * 60), lim)      # #4149: the Codex user's own Python is first on PATH
+        finally: L.settle(cfg, env.system, task)
     session, stopped, kept = "new session", None, ""
     if thread:
         session = "resumed session"
@@ -683,7 +705,7 @@ def main(argv=None, env=None, settings=None):
     a = ap.parse_args(argv)
     env = env or Env()
     try:
-        cfg = L.load_settings(settings)
+        cfg = L.load_settings(settings, env.system.linux)
         with L.one_at_a_time(env.system):
             if a.mode == "usage":
                 pct, at = plan_now(cfg, env.system, env.owner_sessions)

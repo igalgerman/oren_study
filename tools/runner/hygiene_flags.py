@@ -4,6 +4,7 @@ on(name) is True unless the state is "off"; log_only(name) is True when the stat
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rundir
 
 FLAGS = {   # name -> default state
     "intake-cap": "log",          # 1D: off | log | on (starts at log: counts, blocks nothing)
@@ -28,12 +29,12 @@ FLAGS = {   # name -> default state
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
     "unblock-priority": "on",     # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
     "split-blocked": "off",       # #5068 (g): the groomer splits a blocked task whose files differ from the blocker's (split_blocked.py; proposals take the groomer's two keys): off | on (lands off; the groomer's own mode still decides shadow or apply)
+    "guess-files": "log",         # #5068 (g4): the groomer adds ONE `Files (groomer-guessed): a, b` line to a blocked task or a blocker that names no file (guess_files.py; the script first, the proposer for the rest; two keys, undo): off | log | on (log: the would-be lines go to .runs/guess_files_would.json, nothing is written on GitHub)
     "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
 }
 
 def _runs():
-    import runner as R
-    return R.RUNS
+    return rundir.runs()
 
 def state(name, path=None):
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")

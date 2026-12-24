@@ -28,7 +28,7 @@ CAUSES = ("unclear Acceptance", "too big", "live proof", "hub-file conflict", "r
 LESSON_TEXT = {"unclear Acceptance": "write each Acceptance point so a test or a file can prove it before the worker starts",
                "too big": "split a task of more than 7 points or about 200 lines before it starts (#4340)",
                "live proof": "a point only a live run can show gets its own `Live proof:` line, not a unit test",
-               "hub-file conflict": "tasks that touch the same hub file run one after the other (Blocked by)",
+               "hub-file conflict": "tasks that touch the same hub file never run at once (the start rule holds them, no Blocked by for a file, #5268)",
                "review scope creep": "from round 2 the reviewer reads only the delta and the earlier red points",
                "flaky check": "rerun a red check once; green after the rerun is flaky, not a fix round",
                "stale at start": "re-read the code on main before the first edit; the point may be done",

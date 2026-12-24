@@ -58,7 +58,7 @@ finally:
 b = FakeHerdr({"ls": (124, "timed out after 30s")})        # outside a tick: no skip
 TA.raw(("ls",), b, RUNS); TA.raw(("ls",), b, RUNS); assert len(b.calls) == 2
 
-# 4 a missing hc binary: the herdr backend answers rc 127 (no crash); `available` is False so the runner keeps the old claude -p path
+# 4 a missing hc binary: the herdr backend answers rc 127 (no crash)
 def no_binary(argv, timeout=None): raise FileNotFoundError(2, "No such file or directory", argv[0])
 h = TA.Herdr(lambda: "/no/such/hc", no_binary)
 rc, out = h.call(("send", "x", "y"))
@@ -66,10 +66,8 @@ assert rc == 127 and "cannot start hc" in out, (rc, out)
 def too_long(argv, timeout=None):
     e = FileNotFoundError(2, "The filename or extension is too long"); e.winerror = 206; raise e
 assert "too long" in TA.Herdr(lambda: "hc", too_long).call(("send", "x", "y"))[1]
-assert not TA.available("") and not TA.available("/no/such/hc")
-ok_hc = Path(tempfile.mkdtemp()) / "hc"; ok_hc.write_text("")
-assert TA.available(str(ok_hc))
 import runner as R
+REAL_RUN = R.run
 R.USE_HERDR = False
 took, hidden = [], []
 R.starts.take = lambda n, name: took.append((n, name))
@@ -111,27 +109,90 @@ try:
 finally:
     R.hc_raw = real_hc_raw
 
+# 6c (#4998 group d) the watchdog's owner-task restart / close: the argv goes to runner.hc (skip, marker, journal), not to a subprocess hc
+import watchdog as W
+seen = []
+real_hc = R.hc
+R.hc = lambda *a, timeout=300: (seen.append((a, timeout)), (7, "x"))[1]
+try:
+    assert W._seam_run(60)([TA.CMD, "kill", "owner-task-9"]) == 7 and seen == [(("kill", "owner-task-9"), 60)], seen
+finally:
+    R.hc = real_hc
+
+# 6d (#4996 group b) owner_task (close, spawn, follow-up, move, ls) and gov_agent.talk: the argv goes to runner.hc, herdr-app still to runner.run
+import owner_task as OT, gov_agent as GA, fast_path as FP
+seen, ran = [], []
+real_hc, real_run, real_finish = R.hc, R.run, FP.finish
+R.hc = lambda *a, timeout=300: (seen.append((a, timeout)), (0, "owner-task-9"))[1]
+R.run = lambda c, **kw: (ran.append(c), (0, ""))[1]
+FP.finish = lambda *a, **k: "merged"
+try:
+    assert OT._run(["herdr-app", "ls"]) == (0, "") and ran == [["herdr-app", "ls"]] and not seen
+    assert OT._run(OT.spawn_cmd(TA.CMD, 9, "t", "local", "."))[0] == 0 and seen[-1][0][:2] == ("run", "--bg"), seen
+    assert OT._run([TA.CMD, "ls"]) == (0, "owner-task-9") and seen[-1] == (("ls",), 30), seen
+    assert OT.main(["follow-up", "9", "--same-task", "more"]) == 0 and seen[-1][0][:2] == ("send", "owner-task-9"), seen
+    R.gh = lambda *a, **k: (0, "")
+    del seen[:]; assert OT.main(["move", "9", "10"]) == 0 and [a[:2] for a, _ in seen] == [("send", "owner-task-9")], seen
+    del seen[:]; OT.end(9, "DONE u", None, "local", "d", "t", [], ".", logpath=str(RUNS / "ot.log"))
+    assert seen == [(("kill", "owner-task-9"), 30), (("rm", "owner-task-9"), 30)], seen
+    import recover
+    recover.spaces = lambda r: []; recover.pick_space = lambda *a: ""; recover.control_space = lambda r: ""
+    del seen[:]; assert GA.talk("talk", RUNS, {}, page="PAGE")[0] and seen[0][0][:2] == ("run", "--bg") and "governor" in seen[0][0], seen
+finally:
+    R.hc, R.run, FP.finish = real_hc, real_run, real_finish
+assert ran == [["herdr-app", "ls"]], "no hc call may reach runner.run"
+
+# 6e (#4997 group c) remote.py's cloud start (rm, run, wait, read) through its default command runner: every argv goes to runner.hc
+import remote as RM
+seen = []
+real_hc, real_take = R.hc, RM.starts.take
+R.hc = lambda *a, timeout=300: (seen.append(a), (0, "Created cloud session https://claude.ai/code/session_ab" if a[0] == "read" else ""))[1]
+RM.starts.take = lambda *a: None
+try:
+    assert RM.start(9, "t", ".", sleep=lambda s_: None)["session"] == "session_ab"
+    assert [a[0] for a in seen] == ["rm", "run", "wait", "read"], seen
+    assert seen[0] == ("rm", "remote-9") and seen[1][1] == "--bg" and seen[2] == ("wait", "remote-9", "--timeout", "180", "--json"), seen
+finally:
+    R.hc, RM.starts.take = real_hc, real_take
+
+# 6f (#4999 group e) the runner's `hc run` command lists (worker window, pass, issue run, lanes poller) are seam argvs: R.run hands
+# them to runner.hc_raw (marker, journal, hc_down skip; the spam gate reads only `send`); the log file keeps the real hc line
+seen = []
+real_hc, real_parent, real_space, fake_run = R.hc_raw, R.parent_args, R._SPACE, R.run
+R.run = REAL_RUN
+R.hc_raw = lambda *a, timeout=300: (seen.append((a, timeout)), (7, "out"))[1]
+R.parent_args, R._SPACE = lambda: [], ""
+try:
+    cmds = [R.worker_run_cmd("issue-9", ".", 9, "worker"), R.pass_cmd("run-pass-9", ""), R.run_cmd("run-9", ["9"], "")]
+    assert all(c[:2] == [TA.CMD, "run"] for c in cmds), cmds
+    for c in cmds:
+        del seen[:]; assert R.run(c, timeout=60) == (7, "out") and seen == [(tuple(c[1:]), 60)], seen
+    log_ = RUNS / "seam.log"; R.run(cmds[0], log=str(log_))
+    assert f"$ {R.HC} run --bg" in log_.read_text(encoding="utf-8") and "[exit 7]" in log_.read_text(encoding="utf-8")
+finally:
+    R.hc_raw, R.parent_args, R._SPACE, R.run = real_hc, real_parent, real_space, fake_run
+
 # 7 CI (#4647 step 3): no direct hc / hc.exe / herdr-app call site outside the adapter, except the allowlist.
 # Each step-3 group PR removes its lines; at the end only the herdr-only UI mods (herdr-app do / ls of spaces / app start) stay.
 ROOT = HERE.parent.parent
 CALL = re.compile(r"""\[\s*(?:\w+\.)?(?:HC|HERDR_APP)\b|\[\s*["']hc(?:\.exe)?["']\s*,|get\(\s*["']HC["']\s*,\s*["']hc["']\s*\)|herdr-app\.exe""")
 ALLOW = {      # file: number of direct call sites (group of step 3 that removes it)
-    "tools/runner/runner.py": 7,          # (e) HERDR_APP default path, space ls, 4 hc run cmds; tab.settle UI mod
-    "tools/runner/owner_task.py": 5,      # (b) spawn, follow-up, move, close, restart_tab
-    "tools/runner/gov_agent.py": 1,       # (b)
-    "tools/runner/recover.py": 2,         # (c) herdr-app ls of spaces, app start (UI)
-    "tools/runner/remote.py": 4,          # (c)
-    "tools/runner/watchdog.py": 5,        # (d) run cmd, owner-task restart/close; terminal.pin UI mods
+    "tools/runner/runner.py": 2,          # (e) done (#4999); herdr-only UI: herdr-app space ls, tab.settle
+    "tools/runner/recover.py": 2,         # (c) done (#4997); herdr-only UI: herdr-app space ls, app start
+    "tools/runner/watchdog.py": 2,        # (d) done (#4998); herdr-only UI: terminal.pin
 }
-found = {}
+found, unmarked = {}, []
 for p in sorted((ROOT / "tools").rglob("*.py")):
     rel = p.relative_to(ROOT).as_posix()
     if p.name.startswith("test_") or p.name == "term_adapter.py" or "/.runs/" in rel: continue
     for i, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         code = line.split("  #")[0]
-        if CALL.search(code): found.setdefault(rel, []).append(f"{rel}:{i}")
+        if CALL.search(code):
+            found.setdefault(rel, []).append(f"{rel}:{i}")
+            if "herdr-only UI mod" not in line: unmarked.append(f"{rel}:{i}")
 over = [s for f, sites in found.items() if len(sites) > ALLOW.get(f, 0) for s in sites]
 assert not over, "direct hc / herdr-app call sites outside tools/runner/term_adapter.py (use runner.hc / runner.TERMS):\n" + "\n".join(over)
 stale = {f: (n, len(found.get(f, []))) for f, n in ALLOW.items() if len(found.get(f, [])) < n}
 assert not stale, f"allowlist larger than the real call sites, shrink it: {stale}"
+assert not unmarked, "an allowed site is a herdr-only UI mod and says so on its line ('herdr-only UI mod'):\n" + "\n".join(unmarked)
 print("test_term_adapter_4647: ok")

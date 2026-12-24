@@ -113,6 +113,54 @@ cur[0] = pj; icomments[0] = [{"body": "owner answer", "createdAt": "2026-12-20T1
 icomments[0] = []; r.MERGE_OK = lambda pr, sha, issues: "open"; assert r.wait_fp(6005) != f0   # the gate opens
 r.gh = orig_gh
 
+# 3d. #5329: the hourly limit: 22 Dec 17:00-18:00, task 5254 was entered 4 times (17:10, 17:21, 17:36, 17:57) with no model call: a main merge moved the head, CI finished, a comment came
+import time as _t
+CLOCK, REAL_TIME = [0], _t.time
+_t.time = lambda: CLOCK[0]
+H17 = calendar.timegm((2026, 12, 22, 15, 0, 0))           # 17:00 Israel (UTC+2)
+hits = []
+def ran(result="WAITING: x", model=False):
+    def f(issue, where):
+        hits.append(int((CLOCK[0] - H17) // 60))
+        if model: starts.take(issue["number"], "review-%d" % issue["number"], runs=RUNS, day_lim=5)
+        return result
+    r.process_locked = f
+def world(head="a", red=(), pending=0, talk=0, verdict="VERDICT: PASS", gate="closed", approver=""):
+    cur[0] = {"pr": 7, "sha": head * 40, "verdict": verdict, "ci_red": list(red), "ci_open": pending, "talk": [talk]}
+    r.MERGE_OK = lambda pr, sha, issues: gate
+    r._approved_for = lambda pr, sha, issues: approver == "approved"
+    r.APPROVER_STUCK = lambda pr, sha, issues: "" if approver == "approved" else approver
+r.resume_lookup = lambda n: cur[0]
+SAVED = r._approved_for, r.APPROVER_STUCK
+def enter(n, minute, **w):
+    """One pass of the runner at 17:<minute>. -> True when the task was entered."""
+    CLOCK[0] = H17 + minute * 60; world(**w); before_ = len(hits); r.process_one(issue(n), "remote"); return len(hits) > before_
+ran()
+assert [enter(5254, 10), enter(5254, 21, head="b", pending=3), enter(5254, 36, head="b", pending=0), enter(5254, 57, head="b", talk=1)] == [True, True, False, False], hits
+assert not enter(5254, 69, head="c") and enter(5254, 71, head="c")          # 60 min after the first of the two: entered again
+# every 5 min a new head, 3 hours: never more than 2 entries in any 60 min
+hits.clear()
+for m in range(0, 180, 5): enter(5255, m, head="abcdef"[m // 5 % 6], talk=m)
+assert len(hits) >= 5 and all(sum(a <= h < a + 60 for h in hits) <= 2 for a in range(180)), hits
+# a changed verdict, a new red check, a changed owner gate or approver gate, or an owner answer waiting for the task enters at once
+for k, w in enumerate(({"verdict": "VERDICT: FAIL"}, {"red": ["tools"]}, {"gate": "open"}, {"approver": "approved"}, {"approver": "rejected"})):
+    n = 5260 + k
+    assert enter(n, 0) and enter(n, 5, head="b") and not enter(n, 10, head="c"), w
+    assert enter(n, 11, head="c", **w), w
+    assert not enter(n, 16, head="d", **w), (w, "the same new state is no second reason")
+assert enter(5266, 0) and enter(5266, 5, head="b") and not enter(5266, 10, head="c")
+r.answer_file(5266).write_text('{"answer": "a"}'); assert enter(5266, 11, head="c")
+# RETRY counts like WAITING; a run with a model call does not count, and the pass after it is not held back
+ran("RETRY: x"); assert enter(5270, 0) and enter(5270, 5, head="b") and not enter(5270, 10, head="c")
+ran(model=True); assert all(enter(5271, m, head=h) for m, h in ((0, "a"), (5, "b"), (10, "c"), (15, "d")))
+ran(); assert enter(5272, 0) and enter(5272, 5, head="b")
+ran(model=True); assert enter(5272, 10, verdict="VERDICT: FAIL"); assert enter(5272, 15, verdict="VERDICT: FAIL", head="c")
+# a hand reset frees it; no park, no label, no model call from the limit
+ran(); assert enter(5273, 0) and enter(5273, 5, head="b") and not enter(5273, 10, head="c")
+starts.clear_day(5273, RUNS); assert enter(5273, 11, head="c")
+assert not [a for a in alarms if a[0] >= 5254] and all(not starts.hit(n, RUNS) and starts.seq(n, RUNS) == 0 for n in (5254, 5255, 5273))
+r._approved_for, r.APPROVER_STUCK = SAVED; _t.time = REAL_TIME
+
 # 4. the runner's park: blocked + manual, one comment, one DAYCAP line, no planner / diagnosis issue
 labels, said, told = [], [], []
 r.set_labels = lambda n, add=(), remove=(): labels.append((n, tuple(add), tuple(remove)))
@@ -121,4 +169,20 @@ r.tell_orchestrator = lambda t: told.append(t)
 r.day_park(4172, 5)
 assert labels == [(4172, ("blocked", "hand"), ("in-progress", "ready-for-agent"))] and len(said) == 1 and len(told) == 1 and told[0].startswith("DAYCAP #4172")
 assert DAY_PARK is r.day_park
+
+# 5. #5094: a review started by hand is logged review-<n> and never counted; a by-hand fix is
+def hand_start(n, task, cwd, model=None, effort=None, take_as=None):                 # fake remote.start: takes like remote.launch
+    try: starts.take(n, take_as or f"remote-{n}", runs=RUNS)
+    except starts.LimitHit as e: return {"ok": False, "error": str(e)}
+    return {"ok": True, "url": "u"}
+hand = lambda n, kind, text="": r.cloud_job(n, kind, text, pr_for=lambda k: (7, "lane/%d" % k), pr_view=lambda p: {}, start=hand_start)
+r.remote_review_prompt = r.remote_fix_prompt = lambda *a, **k: "task"
+for _ in range(6):
+    out = hand(7001, "review"); assert out == "started u", out
+assert [e["what"] for e in starts._read(7001, RUNS)["log"]] == ["review-7001"] * 6
+assert starts.count(7001, RUNS) == 0 and starts.day_count(7001, RUNS) == 0 and not starts.hit(7001, RUNS) and (7001, 5) not in alarms
+r.has_points = lambda t: True
+r.fix_lock = lambda *a, **k: (lambda: (True, ""), lambda: None, lambda: None)
+assert hand(7002, "fix", "1. point") == "started u"
+assert starts.count(7002, RUNS) == 1 and starts.day_count(7002, RUNS) == 1
 print("ok")

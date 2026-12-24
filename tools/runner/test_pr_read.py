@@ -84,6 +84,28 @@ assert r.rest(lambda c: (1, "refused"), "issue", "view", 5, "--json", "comments"
 r._sleep = _s0
 print("ok #2438 refused read retried on REST")
 
+# #5041: a PR number read as an issue (REST cannot answer) runs the plain gh command once: an answer or a clean 'not an issue', never a refused read
+def pr_as_issue(plain):
+    calls = []
+    def run(cmd):
+        calls.append(cmd[:3])
+        if cmd[:2] != ["gh", "api"]: return plain
+        return (0, json.dumps({"number": 3962, "state": "closed", "pull_request": {}})) if cmd[2].endswith("/issues/3962") else (0, "[]")
+    return calls, run
+slept = []; r._sleep = slept.append
+ans = json.dumps({"comments": [{"body": "RESULT: DONE https://x/pull/1"}]})
+calls, run = pr_as_issue((0, ans))
+assert r.rest(run, "issue", "view", 3962, "--json", "comments") == (0, ans) and calls.count(["gh", "issue", "view"]) == 1 and not slept, (calls, slept)
+calls, run = pr_as_issue((1, "API rate limit exceeded"))          # the plain gh call fails too: still 'not an issue', not a failed read
+assert r.rest(run, "issue", "view", 3962, "--json", "comments") == (0, "{}") and calls.count(["gh", "issue", "view"]) == 1 and not slept, (calls, slept)
+assert r.find_pr_repo(3962, run=run, state="all") == (None, None)          # no ReadRefused
+assert r.pr_where(3962, run=run, state="all") == (None, None, None) and not slept, slept          # no 3 tries
+# a real issue that neither REST nor gh can read stays a failed read
+assert r.rest(lambda c: (0, "not json") if c[:2] == ["gh", "api"] else (1, "boom"), "issue", "view", 5, "--json", "comments")[0] == 1
+assert r.rest(lambda c: (1, "boom"), "issue", "view", 5, "--search", "x", "--json", "comments") == (1, "boom")
+r._sleep = _s0
+print("ok #5041 a PR number read as an issue is answered")
+
 # starvation alarm: lanes running < allowed and ready work waiting for 10 min (#3206)
 import idle_kind
 st = {}

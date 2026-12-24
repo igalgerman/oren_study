@@ -14,12 +14,16 @@ ev = [{"ts": now - 3600, "issue": 1, "event": "start"}, {"ts": now - 1800, "issu
       {"ts": now - 600, "issue": 0, "event": "deploy", "ok": True}]
 m = D.model(issues, prs, ev, now)
 assert m["open"] == 6 and m["by_prio"] == {"P0": 1, "P1": 1, "P2": 2, "P3": 0, "-": 2}, m["by_prio"]
-assert {k: [r["n"] for r in v] for k, v in m["by_state"].items() if v or k in ("running", "needs_you", "blocked", "waiting", "ready", "other")} == {"running": [1], "needs_you": [2], "blocked": [3], "waiting": [4], "ready": [5], "other": [6]}, m["by_state"]
+assert {k: [r["n"] for r in v] for k, v in m["by_state"].items()} == {"running": [1], "ready": [5], "waiting": [3, 4], "needs_you": [2], "later": [6]}, m["by_state"]
 assert (m["closed_24h"], m["closed_7d"], m["closed_total"], m["merged_24h"], m["open_prs"]) == (1, 2, 2, 1, 1), (m["closed_24h"], m["closed_7d"], m["closed_total"], m["merged_24h"], m["open_prs"])
 assert len(m["days"]) == 14 and m["days"][0]["label"] == "13 Nov" and m["days"][-1]["closed"] == 1 and m["days"][-1]["open_end"] == 6, m["days"][-1]
 t = D.text(m)
 assert t.startswith("Open issues: 6  (P0 1, P1 1, P2 2, P3 0, no priority 2)") and "Needs you: #2 t2" in t and "Last deploy:" in t, t
 assert "<svg" in D.page(m) and "#2</a>" in D.page(m)
+# #5414: needs-info is in the same group as on the board (not "waits for you"; blocked still wins, and it never reads as ready to start)
+assert D.state_of(I(11, "OPEN", ["needs-info"]), set()) == "later" and D.state_of(I(11, "OPEN", ["needs-info", "ready-for-agent"]), set()) == "later"
+assert D.state_of(I(11, "OPEN", ["needs-info", "blocked"]), set()) == "waiting"
+assert D.why_of(I(11, "OPEN", ["needs-info"]), "later", set(), {}, set()) == "waits for more information"
 # #293: the PC load line (pcload.py's .runs/pc.json), red on the page when alarmed
 mp = {**m, "pc": "PC: CPU 91% · RAM 12% free · ALARM"}
 assert "PC: CPU 91% · RAM 12% free · ALARM" in D.text(mp) and "PC: CPU" not in t
@@ -215,18 +219,17 @@ print("ok dashboard core wait (#277)")
 pk = [I(40, "OPEN", ["ready-for-agent", "P2"], body="- [ ] #41  a\n- [ ] #42  b") | {"title": "Batch: x (#41, #42)"},
       I(41, "OPEN", ["P2"]), I(42, "OPEN", ["P2"]), I(43, "OPEN", ["manual"]), I(44, "OPEN", ["later"]), I(45, "OPEN", [])]
 mp = D.model(pk, prs, ev, now)
-assert {k: [r["n"] for r in v] for k, v in mp["by_state"].items() if v} == {"ready": [40], "batch": [41, 42], "manual": [43], "later": [44], "other": [45]}, mp["by_state"]
-assert [r["batch"] for r in mp["by_state"]["batch"]] == [40, 40] and mp["plan"][41] == "in batch #40" and mp["plan"][43] == "manual"
+assert {k: [r["n"] for r in v] for k, v in mp["by_state"].items() if v} == {"ready": [40], "waiting": [41, 42], "later": [43, 44, 45]}, mp["by_state"]
+assert [r["batch"] for r in mp["by_state"]["waiting"]] == [40, 40] and mp["plan"][41] == "waits inside batch #40" and mp["plan"][43] == "your manual step, no card yet"
 tp = D.text(mp)
-assert "in a batch 2" in tp and "not triaged / other 1" in tp and "In batches: #40 (#41 #42)" in tp, tp
-assert "In a batch" in D.page(mp)
+assert "waits for another task 2" in tp and "later 3" in tp and "In batches: #40 (#41 #42)" in tp, tp
+assert "Waits for another task" in D.page(mp)
 print("dashboard #282 OK")
 # #280: 'not triaged' counts only the leftovers (no live state); an open PR or an open owner question is a live state
 lf = [I(50, "OPEN", []), I(51, "OPEN", []), I(52, "OPEN", ["later"]), I(53, "OPEN", ["needs-triage"]), I(54, "OPEN", ["later"])]
 lprs = [{"number": 60, "state": "OPEN", "mergedAt": None, "headRefName": "lane/51", "title": "x", "body": ""}]
 ml = D.model(lf, lprs, ev, now, qnums={52})
-assert [r["n"] for r in ml["by_state"]["other"]] == [50], ml["by_state"]
-assert [r["n"] for r in ml["by_state"]["aside"]] == [51], ml["by_state"]
+assert {r["n"]: r["why"] for r in ml["by_state"]["later"] if r["n"] in (50, 51)} == {50: "not triaged yet", 51: "put aside with a reason"}, ml["by_state"]
 assert ml["leftovers"] == [50, 53, 54], ml["leftovers"]
 ml["questions"] = [{"key": "k", "window": "#52", "text": "q", "url": "u", "at": "2026-11-25T02:00:00Z"}]
 tl = D.text(ml)

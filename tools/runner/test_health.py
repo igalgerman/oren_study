@@ -115,6 +115,20 @@ class _RO(_R):
 _oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
 _o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
 assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
+# #1832 (24 Dec): only the tasks the free lanes can take wait on the runner (queue order); the rest wait their turn, so their age is not a ready wait
+class _RQ(_R):
+    def ready_issues(s, o): return [i for i in o if "in-progress" not in i["labels"]]
+    def order_key(s, issues): return lambda i: (0 if "P1" in i["labels"] else 1, i["number"])
+def _qi(n, *l): return {"number": n, "labels": ["ready-for-agent", *l]}
+_qc = {"open": [_qi(20, "P3"), _qi(21, "P1"), _qi(22, "P2"), {"number": 8, "labels": ["in-progress"]}]}
+_qs, _qn = {}, Path(_tf.mkdtemp())
+_q = H.snapshot(T0, _qn, _qs, cache=_qc, conf={}, R=_RQ(2))                  # 2 lanes, 1 busy: 1 free
+assert set(_q["ready_free"]) == {21}, ("one free lane = one waiting task, the queue head", _q["ready_free"])
+_qc2 = {"open": [_qi(20, "P3"), _qi(22, "P2"), {"number": 8, "labels": ["in-progress"]}, {"number": 21, "labels": ["in-progress"]}]}
+_q = H.snapshot(T0 + 200 * M, _qn, _qs, cache=_qc2, conf={}, R=_RQ(3))       # 21 started; the next head starts its clock now, not 200 min ago
+assert H.SPECS["F1"]["fn"](_q) == 0.0, ("a task that waited its turn is not back-dated", _q["ready_free"])
+_q = H.snapshot(T0 + 400 * M, _qn, _qs, cache=_qc2, conf={}, R=_RQ(3))       # the head is still not started with a lane free: that is the fault
+assert abs(H.SPECS["F1"]["fn"](_q) - 200) < .01, H.SPECS["F1"]["fn"](_q)
 # F5: same rule
 _bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
 _bs = {}
@@ -196,6 +210,9 @@ mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
 assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
 assert val("T1", {**base, "events": mer(3), "ready": [1, 2, 3]})[1] == "r"
 assert val("T1", {**base, "events": mer(3), "ready": [1]})[1] == "g", "not judged without ready work"
+# #5275: T1 is per merged PR (stats.merged_count), not per issue: one issue with two merged PRs in the window counts as two
+two_prs = [ev(T0 - HR + i * 60, 900, "merged", pr=5000 + i) for i in range(2)]
+assert val("T1", {**base, "events": mer(10) + two_prs, "ready": [1, 2, 3]}) == (2.0, "g"), "10 merges + two PRs of one issue = 12"
 # T2 closed minus created, 3 days; never red
 iss = lambda **k: {"number": 1, "labels": lab("P1"), **k}
 c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(createdAt=iso(T0 - 20 * 86400), closedAt=iso(T0 - HR)) for _ in range(1)]}
@@ -401,6 +418,10 @@ assert FR.names == ["pass"] and cl["lock_min"] == 12.0 and val("C3", cl) == (12.
 assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (3.0, "g")
 (R0.RUNS / "pass.lock").unlink(); (R0.RUNS / "integrate.lock").unlink()
 assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (0.0, "g"), "no lock = 0"
+# #3120: the verdict on the C3 alerts stands next to the metric, with the limits it keeps
+_src = Path(H.__file__).read_text(encoding="utf-8"); _note = _src[:_src.index('@metric("C3"')].rsplit("\n\n", 1)[-1]
+assert "# #3120 verdict" in _note and "runner_spent.START_CHECK_S" in _note, "C3 must record the #3120 verdict"
+assert H.SPECS["C3"]["th"] == (3, 10) and H.SPECS["C3"]["incl"] is True, "#3120: C3 limits unchanged"
 assert val("C4", {**base, "budget_level": "normal", "crit_ticks": []}) == (0.0, "g")
 assert val("C4", {**base, "budget_level": "slow", "crit_ticks": []})[1] == "y"
 assert val("C4", {**base, "budget_level": "critical", "crit_ticks": [T0 - i * 300 for i in range(2)]})[1] == "y"

@@ -1,0 +1,413 @@
+"""#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
+running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
+Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
+Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
+import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file")
+
+if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
+    sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
+    assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
+    # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    for p in done: print(p.stdout + p.stderr, end="")
+    bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
+    assert not bad, f"failed scenarios: {bad}"
+    print("ok #5523 factory scenarios"); sys.exit(0)
+
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
+import calendar, contextlib, functools, io, json, pickle, threading, time, tomllib
+
+# the ticks re-read the same config files hundreds of times per scenario; parsing was most of this file's time on CI (FILE_BUDGET_S). Keyed by the text, a fresh copy per call.
+_loads = tomllib.loads
+_parsed = functools.lru_cache(maxsize=None)(lambda text: pickle.dumps(_loads(text)))
+tomllib.loads = tomllib._parser.loads = lambda text, **k: _loads(text, **k) if k else pickle.loads(_parsed(text))
+
+T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
+CLOCK = [T0]
+time.time = lambda: CLOCK[0]
+time.sleep = lambda s: None
+
+class NoProcess:
+    def __init__(self, cmd, *a, **k): raise FileNotFoundError("no processes in tests")
+subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
+subprocess.Popen = NoProcess
+
+import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run
+starts.ON_LIMIT = None
+
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+class World:
+    """What is outside the factory."""
+    def __init__(self):
+        self.issues = {n: {"number": n, "labels": ["ready-for-agent", "pack", "P1"], "title": f"t{n}", "body": "## Acceptance\n- [ ] `x` ends with y\n",
+                           "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "igalgerman"}} for n in (701, 702, 703, 704, 705, 706)}
+        self.windows, self.alarms, self.notes = {}, [], []
+        self.github = "ok"                 # ok | down | slow
+        self.reader = True                 # the panel's usage reader writes usage.json
+        self.week, self.five = 20.0, 10.0
+        self.week_reset = T0 + 4 * 86400
+    # ---- GitHub
+    def open(self):
+        return [{**i, "updatedAt": iso(CLOCK[0]), "labels": [{"name": l} for l in i["labels"]]} for i in self.issues.values()]
+    def gh(self, *a, **k):
+        if self.github == "slow": CLOCK[0] += 200                 # one read longer than the whole start check
+        if self.github != "ok": return 1, "HTTP 503: Service Unavailable"
+        if a[:2] == ("issue", "list"): return 0, json.dumps(self.open())
+        if a[0] == "api": return 0, "[]"
+        return 0, "{}"
+    def refresh(self, run, *a, **k):
+        if self.github != "ok":
+            if self.github == "slow": CLOCK[0] += 200
+            raise RuntimeError("HTTP 503: Service Unavailable")
+        ghcache._save({"ts": CLOCK[0], "open": self.open(), "closed": [], "prs": [], "game": {}})
+    # ---- the factory's own machine
+    def terms(self): return [{"name": n, "state": "live", "title": n, "address": n} for n in self.windows]
+    def workers(self): return sorted(int(n[4:]) for n in self.windows)
+    def start(self, chosen, wmap, **k):
+        for c in chosen: self.add_run(c["number"])
+        return [(c["number"], "started") for c in chosen]
+    def add_run(self, n, extra=()):
+        i = self.issues[n]
+        i["labels"] = [l for l in i["labels"] if l != "ready-for-agent"] + ["in-progress", *extra]
+        self.windows[f"run-{n}"] = True
+        (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+        (R.RUNS / str(n) / "worker1.out").write_text("working\n", encoding="utf-8")
+        os.utime(R.RUNS / str(n) / "worker1.out", (CLOCK[0], CLOCK[0])); os.utime(R.RUNS / str(n), (CLOCK[0], CLOCK[0]))
+        with open(R.RUNS / "stats.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"event": "start", "issue": n, "ts": CLOCK[0], "lane": "pack"}) + "\n")
+    def finish(self, n):
+        """The worker ends: its issue closes, its window goes."""
+        self.issues.pop(n, None); self.windows.pop(f"run-{n}", None)
+    def usage(self):
+        if not self.reader: return
+        at = iso(CLOCK[0])
+        (R.RUNS / "usage.json").write_text(json.dumps({"at": at, "checked_at": at, "read_at": at, "five_h_pct": self.five, "five_h_reset": iso(CLOCK[0] + 3 * 3600),
+                                                       "week_pct": self.week, "week_reset": iso(self.week_reset)}), encoding="utf-8")
+
+WORLD = World()
+
+def run(cmd, *a, **k):
+    """The one process seam of the runner: a `run-pass` window runs the real pass here; everything else answers 'nothing'."""
+    if any(str(x).startswith("run-pass") for x in (cmd if isinstance(cmd, (list, tuple)) else [cmd])):
+        with contextlib.redirect_stdout(io.StringIO()): rc = R.run_pass()
+        return rc, ""
+    return 0, "[]" if "--json" in cmd else ""
+
+R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
+R.gh, R.run = WORLD.gh, run
+R.hc = lambda *a, **k: (0, "")
+R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
+for name in ("ensure_labels", "ask_acceptance", "notify_pass", "set_labels"): setattr(R, name, lambda *a, **k: None)
+R.tell_orchestrator = lambda text, *a, **k: WORLD.notes.append(str(text))
+R.migrate_human = R.dedupe_open_prs = lambda: []
+R.spawn_lanes = R.spawn_out = lambda *a, **k: (0, "")
+R.held_refuse = lambda *a, **k: (lambda n: False)
+R.pr_waits = lambda n, *a, **k: False
+R.fresh_probe = lambda n, now=None: ""
+R.resume_lookup = lambda n: None
+R.start_chosen = WORLD.start
+R.drop_over = lambda chosen, state=None: chosen
+R.open_pr_resumes = lambda chosen, lookup, gate=None: chosen
+R.hold_fresh = lambda chosen, *a, **k: chosen
+provider_run.refusal_watch = lambda *a: None
+provider_run.extra_ready = lambda *a: []
+ghcache.refresh = WORLD.refresh
+pc_down.start_beater = lambda *a, **k: None      # the beater thread is what a sleeping PC stops
+W.log = lambda *a: None
+W.tell = lambda text: WORLD.notes.append(str(text))
+W._alarm_send = lambda rule, subject, text, info, every: None if info else WORLD.alarms.append((rule, subject, text))
+W.windows = WORLD.terms
+
+def tick():
+    """One watchdog minute: the real steps, in the order of watchdog.tick()."""
+    CLOCK[0] += 60
+    WORLD.usage()
+    W.pc_down_tick()
+    W.ghcache_tick(start=lambda f: f())
+    W.check_lanes(WORLD.terms())
+    W.stuck_tick(WORLD.terms())
+    W.lane_count_tick()
+    W.usage_alarm_tick()
+    W.ci_gate_tick()          # holds the "running above allowed" check
+    W.use_it_tick()           # holds the usage read repair
+    W.idle_tick()
+
+def minutes(n):
+    for _ in range(n): tick()
+
+def alarm_keys():
+    """One key per alarm: rule + subject of alarm(), plus the backoff notes of a job that keeps failing (the second way an alarm leaves)."""
+    return sorted({f"{r} {s}" for r, s, _ in WORLD.alarms} | {" ".join(t.split()[:2]) for t in WORLD.notes if t.startswith("WATCHDOG:") and "recovered" not in t} - {"GH-CACHE-RECOVERED gh-cache"})
+
+def working(label):
+    assert WORLD.workers(), f"{label}: work is ready and no worker runs; alarms {alarm_keys()}"
+
+def one_alarm(label):
+    assert not WORLD.workers(), f"{label}: workers {WORLD.workers()}"
+    assert len(alarm_keys()) == 1, f"{label}: expected ONE alarm, got {alarm_keys()}: {WORLD.alarms} {WORLD.notes}"
+
+def steady():
+    """A healthy factory: workers started, nothing raised."""
+    minutes(5); working("steady"); return WORLD.workers()
+
+def plain():
+    started = steady()
+    for n in started: WORLD.finish(n)
+    minutes(5); working("free lanes are refilled"); assert not set(started) & set(WORLD.workers())
+    assert not alarm_keys(), alarm_keys()
+
+def pc_sleep():
+    for n in steady(): WORLD.finish(n)
+    CLOCK[0] += 3 * 3600                     # asleep 3 h: no tick, no reading; the runs ended meanwhile
+    WORLD.reader = False; minutes(1)         # awake: the watchdog ticks before the panel has read again (the 23 Dec order)
+    WORLD.reader = True; minutes(10)
+    working("after the sleep")
+    assert any("PC was off" in t for t in WORLD.notes), WORLD.notes
+    assert not alarm_keys(), f"#5548: an alarm for the slept time: {alarm_keys()} {WORLD.alarms}"
+    import usage_alarms as UA                # the burn windows: a long sleep is inside them, so BEHIND / PACE would measure the sleep
+    found = [(r, "t", False) for r in ("STALE", "BEHIND", "PACE", "UNDERUSE")]
+    rules = lambda since: [r for r, _, _ in UA.after_sleep(found, CLOCK[0] - since, CLOCK[0])]
+    assert rules(60) == ["UNDERUSE"] and rules(3600) == ["STALE", "UNDERUSE"] and rules(86400) == ["STALE", "BEHIND", "PACE", "UNDERUSE"], [rules(60), rules(3600), rules(86400)]
+
+def usage_reset():
+    WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
+    minutes(10); assert not WORLD.workers(), "the week is used up: no start"
+    CLOCK[0] = WORLD.week_reset + 60         # the reset passes; the reader still shows the old week's numbers
+    WORLD.reader = False; minutes(3)
+    WORLD.reader, WORLD.week, WORLD.five = True, 0.0, 0.0; WORLD.week_reset = CLOCK[0] + 7 * 86400
+    minutes(10); working("after the weekly reset")
+
+def usage_reader_dead():
+    for n in steady(): WORLD.finish(n)
+    WORLD.reader = False                     # the reading goes stale and never comes back
+    minutes(90)
+    working("a dead usage reader holds the floor")
+    usage = [k for k in alarm_keys() if k.startswith("USAGE-")]
+    assert usage == ["USAGE-READ-STUCK usage"], f"#5548: a dead reader is ONE usage-reading alarm: {alarm_keys()} {WORLD.alarms}"
+    over = lambda: {"LANES-COUNT lanes", "GOVERNOR-OVER-ALLOWED governor"} & set(alarm_keys())
+    assert not over(), f"#5590: over-cap alarm for runs started before the reading went stale: {WORLD.alarms}"
+    WORLD.issues[799] = {**WORLD.issues[WORLD.workers()[0]], "number": 799, "labels": ["pack", "P1"]}
+    WORLD.add_run(799); minutes(30)          # a run started while stale, over the floor: still alarmed
+    assert over() == {"LANES-COUNT lanes", "GOVERNOR-OVER-ALLOWED governor"}, f"#5590: {alarm_keys()} {WORLD.alarms}"
+
+def github_down():
+    for n in steady(): WORLD.finish(n)
+    WORLD.github = "down"; minutes(45)
+    one_alarm("GitHub down 45 min")
+    WORLD.github = "ok"; minutes(70)         # the longest backoff wait is 1 h
+    working("GitHub is back")
+
+def github_slow():
+    for n in steady(): WORLD.finish(n)
+    WORLD.github = "slow"; minutes(12)
+    if not WORLD.workers(): assert len(alarm_keys()) <= 1, alarm_keys()
+    minutes(20)
+    if not WORLD.workers(): one_alarm("GitHub slow 30+ min")
+    WORLD.github = "ok"; minutes(70)
+    working("GitHub is fast again")
+
+def stuck_session():
+    stuck = steady()
+    for n in stuck[1:]: WORLD.finish(n)
+    minutes(5)
+    before = set(WORLD.workers())
+    n = stuck[0]                             # its hook hangs: the window lives, its files never move again
+    for _ in range(200):
+        tick()
+        for m in before - {n}: WORLD.finish(m)
+        before = set(WORLD.workers())
+    working("one stuck session does not stop the others")
+    assert n in WORLD.workers()
+    assert [k for k in alarm_keys() if k == f"STUCK run-{n}"], alarm_keys()
+    assert sum(1 for r, s, _ in WORLD.alarms if (r, s) == ("STUCK", f"run-{n}")) <= 2, "first alarm + one 'still stuck'"
+
+def hand_starts():
+    for n in (701, 702, 703, 704, 705): WORLD.add_run(n, extra=("manual",))      # started by hand, more than the cap
+    minutes(5)
+    lanes = R.governor_now(CLOCK[0])["lanes"]
+    assert 5 > lanes, f"the case needs hand starts over the cap: {lanes} lanes"
+    assert WORLD.workers() == [701, 702, 703, 704, 705], f"the pass started more on top of a full factory: {WORLD.workers()}"
+    minutes(100)                             # long enough for the 1 h re-check of the usage warnings too
+    assert WORLD.workers() == [701, 702, 703, 704, 705], WORLD.workers()
+    working("hand starts")
+    assert not alarm_keys(), f"#5548: hand runs fill the cap, yet: {alarm_keys()} {WORLD.alarms}"
+
+def slow_checks():
+    """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""
+    for n in steady(): WORLD.finish(n)
+    R.FILL_CHECK_S = 0                                         # the time limit of the start checks is used up before the first pick is read
+    R.cache_fresh = lambda n: False                            # and the cache does not clear the unread ones
+    (R.RUNS / "idle_alarm.json").unlink(missing_ok=True)      # a fresh idle clock (#5527: it is on disk)
+    minutes(12)                                                # 10 min after the first idle tick
+    assert not WORLD.workers(), WORLD.workers()
+    d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
+    assert d.get("code") == "TIME-LIMIT", d
+    assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def slow_starts():
+    """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
+    picking in time; the next ones fill the rest."""
+    import passlog as PL
+    PL._clock = lambda: CLOCK[0]
+    took, real = [], R.run_pass
+    def timed():
+        t0 = CLOCK[0]; rc = real(); took.append(CLOCK[0] - t0); return rc
+    R.run_pass = timed
+    R.start_chosen = lambda chosen, wmap, **k: (CLOCK.__setitem__(0, CLOCK[0] + 250), WORLD.start(chosen, wmap))[1]
+    minutes(5)
+    assert took and max(took) < R.CFG["pass_lock_max_min"] * 60, f"a pass took {max(took or [0]):.0f} s"
+    lanes = R.governor_now(CLOCK[0])["lanes"]
+    assert lanes >= 3, f"the case needs more lanes than one pass can fill: {lanes}"
+    assert len(WORLD.workers()) >= 3, f"the next passes fill the rest: {WORLD.workers()}, passes {took}"
+
+def waiting_task():
+    """#5329 (22 Dec, task 5254): a waiting task whose head, checks and comments keep changing is entered at most twice an hour; a changed verdict enters it at once."""
+    steady()
+    n, entered, info = 706, [], {"pr": 7, "verdict": "VERDICT: PASS", "ci_red": []}
+    def locked(issue, where): entered.append(CLOCK[0]); return "WAITING: x"
+    R.process_locked, R.MERGE_OK = locked, lambda *a: "closed"
+    R.resume_lookup = lambda k: dict(info) if k == n else None
+    issue = {"number": n, "labels": ["pack"], "title": "t", "body": ""}
+    for m in range(60):
+        tick()
+        info.update(sha=f"{m // 7:040x}", ci_open=m % 4, talk=[m // 5])
+        R.process_one(issue, "remote")
+    assert len(entered) == 2, entered
+    info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
+    working("one waiting task does not stop the others")
+
+def stale_brake():
+    """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
+    for n in steady(): WORLD.finish(n)
+    WORLD.reader = False; CLOCK[0] += 20 * 60
+    (R.RUNS / "usage.json").write_text(json.dumps({"at": iso(CLOCK[0] - 20 * 60)}), encoding="utf-8")
+    (R.RUNS / "pace.json").write_text(json.dumps({"level": "far", "diff": 10, "far": 7, "target": 10, "at": CLOCK[0], "brake_until": CLOCK[0] + 3600}), encoding="utf-8")
+    (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w"}), encoding="utf-8")
+    W.check_lanes(WORLD.terms())
+    working("a stale reading with the brake on")
+
+def runless_issue():
+    """#4587 (24 Dec): a run is gone, its issue stays in-progress with an open PR, and GitHub reads are slow: orphan_tick reads that one PR, not every open PR
+    (it read them all on the main loop and hit its 240 s limit)."""
+    def pr(n): return {"number": n, "title": "t", "labels": [], "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "updatedAt": iso(CLOCK[0]), "createdAt": iso(CLOCK[0]),
+                       "headRefName": f"lane/{n}", "headRefOid": f"sha{n}", "body": f"Fixes #{n}", "commits": [], "comments": []}
+    prs = [pr(n) for n in (701, *range(801, 830))]
+    WORLD.issues[701]["labels"] = ["in-progress", "pack"]
+    ghcache._save({"ts": CLOCK[0], "open": WORLD.open(), "open_complete": True, "closed": [], "prs": prs, "prs_complete": True, "open_prs": len(prs), "game": {}})
+    (R.RUNS / "701").mkdir(parents=True, exist_ok=True); (R.RUNS / "701" / "where").write_text("remote")
+    def slow(cmd, *a, **k):
+        c = [str(x) for x in cmd]
+        if c[:1] != ["gh"]: return 1, ""
+        CLOCK[0] += 5
+        if c[1:3] == ["pr", "view"]: return 0, json.dumps(pr(int(c[3])))
+        return 1, "refused (test)"
+    R.run, R.repos.GAME = slow, None
+    t0 = CLOCK[0]; W.orphan_tick([])
+    assert "701" in json.loads((R.RUNS / "orphans_seen.json").read_text(encoding="utf-8")), "the orphan is found"
+    assert CLOCK[0] - t0 <= 60, f"orphan_tick took {CLOCK[0] - t0:.0f} s of GitHub reads"
+
+def unreadable_list():
+    """#4587 (24 Dec): three runs wait on their first worker and the open-PR list cannot be read: net_due_tick tries the list once, not once per run (65-120 s on the main loop)."""
+    runs = (701, 702, 703)
+    (R.RUNS / "stats.jsonl").write_text("".join(json.dumps({"issue": n, "event": "start", "ts": 1}) + "\n" for n in runs), encoding="utf-8")
+    tried, read = [], W._pass_prs
+    W._pass_prs = lambda rp: tried.append(rp) or read(rp)
+    R.run = lambda cmd, *a, **k: (1, "HTTP 503: Service Unavailable")
+    R.find_pr, R.repos.GAME = lambda n: None, None
+    W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
+    assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
+
+def owner_order_night():
+    """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
+    order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
+    import eta, owner_push
+    def task(n, files, *labels): WORLD.issues[n] = {**WORLD.issues[706], "number": n, "labels": ["ready-for-agent", "pack", *labels],
+                                                    "body": f"edit {files}\n\n## Acceptance\n- [ ] `x` ends with y\n"}
+    WORLD.issues = {706: {"number": 706, "labels": [], "title": "t", "body": "", "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "igalgerman"}}}
+    task(701, "tools/a.py"); task(702, "tools/a.py and tools/b.py", "owner-order"); task(703, "tools/b.py", "P0"); del WORLD.issues[706]
+    WORLD.add_run(701)
+    eta.log_eta({"issue": 702, "ts": CLOCK[0] + 1800, "ahead": 0, "chain": 0}, CLOCK[0], R.RUNS / "eta.jsonl")
+    told, notes = [], []
+    W._send_to, owner_push.send = lambda who, text: told.append(text), lambda text, **k: notes.append(text) or 1
+    minutes(40)
+    assert WORLD.workers() == [701], f"703 took a file the waiting order needs: {WORLD.workers()}"
+    for _ in range(3): W.owner_order_tick()
+    assert len([t for t in told if "ETA" in t and "#702" in t]) == 1 and len(notes) == 1 and "#702" in notes[0], (told, notes)
+    WORLD.finish(701); minutes(5)
+    assert WORLD.workers() == [702], f"the order starts first: {WORLD.workers()}"
+
+def groom_waits():
+    """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
+    no run ever finishes, it raises ONE."""
+    import groom as G
+    os.environ["HYGIENE_GROOM"] = "on"
+    week = {"week_pct": 95.0, "week_projected": 130.0}
+    G.IO.update({"week": lambda: week, "tokens_today": lambda now: 0, "cache": lambda: {}, "world": lambda: {}, "events": lambda: [], "gh": None,
+                 "propose": lambda t: (False, "down", 0), "propose_retry": lambda t: (False, "down", 0), "tell": lambda t: None})
+    idle = lambda: [t for r, s, t in WORLD.alarms if (r, s) == ("HYGIENE", "groom-idle")]
+    def hours(n):
+        for _ in range(n):
+            CLOCK[0] += 3600; W.groom_tick()
+            for t in threading.enumerate():
+                if t is not threading.current_thread(): t.join(60)
+    G.run = lambda *a, **k: dict.fromkeys(("scope", "proposed", "applied", "questions", "rejected", "shadow", "line"), 0)      # the job itself is stopped: no run ever records a finish
+    hours(72); assert not idle(), f"an alarm while waiting on purpose: {idle()}"
+    week.update(week_pct=40.0, week_projected=80.0)
+    hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
+    hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
+
+def net_blip():
+    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
+    R.record_refusal(701, "read ECONNRESET")
+    minutes(6); working("after one network reset")
+
+def locked_state_file():
+    """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
+    position does not kill its waiter, and the queued line is still handed out."""
+    import inspector_queue as Q, owner_q as OQ
+    R.RUNS.mkdir(parents=True, exist_ok=True); real = os.replace; left = [8]
+    def locked(a, b):
+        if str(b).endswith(Q.POS): raise PermissionError(13, "locked")
+        if str(b) == str(OQ._state_path()) and left[0] > 0: left[0] -= 1; raise PermissionError(13, "locked")
+        return real(a, b)
+    os.replace = locked
+    try:
+        OQ._save({"issue": 7, "posted": []})
+        Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
+        assert len(Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None)) == 1
+    finally: os.replace = real
+    assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
+
+def park_loop():
+    """#5575 (23 Dec): the day limit refuses the fix round of a task whose PR keeps going into conflict: it is parked ONCE, no pass releases it for a resolve step
+    (7 parks of one task in 6 h, then a false STUCK), and the other work goes on."""
+    steady()
+    n, parks = 799, []
+    starts.ON_DAY = lambda k, lim: parks.append(k)
+    starts._day_add(n, starts.day_limit())
+    for _ in range(6):
+        try: starts.take(n, f"remote-{n}"); raise AssertionError("the fix start was not refused")
+        except starts.LimitHit: pass
+        info = {"pr": 7, "sha": "ab" * 20, "mergeable": "CONFLICTING", "verdict": "VERDICT: FIX\n1. x (a.py:1)", "lane": n}
+        out = R.auto_resume([{"number": n, "labels": ["blocked", "manual"]}], lambda _: info, lambda *a, **k: None, lambda *a: None, lambda *a: None)
+        assert not out, f"released again: {out}"
+        minutes(5)
+    assert parks == [n], parks
+    working("one parked task does not stop the others")
+
+def red_main_same_file():
+    """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""
+    n, other = steady()[:2]
+    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
+    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0", "main-red"], "body": body}
+    WORLD.finish(other)      # one lane is free; the task on the same file still runs
+    minutes(3)
+    assert 799 in WORLD.workers() and n in WORLD.workers(), f"the red-main fix waits: {WORLD.workers()}"
+
+
+globals()[sys.argv[1]]()
+print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

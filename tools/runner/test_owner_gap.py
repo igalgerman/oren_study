@@ -12,7 +12,7 @@ F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 H1 = "a" * 40
 
 # --- 1. owner scripts and their registry are an owner-only area (the PR 2819 shape)
-for p in ("tools/owner_scripts/2799_dot_pause.py", "tools/owner_scripts/registry.json", "tools/owner_scripts/TEMPLATE.py"):
+for p in ("tools/owner_scripts/2799_dot_pause.py", "tools/owner_scripts/registry/862.json", "tools/owner_scripts/TEMPLATE.py"):
     assert A.path_area(p) and A.path_area(p)[0] == "owner scripts", p
     assert merge_rules.owner_reason(F("tools/x.py", p)) == "", p                       # #3295: the approver decides, not the owner
     assert merge_rules.approver_first_refusal(F("tools/x.py", p)), p

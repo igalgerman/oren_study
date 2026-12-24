@@ -5,7 +5,7 @@ import json, re, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['note_stack', 'stacked_on', 'stack_note', 'stack_pr_merged', 'stack_refusal', 'STACK_WAIT_RE', 'stack_wait', '_STACK_CACHE', 'STACK_TTL_S', 'stack_waits']
+__all__ = ['note_stack', 'stacked_on', 'stack_note', 'stack_pr_merged', 'stack_refusal', 'STACK_WAIT_RE', 'stack_wait', '_STACK_CACHE', 'STACK_TTL_S', 'stack_waits', 'base_why', 'stack_why']
 
 def note_stack(issue, waiting=None):
     """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
@@ -86,3 +86,14 @@ def stack_waits(n, info):
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n]))
     return bool(hit[1])
+
+def base_why(info):
+    """#5222: '' or why only a merge is left and it cannot run: the PR's base is not main (stacked on an unmerged, e.g. held, PR; the merge step raises for it, #3615)."""
+    base = (info or {}).get("base")
+    if not base or base == _R().BRANCH or _R().resume_of(info)[0] != "merge": return ""
+    return f"its PR sits on {base}, not merged into {_R().BRANCH}"
+
+def stack_why(n, lookup):
+    """#5222: '' or why the pass refuses issue n as stacked: the SAME two checks as pr_waits (stack_waits, base_why), so the start counters name it."""
+    if stacked_on(n) and stack_waits(n, lookup(n)): return "stacked on " + ", ".join(f"#{b}" for b in sorted(stacked_on(n))) + ", its PR is not merged"
+    return base_why(lookup(n))

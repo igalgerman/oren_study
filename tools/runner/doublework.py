@@ -41,6 +41,10 @@ def skip_fresh(chosen, probe):
         else: keep.append(c)
     return keep, skipped
 
+def ready_orders(issues):
+    """Pure (#5597): [(n, body)] of the ready owner orders (label names): they keep the files they name."""
+    return [(i["number"], i.get("body") or "") for i in issues if {"owner-order", "ready-for-agent"} <= set(i["labels"]) and not {"in-progress", "blocked"} & set(i["labels"])]
+
 def keep_one(prs):
     """Pure: the open PRs of ONE issue [{number, createdAt, verdict}] (verdict = the head's VERDICT line or '') -> (keep, [drop]).
     Keep the one with a review PASS, else the oldest. Never closes anything: the caller drafts the rest."""
@@ -80,21 +84,26 @@ def draft_comment(n, keep, why):
             f"Nothing is closed: the code stays here until the kept PR is merged.")
 
 # #2881: two issues that build the same change must not run at once.
-PATH_RE = r"(?<![\w/.])((?:[\w.-]+/)+[\w.-]+\.(?:js|css|html|py|md|json|toml|sh|yml|yaml))\b"
+PATH_RE = r"(?<![\w/.])((?:[\w.-]+/)+[\w.-]+\.(?:js|mjs|ts|tsx|css|html|py|md|json|jsonl|toml|sh|cmd|ps1|sql|svg|txt|yml|yaml))\b"
 
 def files_of(text):
-    """Pure: the file paths an issue text names (dir/file.ext)."""
-    return set(re.findall(PATH_RE, text or ""))
+    """Pure: the file paths an issue text names (dir/file.ext). #5068 (g4): the groomer's guessed Files line is not read here: a guess never makes a task wait."""
+    import churn
+    return set(re.findall(PATH_RE, churn.strip_guess(text)))
 
 SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
 
-def overlap_why(n, body, others):
+def red_p0(labels):
+    """#5576: the fix of a red main = labels P0 AND main-red (names or REST label dicts). It skips the same-file wait."""
+    return {"P0", "main-red"} <= {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
+
+def overlap_why(n, body, others, what="is in progress and"):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
-    `rule` words (the Acceptance title is not compared, only named files). The caller holds n (Blocked by) so only one runs."""
+    `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line)."""
     mine = files_of(body)
     if not mine: return ""
     for m, b in others:
         if m == n: continue
         same = sorted(mine & files_of(b))
-        if same: return f"#{m} is in progress and {SAME_FILE} {same[0]}"
+        if same: return f"#{m} {what} {SAME_FILE} {same[0]}"
     return ""

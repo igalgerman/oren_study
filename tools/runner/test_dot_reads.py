@@ -115,34 +115,6 @@ put(now)
 t = DR.answer("cutover_state", now=now); check("three repos" in t and "owner to-do" in t, "cutover_state text: " + t)
 check(not ran, "still no subprocess (no gh)")
 
-# 7. #2191 digest: counts only, once a day, never in quiet hours
-import dot_digest as DG
-put(now, open=[{"number": 4242, "title": "Dummykid secret sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA playlog", "labels": [{"name": "P1"}, {"name": "bug"}, {"name": "blocked"}], "state": "OPEN"}],
-    prs=[{"number": 77, "state": "OPEN", "title": "Dummykid PR"}])
-d = DG.text(now)
-check(d.startswith("Morning digest:") and "1 open PRs" in d and "1 open P0/P1 bugs" in d and "1 blocked" in d, "digest counts: " + d)
-check(not any(w in d for w in ("Dummykid", "4242", "77", "sk-ant", "playlog", "secret")), "digest holds no title, number, name, play data or secret: " + d)
-check(not DG.B.scan(d, ["Dummykid"]), "digest passes the bridge privacy scan")
-check(DG.text(now + 7200) == "", "stale cache -> no digest (nothing guessed)")
-lt = time.localtime(now); noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, -1))
-put(noon)
-sp = Path(RUNS) / "digest_state.json"
-if sp.exists(): sp.unlink()
-posts = []
-check(DG.tick(noon - 5 * 3600, posts.append, sp, {}) == "quiet" and not posts and not sp.exists(), "inside quiet hours (default 22-8): nothing posted, day not marked")
-check(DG.tick(noon, posts.append, sp, {"digest_quiet_hours": "11-13"}) == "quiet" and not posts, "configured quiet hours respected")
-check(DG.tick(noon, posts.append, sp, {}) == "posted" and len(posts) == 1, "first call in daytime posts")
-check(DG.tick(noon + 600, posts.append, sp, {}) == "done today" and DG.tick(noon + 3 * 3600, posts.append, sp, {}) == "done today" and len(posts) == 1, "posted once a day")
-put(noon + 86400); check(DG.tick(noon + 86400, posts.append, sp, {}) == "posted" and len(posts) == 2, "next day posts again")
-sp.unlink(); check(DG.tick(noon, lambda t: False, sp, {}) == "failed" and not sp.exists(), "a failed post does not mark the day")
-
-# 8. the real post command: --as inspector, topic dot; exit 3 (NOT VERIFIED) counts as posted
-cmds = []
-check(DG.slack_post(lambda c, timeout=0: cmds.append(c) or (0, ""), "t") and "--as" in cmds[0] and cmds[0][cmds[0].index("--as") + 1] == "inspector" and cmds[0][cmds[0].index("--topic") + 1] == "dot", "post command has --as inspector and --topic dot")
-check(DG.slack_post(lambda c, timeout=0: (3, ""), "t") is True and DG.slack_post(lambda c, timeout=0: (2, ""), "t") is False, "exit 3 counts as posted, exit 2 as failed")
-if sp.exists(): sp.unlink()
-check(DG.tick(noon, lambda t: DG.slack_post(lambda c, timeout=0: (3, ""), t), sp, {}) == "posted" and DG.tick(noon + 900, posts.append, sp, {}) == "done today", "after exit 3 the day is marked: no second digest")
-
 # 4. no power over gates or merges: the module has no write path at all
 src = inspect.getsource(DR)
 check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")

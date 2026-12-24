@@ -14,7 +14,8 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
+import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +37,7 @@ def cfg():
     return _CFG
 
 def sh(cmd, env=None):
+    if cmd[:1] == [TA.CMD]: return __import__("runner").hc(*cmd[1:])      # #4997: terminal calls go through the seam (#4647)
     alt_env = None; app_only = False
     if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
         testguard.gh_write(cmd, env)                      # #3678: a test never starts a real gh write (before any token work or process)
@@ -54,9 +56,10 @@ def sh(cmd, env=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(cap or 600, left) if left is not None else cap or 600
         try:
-            p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               stdin=subprocess.DEVNULL, timeout=to,
-                               creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
+            with ghcache.waiting(f"{Path(cmd[0]).stem} {' '.join(cmd[1:3])}"[:80], ghcache.kind_of(cmd, HC)):   # #5638: time per kind in the step's line
+                p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   stdin=subprocess.DEVNULL, timeout=to,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
         except subprocess.TimeoutExpired:
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
@@ -81,7 +84,7 @@ def start_command(model=None, effort=None):
     """#778: the bash -c line of every cloud start ($0 = claude, $1 = task). The mode is explicit: without it the CLI forwards the
     owner's settings default ('auto') to the cloud session and the classifier's asks land on the owner's phone (many lanes = many asks).
     The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
-    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
+    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model_pins.model_id(model)} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
 def one_line(text):
@@ -125,17 +128,19 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
-    task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
+    if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
+        task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
-    fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
-    task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
+    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    task = cap_prompt(task, task_budget([*fixed, HC]))           # HC: the real line starts with the hc path; #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
     except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
-    run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
+    run([TA.CMD, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([*fixed, task])                                # model: #303
     if rc:
+        starts.unstep(n, take_as or name)                        # #5279: nothing ran: the step's brake is not used up
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
@@ -169,13 +174,15 @@ START_POLL_S = 5
 
 def read_start(name, run=sh, sleep=None, wait_s=None):
     """#1237: read the start window until it shows the created session or a real error line. `hc wait` can return before the
-    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session)."""
+    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session). #5114: still
+    neither after the wait = ok False with pending True: the session may well be alive."""
     import time
     sleep = sleep or time.sleep
     waited = 0
     while True:
-        res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
-        if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
+        res = parse_start(run([TA.CMD, "read", name, "--lines", "200"])[1])
+        if res["ok"] or re.search("rror|fail", res["error"]): return res
+        if waited >= (START_WAIT_S if wait_s is None else wait_s): return {**res, "pending": True}
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
 def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, take_as=None):
@@ -185,8 +192,10 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
     if not s["ok"]: return s
     name = s["name"]
-    run([HC, "wait", name, "--timeout", "180", "--json"])
+    run([TA.CMD, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
+    if not res["ok"]:
+        starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
@@ -232,13 +241,18 @@ import pr_read, issue_rest
 RETRY_S = 3
 
 def rest(run, kind, sub, *args, tries=2):
-    """#2438: a GitHub read as REST calls only (`gh api repos/...` through run), never GraphQL: the same answer shape gh prints (pr_read / issue_rest).
-    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out)."""
+    """#2438: a GitHub read as REST calls (`gh api repos/...` through run): the same answer shape gh prints (pr_read / issue_rest).
+    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out).
+    #5041: a call REST cannot answer (None) runs the plain gh command once; a PR number read as an issue that gh does not answer either
+    is (0, "{}") = not an issue, never a failed read."""
     cmd = (["gh", "pr"] if kind == "pr" else ["gh", "issue"]) + [sub, *map(str, args)]
-    rc, out = 1, "REST cannot answer: " + " ".join(cmd)[:100]
     for k in range(tries):
         r = (pr_read if kind == "pr" else issue_rest).read(cmd, run, REPO)
-        if r is not None: rc, out = r
+        if r is None:
+            rc, out = run(cmd)
+            if rc and issue_rest.is_pr(cmd, run, REPO): return 0, "{}"
+            return rc, out
+        rc, out = r
         if rc == 0: break
         if k + 1 < tries: _sleep(RETRY_S)
     return rc, out
@@ -324,9 +338,15 @@ def git_run(args, timeout=60):
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
 
-def branch_heads(pre, git=None):
-    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails."""
-    rc, out = (git or git_run)(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
+def branch_heads(pre, git=None, once=False):
+    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails.
+    once (#5417, the start checks): inside a pass or tick, ALL heads are read once (the 90 s memo) and filtered here, not one ls-remote per issue and prefix."""
+    g = git or git_run
+    if once and ghcache.memo_on():
+        every = ["ls-remote", "--heads", "origin"]
+        rc, out = ghcache.memoed((("git", *every), "app"), lambda: g(every))
+        out = out if rc != 0 else "".join(l + "\n" for l in out.splitlines() if l.partition("\t")[2].startswith(f"refs/heads/{pre}"))
+    else: rc, out = g(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
     if rc != 0: raise OSError(f"git ls-remote: {out[:100]}")
     heads = []
     for line in out.splitlines():
@@ -351,7 +371,7 @@ def branch_dates(n, run=sh, git=None):
     Raises OSError when git fails (`run` is kept for callers, unused)."""
     git = git or git_run; out = []
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
-        for ref, sha in branch_heads(pre, git):
+        for ref, sha in branch_heads(pre, git, once=True):
             name = ref.removeprefix("refs/heads/")
             rc, d = git(["show", "-s", "--format=%cI", sha])
             if rc != 0:
@@ -455,7 +475,12 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
+        if state != "open" or not ghcache.memo_on(): return False
+        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
+        prs = _json(rc, out, None) if rc == 0 else None
+        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
+    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
@@ -608,11 +633,7 @@ def waiting_core(n, runs=None, name="core_wait"):
     """#277: the runner writes .runs/<n>/core_wait (its pid) while the run waits for a core slot. #1219: name="post_pass" = the same for a run past review PASS."""
     try: pid = int(((runs or RUNS) / str(n) / name).read_text().strip())
     except (OSError, ValueError): return False
-    if os.name != "nt":
-        try: os.kill(pid, 0); return True
-        except OSError: return False
-    rc, out = sh(["tasklist", "/FI", f"PID eq {pid}", "/NH"])
-    return f" {pid} " in out
+    return __import__("procs").alive(pid)      # #5318
 
 def _epoch(iso):
     import calendar, time

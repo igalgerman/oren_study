@@ -5,7 +5,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   restarted-after-main  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
   slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
-  slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
+  slack-dot-ids (#1899/#5224: the flag dot:ids-missing is gone: dot_id and dot_channel in the private slack folder, and a bot id (file, else auth.test) other than dot_id)
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
@@ -17,6 +17,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
+  drive-connected (#5321: `drive.py connect` turned the daily backup on; only the login file's `daily` flag is used)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
@@ -49,6 +50,8 @@ KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
+RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix")   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
 
@@ -189,9 +192,13 @@ def run_check(check, repo, ctx):
             return bool(want) and want in text
         if name == "local-config":  # #1837: the owner's overrides moved out of the tracked config.toml; git unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
+            with CM.R.ghcache.waiting("git status"): p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
+        if name == "drive-connected":  # #5321: `drive.py connect` turned the daily upload on; a restore's login does not count
+            try: d = json.loads((__import__("scrub").HOME / "drive_token.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError): return False
+            return isinstance(d, dict) and d.get("daily") is True
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
@@ -200,7 +207,7 @@ def run_check(check, repo, ctx):
             except (OSError, ValueError): return None
         if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git remote"): p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
         if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
             rp = f"repos/{repo.split('/')[0]}/{arg}"
@@ -214,12 +221,20 @@ def run_check(check, repo, ctx):
             if not conf: return None
             have = {c.get("name") for c in SIO.SlackTopicsApi(conf.bot).list()}
             return all(SB.channel_name(t) in have for t in SB.ALLOWED_TOPICS)
-        if name == "slack-dot-ids":  # #1899: the three private files exist and are not empty (names only, never a value)
+        if name == "slack-dot-ids":  # #1899/#5224: the bridge's own rule for the flag dot:ids-missing (values never leave this check); Slack unreadable = stays open
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
-            def has(n):
-                try: return bool((d / n).read_text(encoding="utf-8").strip())
-                except OSError: return False
-            return all(has(n) for n in ("dot_id", "bot_id", "dot_channel"))
+            def val(n):
+                try: return (d / n).read_text(encoding="utf-8").strip()
+                except OSError: return ""
+            if not (val("dot_id") and val("dot_channel")): return False
+            bot = val("bot_id")
+            if not bot:      # as in slack_io.make_bridge: our own user id from auth.test
+                import slack_bridge as SB, slack_io as SIO
+                conf = SB.load_conf()
+                if not conf: return None
+                bot = SIO.api("auth.test", conf.bot).get("user_id") or ""
+            import slack_threads as ST
+            return ST.ids_ok(val("dot_id"), bot)
         if name in ("slack-dot-channels", "slack-owner-channel"):  # (#2084 owner_channel: the id of the private factory-owner channel) # #2010: both ids (factory-to-dot, factory-from-dot) are in the private slack folder; dot_from_channel only exists once the owner script made the two channels (names only, never a value)
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
             def has2(n):
@@ -228,7 +243,7 @@ def run_check(check, repo, ctx):
             return all(has2(n) for n in (("owner_channel",) if name == "slack-owner-channel" else ("dot_channel", "dot_from_channel")))
         if name == "restarted-after-main":  # #1881: the watchdog's lock was taken after the PC checkout's main commit (the restart script ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git log"): p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             try: since = float((ctx.main / "tools" / "runner" / ".runs" / "watchdog.lock").read_text(encoding="utf-8").split("\n")[2])
             except (OSError, IndexError, ValueError): return None
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
@@ -280,6 +295,7 @@ def run_check(check, repo, ctx):
     return "unknown"
 
 def run_item(it, ctx):
+    if retired(it): return True
     if no_check(it.get("check")): return True if it.get("tap_at") else None    # #4083: no automatic check: only the owner's 'done' tap closes it
     if (it.get("check") or "").split(":")[0] == "trigger-seen":
         rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
@@ -458,11 +474,16 @@ def held_script(s):
     except Exception: return False
 
 def expand_steps(steps):
-    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file)."""
+    """#4019: a seed step `ONE_COMMAND:<script file>` becomes the paste-ready absolute line of owner_run.one_command (no checkout path in the seed file).
+    #5315: {{PYTHON}} and {{MAIN}} in a step = this machine's python and main checkout, from the settings."""
     out = []
     for x in steps:
         if str(x).startswith("ONE_COMMAND:"):
-            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+            import owner_run as OR; x = OR.paste_step(x.split(":", 1)[1])
+        elif "{{" in str(x):
+            import owner_run as OR; x = x.replace("{{PYTHON}}", OR._py.python()).replace("{{MAIN}}", OR._py.main_checkout())
+        if "owner_run.py" in str(x):
+            import owner_run as OR; x = OR.written_step(x)
         out.append(x)
     return out
 
@@ -514,7 +535,7 @@ def queue_notice(project, issue, text, today):
     NOTICE_SEED.write_text(json.dumps(rows + [e], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"); return "queued"
 
 def post_notice_seed(c, st, now, cfg=None):
-    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only. -> True when one failed."""
+    """The tick posts every queued notice once (key in st['notice_sent']); younger than NOTICE_SEED_DAYS only (an older one is logged once). -> True when one failed."""
     try: rows = json.loads(NOTICE_SEED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     sent, failed, today = set(st.get("notice_sent", [])), False, israel_now(now).date()
@@ -522,7 +543,8 @@ def post_notice_seed(c, st, now, cfg=None):
         k = _notice_key(e)
         if k in sent: continue
         try:
-            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS: continue
+            if (today - datetime.date.fromisoformat(e["date"])).days > NOTICE_SEED_DAYS:     # #4870: said once (kept in notice_sent), never posted
+                log(f"notice seed entry #{e['issue']} of {e['date']} skipped: older than {NOTICE_SEED_DAYS} days, not posted"); sent.add(k); continue
             p = notice_payload(e["project"], repo_of(e["project"], cfg), e["issue"], e["text_he"])
         except (KeyError, ValueError) as x: log(f"notice seed entry skipped: {x}"); continue
         if post_notice(c, p): sent.add(k)
@@ -554,7 +576,33 @@ def open_snapshot(now):
 def drop_open(key):
     """#5060: a to-do closed right now (owner_run after ALL PASSED, the CLI close / done) leaves the saved needs-you list at once: the board's next fast pass does not show it until the next tick."""
     st = _st()
-    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]; _save(st)
+    if isinstance(st.get("open"), list): st["open"] = [i for i in st["open"] if i.get("key") != key]
+    st["dropped"] = sorted({*st.get("dropped", []), key})      # a tick that is running now read it as open: its end leaves it out too
+    if isinstance(st.get("merge_steps"), list): st["merge_steps"] = [i for i in st["merge_steps"] if i.get("key") != key]
+    _save(st)
+
+MERGE_EVERY_S = 60
+def merge_pass(now=None, c=None, ctx=None, send=None):
+    """#5060: a merged PR closes its merge-click step (check `main-has:`) within 2 minutes, not at the next slow tick. The watchdog's fast pass starts it in the background; it reads at most once
+    a minute, only the steps the last tick saved. -> number closed."""
+    now = time.time() if now is None else now
+    st = _st()
+    steps = st.get("merge_steps")
+    if not steps or 0 <= now - st.get("merge_at", 0) < MERGE_EVERY_S: return 0
+    c = c or CM.conf()
+    if not c: return 0
+    st["merge_at"] = now; _save(st)
+    ctx, n = ctx or Ctx(now=now), 0
+    for it in steps:
+        try:
+            if run_item(it, ctx) is not True or not close(c, it, "retired" if retired(it) else "check"): continue
+            drop_open(it["key"]); n += 1
+            if retired(it): continue                   # #5255: a removed seed entry closes with no '✓' notice, as in tick
+            if send is None:
+                import owner_push; send = owner_push.send
+            send("✓ " + it["title_he"])
+        except Exception as e: log(f"merge step failed: {type(e).__name__}: {e}")
+    return n
 
 def _later_of(items, waits, now):
     """#3954: the items that wait (not counted in Needs you), each with its title, what it waits for and when: [{key, title, on, when}], oldest first. A card has no title here: what it waits for stands in."""
@@ -563,23 +611,26 @@ def _later_of(items, waits, now):
 
 def _open_of(items, now):
     items = [i for i in items if not (isinstance(i.get("later_until"), (int, float)) and i["later_until"] > now * 1000)]      # #4443 moved to later on the console: not in the needs-you count (a due time that passed counts it again)
-    return [{"key": i["key"], "kind": i.get("kind") or "step", "title": i.get("title_he") or "", "issue": i.get("issue"), "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None} for i in items]
+    return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
+             **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
-def daily_text(items, now):
-    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
-    old = [i for i in items if i.get("status") == "open" and now * 1000 - (i.get("created_at") or 0) > DAY * 1000]
+def daily_text(items, now, min_age=DAY):
+    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over `min_age` s (#5654: 0 = every open item)."""
+    old = [i for i in items if i.get("status") == "open" and (not min_age or now * 1000 - (i.get("created_at") or 0) > min_age * 1000)]
     if not old: return ""
     per = {}
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
 
-def weekly_text(items, notices, unseen=""):
+def weekly_text(items, notices, unseen="", merge="", questions=0):
     """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
     lines = ["📋 סיכום שבועי"]
     if unseen: lines += [unseen]
     if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
     keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
     if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
+    if questions: lines += [f"שאלות פתוחות אצלך: {questions}"]      # #5654: the open question cards (question_items)
+    if merge: lines += [merge]      # #5654: the open merge cards (merge_ok_list_text)
     return "\n".join(lines) if len(lines) > 1 else ""
 
 def israel_now(now):
@@ -596,6 +647,26 @@ def merge_ok_items(project=None):
                 for q in OQ.open_list() or [] if (merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text")))
                 and not (merge_ok.mark_of(q.get("text")) and "%d:%s" % merge_ok.mark_of(q.get("text")) in dec)]
     except Exception: return []
+
+def question_items(now):
+    """#5654: self-managed = an open question card that was not asked --urgent has no push of its own, so the daily round counts it. -> to-do-like rows over every console repo.
+    Posted cards plus queued ones; a held card counts while today's round is not opened yet (it leaves in this round), after that it is tomorrow's. Reads only: the owner_q state belongs to the owner_q steps."""
+    out = {}
+    try:
+        import owner_q as OQ, owner_auto, merge_ok, israel_time, qwin as QW
+        opened = owner_auto._state(OQ.AUTO_HOME).get("round_day") == israel_time.day(now)
+        for project, repo in OQ.console_projects().items():
+            with OQ.in_repo(repo):
+                qs = list(OQ.open_list() or [])
+                qs += [{"key": OQ.key_of(p["window"], p["question"]), "text": p["question"], "window": p["window"], **OQ.meta_of(OQ.key_of(p["window"], p["question"]))}
+                       for p in OQ._state().get("pending", []) if not (opened and p.get("held_until_round"))]
+                bad = CM.unlisted(qs)
+            for q in qs:
+                text, k = q.get("text") or "", q.get("key")
+                if k in bad or q.get("urgent") or OQ.is_test_key(k) or QW.is_note(q) or merge_ok.is_merge_ok(text) or merge_ok.mark_of(text): continue   # merge cards: merge_ok_items
+                out[k] = {"status": "open", "kind": "question", "key": k, "project": project, "created_at": 0}
+    except Exception as e: log(f"question count failed: {type(e).__name__}: {e}")
+    return list(out.values())
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
@@ -638,50 +709,26 @@ def merge_ok_cards_now():
     try:
         import owner_q as OQ
         skip = waiting_now()
-        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now
+        return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now; #4083: nor a declined head
     except Exception: return []
 
+def _round_hour_managed():
+    """#5487: the hour of the one daily round while the owner's self-managed rules are on, else None."""
+    try:
+        import owner_auto
+        return owner_auto.ROUND_HOUR if owner_auto.self_managed() else None
+    except Exception: return None
+
 def merge_ok_batch(now, send, st):
-    """At each fixed hour send ONE list of every open merge-ok card; the slot is recorded in `st` (sent or nothing open). -> True when sent."""
+    """At each fixed hour send ONE list of every open merge-ok card; the slot is recorded in `st` (sent or nothing open). -> True when sent.
+    #5487 self-managed: no list of its own (the cards are in the one daily reminder)."""
+    if _round_hour_managed() is not None: return False
     sid = merge_ok_due(israel_now(now), merge_ok_slots(CM.R.CFG), st.get("merge_ok_slot", ""))
     if not sid: return False
     t = merge_ok_list_text(merge_ok_cards_now())
     st["merge_ok_slot"] = sid
     if t: send(t)
     return bool(t)
-
-# ---------- #2968: every new item also reaches the dot ----------
-PATH_RE = re.compile(r"\b[A-Za-z]:[/\x5c]\S*|(?<![\w.:/])~?/[\w.-]+/\S*")      # \x5c = a backslash
-
-def our_projects():
-    """The project names whose item titles may be posted: this factory's registry + the console project. Another project's title never goes to Slack."""
-    try:
-        import projects as P
-        return (set(P.load().get("project", {})) | {CM.R.CFG.get("console_project")}) - {None}
-    except Exception: return set()
-
-def dot_text(it, ours, names=()):
-    """Pure: ONE line for a new item: its title without links, paths or amounts; the title is withheld for another project or when the Slack scan would drop it."""
-    import roy_push, slack_bridge as B
-    head = "FACTORY INFO new item waits for the owner (not an approval, steps are in the to-do list)"
-    title = roy_push._safe(PATH_RE.sub("", it.get("title_he") or ""), 300) if it.get("project") in ours else ""
-    return f"{head}: {title}" if title and not B.scan(title, names) else head + "."
-
-def dot_post(it):
-    """The real post, through the bridge outbox (the same path as the owner-card push). -> True when posted."""
-    import dot_digest, dot_request
-    return dot_digest.slack_post(CM.R.run, dot_text(it, our_projects(), dot_request._names()))
-
-DOT_PER_TICK = 3      # each post waits for its read-back: a long list goes out over several ticks
-
-def push_dot(items, st, post):
-    """Each new open item goes to the dot once. The first pass is the baseline (nothing is sent); a failed post is tried again on the next tick."""
-    done = st.get("dot_sent")
-    if done is None: st["dot_sent"] = sorted(i["key"] for i in items); return
-    for it in [i for i in items if i["key"] not in done][:DOT_PER_TICK]:
-        try:
-            if post(it): done.append(it["key"])
-        except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
 OLD_NO_CHECK = NONE
 
@@ -746,11 +793,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     try:
         if send is None:
             import owner_push; send = owner_push.send
-            dot = dot or dot_post
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
-        st0["poll_at"] = now; _save(st0)
+        st0["poll_at"] = now; st0.pop("dropped", None); _save(st0)
         seed_failed = False
         if now - st0.get("seed_at", 0) >= (SEED_RETRY_S if st0.get("seed_failed") else SEED_EVERY_S):               # #2628: the seed (one full read) at most once an hour; #4431: a failed one is tried again after SEED_RETRY_S
             st0["seed_at"], st0["seed_failed"] = now, True; _save(st0)      # #4724: 'tried now' BEFORE the seed: a seed the watchdog abandons waits SEED_RETRY_S, never restarts on the next pass
@@ -790,8 +836,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
-                if close(c, it, "retired" if it.get("check") in RETIRED else "owner" if no_check(it.get("check")) else "check"):
-                    if it.get("check") not in RETIRED: send("✓ " + it["title_he"])
+                if close(c, it, "retired" if retired(it) else "owner" if no_check(it.get("check")) else "check"):
+                    if not retired(it) and it["key"] not in _st().get("dropped", []): send("✓ " + it["title_he"])      # #5060: merge_pass told it already
                     it["status"] = "done"
                 else: failed = True
             elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
@@ -807,32 +853,51 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             else: failed = True
         items = [i for i in items if i.get("status") == "open"]
         waits = waits_pass(c, items, now, st, ctx)
+        st["dropped"] = _st().get("dropped", [])                       # #5060: closed while this tick ran (owner_run, the CLI, merge_pass): never put back
+        items = [i for i in items if i["key"] not in st["dropped"]]
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
-        if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
+        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
+        if new and "seen" in st:
+            import owner_count
+            for i in new:
+                if i.get("kind") == "step": owner_count.note("step", i["key"], now)
+            if rh is None: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
+        st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
         st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
-        if dot: push_dot(act, st, dot)
-        if now - st.get("daily", 0) >= DAY:
-            t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
-            if t: send(t); st["daily"] = now
+        w = israel_now(now)
+        week = w.strftime("%G-%V")
+        weekly_due = w.weekday() == 6 and w.hour >= (20 if rh is None else rh) and st.get("weekly") != week
+        today = w.strftime("%Y-%m-%d")
+        if rh is None: daily_due = now - st.get("daily", 0) >= DAY
+        else: daily_due = w.hour >= rh and st.get("daily_day") != today and not weekly_due      # on Sunday the weekly text IS the round
+        told = act      # #5654: self-managed = the round carries every open step made before today's round hour; a later one waits for the next round
+        if rh is not None:
+            cut = now - (w.hour - rh) * 3600 - w.minute * 60 - w.second
+            told = [i for i in act if (i.get("created_at") or 0) <= cut * 1000]
+        asked = [q for q in question_items(now) if q["key"] not in waits] if rh is not None and (daily_due or weekly_due) else []      # #5654
+        if daily_due:
+            t = daily_text(told + asked + [m for m in merge_ok_items() if m.get("key") not in waits], now, DAY if rh is None else 0)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
+            if t: send(t); st["daily"], st["daily_day"] = now, today
         merge_ok_batch(now, send, st)                                  # #2469
         try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
         except Exception as e: log(f"notice seed failed: {type(e).__name__}: {e}"); failed = True
-        w = israel_now(now)
-        week = w.strftime("%G-%V")
-        if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
+        if weekly_due:
             if notices is None:
                 code, d = CM.http("GET", _u(c, "/api/console/notices"), c.get("read_key") or "")
                 notices = [n for n in d.get("notices", []) if n.get("at", 0) / 1000 > now - 7 * DAY] if code == 200 else []
             if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
                 try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
                 except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
-            t = weekly_text(act, notices, unseen)
+            t = weekly_text(told, notices, unseen, "" if rh is None else merge_ok_list_text(merge_ok_cards_now()), len(asked))
             if t: send(t)
-            st["weekly"] = week
+            if rh is None: st["weekly"] = week
+            elif t: st["weekly"], st["daily"], st["daily_day"] = week, now, today      # #5654: nothing sent = the day is not done
+        gone = set(_st().get("dropped", []))
+        st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)
         return failed
     except Exception as e:

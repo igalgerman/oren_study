@@ -3,6 +3,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import fakegh; fakegh.install()
 import sys; sys.argv.append("--dry-run")
 import runner as r
+r.remote._sleep = lambda s: None   # #5547: no real retry waits in the test (they made the CI job slow)
 
 # pure: a known reason is kept
 assert r.block_reason("CI red: build", "") == "CI red: build"

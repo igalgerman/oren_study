@@ -47,8 +47,8 @@ mh = U.measures(hist, [], NOW); assert mh["week_pts"] == 12 and mh["control_shar
 import usage_monitor as M_
 rr = Path(tempfile.mkdtemp(prefix="runs-keep-")); U.RUNS = M_.RUNS = rr; (rr / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist))
 (rr / "usage_sessions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sess)); out1 = []
-t_a = U.tick(out1.append, now=NOW, report=lambda i, t: 0); assert "start-up prompt 15k" in t_a and json.loads((rr / "usage_prompt_last.json").read_text())["value"] == 15000, t_a
-(rr / "usage_sessions.jsonl").write_text(""); t_b = U.tick(out1.append, now=NOW + 3 * 86400, report=lambda i, t: 0)
+t_a = U.tick(out1.append, now=NOW); assert "start-up prompt 15k" in t_a and json.loads((rr / "usage_prompt_last.json").read_text())["value"] == 15000, t_a
+(rr / "usage_sessions.jsonl").write_text(""); t_b = U.tick(out1.append, now=NOW + 3 * 86400)
 assert "start-up prompt 15k (last reading 3 days ago" in t_b and "no session" in t_b and "start-up prompt unknown" not in t_b, t_b
 U.RUNS = M_.RUNS = Path(RUNS)
 
@@ -99,17 +99,8 @@ assert (runs / "usage_report.txt").read_text().strip().endswith(sent[0].split("\
 assert U.tick(sent.append, now=NOW + H) is None and len(sent) == 1       # once a day
 assert U.tick(sent.append, now=NOW + 25 * H) and len(sent) == 2
 assert (runs / "governor.json").read_text() == before and {p.name for p in runs.iterdir()} >= {"usage_report.txt", "usage_report.json"}
-# #2493 the producer: one slack_io report per tick (id per day, the report text), none when off or not due; a failing delivery never stops the report
-got = []; (runs / "usage_report.json").unlink()
-t1 = U.tick(sent.append, now=NOW + 100 * H, report=lambda i, t: got.append((i, t)))
-assert len(got) == 1 and got[0][1] == t1 and got[0][0] == f"usage-report-{(NOW + 100 * H) // U.DAY}", got
-assert U.tick(sent.append, now=NOW + 101 * H, report=lambda i, t: got.append((i, t))) is None and len(got) == 1
-assert U.tick(sent.append, now=NOW + 125 * H, report=lambda i, t: 1 / 0), "a failing delivery still returns the report"
-import slack_io, slack_bridge as _B
-q = []; _orig = slack_io.queue_as; slack_io.queue_as = lambda item, role: q.append((item, role))
-try: U.to_private("usage-report-1", "x")
-finally: slack_io.queue_as = _orig
-assert q == [({"op": "report", "id": "usage-report-1", "text": "x"}, "inspector")], q      # the same outbox item as the CLI queues; the bridge refuses a non-private channel (test_slack_private.py)
+# #5270: the report stays in the file and goes to tell; it is never sent to Slack
+assert not hasattr(U, "to_private")
 (runs / "usage_hist.jsonl").write_text("garbage\n{bad"); (runs / "usage_report.json").unlink(); U.tick(sent.append, now=NOW + 60 * H)   # no raise
 # #1336: the rule "no usage deep dives, only the daily report line" is written in FLOW.md and the role files
 _root = Path(__file__).resolve().parents[2]

@@ -1,9 +1,9 @@
 """#282 nothing put aside is forgotten. Issues without ready-for-agent on purpose (batch members, labels manual/later,
 the rolling polish lists) each need a reason; the watchdog checks them once an hour, the nightly job lists them once a day.
-- Batch members ('In batch #N', from the batch issue's title/member list) are safe only while their batch is open and
-  ready-for-agent (or running). Batch closed while a member stays open -> the member gets ready-for-agent back.
+- Batch members ('In batch #N', from the batch issue's title/member list) are safe while their batch is open and
+  ready-for-agent, running or blocked (#5435). Batch closed while a member stays open -> the member gets ready-for-agent back.
 - later (not manual: manual is parked on purpose, #1028) for PARK_H+ with no open owner question, no live run/PR and no future 'until/due YYYY-MM-DD' date -> alarm.
-- 'Polish backlog (<lane>)' becomes ready-for-agent (P3) at POLISH_MAX notes or when the oldest note is POLISH_H old.
+- 'Polish backlog (<lane>)' becomes ready-for-agent (P3) at POLISH_MAX notes or when the oldest note is POLISH_H old; a note a completed polish list already had as its task is never served again (#5225).
 Pure functions take gh JSON with labels as names; tick() does the side effects through an injected gh."""
 import calendar, json, re, sys, time
 from pathlib import Path
@@ -32,30 +32,21 @@ def epoch(s):
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
-def is_batch(i): return (i.get("title") or "").startswith("Batch:")
-def is_polish(i): return (i.get("title") or "").startswith("Polish backlog (")
-
-def members(b):
-    """Member numbers of a batch issue: the '(#a, #b)' in its title + its '- [ ] #n' list lines."""
-    t = re.search(r"\(([^)]*)\)\s*$", b.get("title") or "")
-    out = {int(x) for x in re.findall(r"#(\d+)", t[1])} if t else set()
-    out |= {int(x) for x in re.findall(r"(?m)^\s*-\s*\[[ xX]\]\s*#(\d+)", b.get("body") or "")}
-    return out
-
-def batch_map(issues):
-    """member number -> its batch issue (the newest batch that lists it)."""
-    out = {}
-    for b in sorted((i for i in issues if is_batch(i)), key=lambda i: i["number"]):
-        for n in members(b) - {b["number"]}: out[n] = b
-    return out
+import batch_lists as BL      # #5068: the pure batch readers live in batch_lists.py (the tree check reads them too, without importing the runner)
+is_batch, is_polish, members, batch_map = BL.is_batch, BL.is_polish, BL.members, BL.batch_map
 
 def batch_safe(b):
     return b is not None and b["state"] == "OPEN" and bool({"ready-for-agent", "in-progress"} & set(b["labels"]))
 
+def batch_holds(b, open_nums=frozenset()):
+    """#5435: the member waits with its batch: the batch is safe, or open and blocked (label, or an open blocker)."""
+    if b is None or b["state"] != "OPEN": return False
+    return batch_safe(b) or "blocked" in b["labels"] or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
+
 def kind(i, bm):
-    """Dashboard bucket of a not-started issue: 'batch' (member of a safe batch), 'manual', 'later', or None."""
+    """Dashboard bucket of a not-started issue: 'batch' (member of a safe or blocked batch), 'manual', 'later', or None."""
     L = set(i["labels"])
-    if batch_safe(bm.get(i["number"])): return "batch"
+    if batch_holds(bm.get(i["number"])): return "batch"
     if NL.system_item(L): return "standing"      # #5068: a rolling list or a pinned mailbox is outside every task count
     if NL.no_lane(L): return NL.OWNER_STEP if NL.is_owner_step(L) else NL.HAND
     if "later" in L: return "later"
@@ -126,9 +117,35 @@ def parked_alarms(issues, prs, qs, now, hours=PARK_H):
         out.append((f"pk{n}", f"parked without owner question: #{n}" + (f" (date passed: {d})" if d else "")))
     return out
 
-def polish_notes(i, comments):
+def _key(line): return " ".join(line.split())   # #5225: the same note, whatever its spacing
+
+def _notes(text): return [l for l in (text or "").splitlines() if l.startswith("- ")]
+
+def done_notes(closed):
+    """#5225, pure: the keys of every note that was the TASK of a completed polish list: the 'Notes for this PR' section of a split list, or
+    body + comments of an unsplit one ('Every note in this issue...'). A list never handed to a worker (folded twin, failed promotion) has neither."""
+    out = set()
+    for i in closed:
+        if i.get("state") != "CLOSED" or i.get("stateReason") != "COMPLETED" or not is_polish(i): continue
+        body = i.get("body") or ""
+        if "## Notes for this PR" in body: task = _notes(body.split("## Notes for this PR", 1)[1].split("\n## ")[0])
+        elif "Every note in this issue and its comments is done" in body:
+            task = _notes(body.split("\n## Acceptance")[0]) + [l for c in i.get("comments") or [] for l in _notes(c.get("body"))]
+        else: continue
+        out.update(_key(l) for l in task)
+    return out
+
+def closed_done(gh):
+    """done_notes of the closed polish lists, or None when they cannot be read."""
+    rc, out = gh("issue", "list", "--state", "closed", "--search", '"Polish backlog" in:title reason:completed', "--limit", "500",
+                 "--json", "number,title,state,stateReason,body,comments")
+    try: got = json.loads(out or "[]") if rc == 0 else None
+    except ValueError: got = None
+    return done_notes(got) if isinstance(got, list) else None
+
+def polish_notes(i, comments, done=()):
     """Epoch of every note ('- ' line) of a rolling polish list: body lines at the issue's creation, comment lines at the comment's."""
-    lines = lambda t: sum(1 for l in (t or "").splitlines() if l.startswith("- ") and l[2:].strip() and code_note(l))   # #2729: an empty "- " is no note a worker can read; #4343: nor is a note that is no code task
+    lines = lambda t: sum(1 for l in _notes(t) if l[2:].strip() and code_note(l) and _key(l) not in done)   # #2729: an empty "- " is no note a worker can read; #4343: nor is a note that is no code task
     out = [epoch(i.get("createdAt"))] * lines(i.get("body"))
     for c in comments: out += [epoch(c.get("created_at") or c.get("createdAt"))] * lines(c.get("body"))
     return [t for t in out if t]
@@ -137,11 +154,11 @@ def code_note(line):
     """#4343 row 11, pure: False for a note that is not a code task ("CI not run yet", "no change needed", "looks good"); every note is kept with the flag `polish` off."""
     return not HF.on("polish") or not NON_CODE.search(line or "")
 
-def polish_due(i, comments, now, last=None):
+def polish_due(i, comments, now, last=None, done=()):
     """last = when the lane's last list was promoted (#4343 row 11: with the flag on, not again within a week; #4495: never within 24 h)."""
     if i["state"] != "OPEN" or not is_polish(i) or "ready-for-agent" in i["labels"] or "blocked" in i["labels"]: return False   # #4345: a list the groomer set aside as blocked waits (#3649)
     if last and now - last < (WEEK_S if HF.on("polish") else POLISH_H * 3600): return False   # #4495: at most one list per lane per 24 h even with the flag off (the flag keeps the longer week rule, #4344)
-    ts = polish_notes(i, comments)
+    ts = polish_notes(i, comments, done)
     return len(ts) >= POLISH_MAX or bool(ts) and now - min(ts) >= POLISH_H * 3600
 
 def with_acceptance(body, n=None):
@@ -153,17 +170,17 @@ def with_acceptance(body, n=None):
     return (body or "").rstrip() + ("\n\n## Acceptance\n- Every note in this issue and its comments is done, in ONE PR.\n- All suites green.\n"
                                     "Out of scope: anything not in the notes.\n")
 
-def note_lines(i, comments):
-    """Every note line ('- ...') of a polish list, oldest first (body, then comments)."""
-    out = [l for l in (i.get("body") or "").splitlines() if l.startswith("- ")]
-    for c in comments: out += [l for l in (c.get("body") or "").splitlines() if l.startswith("- ")]
-    return [l for l in out if code_note(l)]
+def note_lines(i, comments, done=()):
+    """Every note line ('- ...') of a polish list, oldest first (body, then comments), without the ones an earlier list did (#5225)."""
+    out = _notes(i.get("body"))
+    for c in comments: out += _notes(c.get("body"))
+    return [l for l in out if code_note(l) and _key(l) not in done]
 
-def split_list(i, comments):
+def split_list(i, comments, done=()):
     """-> (body, rest): with more than POLISH_PR notes the issue keeps the oldest POLISH_PR as its task and `rest` are the other
-    note lines (for the next list); with fewer: (None, [])."""
-    ls = note_lines(i, comments)
-    if len(ls) <= POLISH_PR: return None, []
+    note lines (for the next list); with fewer: (None, []). With a done note among them (#5225) the task is always rebuilt."""
+    ls = note_lines(i, comments, done)
+    if len(ls) <= POLISH_PR and len(ls) == len(note_lines(i, comments)): return None, []
     head = "Rolling list of BLUE review notes (polish only), first batch.\n\n## Notes for this PR\n" + "\n".join(ls[:POLISH_PR])
     return head, ls[POLISH_PR:]
 
@@ -203,7 +220,7 @@ def reason(i, issues, prs, qs, bm, now):
     if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
-    if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
+    if batch_holds(bm.get(n), open_nums): return f"batch #{bm[n]['number']}"
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
     if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"
@@ -215,12 +232,13 @@ def reason(i, issues, prs, qs, bm, now):
     if "blocked" in L and "needs-orchestrator" in L: return "blocked (needs-orchestrator)"
     if "retro" in L: return "retro proposals (orchestrator)"
     if "followup" in L: return "follow-up (waits for budget surplus)"   # #4231
+    if not NL.is_task(i): return "not a task"      # #5344
     return None
 
 def reasons(issues, prs, qs, now):
     bm = batch_map(issues)
     return [(i["number"], reason(i, issues, prs, qs, bm, now)) for i in sorted(_open(issues), key=lambda i: i["number"])
-            if "ready-for-agent" not in i["labels"]]
+            if "ready-for-agent" not in i["labels"] and NL.is_task(i)]      # #5344: non-tasks are not waiting work
 
 def night_report(issues, prs, qs, now):
     rs = reasons(issues, prs, qs, now)
@@ -241,8 +259,9 @@ def owner_q_ref(q):
     import owner_q
     return owner_q.issue_ref(q.get("window") or q.get("source"))
 
-def fetch(gh):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+def fetch(gh, state="all"):
+    """-> (issues, open PRs) or None. #4587: state "open" when closed issues do not matter (the gh cache answers it: no live read)."""
+    rc, out = gh("issue", "list", "--state", state, "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
     rc2, out2 = gh("pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName")
     if rc or rc2: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
@@ -260,7 +279,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": _polish_at(st, disk)}))   # #4343 row 11: the per-lane promotion times live in the same file; #4495: read them first, a restart must not erase them
     except OSError: pass
 
 def _id(out, pat):
@@ -338,11 +357,13 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
     pat = _polish_at(st, disk)
+    done = closed_done(gh) if polish else set()            # #5225: notes an earlier list already did
+    if done is None: log("parked: closed polish lists unreadable"); polish, done = [], set()
     if polish and HF.on("polish"):                         # #4343 row 11: twin lists of one lane are merged into the newest
         gone = set()
         for keep, drop in twin_lists(polish):
-            if any(polish_due(x, list_comments(x["number"], api) or [], now, pat.get(_lane(x))) for x in (keep, drop)): continue   # a due list is promoted first and carries its rest into the other (#978)
-            if _merge_twin(gh, keep, drop, api): gone.add(drop["number"]); notes.append(f"polish #{drop['number']} merged into #{keep['number']} (twin list)")
+            if any(polish_due(x, list_comments(x["number"], api) or [], now, pat.get(_lane(x)), done) for x in (keep, drop)): continue   # a due list is promoted first and carries its rest into the other (#978)
+            if _merge_twin(gh, keep, drop, api, done): gone.add(drop["number"]); notes.append(f"polish #{drop['number']} merged into #{keep['number']} (twin list)")
         polish = [i for i in polish if i["number"] not in gone]
     open_nums = R.pending_nums(_open(issues))             # #3649: same rule as issue selection
     stuck = lambda i: "in-progress" not in i["labels"] and any(b in open_nums and b != i["number"] for b in R.blockers(i.get("body")))   # a released list that cannot start holds no slot
@@ -351,8 +372,8 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
         cs = list_comments(i["number"], api)
-        if cs is None or not polish_due(i, cs, now, pat.get(lane)): continue
-        head, rest = split_list(i, cs)
+        if cs is None or not polish_due(i, cs, now, pat.get(lane), done): continue
+        head, rest = split_list(i, cs, done)
         undo = None
         body = "\n".join(l for l in (i.get("body") or "").splitlines() if code_note(l) or not l.startswith("- ")) if HF.on("polish") else None   # #4343: no note that is not a code task
         try: ok = _promote(gh, polish, i, lane, head, rest, api, body)
@@ -361,6 +382,8 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         if ok:
             busy.add(lane); pat[lane] = now; _mark(st, st.get("at", now), disk)
             raw = [l for l in (i.get("body") or "").splitlines() + [l for c in cs for l in (c.get("body") or "").splitlines()] if l.startswith("- ") and not code_note(l)]
+            old = [l for l in note_lines(i, cs) if _key(l) in done]
+            if old: hygiene_log.log_action("fold", i["number"], "parked", f"{len(old)} note(s) an earlier polish list already did left out (#5225)", {"notes": old})
             if raw: hygiene_log.log_action("fold", i["number"], "parked", f"{len(raw)} note(s) that are not code tasks left out of the promoted polish list", {"notes": raw})
             notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
     for _, t in parked_alarms(issues, prs, qs, now):      # #1028: through alerts.py, the same notice at most once a day
@@ -377,11 +400,11 @@ def _polish_at(st, disk):
         except (OSError, ValueError, TypeError, AttributeError): pass
     return pat
 
-def _merge_twin(gh, keep, drop, api=None):
+def _merge_twin(gh, keep, drop, api=None, done=()):
     """#4343 row 11: the notes of the older twin go into the newer list, then the twin is closed with a comment and logged. True when merged; nothing is lost on a failure."""
     cs = list_comments(drop["number"], api)
     if cs is None: return False
-    lines = note_lines(drop, cs)
+    lines = note_lines(drop, cs, done)
     if lines and _carry(gh, drop, lines, keep, api) is None: return False
     if gh("issue", "close", str(drop["number"]), "--comment", f"Twin polish list: its {len(lines)} note(s) moved into #{keep['number']} (#4343).")[0] != 0: return False
     hygiene_log.log_action("fold", drop["number"], "parked", f"twin polish list merged into #{keep['number']}", {"reopen": drop["number"], "into": keep["number"], "notes": lines})
@@ -410,10 +433,10 @@ def _promote(gh, polish, i, lane, head, rest, api, body=None):
                 others = [x for x in _live_lists(gh, polish, lane) if x["number"] != i["number"]]
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
-            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST,
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later", "--remove-label", NL.LIST, *(["--remove-label", NL.NOT_TASK] if NL.NOT_TASK in (i.get("labels") or []) else []),
                        *[x for k, v in (("model:", "model:sonnet"), ("effort:", "effort:medium")) if not any(l.startswith(k) for l in i.get("labels") or []) for x in ("--add-label", v)],   # #3525: a ready list always has model + effort, an existing one is kept
                        *[x for p in ("P0", "P1", "P2") if p in (i.get("labels") or []) for x in ("--remove-label", p)],   # #1474: one P label only
-                       "--body-file", "-", input=with_acceptance(head or body or i.get("body"), POLISH_PR if head else None))
+                       "--body-file", "-", input=with_acceptance(head or body or i.get("body"), len(_notes(head)) if head else None))
             if rc:                                         # not promoted: take the carried copy back, the notes stay here
                 if undo: undo()
                 return False

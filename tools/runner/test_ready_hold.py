@@ -68,6 +68,19 @@ out, s = U.evaluate({}, 0, [], now + 3600, s, live=(0, 1, 4, {"owner": 3, "core"
 t = [x for x in out if x[0] == "IDLE-HELD"]
 assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
 assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
@@ -90,7 +103,12 @@ try:
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
-    assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
+    import usage_alarms as _UA
+    got, _tick, _reload, _last = [], _UA.tick, W.importlib.reload, W._ualarm["last"]
+    _UA.tick, W.importlib.reload, W._ualarm["last"] = (lambda *a, **k: got.append(k["live"])), (lambda m: m), 0.0   # reload would undo the stub
+    try: W.usage_alarm_tick()
+    finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
+    assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
@@ -130,6 +148,19 @@ _cache2["open"] = _cache2["open"][:1]
 _st3 = {}
 H.snapshot(now - 7200, _rn2, _st3, cache=_cache2, conf={}, R=FreeR); _c3 = H.snapshot(now, _rn2, _st3, cache=_cache2, conf={}, R=FreeR)
 assert H.SPECS["F1"]["fn"](_c3) == 0.0, "only owner-held ready work = no ready wait"
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # #3118: a reason for EVERY open ready-for-agent issue, and one owner line with the same startable count
@@ -162,14 +193,14 @@ assert RH.owner_line_cached(cache=None) == ""
 print("ok6")
 
 # #3643: a stale cache is not a silent STARVE: one alarm that names the last error and says the check is blind
-_al = []; _alarm, _push, _lerr = W.alarm, W.push_idle_slack, ghcache.last_error
-W.alarm = lambda *a: _al.append(a); W.push_idle_slack = lambda m: None; ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
+_al = []; _alarm, _lerr = W.alarm, ghcache.last_error
+W.alarm = lambda *a: _al.append(a); ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
 ghcache.load = lambda *a, **k: {"ts": 1.0, "open": []}
 try:
     assert W.gh_stale_tick(__import__("time").time()) is True and len(_al) == 1 and "boom text" in _al[0][2] and "cache stale" in _al[0][2], _al
     W.gh_stale_tick(__import__("time").time()); assert len(_al) == 1, "one per episode"
 finally:
-    W.alarm, W.push_idle_slack, ghcache.last_error, ghcache.load = _alarm, _push, _lerr, _load; W._ghstale.clear()
+    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; W._ghstale.clear()
 print("ok #3643 stale alarm")
 
 # #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
@@ -206,11 +237,11 @@ _f51.write_text(_j2.dumps({"pr": 951, "sha": "b" * 40, "issues": [51]}))      # 
 _r51 = RH.split([iss(51)], [pr(51)], max_core=1, runner=_RN)
 assert _r51["owner"] == [51] and "approver" not in _r51, _r51
 print("ok4408c stuck approver")
-# #4873: an error inside _mark_refused is logged, not swallowed silently
-_f52 = _RN._resume_file(50, "merge_ok_hold"); _f52.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
+# #4873: an error inside _mark_refused is logged, not swallowed silently (_f50b: issue 50's hold file again, a new record for PR 952)
+_f50b = _RN._resume_file(50, "merge_ok_hold"); _f50b.write_text(_j2.dumps({"pr": 952, "sha": "c" * 40, "issues": [50]}))
 def _boom(*a, **k): raise RuntimeError("gate read failed")
 _MO.refused_gate = _boom
-try: _RN._mark_refused(_f52, {"pr": 952, "sha": "c" * 40, "issues": [50]})
+try: _RN._mark_refused(_f50b, {"pr": 952, "sha": "c" * 40, "issues": [50]})
 finally: _MO.refused_gate = _old_rg
 assert "gate read failed" in (_RN.RUNS / "runner.log").read_text(encoding="utf-8"), "the swallowed exception is logged"
 print("ok4873 mark_refused log")
@@ -239,3 +270,46 @@ assert abs(H.SPECS["F1"]["fn"](_c4b)) < .01, H.SPECS["F1"]["fn"](_c4b)
 _c4c = H.snapshot(now + 1800, _rn4, _st4, cache=_cache4, conf={}, R=FreeR)
 assert abs(H.SPECS["F1"]["fn"](_c4c) - 20) < .01, H.SPECS["F1"]["fn"](_c4c)
 print("ok #2712 day")
+
+# #5222: a pick the pass refuses is counted as held with its reason: a PR stacked on an unmerged one, inside a held PR, a task at its token ceiling / run cap
+import json as _j5
+_old5 = (_RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only)
+_RN.trust.only = lambda items: list(items or [])
+_RN.stack_refusal = lambda nums, *a, **k: "stacked on #60 (its PR is not merged yet); the merge waits (#3047)"
+_RN._STACK_CACHE.clear()
+def _done(n, base="main"):      # an open PR with a review PASS on its head: only the merge is left
+    return {**pr(n), "mergeable": "MERGEABLE", "baseRefName": base, "headRefOid": "d" * 40, "commits": [{"committedDate": "2026-12-20T00:00:00Z"}],
+            "comments": [{"body": "VERDICT: PASS\nTEST: T1", "createdAt": "2026-12-20T01:00:00Z"}]}
+# (a) stacked record on a blocker whose PR is not merged: the pass's pr_waits refuses it, the count says why
+(_RN.RUNS / "61").mkdir(parents=True, exist_ok=True); _RN._resume_file(61, "stacked_on").write_text(_j5.dumps({"60": {"pr": 960, "sha": "a" * 40}}))
+# (b) its PR sits inside a held PR: the base is another lane branch, not main
+for n, base in ((61, "main"), (62, "lane/60")):
+    look = RH.cached_lookup([_done(n, base)], _RN)
+    assert _RN.pr_waits(n, lookup=look) is True, ("the pass refuses the pick", n)
+    r = RH.split([iss(n)], [_done(n, base)], max_core=1, runner=_RN)
+    assert r["startable"] == [] and r["stacked"] == [n], (n, r)
+    assert "1 held" in RH.text(r) and f"#{n} stacked" in RH.text(r), RH.text(r)
+assert "lane/60" in RH.reasons([iss(62)], [_done(62, "lane/60")], 1, runner=_RN)[62]
+assert "#60" in RH.reasons([iss(61)], [_done(61)], 1, runner=_RN)[61]
+# a PR onto main with no record still starts (the merge step is real work)
+assert _RN.pr_waits(63, lookup=RH.cached_lookup([_done(63)], _RN)) is False
+assert RH.split([iss(63)], [_done(63)], max_core=1, runner=_RN)["startable"] == [63]
+# (c) the pass's run_cap.refused (token ceiling, run cap) holds it in the count too
+_RN.run_cap.refused = lambda n, labels, *a, **k: "token ceiling reached (9 of 5; group all, 3 tasks)" if n == 64 else ""
+r = RH.split([iss(64), iss(65)], [], max_core=1, runner=_RN)
+assert r["startable"] == [65] and r["run_cap"] == [64], r
+assert "token ceiling" in RH.reasons([iss(64)], [], 1, runner=_RN)[64]
+assert "#64 run_cap" in RH.text(r)
+# (d) the start counters read the cached open PRs, never an empty or missing list
+import ghcache as _GC
+_old_load = _GC.load
+_GC.load = lambda: {"prs": [_done(62, "lane/60")]}
+try:
+    assert RH.startable_now([iss(62), iss(65)], 1, 0, runner=_RN) == 1
+    assert _RN.ready_count([iss(62), iss(65)]) == 1
+finally: _GC.load = _old_load
+_src5 = open(_o.path.join(_D, "runner.py"), encoding="utf-8").read()
+assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").split(') == 1, "only _stall_counts splits by itself; the counters go through startable_now"
+assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)
+_RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only = _old5
+print("ok #5222")

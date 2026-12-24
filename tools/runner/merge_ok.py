@@ -341,6 +341,14 @@ def noted(pr, head, skip=""):
         if isinstance(r, dict) and r.get("answer") and not (skip and r.get("key") == skip): return r
     return None
 
+def last_refusal(pr):
+    """#3952: the head of the owner's LATEST noted answer on PR `pr` when it is a 'no' / 'not now'; "" when that answer is another one; None with no noted answer."""
+    try:
+        import owner_q as OQ
+        mine = [(k, r) for k, r in (OQ._state().get("merge_answers") or {}).items() if k.startswith(f"{pr}:") and isinstance(r, dict) and r.get("answer")]
+        return (mine[-1][0].split(":", 1)[1] if OQ.refusal(mine[-1][1]["answer"]) else "") if mine else None
+    except Exception: return None
+
 def noted_refusals():
     """#3935: {'pr:head'} of the heads the owner answered 'no' / 'not now' (note_answer): the console and the 'card still open' reminder leave them alone."""
     try:
@@ -462,16 +470,50 @@ def refused_gate(pr, head, issues, read=None):
 
 def declined(pr, head, issues, read=None):
     """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
-    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> False (decide nothing)."""
+    (owner_q.refusal, each card read on its own: a later yes on another card never hides it). A new head has no such card, so it is a new question. Unreadable -> None (falsy: decide nothing; #3952: never read as 'no refusal')."""
     try:
         import owner_q as OQ
         if (n := noted(pr, head)) and OQ.refusal(n["answer"]): return True      # #3935: his answer was noted when it reached the runner, whatever became of the card
         r = _reads(pr, head, issues, read)
-        if r is None: return False
+        if r is None: return None
         ics, qcs, ans, _local = r
         mine = cards_of(pr, head, qcs, carry_map())
         return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
-    except Exception: return False
+    except Exception: return None
+
+def declined_card(ref, read=None):
+    """#5406: the merge card the owner answered 'no' / 'not now', for a LATER yes of his in the chat (qwin._record): `ref` = its key, or the PR number / url (the PR's newest card).
+    -> the card as an open-list entry {key, gates, text, window}; None when there is no such card, the head is no longer declined, or it cannot be read. It posts nothing."""
+    try:
+        import owner_q as OQ
+        ref = (ref or "").strip().lstrip("#")
+        if m := PR_URL_RE.search(ref): ref = m[2]
+        for c in reversed(sorted(trust.only(OQ.question_comments() or []), key=lambda c: c.get("createdAt") or "")):      # newest first (archive issues come after the pinned one)
+            body = c.get("body") or ""
+            mk, k = mark_of(body), OQ.KEY_RE.search(body)
+            if not (mk and k) or ref not in (k[1], str(mk[0])): continue
+            gates = OQ.gates_of(body)
+            if not gates or declined(mk[0], mk[1], gates, read) is not True: return None
+            text = (OQ._state().get("texts", {}).get(k[1]) or {}).get("text") or f"{PREFIX}: PR #{mk[0]}\nmerge-ok PR #{mk[0]} head {mk[1]}"
+            return {"key": k[1], "gates": gates, "text": text, "window": f"#{gates[0]}"}
+    except Exception: pass
+    return None
+
+def refused_card_head(pr, head, issues, read=None):
+    """#3952: for a 'not now' with no local record: the older head of the newest ANSWERED merge card of PR `pr` when that answer is a 'no' / 'not now'; "" when it is not
+    (or no older card is answered); None when unreadable (ask again later). The caller still proves that the head moved only by merges of main (mergegap.carry_not_now)."""
+    try:
+        import owner_q as OQ
+        r = _reads(pr, head, issues, read)
+        if r is None: return None
+        ics, qcs, ans, _local = r
+        for h in card_heads(pr, qcs):
+            if h in chain(pr, head, carry_map()): continue
+            mine = cards_of(pr, h, qcs)
+            got = [a[-1] for n in issues for c in mine if (a := ans(n, ics[n], [c]))]
+            if got: return h if any(OQ.refusal(a) for a in got) else ""
+        return ""
+    except Exception: return None
 
 def standing_state(pr, head, issues, read=None):
     """#4523: 'open' only through the owner's standing chat approval (standing_open: every issue named, the head's card exists, no 'not now') and no other gated question of the issues unanswered or refused; else 'closed'; 'error' when unreadable.
@@ -707,6 +749,11 @@ def rejection_reason(pr, head, issues):
         return approver.reason_sentence(approver.approver_comment(code, cs, R._trusted))
     except Exception: return ""
 
+def carried_reject_why(pr, head, issues):
+    """(#5267) the rejection card's why when an OWNER-ONLY approver REJECT is carried to `head` (#4962: only main moved), else None."""
+    import runner as R
+    return rejection_why(rejection_reason(pr, head, issues)) if R._approver_rcarry_of(pr, head, [int(n) for n in issues]) else None
+
 def verdict_passes(verdict):
     """Pure (#3015): True only for a PASS / PASS-NOTES (or the bare GREEN) verdict line. A FIX (also the pre-check FIX), PURPLE, empty or unknown text is no PASS."""
     import runner as R
@@ -846,6 +893,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
+    if why is None: why = carried_reject_why(pr, head, issues)      # #5267: a carried REJECT: the sweep and the held head ask with no why, and this card is the only one the owner gets
     why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)), conflicting or ((lambda: pr_conflicting(pr, repo)) if live is None else None), issues=issues)     # #2644: `why` is its own name, so the card's `why` reaches the card
     if why_not is None: return None
     if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""

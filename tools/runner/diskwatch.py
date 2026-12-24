@@ -4,15 +4,20 @@
                               again only after the free space went back above the alarm limit in between;
   below disk_stop_gb (2)   -> no new lanes start (runner.stop_lanes_now reads .runs/disk.json) and the runner logs why.
 Also the worktree cleanup: right after a merge the runner removes its wt-* and local branch (clean, merged PR, no open PR);
-a daily sweep removes wt-* of merged/closed PRs older than a day. Never one with uncommitted work or an open PR. Logged."""
-import json, os, shutil, subprocess, time
+a daily sweep removes wt-* of merged/closed PRs older than a day. Never one with uncommitted work or an open PR. Logged.
+#5229: the same tick rotates the runner logs (rotate_logs): above log_rotate_mb (10) the lines older than 72 h go to <name>.<time>.gz (nothing deleted)."""
+import gzip, json, os, re, shutil, subprocess, time
 from pathlib import Path
+import atomic_io as AW
 
 HERE = Path(__file__).parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # no runner import: the runner imports this file
 STATE = "disk.json"
 STOPS = "disk_stops.jsonl"
 DAY = 86400
+ROTATE = ("runner.log", "watchdog.log", "gh_stale.log", "gh_miss.log")
+ROTATE_KEEP = 3 * DAY       # the live tail: the longest readers look back 48 h
+_STAMP = re.compile(rb"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|\d{9,}(?=[ .])")   # runner/watchdog lines | gh_*.log epoch lines
 CLEAN_CMD = "python3 tools/runner/diskwatch.py --sweep   (removes wt-* of merged/closed PRs now; then empty the pip/npm caches by hand)"
 
 def _lim(cfg):
@@ -33,32 +38,74 @@ def free_gb_now(path=None):
     p = path or os.environ.get("DISKWATCH_PATH") or str(HERE)
     return shutil.disk_usage(p).free / 1024 ** 3
 
-def _size(p):
-    if p.is_file(): return p.stat().st_size
+WALK_BUDGET_S = 15      # #4587: walking every worktree took over 120 s on a busy PC (disk_tick was abandoned)
+
+def _size(p, deadline, clock):
+    """-> (bytes, whole): the walk stops at `deadline`, then the bytes are a lower bound."""
+    if p.is_file(): return p.stat().st_size, True
     n = 0
     for root, _, files in os.walk(p):
+        if clock() > deadline: return n, False
         for f in files:
             try: n += os.lstat(os.path.join(root, f)).st_size
             except OSError: pass
-    return n
+    return n, True
 
-def top_consumers(dirs, n=3):
-    """Biggest entries under dirs, as 'name 3.0 GB'. The pagefile is never listed (not ours to clean)."""
-    rows = []
+def top_consumers(dirs, n=3, budget_s=WALK_BUDGET_S, clock=time.monotonic):
+    """Biggest entries under dirs, as 'name 3.0 GB' ('name over 3.0 GB' when the time budget cut its walk). The pagefile is never listed (not ours to clean)."""
+    rows, deadline = [], clock() + budget_s
     for d in dirs:
         try: entries = list(Path(d).iterdir())
         except OSError: continue
         for e in entries:
             if "pagefile" in e.name.lower() or e.name.lower() in ("swapfile.sys", "hiberfil.sys"): continue
-            rows.append((_size(e), e.name))
+            sz, whole = _size(e, deadline, clock); rows.append((sz, e.name, whole))
     rows.sort(reverse=True)
-    return [f"{name} {sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{name} {sz / 1024 ** 2:.0f} MB" for sz, name in rows[:n]]
+    return [f"{name} {'' if whole else 'over '}" + (f"{sz / 1024 ** 3:.1f} GB" if sz >= 1024 ** 3 // 10 else f"{sz / 1024 ** 2:.0f} MB") for sz, name, whole in rows[:n]]
 
 def _load(path):
     try: d = json.loads(Path(path).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def tick(free_gb=None, cfg=None, path=None, notify=None, log=None, consumers=None, cmd=CLEAN_CMD):
+def _cut(lines, since):
+    """Pure: the bytes before the first line stamped at/after `since` (a line without a stamp stays with the one above it)."""
+    text = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(since)).encode(); n = 0
+    for line in lines:
+        m = _STAMP.match(line)
+        if m and (m[0] >= text if b"-" in m[0] else int(m[0]) >= since): break
+        n += len(line)
+    return n
+
+def rotate_log(p, limit, now=None):
+    """One log above `limit` bytes: its old part to a new .gz, the last ROTATE_KEEP stays live. -> the archive, or None (nothing to do, or a
+    writer appended meanwhile: next tick). Raises OSError when the file is in use; the log is then as it was."""
+    now = now or time.time()
+    if not p.exists() or p.stat().st_size <= limit: return None
+    data = p.read_bytes(); cut = _cut(data.splitlines(keepends=True), now - ROTATE_KEEP)
+    if cut < limit / 4: return None             # almost all of it is recent: no archive on every tick
+    stem = p.name + "." + time.strftime("%Y%m%d-%H%M%S", time.localtime(now)); gz, i = p.with_name(stem + ".gz"), 1
+    while gz.exists(): gz, i = p.with_name(f"{stem}-{i}.gz"), i + 1
+    tmp = p.with_name(p.name + ".tmp"); done = False
+    try:
+        gz.write_bytes(gzip.compress(data[:cut])); tmp.write_bytes(data[cut:])
+        if p.stat().st_size != len(data): return None
+        AW.replace(tmp, p); done = True
+        return gz
+    finally:
+        for f in (tmp,) if done else (tmp, gz):         # our own half-made copies only; the log itself is untouched
+            try: f.unlink()
+            except OSError: pass
+
+def rotate_logs(runs, cfg, log):
+    limit = float(cfg.get("log_rotate_mb", 10)) * 1024 ** 2
+    for name in ROTATE:
+        try:
+            gz = rotate_log(Path(runs) / name, limit)
+            if gz: log(f"log rotated: {name} -> {gz.name}")
+        except Exception as e:                  # never stops the tick
+            log(f"log rotation of {name} failed, left as it was: {e}")
+
+def tick(free_gb=None, cfg=None, path=None, notify=None, log=None, consumers=None, cmd=CLEAN_CMD, rotate=True):
     """One check. -> {level, free_gb, stop_lanes}. Writes .runs/disk.json. The owner alarm goes once per drop below the alarm limit."""
     cfg = cfg or {}; path = Path(path or RUNS / STATE); log = log or (lambda m: None)
     free = free_gb_now() if free_gb is None else free_gb
@@ -79,6 +126,7 @@ def tick(free_gb=None, cfg=None, path=None, notify=None, log=None, consumers=Non
     out = {"level": lv, "free_gb": round(free, 2), "stop_lanes": lv == "stop", "at": time.time()}
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(out), encoding="utf-8")
     except OSError: pass
+    if rotate: rotate_logs(path.parent, cfg, log)
     return out
 
 def stop_lanes_now(path=None, max_age=1800):
@@ -165,5 +213,5 @@ if __name__ == "__main__":
         git = lambda a, cwd=None: R.run(["git", *a], cwd=cwd or R.ROOT)
         print(sweep(git, json.loads(out), R.remove_worktree, print))
     elif sys.argv[1:] in ([], ["--check"]):
-        print(tick(cfg=R.CFG, path=RUNS / "disk_check.json", notify=print, log=print))
+        print(tick(cfg=R.CFG, path=RUNS / "disk_check.json", notify=print, log=print, rotate=False))
     else: sys.exit(2)

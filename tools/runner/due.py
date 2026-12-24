@@ -60,14 +60,25 @@ def _ask(window, question):
     import owner_q
     return owner_q.post(window, question, why="הגיע מועד שנקבע למשימה והיא מחכה להחלטה שלך", keep="judgment", card=owner_q.worker_card(window))   # #3399, #3737
 
-def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None):
-    """-> [issue numbers reminded now], or None when not run (too soon / gh error)."""
+def read_open(gh=None):
+    """#4971: the ONE read of a pass: open issues with body and comments (labels as names); None when GitHub is unreadable.
+    The watchdog shares it between this tick and task_trigger.tick."""
+    rc, out = (gh or R.gh)("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments")
+    if rc: return None
+    return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in json.loads(out or "[]")]
+
+def due_now(now=None, st=None):
+    """True when the next tick() would run (EVERY_S passed)."""
+    return (now or time.time()) - (_st if st is None else st).get("at", 0) >= EVERY_S
+
+def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, issues=False):
+    """-> [issue numbers reminded now], or None when not run (too soon / gh error).
+    issues: the open issues already read this pass (read_open; None = unreadable); left out -> tick reads them itself."""
     gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
-    rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments")
-    if rc: log("due: GitHub unreadable"); return None
-    issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
+    if issues is False: issues = read_open(gh)
+    if issues is None: log("due: GitHub unreadable"); return None
     done = []
     for i in issues:
         if i.get("state", "OPEN") != "OPEN" : continue
@@ -76,7 +87,8 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None):
             tell(f"DUE IGNORED (#2894): #{i['number']} {i.get('title', '')} has a future Due ({', '.join(lost)}) the watchdog does not read. Fix the line.")
     for i in candidates(issues, now):
         n, due = i["number"], due_of(i["body"])[0]
-        rc, out = gh("issue", "view", str(n), "--json", "comments")
+        if reminded(due, i.get("comments") or []): continue          # #4971: the listed comments already show it: no read per issue
+        rc, out = gh("issue", "view", str(n), "--json", "comments")   # the list may hold only the last comments: confirm before posting
         if rc: continue
         if reminded(due, json.loads(out or "{}").get("comments", [])): continue
         missed = PD.missed_due(due_of(i["body"])[1], PD.load())

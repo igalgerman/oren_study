@@ -1,26 +1,31 @@
-"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window).
+"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window);
+on Linux the user timer factory-recover runs it 1 minute after the machine starts (#5317, linux_units.py; `tools/recover.sh --install`).
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
+  3. layout (#5510): a session that show_sessions lists (default: the inspector) is a tab, in control_space (workers: herdr_space); the rest run in the background
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
-Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
+Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
+  Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
-import json, os, re, shutil, sys, time, uuid
-import repos, localcfg   # #1837
+import fnmatch, json, os, re, shutil, sys, time, uuid
+import repos, localcfg, linux_units as LU   # #1837, #5317
+import model_pins
 from pathlib import Path
 
 TASK = "Oren recover"
-CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
+UNIT = "factory-recover"       # #5317: its Linux name
+LAUNCHER = "tools\\recover.cmd" if os.name == "nt" else "tools/recover.sh"
+CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions of the factory, started in this order
 FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
              "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
-                "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~200 lines (tools/runner/split_plan.py, #4340) or a batch of 8+ items first. "
+                "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~200 lines or more than 10 files (tools/runner/split_plan.py, #4340) or a batch of 8+ items first. "
                 "Every issue gets exactly one project tag, a label area:<key> with a key from [mission.areas] in tools/runner/config.toml (console, panel, 3-repos, factory, dot, credit, game), and, when that project has sub-projects in [mission.subs.<key>] there (panel has none), exactly one sub-project label sub:<slug> from that table; file.py picks both from the paths and title, pass --area and --sub to set them and fix a wrong one. On EVERY new task also check whether a new project or sub-project is needed (owner standing rule, 13 Dec): if so, propose it to the owner as an owner question (python3 tools/file.py question ... --keep judgment) and give the issue the closest existing one meanwhile. Never create a project, a sub-project or an area: or sub: label on your own: only after his OK. Every issue body you write or triage also gets one line of its own: שם בעברית: <short Hebrew title in plain words> (the panel shows it to the owner; write it exactly with that start; never the kid's name). "
                 "Run the mattpocock-skills:triage steps on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
                 "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. The repo move (infra, game, data) has a skill: read .claude/skills/three-repos/SKILL.md when an issue touches it. Do nothing else; wait for the owner.")
@@ -34,6 +39,14 @@ INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. 
                     "then read INSPECTOR_HANDOFF.md (the path is `inspector_handoff` in tools/runner/config.toml) and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no copy to the orchestrator (FLOW.md, Task and report rule). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) with ONE command (#3359): `python3 tools/file.py issue --owner-order A|B|C --quote '<owner words>' --title ... --body ...` adds the owner-order and lane labels, runs eta.py and posts the one triage message with the ETA and its basis; do not do the three steps by hand (docs/agents/flow-runner.md 'Owner orders').")
 INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
+# #5286: only the inspector talks to the owner. Agent lines never enter its chat: it reads them from a queue (inspector_queue.py).
+INSPECTOR_PROMPT += (" Messages from other roles and the watchdog are NOT typed into this chat (#5286): start `python tools/runner/inspector_queue.py wait` in the background (run_in_background) "
+                     "at once, and again each time it returns. Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
+ONLY_INSPECTOR_ASKS = (" Only the inspector asks the owner (#5286): never ask him in your own chat or by popup; send it: python tools/runner/msg.py send inspector ASK with a text that starts NEEDS OWNER. "
+                       "When he writes to you, answer him.")
+ORCH_PROMPT += ONLY_INSPECTOR_ASKS
+INBOX_PROMPT += ONLY_INSPECTOR_ASKS
+EXECUTOR_PROMPT += ONLY_INSPECTOR_ASKS
 PACKET_LINE = "First run `python tools/runner/state_packet.py` (the shared state packet: lanes, ready issues, merge rate) and look up only what it lacks (#4451)."
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 # #4810: the start pack. Before a control role starts, recover writes its handoff, a fresh state packet and the live state into ONE file, so the
@@ -134,7 +147,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     def cl(role, *rest):
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
-        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = model_pins.model_id(subagent_model)
         if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         # #1482: the executor's sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md).
@@ -143,7 +156,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
         dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest]
+        return model_pins.pin([claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest])
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -246,7 +259,7 @@ def tab_mismatches(ts):
 
 def mismatch_line(tr, cr, addr):
     """#1208: the ONE alarm line for a wrong tab (to the orchestrator, never an owner question)."""
-    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it (recover.cmd --open)"
+    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it ({LAUNCHER} --open)"
 
 SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
 
@@ -331,12 +344,20 @@ def dead_runs(issues, live_names, lock_held):
     return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])
                   and f"run-{i['number']}" not in live_names and not lock_held(i["number"]))
 
+def shown(name, cfg):
+    """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
+    return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
+
+def herdr_ready(ls_rc, spaces, desktop):
+    """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
+    return ls_rc() == 0 and (not desktop or bool(spaces()))
+
 def start_tabs(d, lines):
     """The 3 tabs of the main space (control_space, 'oren'), in order, when missing. -> names of live terminals."""
     sp = d["spaces"]()
     ctl = pick_space(sp, d["control_space"])
     for s in (d["control_space"], d["worker_space"]):
-        if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
+        if not pick_space(sp, s) and not d.get("no_spaces"): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
     for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
         gone = d["clear"](addr)
@@ -359,7 +380,7 @@ def start_watchdog(d, live, lines):
     lines.append("started watchdog" + (f" (FAILED, rc {rc})" if rc else ""))
 
 def open_oren(d):
-    """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
+    """#25, tools/orchestrator.cmd (double-click): Herdr up, the control roles started (tabs: show_sessions, #5510); the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
     worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
@@ -385,7 +406,7 @@ def recover(d):
     issues = d["issues"]()
     restarted = []
     if issues is None:
-        lines.append("GitHub not reachable: no issue was reset (run tools/recover.cmd again)")
+        lines.append(f"GitHub not reachable: no issue was reset (run {LAUNCHER} again)")
     else:
         d["unfreeze"]()                               # a runner started while frozen exits at once
         cloud = {i["number"] for i in issues if "cloud" in i["labels"]}
@@ -416,9 +437,37 @@ def battery_cmd():
             f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
             f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null"]
 
+def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=False):
+    """Idempotent. Windows: the 'at logon' task. Linux (#5317): a user service + timer, from the next start of the machine on (never at once, as the
+    Windows task). Prints what happened. -> rc (2 = a Linux-only switch on Windows: nothing done)"""
+    script = str(Path(__file__).resolve())
+    if (os_name or os.name) != "nt":
+        d = Path(unit_dir or LU.unit_dir(env))
+        if remove:
+            rc = LU.remove(R.run, d, UNIT); print(f"removed: {UNIT}" if rc == 0 else f"remove: the files are gone, but systemctl could not switch {UNIT}.timer off")
+            return rc
+        LU.write(d, UNIT, "Factory: recover after a restart", sys.executable, script, "OnStartupSec=1min", env)
+        if write_only: print(f"written, not switched on: {d / UNIT}.timer"); return 0
+        rc = LU.enable(R.run, UNIT, now=False)
+        if rc: print(f"install failed: systemctl could not switch {UNIT}.timer on"); return rc
+        if R.run(["loginctl", "enable-linger"], timeout=60)[0]: print("installed, but it will wait for a login after a restart: run `sudo loginctl enable-linger <user>` once")
+        print(f"installed: {UNIT}.timer runs tools/runner/recover.py 1 minute after the machine starts"); return 0
+    if write_only or remove: print("--write-only and --remove are for Linux only"); return 2
+    user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
+    rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), script, user), timeout=60)
+    print(out.strip())
+    if rc == 0:
+        brc, bout = R.run(battery_cmd(), timeout=60)
+        if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
+    print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
+    return rc
+
 # ---------- real wiring ----------
 def boot_time():
+    """The epoch this machine started, 0 when unknown: Linux reads `btime` of /proc/stat (#5515), Windows its tick counter."""
     try:
+        if os.name != "nt":
+            return float(next(l.split()[1] for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime ")))
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
@@ -433,7 +482,7 @@ def _R():
 def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
-    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
+    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}      # herdr-only UI mod: space ls
     except Exception: return {}
 
 def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
@@ -466,12 +515,15 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
 
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
+    import freeze
+    if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
+    if name in CONTROL and not shown(name, R.CFG): space_id = ""      # #5510: in the background
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
     if name == "inspector":
-        try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
+        try: ensure_handoff(R.CFG["inspector_handoff"], Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
@@ -668,6 +720,12 @@ def _defer_note(d, role):
         except Exception: pass
     _defer_put(d, role, v)
 
+def _ask(d, role, addr, text):
+    """HANDOFF NOW + Enter. #5286: the inspector is asked by name (its queue); when queued nothing is typed, so no Enter (it would send the owner's half-written line)."""
+    import handoff
+    r = d["hc"]("send", handoff.typed_to(role, addr), text)
+    if not (isinstance(r, tuple) and str(r[1]).startswith("queued")): d["hc"]("keys", addr, "enter")
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -708,12 +766,14 @@ def refresh(role, d):
     fresh = skip or (not pend and not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
     saved_before = pend["saved_before"] if pend else saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
+    import inspector_queue as _IQ      # #5286: an inspector that does not read its queue never sees HANDOFF NOW (nor the owner-wrote one): restart from the last saved handoff
+    deaf = role == "inspector" and before is not None and _IQ.stale(d.get("runs"), d["now"]())
+    if deaf: fresh, ot, ol = True, None, None
     if fresh: sent_at = None
     elif pend: pass      # #4204: asked by the first call: no second HANDOFF NOW
     elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
-        d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
-        d["hc"]("keys", addr, "enter")
+        _ask(d, role, addr, handoff_now_text(role, hpy, sd))
     deadline = pend["deadline"] if pend else d["now"]() + d["wait_min"] * 60
     retried = bool(pend["retried"]) if pend else (sent_at is not None or fresh)      # #3251: ONE more HANDOFF NOW when the first window ends with nothing (never in mid_turn: its ask went out already)
     if not fresh: say("waiting for handoff")
@@ -730,7 +790,7 @@ def refresh(role, d):
             if not retried:
                 retried = True; say("no handoff yet, asking once more")
                 hpy = d.get("handoff_py") or "tools/runner/handoff.py"
-                d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+                _ask(d, role, addr, handoff_now_text(role, hpy, d.get("state_dir")))
                 deadline = d["now"]() + d["wait_min"] * 60
                 continue
             cause = fail_cause(d["hc"]("read", addr)[1] if addr else "")
@@ -747,7 +807,7 @@ def refresh(role, d):
         # #2429: ONE new HANDOFF NOW (the old file predates the owner's last message), then the wait continues; still stale at the end = nothing killed
         say("owner wrote after handoff, asking for a new HANDOFF NOW")
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"
-        d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+        _ask(d, role, addr, handoff_now_text(role, hpy, d.get("state_dir")))
         deadline = d["now"]() + d["wait_min"] * 60
         if nowait:      # #4204: the wait for the new handoff goes on in the next ticks (the loop above, with the stale file as the 'before')
             _pend_put(d, role, dict(addr=addr, before=live.stat().st_mtime, sent_at=None, saved_before=saved_count(d["hc"]("read", addr)[1]), deadline=deadline, retried=True, restale=True))
@@ -767,7 +827,8 @@ def refresh(role, d):
     rc = d["start"](role)
     t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
     say(f"started (rc {rc})")
-    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip else "")
+    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}") + (f"; no save turn (#4810, handoff saved {int((d['now']() - before) / 60)} min before)" if skip and not deaf else "")
+    if deaf: line += f"; its queue was unread, no save turn (#5286, handoff saved {int((d['now']() - before) / 60)} min before)"
     d["log"](line); _defer_clear(d, role)
     if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
@@ -794,7 +855,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)) * max(1, wait_scale),      # #3350: a retry after a failed (rc 124) refresh waits longer
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force, runs=R.RUNS,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress, nowait=nowait,      # #4204
         skip_save=bool(skip_save) and role in handoff.skip_save_roles(R.CFG), skip_save_min=handoff.skip_save_min(R.CFG),      # #4810
         subagent=_role_subagent(R, role),      # #3999: a manual refresh sees the transcript signal too
@@ -856,25 +917,20 @@ def refresh_cmd(role):
     print(("REFRESH OK: " if rc == 0 else f"REFRESH FAILED (rc {rc}): ") + line, flush=True); return rc
 
 def main():
-    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     R = _R()
-    if "--install" in sys.argv:
-        user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
-        rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
-        print(out.strip())
-        if rc == 0:
-            brc, bout = R.run(battery_cmd(), timeout=60)
-            if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
-        print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
-        return rc
+    if "--install" in sys.argv or "--remove" in sys.argv: return install(R, **LU.flags(sys.argv))
     import freeze, subprocess, sounds
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: also at the start of the machine
+    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
-    def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
+    desktop = __import__("quiet").has_desktop()
+    def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
-        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
+        if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())      # herdr-only UI mod: app start
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
@@ -884,7 +940,7 @@ def main():
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -914,7 +970,7 @@ def main():
     cleared = stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
     try:
         with R.FileLock("recover"):
-            recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
+            recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,

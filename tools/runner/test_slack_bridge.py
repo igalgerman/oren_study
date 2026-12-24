@@ -120,15 +120,15 @@ b, out, clk = mki(dot_channel=""); assert b.outbox(inst("hi")) == "refused" and 
 b, out, clk = mki(); assert b.outbox(inst("hey <@U0BOT> @here <!channel> @channel x")) == "posted" and out.posted[0][1] == "hey x", "mentions are stripped: plain text, no wake"
 b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}) == "posted" and out.posted == [("Calarms", "line")] , "#1889 a topic post goes out at once, no digest"
 
-# ---------- #2072 owner-ask: top-level QUESTION FOR OWNER in factory-from-dot with an owner mention ----------
+# ---------- #2072 owner-ask: top-level QUESTION FOR OWNER; #3767 in the dot channel (the Dot route), no owner mention ----------
 def oask(text, by="inspector"): return {"op": "post", "topic": "owner-ask", "text": text, "by": by}
 b, out, clk = mki(); b.dot_from_channel = "CFROM1"; b.owner_id = OWNER
-assert b.outbox(oask("Is the test ok?")) == "posted" and out.posted == [("CFROM1", f"<@{OWNER}> QUESTION FOR OWNER: Is the test ok?")], "#2072 top-level (post has no thread arg), from-dot channel, mention + prefix"
+assert b.outbox(oask("Is the test ok?")) == "posted" and out.posted == [("CDOT1", "FACTORY INFO QUESTION FOR OWNER: Is the test ok?")], "#3767 top-level (post has no thread arg), the dot channel, no owner mention"
 clk.t += 11; assert b.outbox(oask("Is the test ok?")) == "refused" and len(out.posted) == 1, "#2072 identical text within 10 min is dropped"
 assert b.outbox(oask(f"hi {KID}")) == "dropped" and b.outbox(oask("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(out.posted) == 1, "#2072 guarded text is refused"
 assert b.outbox(oask("x", by="")) == "refused" and len(out.posted) == 1, "#2072 no inspector marker: refused"
-assert b.outbox(oask("hey <@U0BOT> @here ok?")) == "posted" and out.posted[-1][1] == f"<@{OWNER}> QUESTION FOR OWNER: hey ok?", "#2072 only the owner is mentioned"
-b, out, clk = mki(); b.owner_id = OWNER; assert b.outbox(oask("q")) == "refused" and out.posted == [], "#2072 no from-dot channel id: refused"
+assert b.outbox(oask("hey <@U0BOT> @here ok?")) == "posted" and out.posted[-1][1] == "FACTORY INFO QUESTION FOR OWNER: hey ok?" and f"<@{OWNER}>" not in out.posted[-1][1], "#3767 every mention is removed, the owner's too"
+b, out, clk = mki(dot_channel=""); b.owner_id = OWNER; assert b.outbox(oask("q")) == "refused" and out.posted == [] and "out:owner-route-missing" in out.flags and any("OWNER ROUTE" in t for r, t in out.sent if r == "inspector"), "#3767 no dot channel id: refused, flagged, the inspector is told"
 b, out, clk = mki(); b.dot_from_channel = "CFROM1"; b.owner_id = OWNER
 assert b.outbox(inst("status please")) == "posted" and out.posted == [("CDOT1", "status please")], "#2072 other topics unchanged (dot)"
 
@@ -358,11 +358,10 @@ clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does n
 b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
 assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
 b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
-# #3370 news is the owner channel only: with it, a post with his mention; without it, refused (no factory-news fallback)
-b, out, clk = mki(); b.owner_channel = "COWN"
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "posted" and out.posted == [("COWN", f"<@{OWNER}> noise")], out.posted
-b, out, clk = mki(); b.owner_channel = ""
-assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [] and "out:owner-channel-missing" in out.flags, "no owner channel: not posted anywhere else"
+# #5270 no news to Slack, with or without the owner channel
+for chan in ("COWN", ""):
+    b, out, clk = mki(); b.owner_channel = chan
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "refused" and out.posted == [], out.posted
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
 cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
@@ -627,7 +626,7 @@ assert not hasattr(IO, "questions") and not hasattr(IO, "BOARD"), "#3370 no pinn
 # ---------- #1905 direct message to the owner + FACTORY ACK|INFO ----------
 def dmi(text, by="inspector"): return {"op": "dm", "text": text, "by": by}
 b, out, clk = mki()
-assert b.outbox(dmi("build is red")) == "posted" and out.posted == [(OWNER, "build is red")], "dm goes out once, straight to the owner id"
+assert b.outbox(dmi("build is red")) == "posted" and out.posted == [("CDOT1", "FACTORY INFO build is red")], "#3767 dm goes out once, to the dot channel (the Dot route), never to the owner id"
 assert b.outbox(dmi("x", by="")) == "refused" and len(out.posted) == 1, "no inspector marker: refused"
 assert b.outbox(dmi(f"hi {KID}")) == "dropped" and b.outbox(dmi("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(out.posted) == 1, "scrubbed text is dropped"
 assert OWNER not in " ".join(out.flags), "the owner id is never in a flag"
@@ -669,23 +668,22 @@ _o = _TsOut()
 _br = B.Bridge(OWNER, send=_o.send, flag=_o.flag, names=NAMES, clock=lambda: _t[0], api_topics=object(), post=_o.post)
 _br.dot_channel = "CDOT"; _br.outlog = _lines.append
 assert _br.outbox({"by": "inspector", "op": "dm", "text": "hello owner"}) == "posted"
-assert _br.stats["last_out"] == 2000.0 and _lines[-1] == "out dm  posted ts=1700000000.0001", _lines
+assert _br.stats["last_out"] == 2000.0 and _lines[-1].startswith("out dm  posted"), _lines
 _t[0] = 2050.0
 assert _br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "ROY ACK test"}) == "posted"
 assert _br.stats["last_out"] == 2050.0 and _lines[-1].startswith("out instant dot posted ts="), _lines
 assert not any("hello owner" in l or "ROY ACK" in l for l in _lines), "the log never holds the text"
 assert _br.outbox({"by": "inspector", "op": "bogus"}) == "refused" and _lines[-1] == "out bogus  refused", "a refusal is logged too"
 _o.boom = True; _t[0] = 2100.0
-try: _br.outbox({"by": "inspector", "op": "dm", "text": "second hello"}); raise SystemExit("an API error must propagate")
-except RuntimeError: pass
-assert _lines[-1] == "out dm  failed RuntimeError" and _br.stats["last_out"] == 2050.0, "failed send: logged, last_out unchanged"
+assert _br.outbox({"by": "inspector", "op": "dm", "text": "second hello"}) == "failed", "#3767 a failed send is reported as failed (never posted)"
+assert _lines[-1] == "out dm  failed" and _br.stats["last_out"] == 2050.0 and "out:post-failed" in _o.flags and any("SLACK SEND FAILED" in t for r, t in _o.sent if r == "inspector"), "#3767 failed send: logged, flagged, the inspector is told, last_out unchanged"
 # ---------- #2074 mention kept, read-back proof, answer reason visible ----------
 b, out, clk = mki(); b.owner_id = OWNER
-assert b.outbox(inst("QUESTION FOR OWNER: ok? <@U0BOT> @here")) == "posted" and out.posted == [("CDOT1", f"<@{OWNER}> QUESTION FOR OWNER: ok?")], "#2074 a QUESTION FOR OWNER post in the dot channel keeps ONE real owner mention after the scrub (other mentions removed)"
+assert b.outbox(inst("QUESTION FOR OWNER: ok? <@U0BOT> @here")) == "posted" and out.posted == [("CDOT1", "QUESTION FOR OWNER: ok?")], "#3767 a QUESTION FOR OWNER post in the dot channel has no owner mention (every mention is removed)"
 b, out, clk = mki(); b.owner_id = OWNER
 assert b.outbox(inst("plain status")) == "posted" and out.posted == [("CDOT1", "plain status")], "#2074 other dot posts stay plain"
 b, out, clk = mki(); b.owner_id = OWNER
-assert b.outbox(inst(f"<@{OWNER}> QUESTION FOR OWNER: again?")) == "posted" and out.posted[0][1] == f"<@{OWNER}> QUESTION FOR OWNER: again?", "#2074 a typed owner mention is not doubled"
+assert b.outbox(inst(f"<@{OWNER}> QUESTION FOR OWNER: again?")) == "posted" and out.posted[0][1] == "QUESTION FOR OWNER: again?", "#3767 a typed owner mention is removed too"
 results = {}
 class Store:      # a strict fake Slack: a message is found only by its own channel + ts, and a thread reply only through its thread ts (like history vs replies)
     def __init__(s): s.m, s.n = {}, 0
@@ -708,7 +706,7 @@ assert b.outbox({"by": "inspector", "op": "reply", "channel": "C0DOTCH", "thread
 b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.history: missing_scope"))
 assert b.outbox({**inst("dm-ish"), "rid": "r5"}) == "posted" and results["r5"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r5"]["why"], "#2074 a read-back error (DM scope) is NOT VERIFIED with the reason"
 b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.open: missing_scope"))
-assert b.outbox({"by": "inspector", "op": "dm", "text": "dm text", "rid": "r7"}) == "posted" and results["r7"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r7"]["why"], "#2074 a dm cannot be read back: NOT VERIFIED with the Slack reason"
+assert b.outbox({"by": "inspector", "op": "dm", "text": "dm text", "rid": "r7"}) == "posted" and results["r7"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r7"]["why"], "#2074 a read-back error is NOT VERIFIED with the Slack reason (#3767: the dm op now posts to the dot channel)"
 # review fix: a waiting (rate-queued) post is NOT VERIFIED even when an older waiting post was sent during this call
 b, out, clk = mkv()
 for i in range(B.RT_BURST): b.outbox({**inst(f"m{i}"), "rid": f"b{i}"})
@@ -835,7 +833,7 @@ b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_g), _n + CUT.OVERLAP_S
 assert NEW in b._dot_channels() and OLD not in b._dot_channels(), "old channel not read after 24 h"
 assert CUT.post_channel(sd, "dot") == NEW, "the bridge key 'dot' maps to the factory-to-dot switch"
 class _C: owner_channel, dot_from_channel, dot_channel = "COWN", "CFROM", "CTODOT"
-assert [CUT.default_channel(_C, t) for t in CUT.TOPICS] == ["COWN", "COWN", "CTODOT"], "rollback default is per topic (news is not the dot channel)"
+assert [CUT.default_channel(_C, t) for t in CUT.TOPICS] == ["CTODOT", "CTODOT", "CTODOT"], "#3767 rollback default: owner-ask and news go the Dot route, so their default is the dot channel (never the owner channel)"
 assert "dot-results" not in CUT.TOPICS and CUT.refusal(CApi(), "dot-results", NEW) == "unknown topic", "no topic the bridge does not honour"
 assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)

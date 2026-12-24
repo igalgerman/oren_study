@@ -50,9 +50,9 @@ Size: S = under one median issue cycle, M = 1-2 cycles, L = more than 2 (median 
 
 ## 5. Owner-only (KEEP)
 - **Canary cookie script** (part of #3390): declined by the owner on 11 Dec and removed from the pull request. Nothing to run.
-- **Owner step "K2"**: #3391 asks the orchestrator to file it once #3391 is live. Its text is only in the private plan on the PC, and a search of the issues and of the owner script registry on main found no issue or script for it. The orchestrator reads K2 there and either delivers it as a ready script (backup, `--check`, undo) or drops it.
+- **Owner step "K2"**: #3391 asks the orchestrator to file it once #3391 is live. It is still needed and no script can do it, so an owner to-do was added for it.
 
-## 6. State on main (2026-12-22 00:37)
+## 6. State on main (2026-12-23 01:00)
 All ten child issues are closed and their pull requests are merged:
 
 | Issue | Pull request | Issue | Pull request |
@@ -63,6 +63,6 @@ All ten child issues are closed and their pull requests are merged:
 | #3390 | #3475 | #3395 | #3814 |
 | #3391 | #3614 | #3396 | #3887 |
 
-Two things are still open besides K2. No issue was filed for them here; they are handed to the orchestrator in the result comment on #3314.
-- The kid-facing steps #3391 to #3396 have no line in `docs/agents/seen-in-play.md`, so a play review is not asked to check them. That is the main point of the recommendation. Fix: add one `waiting` line for each.
-- #3387 asked for one run of the reader on the stored data. Its worker had no read key and reported it as not run, and the issue has no later note of a run.
+Only K2 is still open (section 5).
+- The six `waiting` lines for #3391 to #3396 are in `docs/agents/seen-in-play.md`, so a play review is asked to check them.
+- The #3387 reader was run once on the stored data and passed.

@@ -56,11 +56,13 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED")      # #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
-NO_PUSH = ("WAITS-NO-CARD",)        # #3933: a board gap is for the agents (the orchestrator, else the inspector copy); it never becomes a phone push to the owner
+NEVER_HELD = ("WAITS-NO-CARD",)    # #5056: no 24 h / unchanged hold; repeats at most every NEVER_HELD_EVERY_S while the issue still waits
+NEVER_HELD_EVERY_S = 15 * 60
+NO_PUSH = ("WAITS-NO-CARD", "OWNER-ASKS-HIGH")        # #3933, #5654: a board gap or a high ask count is for the agents (the orchestrator, else the inspector copy); never a phone push to the owner
 NO_INSPECTOR = ("RESTARTED", "WAITING-REVIEW", "WAITING-FIX")       # #2885: restart news is never copied to the inspector (the watchdog log has it); #3695: the inspector does not review or merge, so WAITING-REVIEW/-FIX never go to it
 COPY_NOTE = "[copy of an orchestrator alarm, not your task] "      # #3695: an inspector fallback copy says so
 REFRESH_MARK = "refreshing.json"
@@ -124,7 +126,7 @@ REMOVED_RULES = {
 
 # #4486 rule 27: a noisy alarm nobody acted on in 30 days is removed at run time (state `removed` in alerts.json), never one of these kinds (idle, money, privacy, secrets, kid-safety, SOS, main-red)
 NEVER_REMOVED_TOKENS = {"idle", "starve", "usage", "budget", "credit", "cost", "money", "paid", "spend", "billing", "privacy", "playdata", "secret", "secrets", "token", "key", "login",
-                        "credential", "credentials", "kid", "child", "safety", "sos", "stuck", "canary"}
+                        "credential", "credentials", "kid", "child", "safety", "sos", "stuck", "canary", "server"}
 
 def never_removed(rule):
     r = re.sub(r"[^a-z0-9]+", "-", str(rule or "").lower()).strip("-")
@@ -150,31 +152,66 @@ def own_usage(rule, subject):
 
 INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "BLOCKED-SHARE", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
+def _queue(st, key, text, count, since, now):
+    """#5232: one held alarm in the digest queue, with its key and time, so the send can merge repeats and age them."""
+    dg = st.setdefault("digest", {}); dg.setdefault("first", now)
+    dg.setdefault("items", []).append({"k": key, "t": now, "s": text, "n": count, "since": since})
+
+LOOP_RULE = "loop-slow"      # #5232: the loop-time alarm (watchdog.loop_alarm): old ones say nothing about now
+LEGACY_LOOP_RE = re.compile(r"WATCHDOG \(#2803\): one loop took")
+LEGACY_REPEAT_RE = re.compile(r" x(\d+) since (\d\d:\d\d)$")
+
+def _entry(it):
+    """A queued item -> {key, kind, s, n, since, t}. A plain string is an item queued before #5232: no time (t None)."""
+    if isinstance(it, dict):
+        return {"key": it["k"], "kind": it["k"].split("|")[0], "s": it["s"], "n": it.get("n", 1), "since": hm(it.get("since", it["t"])), "t": it["t"]}
+    m = LEGACY_REPEAT_RE.search(it)
+    s = it[:m.start()] if m else it
+    kind = LOOP_RULE if LEGACY_LOOP_RE.match(s) else s.split(":")[0][:40]
+    return {"key": fingerprint(s), "kind": kind, "s": s, "n": int(m[1]) if m else 1, "since": m[2] if m else "", "t": None}
+
+def merge_queue(items, now, hours):
+    """#5232 pure: -> (entries, stale): repeats of one alarm are one entry (the latest text, the summed count), in order of their latest raise;
+    a loop-time alarm older than one digest period (`hours`; also one with no time) is only counted."""
+    out, stale = {}, 0
+    for e in map(_entry, items):
+        if hours > 0 and e["kind"] == LOOP_RULE and (e["t"] is None or now - e["t"] > hours * 3600): stale += e["n"]; continue
+        old = out.pop(e["key"], None)
+        if old: e["n"] += old["n"]; e["since"] = old["since"] or e["since"]
+        out[e["key"]] = e
+    return list(out.values()), stale
+
 def flush_digest(tell, now=None, path=None, digest_h=None):
-    """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
+    """-> number of queued items consumed. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
     h = digest_hours() if digest_h is None else digest_h
     st = load(path); d = st.get("digest") or {}; items = d.get("items") or []
     now = time.time() if now is None else now
     if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
     un = st.get("unchanged") or {}
     extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
-    text, k = digest_text(items, extra)
-    if tell(text) not in (0, None): return 0
-    st["digest"] = {"first": now, "items": items[k:]} if k < len(items) else {}; st["unchanged"] = {}; _save(st, path)   # #4794: the rest waits for the next digest
-    return k
+    entries, stale = merge_queue(items, now, h)
+    if stale: extra = f"\n- {stale} stale loop-time alarm(s) dropped, older than {h:g} h (#5232)" + extra
+    if tell(digest_text(entries, extra)) not in (0, None): return 0
+    st["digest"] = {}; st["unchanged"] = {}; _save(st, path)   # #5232: nothing waits for a later digest
+    return len(items)
 
 DIGEST_MAX_CHARS = 6000      # #4794: one digest message stays far below the Windows command line limit (WinError 206, 32767 with hc's path and the handoff marker)
 
-def digest_text(items, extra=""):
-    """#4794: -> (text, k): the digest of the first k items that fit in DIGEST_MAX_CHARS, a "+N more" line for the rest; one huge alarm is cut."""
-    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: head line + the "+N more" line
-    body, k = [], 0
-    for it in items:
-        it = it if len(it) <= room else it[:room - 20] + " ... (cut, #4794)"
-        if body and sum(len(b) + 3 for b in body) + len(it) + 3 > room: break
-        body.append(it); k += 1
-    more = f"\n- +{len(items) - k} more in the next digest (#4794)" if k < len(items) else ""
-    return f"ALARM DIGEST ({k}, #1334):\n- " + "\n- ".join(body) + extra[:1000] + more, k
+def digest_text(entries, extra=""):
+    """#4794/#5232: -> the digest message of merged entries, at most DIGEST_MAX_CHARS: the newest in full, the rest counted by kind; one huge alarm is cut."""
+    room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: the head line
+    lines = [e["s"] + (f" x{e['n']}" + (f" since {e['since']}" if e["since"] else "") if e["n"] > 1 else "") for e in entries]
+    lines = [l if len(l) <= room - 1200 else l[:room - 1220] + " ... (cut, #4794)" for l in lines]
+    if sum(len(l) + 3 for l in lines) > room: room -= 1200     # keep space for the by-kind summary
+    shown = len(lines)
+    while shown and room >= len(lines[shown - 1]) + 3: shown -= 1; room -= len(lines[shown]) + 3
+    body = lines[shown:]
+    if shown:
+        kinds = {}
+        for e in entries[:shown]: kinds[e["kind"]] = kinds.get(e["kind"], 0) + e["n"]
+        by = ", ".join(f"{k} x{n}" for k, n in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0])))
+        body.append(f"+{sum(kinds.values())} more, by kind: {by}"[:1100])
+    return "\n- ".join([f"ALARM DIGEST ({sum(e['n'] for e in entries)}, #1334):"] + body) + extra[:1000]
 
 # ---------- #3255: an unchanged alarm that was already answered gives no new turn ----------
 OWNER_WAIT_RE = re.compile(r"owner scripts? pending|owner worker #\d+.*stale|OWNER ORDER #?\d+.*open|no owner merge-OK|waits? (?:for|on) the owner|owner card", re.I)
@@ -199,21 +236,6 @@ def board_only(rule, text):
     if r.startswith("OWNER-WORKER") and "BURN" not in r.upper(): return bool(re.search(r"stale", r + " " + t, re.I))
     return r == "MERGE-GAP" and "no owner merge-OK (the card is on the owner's list)" in t
 
-WAITS_ISSUE_HOLD_H = 24
-WAITS_NO_CARD_RE = re.compile(r"WAITS-NO-CARD \(board\): (\d+) issue\(s\)(.*?): ((?:#\d+(?:, )?)+)\.")
-
-def waits_new(st, text, now, hold_h=WAITS_ISSUE_HOLD_H):
-    """#4805: WAITS-NO-CARD per issue. -> text naming only the issues not alarmed in the last `hold_h` h (they are marked now), or '' when every issue was alarmed lately.
-    A text that is not the board's list is returned unchanged. State: st['waits_issue'] = {issue: epoch of its last alarm}."""
-    m = WAITS_NO_CARD_RE.search(text or "")
-    if not m: return text
-    seen = st.setdefault("waits_issue", {})
-    for k in [k for k, v in seen.items() if now - v > 7 * 86400]: seen.pop(k)
-    nums = re.findall(r"#(\d+)", m.group(3)); new = [n for n in nums if now - seen.get(n, 0) >= hold_h * 3600]
-    if not new: return ""
-    for n in new: seen[n] = now
-    return text[:m.start(1)] + str(len(new)) + text[m.end(1):m.start(3)] + ", ".join(f"#{n}" for n in new) + text[m.end(3):]
-
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
     every = every_min() if every is None else every
@@ -224,6 +246,12 @@ def decide(st, key, now, every=None):
     e["n"] = e.get("n", 0) + 1
     e.setdefault("first", now)
     return False, 0, 0, e
+
+def due(rule, subject, now=None, path=None, refresh_runs=None):
+    """#5056: would a raise of this NEVER_HELD rule be sent now (its 15 min passed, no planned refresh)? The caller does the alarm's slow work (nocard_fix) only then."""
+    now = time.time() if now is None else now
+    if refreshing("orchestrator", now, refresh_runs): return False
+    return decide(load(path).get("items") or {}, f"{rule}|{subject}", now, NEVER_HELD_EVERY_S / 60)[0]
 
 def push_text(rule, subject, count, since):
     t = f"⚠️ התראה: {clean(rule)}" + (f" · {clean(subject)}" if subject else "")
@@ -269,13 +297,8 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     items = st.setdefault("items", {})
     if board_only(rule, text):      # #4805: the card is already on the owner's list: counted on the board, nobody is messaged
         b = st.setdefault("board", {}); b[key] = b.get(key, 0) + 1; _save(st, path); return "board"
-    waits_before = None
-    if rule == "WAITS-NO-CARD":      # #4805: each issue is alarmed at most once per 24 h; a new list alarms only for its new issues
-        waits_before = dict(st.get("waits_issue") or {})
-        text = waits_new(st, text, now)
-        if not text: _save(st, path); return "suppressed"
-    prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
-    send, count, since, e = decide(items, key, now, every)
+    prev = items.get(key); fp = fingerprint(text); hold = 0 if rule in NEVER_HELD else unchanged_hold_h()
+    send, count, since, e = decide(items, key, now, NEVER_HELD_EVERY_S / 60 if rule in NEVER_HELD else every)      # #5056: no long hold while the issue still waits (the 24 h per-issue hold of #4805 hid 4 waits for hours)
     reach = True
     if prev and hold > 0 and prev.get("fp") == fp:      # the hold is for a reachable orchestrator only: the owner push fallback keeps its repeats
         if orch_state is None: orch_state = state_of("orchestrator")
@@ -319,13 +342,13 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
         if orch_reachable(orch_state, health):
             usage_first_today(rule, st, now)       # #2885: the console/phone notice IS the first usage alarm of the day: mark the day
             if dh > 0 and not instant(rule, text):     # #1334: the orchestrator copy waits for the digest too (the console/phone notice stays at once)
-                dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+                _queue(st, key, text, count, since, now)
             else: tell(text + suffix)
         _save(st, path); return out
     out = "told"
     dh = digest_hours() if digest_h is None else digest_h
     if held(rule, text, st, now, dh) and orch_reachable(orch_state, health):     # #1334; #2885: held for the digest; an unreachable orchestrator keeps the fallback route
-        dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+        _queue(st, key, text, count, since, now)
         _save(st, path); return "digested"
     if orch_reachable(orch_state, health):
         if tell(text + suffix) not in (0, None): out = "fallback"          # hc send failed: not reachable after all
@@ -333,7 +356,6 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     if out == "fallback" and refreshing("orchestrator", now, refresh_runs):      # #3695: the send failed because the refresh began meanwhile: keep it for the fresh session
         if prev is None: items.pop(key, None)
         else: items[key] = prev
-        if waits_before is not None: st["waits_issue"] = waits_before      # #4805: not sent: its issues are not marked as alarmed
         _save(st, path); return "deferred"
     if out == "fallback":
         items[key]["attention"] = rule

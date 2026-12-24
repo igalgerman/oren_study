@@ -2,17 +2,17 @@
 log_action(kind, issue, source, why, undo) -> id ("" when it could not be written; never raises). The daily owner summary (hygiene_summary.py) is built from this file.
 undo = a dict with everything a reversal needs (old body, old labels, closed members, hold lines, children filed ...). Numbers and plain words only: no play data, no kid's name.
 read(since_epoch=0, path=None) -> list of entries, oldest first. Privacy: why and undo pass scrub.scrub before they are written."""
-import json, sys, time
+import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rundir
 
 KINDS = ("close", "fold", "rewrite", "split", "hold", "label")
 NAME = "groom_log.jsonl"
 
 def _path(path=None):
     if path: return Path(path)
-    import runner as R
-    return R.RUNS / NAME
+    return rundir.runs() / NAME
 
 def _clean(v):
     import scrub

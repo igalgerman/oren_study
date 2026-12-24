@@ -416,3 +416,55 @@ for _rej in (False, True):
         assert len(_vis) == 2, ("only the limit is visited once unpinned", _rej, i, _vis); _visits += 21 in _vis
     assert _visits <= 3, ("21 is visited by rotation only, not every pass", _rej, _visits)
 print("ok #4988 mergegap: a pinned head whose approval is gone is unpinned")
+
+
+# ---- #3952: the owner's 'not now' survives a head move that only merges main (real git, the runner's own head_moved); new work alarms again ----
+import subprocess, stats as ST, merge_ok as MO, watchdog as W
+_repo = Path(tempfile.mkdtemp(prefix="mg3952-"))
+def _g(*a): return subprocess.run(["git", "-C", str(_repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, text=True, check=True).stdout.strip()
+def _commit(path, text):
+    f = _repo / path; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text); _g("add", "-A"); _g("commit", "-qm", path); return _g("rev-parse", "HEAD")
+_g("init", "-q", "-b", "main"); _commit("oren2/index.html", "base\n")
+_g("checkout", "-qb", "lane"); H_OLD = _commit("tools/x.py", "pr\n")
+_g("checkout", "-q", "main"); _commit("other.txt", "main\n")
+_g("checkout", "-q", "lane"); _g("merge", "-q", "--no-edit", "main"); H_MAIN = _commit("oren2/index.html", "rebuilt\n")      # the runner's merge of main + rebuild (#840)
+H_WORK = _commit("tools/x.py", "pr\nnew work\n")
+_pr_git_was, _remote_was = MG.R._pr_git, MG.R.REMOTE
+_ref = f"{MG.R.REMOTE}/{MG.R.BRANCH}"; _g("update-ref", f"refs/remotes/{_ref}", "main")
+def _git(a): p = subprocess.run(["git", "-C", str(_repo), *a], capture_output=True, text=True); return p.returncode, p.stdout
+MG.R._pr_git = lambda pr_, log=None: _git
+
+def _tick(num, head, seed=None, gate=None, labels=()):
+    p = pr(num, ago=90, head=head, labels=labels)
+    path = Path(tempfile.mkdtemp(prefix="mg3952s-")) / "mergegap.json"
+    if seed: path.write_text(json.dumps(seed))
+    MG.tick(lambda *a: (0, json.dumps([p])) if a[:2] == ("pr", "list") else (0, "[]"), lambda *a, **k: (1, "no"), lambda *a, **k: None, path,
+            now=NOW, where="pc" if gate else "actions", gate=gate)
+    held = ST.declined_prs([p], json.loads(path.read_text()))
+    return held, [k for k, _t in W.idle_alarms([], [p], NOW, None, 3, owner_wait=held)]
+
+MO.note_answer(80, H_OLD, "not now")
+assert _tick(80, H_MAIN) == ({80}, []), "only main merged: the 'not now' holds, no idle alarm"
+assert _tick(80, H_WORK) == (set(), ["pr80"]), "new work: alarms again"
+assert _tick(81, H_MAIN, seed={"81": {"declined": H_OLD}}) == ({81}, []), "a 'not now' recorded in the sweep's state carries too"
+assert _tick(82, H_MAIN) == (set(), ["pr82"]), "no owner answer: a blocked PR still alarms"
+MO.note_answer(83, H_OLD, "not now"); MO.note_answer(83, H_MAIN, "yes")
+assert _tick(83, H_MAIN) == (set(), ["pr83"]), "a later yes: not held"
+assert _tick(80, H_MAIN, gate=lambda r: "open", labels=["owner-merge"]) == (set(), ["pr80"]), "the gate opened: alarms again"
+
+# the other paths to the same symptom (reopened): a failed gate read never erases the recorded 'not now', and one with no local record is found on an older head's card
+def _row(num, sha): return {"pr": num, "n": num, "sha": sha, "held": "tier-r", "untested": False, "since": NOW, "body": f"Fixes #{num}", "title": "t", "labels": ["owner-merge"]}
+def _sweep(num, sha, state, declined, older=lambda r: ""):
+    MG.tier_r_step([_row(num, sha)], state, lambda k: (1, "no"), lambda *a, **k: None, NOW, card=lambda r: None, gate=lambda r: "closed", rejected=lambda r: False,
+                   first=lambda r: "", card_open=lambda r: True, declined=declined, older=older)
+    return state[str(num)]
+assert _sweep(84, H_WORK, {"84": {"declined": H_OLD}}, lambda r: None)["declined"] == H_OLD, "one failed read (None) keeps the recorded 'not now'"
+assert "notnow" not in _sweep(85, H_WORK, {"85": {"notnow": H_OLD}}, lambda r: True), "a newer 'not now' replaces the carried one"
+_st = {"86": _sweep(86, H_MAIN, {}, lambda r: False, older=lambda r: H_OLD)}
+MG.carry_not_now([pr(86, head=H_MAIN)], _st)
+assert ST.declined_prs([pr(86, head=H_MAIN)], _st) == {86}, ("no local record: the older head's 'not now' carries over the merge of main", _st)
+_st = {"87": {"declined": H_OLD}}; MO.note_answer(87, H_OLD, "not now"); MO.note_answer(87, H_OLD, "yes")
+MG.carry_not_now([pr(87, head=H_MAIN)], _st)
+assert ST.declined_prs([pr(87, head=H_OLD)], _st) == set(), "a later yes clears the recorded 'not now'"
+MG.R._pr_git = _pr_git_was
+print("ok #3952 'not now' survives a merge of main")

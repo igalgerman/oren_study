@@ -1,8 +1,9 @@
 """#1837: the owner's overrides live in tools/runner/config.local.toml (untracked, in .gitignore) and win over config.toml, table by
 table (a key in the local file replaces the same key; other keys of the table stay). config.toml stays clean, so the main checkout
 fast-forwards (runner.sync_main). A missing or broken local file is ignored (config.toml alone); local_error() says why, for an alarm.
-Move the current overrides there: tools/owner_scripts/1837_config_local.py (owner to-do item config-local-move)"""
-import tomllib
+Move the current overrides there: tools/owner_scripts/1837_config_local.py (owner to-do item config-local-move).
+#5315: every machine path (checkouts, work folders, python, bash, the terminal tool) is a key of these two files; the code holds none (CI: tools/test_machine_paths.py)"""
+import re, tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,11 @@ def merge(base, over):
 
 def _read(path):
     return tomllib.loads(Path(path).read_text(encoding="utf-8"))
+
+def native_path(p):
+    """#5315: a Git Bash drive path in the form Windows programs read (drive letter + colon); any other path as is."""
+    m = re.match(r"/([a-zA-Z])/", p)
+    return m[1].upper() + ":" + p[2:] if m else p
 
 def local_error(here=None):
     """'' = no local file or it reads fine; else why it is ignored."""
