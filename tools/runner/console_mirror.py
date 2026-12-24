@@ -121,6 +121,11 @@ def question_payload(q, project, repo=None, base=None):
     mw, my = OW.merge_fields(q.get("text") or "")
     w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks", "card")) else OW.make(mw, "merge-system", my) if mw else {})
     if w: p["why"] = w
+    if q.get("more"):                                     # #5721: the added questions reach the card: under 'what is asked', with the first card's own 'asked' line
+        cd = dict((w or {}).get("card") or {}); asked = cd.pop("asked", "")
+        p["text_he"] = "\n".join(x for x in [text, " ".join(f"{i}) {o}" for i, o in enumerate(opts, 1)), asked, *(SC.scrub(m) for m in q["more"])] if x)[:2000]
+        p["options"], p["recommended"] = [], None         # a button would answer only the first question: he writes one answer to all of them
+        if w and w.get("card"): p["why"] = {**w, "card": cd}
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
     if mk and base: p["merge"]["link"] = card_link(base, q["key"])   # #3035: its own field: the chat card draws it as 'open in the console' (no key, no token in it)
