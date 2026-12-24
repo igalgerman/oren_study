@@ -3931,16 +3931,9 @@ def step_cancelled():
 
 CANCELLED = (124, "skipped: this watchdog step was abandoned (#3669)")
 
-def log_cmd(log, cmd, rc, out):
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(f"\n$ {' '.join(map(str, cmd))[:300]}\n{out}\n[exit {rc}]\n")
-
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if step_cancelled(): return CANCELLED
-    if cmd[:1] == [term_adapter.CMD]:      # #4999: a seam argv (worker_run_cmd, pass_cmd, run_cmd, spawn_lanes) goes through the seam (#4647)
-        rc, out = hc_raw(*cmd[1:], timeout=timeout)      # hc minus the spam gate, which only reads `send` (as dot_ops._run)
-        if log: log_cmd(log, (HC, *cmd[1:]), rc, out)      # the log shows the real hc line
-        return rc, out
+    if cmd[:1] == [term_adapter.CMD]: return term_adapter.run_seam(cmd, hc_raw, HC, log, timeout)   # #4999: a seam argv (#4647)
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = localcfg.native_path(CFG["extra_path"]) + os.pathsep + e["PATH"]
@@ -3985,7 +3978,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
-    if log: log_cmd(log, cmd, rc, out)
+    if log: term_adapter.log_cmd(log, cmd, rc, out)
     return rc, out
 
 MAIN_CHECKOUT = Path(CFG.get("main_checkout", str(ROOT)))   # the checkout the watchdog/runner/panel import code from
