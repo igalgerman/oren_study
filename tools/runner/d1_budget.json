@@ -33,6 +33,7 @@
   "deploy_watch_tick": 0,
   "desks_tick": 0,
   "disk_tick": 0,
+  "wtclean_tick": 0,
   "fixlock_sweep": 0,
   "diag_close_tick": 0,
   "due_tick": 0,
