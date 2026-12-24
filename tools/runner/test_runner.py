@@ -1709,6 +1709,34 @@ try:
     assert len(_told) == 2 and len(_wl) == 2 and "#7" in _told[0] and "usage limit" in _wl[0], (_told, _wl)
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
+# #5596: a network reset is no refusal by the cloud: a short pause that backs off up to the 1 h; other refusals keep the hour
+_saved = {k: getattr(r, k) for k in ("RUNS", "tell_orchestrator")}
+_told = []; r.tell_orchestrator = _told.append
+def _blip_runs(): r.RUNS = _pl.Path(_tf.mkdtemp(prefix="runs5596-"))
+def _paused_s(at):
+    """How long after `at` cloud starts stay paused (s, to the second)."""
+    return next(s for s in range(0, 2 * 3600) if not r.remote_paused(r.refusal_state(), at + s))
+try:
+    for _net in ("read ECONNRESET", "connect ETIMEDOUT 1.2.3.4:443", "Error: socket hang up"):
+        _blip_runs(); r.record_refusal(7, _net, now=1000)
+        assert 120 <= _paused_s(1000) <= 300, (_net, _paused_s(1000))
+    # several lanes hit by the same blip = one blip: no longer pause
+    r.record_refusal(8, "read ECONNRESET", now=1001); assert _paused_s(1000) <= 300, _paused_s(1000)
+    _blip_runs(); _told.clear(); _t5, _lens = 1000, []
+    for _ in range(8):                                            # it fails again as soon as each pause ends
+        r.record_refusal(7, "read ECONNRESET", now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
+    assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, _lens
+    assert "paused 3 min" in _told[0], _told
+    r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
+    assert _paused_s(_t5) <= 300, _paused_s(_t5)
+    _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
+    assert _paused_s(1000 + 86400) <= 300                          # a day later: a new single blip
+    _blip_runs(); _told.clear(); r.record_refusal(7, "read ECONNRESET", now=1000)
+    assert r.record_refusal(8, "Error: usage limit", now=1100) is True and _paused_s(1100) == 3600, _told   # a real refusal: 1 h, told at once
+    r.record_refusal(9, "read ECONNRESET", now=1200)                          # a late blip never shortens a real pause
+    assert _paused_s(1100) == 3600 and "usage limit" in r.pause_why(r.refusal_state(), 1300)
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
 # process_locked: refused start, no local lane free -> WAITING (in-progress dropped, not blocked); local lane free -> runs locally
 _saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "issue_over",
                                        "set_where", "record_refusal", "local_lane_free", "agent")}
