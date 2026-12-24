@@ -12,30 +12,34 @@ import harden as H, link, msg
 BLOB = b"the owner's public key"
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} owner@pc"
 FP = "SHA256:" + base64.b64encode(hashlib.sha256(BLOB).digest()).decode().rstrip("=")
+ROOT_BLOB = b"the key root has"
+ROOT_KEY = f"ssh-ed25519 {base64.b64encode(ROOT_BLOB).decode()} owner@pc"
+ROOT_FP = "SHA256:" + base64.b64encode(hashlib.sha256(ROOT_BLOB).digest()).decode().rstrip("=")
 
 class Server:
-    """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory`."""
-    def __init__(self, keys=KEY):
+    """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory` and one for root."""
+    def __init__(self, keys=KEY, root_keys=ROOT_KEY):
         self.root = Path(tempfile.mkdtemp(prefix="server-"))
         self.pkgs, self.groups, self.rules, self.active, self.default, self.changes = set(), {"factory"}, [], False, "allow", []
         self.broken = set()      # commands that fail
         self.included = True     # sshd_config reads sshd_config.d
         self.updated, self.listen = False, ""
         self.put("home/factory/.ssh/authorized_keys", keys + "\n")
+        if root_keys is not None: self.put("root/.ssh/authorized_keys", root_keys + "\n")
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
     def files(self): return {str(p.relative_to(self.root)): p.read_text(encoding="utf-8") for p in self.root.rglob("*") if p.is_file()}
     def run(self, argv):
         line = " ".join(argv)
         if any(line.startswith(b) for b in self.broken): return 1, "failed"
-        if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::/home/{argv[2]}:/bin/bash\n"
+        if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::{'/root' if argv[2] == 'root' else '/home/' + argv[2]}:/bin/bash\n"
         if argv[0] == "dpkg-query": return (0, "install ok installed") if argv[-1] in self.pkgs else (1, "no packages found")
         if line == "apt-get update": self.updated = True; return 0, ""
         if argv[:3] == ["apt-get", "install", "-y"]: self.pkgs.add(argv[3]); self.changes.append(line); return 0, ""
         if line == "sshd -t": return 0, ""
         if line == "sshd -T":
             conf = self.root / "etc/ssh/sshd_config.d/00-factory-hardening.conf"
-            text = conf.read_text(encoding="utf-8").lower() if self.included and conf.exists() else "passwordauthentication yes"
+            text = conf.read_text(encoding="utf-8").lower().replace("permitrootlogin prohibit-password", "permitrootlogin without-password") if self.included and conf.exists() else "passwordauthentication yes"
             return 0, "port 2222\n" + self.listen + text
         if line == "systemctl try-reload-or-restart ssh": self.changes.append(line); return 0, ""
         if line == "ufw status verbose":
@@ -67,14 +71,14 @@ assert s.files() == before and s.changes == [], s.changes
 # a run applies every step and prints each change; a second run changes nothing
 out = s.harden()
 conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
-for want in ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin no"): assert want in conf, conf
+for want in ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin prohibit-password"): assert want in conf, conf
 assert {"ufw", "unattended-upgrades", "cron"} <= s.pkgs
 assert s.active and s.default == "deny" and s.rules == ["2222/tcp"], (s.rules, "the port sshd listens on stays open")
 assert 'APT::Periodic::Unattended-Upgrade "1";' in s.files()["etc/apt/apt.conf.d/20auto-upgrades"]
 assert "systemd-journal" in s.groups
 cron = s.files()["etc/cron.d/factory-login-watch"]
 assert " factory " in cron and "harden.py --watch" in cron, cron
-assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\n"
+assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\nroot {ROOT_FP}\n"
 for word in ("ssh", "ufw", "unattended-upgrades", "login watch", FP): assert word in out, (word, out)
 after, done = s.files(), list(s.changes)
 out = s.harden()
@@ -84,11 +88,22 @@ assert s.harden("--check").strip() == "nothing to change"
 
 # a key added later is not made expected by running again
 s.put("home/factory/.ssh/authorized_keys", KEY + "\nssh-ed25519 " + base64.b64encode(b"other").decode() + "\n")
-s.harden(); assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\n"
+s.put("root/.ssh/authorized_keys", ROOT_KEY + "\nssh-ed25519 " + base64.b64encode(b"new root key").decode() + "\n")
+s.harden(); assert s.files()["etc/factory-harden/expected_logins"] == f"factory {FP}\nroot {ROOT_FP}\n"
 
 # no key for the user: passwords off would lock everybody out, so nothing changes
 s = Server(keys="# none"); before = s.files()
 assert "Nothing changed" in s.harden(code=1) and s.files() == before and s.changes == []
+
+# root has no key: said, not a success, and passwords and root's settings stay as strict
+for none in (None, "# none"):
+    s = Server(root_keys=none)
+    out = s.harden(code=1)
+    assert "MISSING root has no SSH key" in out and "root access" in out, out
+    conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
+    assert "PasswordAuthentication no" in conf and "PermitRootLogin prohibit-password" in conf, conf
+    assert "MISSING root has no SSH key" in s.harden("--check", code=1)
+assert "root has no SSH key" not in Server().harden()
 
 # sshd does not take the settings, or cannot reload: the file is taken back, so the next run tries again
 for spoil in ("included", "reload"):
@@ -118,6 +133,13 @@ assert "kept: ufw allow 80/tcp" in s.harden()
 # a Match block that turns passwords back on is not accepted
 s = Server(); s.put("etc/ssh/sshd_config", "Match User bob\n    PasswordAuthentication yes\n")
 assert "Match block" in s.harden(code=1)
+
+# no Match block can turn root or password logins to yes; one that is as strict or stricter is fine
+for bad in ("PermitRootLogin yes", "PasswordAuthentication yes", "KbdInteractiveAuthentication yes"):
+    s = Server(); s.put("etc/ssh/sshd_config", f"Match Address 10.0.0.0/8\n    {bad}\n")
+    assert "Match block" in s.harden(code=1) and s.changes == ["apt-get install -y " + p for p in H.PACKAGES], (bad, s.changes)
+for fine in ("no", "prohibit-password", "without-password", "forced-commands-only"):
+    s = Server(); s.put("etc/ssh/sshd_config", f"Match User bob\n    PermitRootLogin {fine}\n"); s.harden()
 
 # a second run sees that another file overrides the settings
 s = Server(); s.harden(); s.included = False
@@ -171,16 +193,22 @@ ok[0] = False; assert watch() == 1 and len(got) == 1
 ok[0] = True; assert watch() == 0 and len(got) == 3, got
 assert watch() == 0 and len(got) == 3
 
+# root with the key it had at the first run is expected; with any other key, or a password, it is not
+log.append(accepted(T + 5.5, user="root", ip="198.51.100.1", fp=ROOT_FP))
+assert watch() == 0 and len(got) == 3, got[3:]
+log += [accepted(T + 5.6, user="root", ip="198.51.100.2", fp=FP), accepted(T + 5.7, user="root", ip="198.51.100.3", method="password", fp=None)]
+assert watch() == 0 and len(got) == 5 and all("user root" in g for g in got[3:]), got[3:]
+
 # a user name that looks like a success line forges nothing
 for n in range(1, 4):
     log.append(f"{T + 6 + n:.6f} box sshd[5]: Invalid user Accepted password for root from 6.6.6.{n} port 1 from 9.9.9.9 port 5\n")
     log.append(f"{T + 6 + n:.6f} box sshd-session[5]: Failed password for invalid user sshd[1]: Accepted password for root "
                f"from 6.6.6.{n} port 1 from 9.9.9.9 port 5 ssh2\n")
-assert watch() == 0 and len(got) == 3, got
+assert watch() == 0 and len(got) == 5, got
 
 # a line from a clock that jumped ahead does not hide the logins after it
 log.append(accepted(T + 10**6))
-assert watch() == 0 and len(got) == 3
+assert watch() == 0 and len(got) == 5
 log.append(accepted(T + 101, user="late"))
 assert H.watch(run=journal, send=send, expected=expected, state=state, now=T + 200) == 0 and "late" in got[-1], got
 

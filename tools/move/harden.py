@@ -4,10 +4,11 @@
 On the server, from the checkout, as the factory user:
     sudo python3 tools/move/harden.py --check      dry run: changes nothing, prints what a run would do
     sudo python3 tools/move/harden.py              does it, prints what it changed; a second run prints `nothing to change`
-It turns off password and root logins over SSH, closes incoming ports but SSH (older ufw allow rules stay and are listed),
+It turns off password logins over SSH (root gets in by key only), closes incoming ports but SSH (older ufw allow rules stay and are listed),
 turns on automatic security updates (prints how to undo) and starts the login watch (cron, every minute: `harden.py --watch`).
-Expected logins = this user with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
+Expected logins = this user and root, each with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
 so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
+Root with no key in authorized_keys: the run says MISSING (nobody gets in as root over SSH); add the key, delete that file, run again.
 The alarm travels as a role message (msg.py, link.py #5322): [machines.pc] `sessions` must name `orchestrator`, and the PC's
 [machines.server] needs `open`; the run says MISSING when the first is not so.
 Test with fakes: tools/move/test_harden.py"""
@@ -23,13 +24,14 @@ STATE = "harden_watch.json"
 EXPECTED = "etc/factory-harden/expected_logins"
 SSHD_CONF = "etc/ssh/sshd_config.d/00-factory-hardening.conf"      # 00: sshd keeps the FIRST value it reads
 SSHD = ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PubkeyAuthentication yes",
-        "PermitRootLogin no", "X11Forwarding no")
+        "PermitRootLogin prohibit-password", "X11Forwarding no")      # root: by key only (#5612)
 UPDATES = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
 PACKAGES = ("ufw", "unattended-upgrades", "cron")
 AUTO = "etc/apt/apt.conf.d/20auto-upgrades"
 BACKUP = "etc/factory-harden/20auto-upgrades.before"
-GUARDED = {"passwordauthentication": "no", "kbdinteractiveauthentication": "no", "challengeresponseauthentication": "no",
-           "permitrootlogin": "no"}      # no Match block may turn these back on
+GUARDED = {"passwordauthentication": ("no",), "kbdinteractiveauthentication": ("no",), "challengeresponseauthentication": ("no",),
+           # what a Match block may set: nothing here lets a password in
+           "permitrootlogin": ("no", "prohibit-password", "without-password", "forced-commands-only")}
 FAILS = 5                # the watch runs every minute: this many failures in a row are told to the PC
 AGAIN_S = 24 * 3600      # the same stranger is told once a day, not at every knock
 CMD_S = 600
@@ -83,8 +85,8 @@ class Hardening:
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
         atomic_io.write_text(p, text); p.chmod(0o644)
 
-    def keys(self):
-        f = self.ok(["getent", "passwd", self.user]).strip().split(":")
+    def keys(self, user):
+        f = self.ok(["getent", "passwd", user]).strip().split(":")
         return fingerprints(self.read(f"{f[5].lstrip('/')}/.ssh/authorized_keys") or "")
 
     def match_blocks(self):
@@ -96,11 +98,12 @@ class Hardening:
                 w = line.replace("=", " ").replace('"', "").lower().split()
                 if not w or w[0].startswith("#"): continue
                 if w[0] == "match": inside = w[1:] != ["all"]
-                elif inside and w[0] in GUARDED and w[1:2] != [GUARDED[w[0]]]:
+                elif inside and w[0] in GUARDED and "".join(w[1:2]) not in GUARDED[w[0]]:
                     raise Failed(f"a Match block in /{f.relative_to(self.root).as_posix()} sets `{line.strip()}`: remove it and run again")
 
     def effective(self):
         now = set(self.ok(["sshd", "-T"]).lower().splitlines())
+        now = {l.replace("permitrootlogin without-password", "permitrootlogin prohibit-password") for l in now}      # sshd -T's old name
         if not all(l.lower() in now for l in SSHD): raise Failed("sshd does not take the settings (another file sets them first?)")
 
     def sshd(self):
@@ -117,7 +120,7 @@ class Hardening:
                 (self.root / SSHD_CONF).unlink()      # the next run tries again; sshd keeps its old settings
                 raise
         self.undo.append(f"sudo rm /{SSHD_CONF} && sudo systemctl reload ssh")
-        self.say(f"ssh: no password or root logins ({SSHD_CONF})")
+        self.say(f"ssh: no password logins, root by key only ({SSHD_CONF})")
 
     def ports(self):
         """The ports sshd listens on: `ListenAddress host:port` does not show in the `port` lines."""
@@ -157,7 +160,7 @@ class Hardening:
         self.file(AUTO, UPDATES, "unattended-upgrades: security updates install by themselves", undo)
 
     def apply(self):
-        keys = self.keys()
+        keys = self.keys(self.user)
         if not keys: raise Failed(f"{self.user} has no SSH key in authorized_keys: passwords off would lock you out. Nothing changed.")
         missing = []
         for pkg in PACKAGES:
@@ -168,8 +171,10 @@ class Hardening:
         self.sshd()
         self.firewall()
         self.auto_upgrades()
+        self.root_keys = self.keys("root")
         if self.read(EXPECTED) is None:      # written once: a key added later is a stranger until the owner says otherwise
-            self.file(EXPECTED, "".join(f"{self.user} {k}\n" for k in keys), f"expected logins: {self.user} {' '.join(keys)}")
+            known = [(self.user, k) for k in keys] + [("root", k) for k in self.root_keys]
+            self.file(EXPECTED, "".join(f"{u} {k}\n" for u, k in known), "expected logins: " + ", ".join(f"{u} {k}" for u, k in known))
         if "systemd-journal" not in self.ok(["id", "-nG", self.user]).split():
             self.do(f"{self.user} may read the login log", ["usermod", "-aG", "systemd-journal", self.user])
             self.undo.append(f"sudo gpasswd -d {self.user} systemd-journal")
@@ -251,9 +256,12 @@ def main(argv, run=_run, root="/", euid=None, reach=reach):
         if not a.check:
             for u in h.undo: print(f"UNDO: {u}")
     if not h.changed: print("nothing to change")
+    code = 0
+    if not h.root_keys:
+        print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only)"); code = 1
     if not reach():
-        print("MISSING the login alarm cannot reach the PC: add \"orchestrator\" to [machines.pc] sessions (config.local.toml)"); return 1
-    return 0
+        print("MISSING the login alarm cannot reach the PC: add \"orchestrator\" to [machines.pc] sessions (config.local.toml)"); code = 1
+    return code
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

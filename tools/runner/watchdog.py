@@ -2019,7 +2019,7 @@ NET_EVERY_S = 300
 _netq = {"at": 0.0}
 
 def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None):
-    """#364 safety net: a live run-<n> that waits on its worker (stats phase start/review_fix) while its PR has been quiet
+    """#364 safety net: a live run-<n> that waits on its first worker (stats phase start, #1259) while its PR has been quiet
     R.NET_QUIET_MIN+ min with no VERDICT -> kill the run window, store 'resume at review' (#264 path) and give the issue
     back to the queue (the next pass starts the review, no new worker). Once per PR head. -> [n]."""
     import stats
@@ -2031,14 +2031,15 @@ def net_tick(ts, now=None, gh=None, hc=None, say=None, events=None, find_pr=None
     if snap:
         try: comments = {i["number"]: i.get("comments") for i in (_pass_snap() or {}).get("issues") or (ghcache_load() or {}).get("open") or []}      # ghcache.load never raises; only a bad row shape can
         except (KeyError, TypeError, AttributeError): comments = {}
-    done = []
+    done, unreadable = [], False
     for t in ts:
         m = re.match(r"^run-(\d+)$", t.get("name") or "")
         if not m or t.get("state") != "live" or not (t.get("address") or t.get("virtual")): continue
         n = int(m.group(1))
         phase = R.run_phase(events, n)
-        if phase not in ("start", "review_fix"): continue
-        pj = _snap_pr(n, comments.get(n), read=_pass_prs) if snap else _SNAP_UNKNOWN
+        if phase != "start": continue      # #4587: net_due ends only a first worker (#1259): no PR read for the other runs
+        pj = _snap_pr(n, comments.get(n), read=_pass_prs) if snap and not unreadable else _SNAP_UNKNOWN
+        unreadable = unreadable or (snap and pj is _SNAP_UNKNOWN)      # #4587: a failed list read is never kept: asking again read the whole list once more for EVERY run
         if pj is _SNAP_UNKNOWN:
             pr = find_pr(n)
             if not pr: continue
