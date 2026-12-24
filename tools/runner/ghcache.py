@@ -29,7 +29,9 @@ MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to Git
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
 ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
-ETAG_KEEP = 400            # files kept (oldest dropped when a new one is written)
+ETAG_KEEP = 5000           # files kept, the least recently USED dropped first (~55 KB each). #5758: 400 lasted 70 s with 24 lanes, shorter than one pass, so unchanged data was paid for again
+ETAG_PRUNE_S = 60          # s: the store is counted at most this often, not at every write
+ETAG_ERR_MAX = 20_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON
 ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
@@ -1279,7 +1281,9 @@ def purge_rate_limited():
     try: files = list(ETAGS.glob("*.json"))
     except OSError: return 0
     for f in files:
-        try: d = json.loads(f.read_text(encoding="utf-8"))
+        try:
+            if f.stat().st_size > ETAG_ERR_MAX: continue                # #5758: too big to be an error answer; the store holds thousands of files
+            d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError): continue
         if isinstance(d, dict) and rl_error(d.get("out")): _etag_drop(f); n += 1
     return n
@@ -1290,8 +1294,25 @@ def _etag_store(f, etag, out, now=None, nxt=False):
     try:
         ETAGS.mkdir(parents=True, exist_ok=True)
         AW.write_text(f, json.dumps({"etag": etag, "out": out, "next": bool(nxt), "ts": time.time() if now is None else now}))
-        files = sorted(ETAGS.glob("*.json"), key=lambda x: x.stat().st_mtime)
-        for old in files[:-ETAG_KEEP]: old.unlink(missing_ok=True)
+        _etag_prune()
+    except OSError: pass
+
+def _etag_prune():
+    """#5758: drop the least recently used files above ETAG_KEEP; at most once per ETAG_PRUNE_S for all processes (the stamp file)."""
+    stamp = ETAGS / "pruned"
+    try:
+        if 0 <= time.time() - stamp.stat().st_mtime < ETAG_PRUNE_S: return
+    except OSError: pass
+    stamp.touch()
+    ages = []
+    for f in ETAGS.glob("*.json"):
+        try: ages.append((f.stat().st_mtime, f))
+        except OSError: pass                                            # another process dropped it
+    for _, old in sorted(ages)[:-ETAG_KEEP]: _etag_drop(old)
+
+def _etag_used(f):
+    """#5758: a 304 keeps the file: its mtime is its last use (its age limit reads the `ts` inside)."""
+    try: os.utime(f)
     except OSError: pass
 
 def _etag_drop(f):
@@ -1333,7 +1354,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                 if st == 304 and use:
                     again = _etag_load(f, now)                                # the stored copy must still be there and whole
                     if again and again["etag"] == use["etag"]:
-                        note_call(now, who, caller, ep, "304")
+                        note_call(now, who, caller, ep, "304"); _etag_used(f)
                         got = (0, again["out"], {"link": 'rel="next"' if again.get("next") else ""}); break
                     note_call(now, who, caller, ep); continue                 # gone / broken: read again, plain
                 note_call(now, who, caller, ep)
