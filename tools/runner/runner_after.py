@@ -1,13 +1,14 @@
 """#5562: a PR the runner's own run brought to a review PASS, then merged outside a run (held for the merge-OK, merged by hand), gets the after-merge
 step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. Until it ran, no start path takes the
-issue (runner.due_hold asks after_hold). It runs once per merged PR: finish_issue writes .runs/<n>/after_merge; only a PR merged later counts again.
+issue (runner.due_hold asks after_hold). It runs once per merged PR: finish_issue (`@after_step`) writes .runs/<n>/after_merge when its writes went
+through (a failed GitHub write or a crash = no mark, tried again next pass); only a PR merged later counts again.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_after import *`); runner's names are read through _R() at call time."""
-import sys
+import functools, json, sys
 from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ran', 'after_pending', 'after_merge_step']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
@@ -15,13 +16,32 @@ DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
 
-def after_ran(n):
-    """finish_issue ran for issue n (in a run, by hand or by the step): every PR merged until now is done."""
-    AFTER_SEEN.pop(n, None)
-    try:
-        _marker(n).parent.mkdir(parents=True, exist_ok=True)
-        _marker(n).write_text(strftime("%Y-%m-%dT%H:%M:%SZ", gmtime()), encoding="utf-8")
-    except OSError: pass
+def _done_until(n):
+    """The time (ISO) until which every merged PR of issue n had its step, else ''."""
+    try: return _marker(n).read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
+_FAILED = set()      # issues with a failed GitHub read or write in the finish_issue that runs now
+
+def after_ok(n, ok):
+    """Pass on the result of a read or write that decides issue n's outcome; False = the step is not done."""
+    if not ok: _FAILED.add(n)
+    return ok
+
+def after_step(finish):
+    """Around finish_issue (in a run, by hand or by the step): when its outcome reached GitHub, every PR merged until its start is done."""
+    @functools.wraps(finish)
+    def step(n, *a, **k):
+        _FAILED.discard(n); start = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime())
+        out = finish(n, *a, **k)
+        AFTER_SEEN.pop(n, None)
+        if n not in _FAILED:
+            try:
+                _marker(n).parent.mkdir(parents=True, exist_ok=True)
+                _marker(n).write_text(start, encoding="utf-8")
+            except OSError: pass
+        return out
+    return step
 
 _PASSED = [None, set()]      # [(path, mtime, size) of stats.jsonl, its issues]: read again only when it changed
 
@@ -38,13 +58,37 @@ def _merged_pr(n):
     R = _R()
     import review_log
     if R.remote.pr_for(n, run=R.run)[0]: return None
-    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt", merged_since=R.reopened_at(n, 0, strict=True) or None)[0]
+    done = _done_until(n)
+    since = max(R.reopened_at(n, 0, strict=True), done)      # past the mark too: a handled lane/<n> must not hide a later lane/<n>-2
+    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt", merged_since=since or None)[0]
     if not p: return None
-    try: done = _marker(n).read_text(encoding="utf-8").strip()
-    except OSError: done = ""
     if done and (p.get("mergedAt") or "") <= done: return None
     last = [r for r in review_log.rows(R.RUNS) if r.get("pr") == int(p["number"]) and r.get("kind") in ("review", "rereview")]
     return p["number"] if last and last[-1].get("verdict") in review_log.COVERED else None
+
+def reopened_at(n, min_closed=3600, strict=False):
+    """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
+    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
+    #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
+    R = _R()
+    try:
+        items = []
+        for page in range(1, 51):
+            rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/timeline?per_page=100&page={page}")
+            if rc: raise ValueError("timeline unreadable")
+            got = json.loads(out); items += got
+            if len(got) < 100: break
+        closed, merge_close, live, last = None, False, False, ""
+        for e in sorted(items, key=lambda e: e.get("created_at") or ""):
+            t = e.get("created_at") or ""
+            if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and R.LIVE_RE.search(e.get("body") or ""): live = True
+            elif e.get("event") == "reopened" and closed and (R.iso_ts(t) - R.iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
+        return last
+    except Exception:
+        if strict: raise      # #5562: 'unknown' is not 'never reopened'
+        return ""
 
 def after_hold(n, now=None):
     """-> '' or why issue n gets no worker: its after-merge step is due, or GitHub cannot say (nothing is started, asked again next pass)."""

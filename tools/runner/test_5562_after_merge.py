@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5
 import json, shutil, time
 import fakegh; fakegh.install()
 import runner as r, review_log
+REAL_PR_FOR, REAL_FIND = r.remote.pr_for, r.remote.find_pr_repo
 
 NOW = time.time()
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -15,7 +16,7 @@ class W:
                  reopened="", down=False):
         shutil.rmtree(r.RUNS, ignore_errors=True); r.RUNS.mkdir(parents=True); r.AFTER_SEEN.clear(); r.DUE_HOLDS.clear()
         self.open_pr, self.game, self.live, self.reopened, self.down, self.merged = open_pr, game, live, reopened, down, {"number": 88, "mergedAt": MERGED}
-        self.labels, self.state, self.comments, self.calls = list(labels), "OPEN", [], []
+        self.labels, self.state, self.comments, self.calls, self.refuse = list(labels), "OPEN", [], [], ()
         self.issue = {"number": 7, "labels": self.labels, "body": body, "title": "t", "createdAt": "2026-12-01T00:00:00Z"}
         (r.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 7, "ts": NOW - 9000}) + "\n", encoding="utf-8")
         if verdict: review_log.record(88, "a" * 40, "opus", "medium", "review", verdict, r.RUNS)
@@ -41,11 +42,13 @@ class W:
         self.read()
         return self.reopened
     def set_labels(self, n, add=(), remove=()):
+        if ("issue", "edit") in self.refuse: return False
         self.labels[:] = [l for l in self.labels if l not in remove] + [l for l in add if l not in self.labels]
         return True
     def gh(self, *a, **k):
         if self.down: return 1, "HTTP 503"
         self.calls.append(a)
+        if a[:2] in self.refuse: return 1, "HTTP 502"
         if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": l} for l in self.labels], "comments": self.comments, "state": self.state})
         if a[:2] == ("issue", "close"): self.state = "CLOSED"
         if a[0] == "api": return 0, self.state.lower()
@@ -85,6 +88,32 @@ w.calls.clear(); w.step(); assert not w.wrote(), "the step ran once"
 w.merged = {"number": 89, "mergedAt": iso(NOW + 3600)}; r.AFTER_SEEN.clear()      # a later merged PR gets its own step
 review_log.record(89, "b" * 40, "opus", "medium", "review", "pass", r.RUNS)
 assert 7 in w.waits(), "a new merged PR"
+
+# ---- the outcome did not reach GitHub (the close, the labels or the comment is refused): not 'ran', so no worker starts and the next pass tries again
+for kw, refuse in (({}, ("issue", "close")), ({"game": True}, ("issue", "close")), ({"live": (None, "LIVE-CHECK not run")}, ("issue", "edit")),
+                   ({"game": True, "live": (None, "LIVE check could not run")}, ("issue", "edit")), ({"game": True, "live": (False, "LIVE check FAILED")}, ("issue", "comment")),
+                   ({}, ("issue", "view"))):
+    w = W(**kw); w.refuse = (refuse,); w.step()
+    assert w.state == "OPEN" and 7 in w.waits() and r.after_pending([w.issue]), (kw, refuse, w.calls)
+    w.refuse = (); w.calls.clear(); w.step()
+    assert w.wrote() and r.after_pending([w.issue]) == [], (kw, refuse, w.calls)
+w = W(); r.pr_live_check = lambda n: 1 / 0; w.step(); r.pr_live_check = lambda n: w.live
+assert 7 in w.waits(), "a crash in the step is not 'ran' either"
+# the start cap may refuse `ready-for-agent` for good: the step still ran (no comment every pass)
+w = W(game=True, live=(False, "LIVE check FAILED")); w.refuse = (("issue", "edit"),); w.step(); w.calls.clear(); w.step(); assert not w.wrote(), w.calls
+
+# ---- a second PR (lane/7-2) merged after the handled lane/7 gets its own step: the real PR search, only its GitHub reads are fake
+w = W(game=True, live=(False, "LIVE check FAILED")); w.step(); assert w.waits() == {}
+prs = [{"number": 88, "headRefName": "lane/7", "mergedAt": MERGED, "createdAt": MERGED, "body": ""}, {"number": 91, "headRefName": "lane/7-2", "mergedAt": iso(NOW + 3600), "createdAt": MERGED, "body": ""}]
+def rest(run, *a, **k):
+    if a[:2] != ("pr", "list"): return 0, "{}"
+    if a[a.index("--state") + 1] != "merged": return 0, "[]"
+    return 0, json.dumps([p for p in prs if "--head" not in a or p["headRefName"] == a[a.index("--head") + 1]])
+rest1_, rest_ = r.remote.rest1, r.remote.rest
+r.remote.rest1 = r.remote.rest = rest; r.remote.pr_for, r.remote.find_pr_repo = REAL_PR_FOR, REAL_FIND
+review_log.record(91, "c" * 40, "opus", "medium", "review", "pass", r.RUNS); r.AFTER_SEEN.clear()
+assert "#91" in r.after_hold(7), r.after_hold(7)
+r.remote.rest1, r.remote.rest = rest1_, rest_
 
 # ---- a run that ran the closing gate itself leaves nothing to do
 w = W(game=True, live=(False, "LIVE check FAILED")); r.finish_issue(7, "Merged.", live=w.live)
