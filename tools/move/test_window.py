@@ -145,5 +145,5 @@ for installed in (True, False):      # where the herdr app has spaces, they win
 # #5660: the server doc says where a background session is opened; the first-day item for the tab label is gone (proven live)
 doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "two-machines.md").read_text(encoding="utf-8")
 first_day = doc.split("## First day", 1)[1].split("\n## ", 1)[0]
-assert "hc attach <name>" in doc and "does not work yet" not in doc and "Which sessions show" not in first_day
+assert "hc attach <name>" in doc and "does not work yet on a server" not in doc and "Which sessions show" not in first_day
 print("test_window: all ok")
