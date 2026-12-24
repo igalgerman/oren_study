@@ -34,7 +34,9 @@ FAKES = {
     "git": FAKE_GIT,
     "gh": "exit 0", "claude": "exit 0",
     "node": 'cat "$FAKE/node-version" 2>/dev/null || echo v22.3.0',
-    "python3": r'''case "$1" in --version) echo "Python 3.12.4" ;; -B) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;;
+    "python3": r'''case "$1" in --version) echo "Python 3.12.4" ;;
+      -B) case "$3" in *claude_agent_sdk*) [ ! -e "$FAKE/no-sdk" ] || [ -e "$FAKE/sdk-installed" ] ;; *) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac ;;
+      -m) case "$3" in --version) [ ! -e "$FAKE/no-pip" ] || [ -e "$FAKE/pip-installed" ] ;; install) : > "$FAKE/sdk-installed" ;; esac ;;
       */recover.py|*/beatcheck.py) u="$HOME/.config/systemd/user"; mkdir -p "$u"; n=${1##*/}; : > "$u/factory-${n%.py}.timer" ;; esac''',
     "openssl": "exit 0", "hc": "exit 0",
 }
@@ -145,20 +147,33 @@ assert re.search(r"MISSING .*clone", out) and not (m.root / "a").exists(), out
 
 # missing programs: reported, installed only with --install, never with --check
 m = Machine(without=("gh", "openssl", "claude"))
-(m.fake / "node-version").write_text("v18.19.0\n"); (m.fake / "no-psutil").touch()
+(m.fake / "node-version").write_text("v18.19.0\n"); (m.fake / "no-psutil").touch(); (m.fake / "no-sdk").touch(); (m.fake / "no-pip").touch()
 m.add("sudo", '[ "$1" = -n ] && shift; "$@"')
 m.add("apt-get", r'''for a in "$@"; do case "$a" in
   gh|openssl) cp "$FAKE/../bin/hc" "$FAKE/../bin/$a" ;;
   python3-psutil) : > "$FAKE/psutil-installed" ;;
+  python3-pip) : > "$FAKE/pip-installed" ;;
 esac; done''')
 m.add("npm", 'cp "$FAKE/../bin/hc" "$FAKE/../bin/claude"')
 out = m.run(code=1)
-for name in ("gh", "openssl", "claude", "node", "psutil"): assert re.search(rf"MISSING .*{name}", out), (name, out)
+for name in ("gh", "openssl", "claude", "node", "psutil", "claude-agent-sdk"): assert re.search(rf"MISSING .*{name}", out), (name, out)
 m.run("--check", "--install", code=1)
-assert not [c for c in m.calls() if c.startswith(("apt-get", "npm", "sudo"))], m.calls()
+assert not [c for c in m.calls() if c.startswith(("apt-get", "npm", "sudo")) or "pip install" in c], m.calls()
 out = m.run("--install", code=1)
-for name in ("gh", "openssl", "claude", "psutil"): assert re.search(rf"FIXED .*{name}", out), (name, out)
+for name in ("gh", "openssl", "claude", "psutil", "claude-agent-sdk"): assert re.search(rf"FIXED .*{name}", out), (name, out)
 assert re.search(r"MISSING .*node", out), out      # the distribution's node is too old: not installed by apt
+
+# #5511: the provider rows with no launcher are named with their program; they never fail the setup, and are never installed or run
+CFG = localcfg.load_file(CONFIG)
+idle = [n for n in ("agy", "opencode") if not CFG["providers"][n]["enabled"]]
+assert idle == ["agy", "opencode"], "a provider that is switched off today stays switched off"
+m = Machine()
+out = m.run(code=1)
+for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*no launcher.*program {n} not found", out), (n, out)
+for n in idle: m.add(n, "exit 0")
+out = m.run(code=1)
+for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*program {n} found", out), (n, out)
+assert not [c for c in m.calls() if c.split()[0] in idle], m.calls()
 
 # #5489: what else lived only on the PC
 m = Machine(); before = m.snapshot()
