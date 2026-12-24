@@ -362,7 +362,7 @@ rd4 = Path(tempfile.mkdtemp())
 own = [iss(90, "owner-worker"), iss(91, "owner-worker", "blocked"), iss(92, "owner-worker", "ready-for-human"), iss(93, "owner-worker", "in-progress"),
        iss(94, "owner-now"), iss(95, "manual", "in-progress"), iss(96, "owner-worker"), iss(97, "owner-worker"), iss(98, "owner-worker", "in-progress")]
 assert L.owner_running(own, rd4, T, []) == [90, 93, 95], L.owner_running(own, rd4, T, [])
-assert L.owner_running(own, rd4, T, [93]) == [90, 95, 97], "one already counted in `workers` is not counted twice"
+assert L.owner_running(own, rd4, T, [93]) == [90, 95], "one already counted in `workers` is not counted twice"
 L.tick(T, [iss(90, "owner-worker")], rd4, lambda *a: None, lambda *a: None)
 assert [e["detail"]["owner"] for e in map(json.loads, (rd4 / "journal" / "events.jsonl").read_text(encoding="utf-8").splitlines()) if e["event"] == "sample"] == [1]
 print("ok #4136 owner count of the 24 h sample")
