@@ -37,11 +37,15 @@ def raw(args, backend, runs, timeout=300):
         except Exception: pass
     return rc, out
 
-def local_rows(out):
-    """#5510: a herdr with an added machine may list that machine's terminals too: the factory here never counts or stops them."""
+def local_rows(out, cfg=None):
+    """#5510: a herdr with an added machine may list that machine's terminals too: the factory here never counts or stops them.
+    Dropped: only a row that names another machine of [machines] (its name or its `herdr` host); any other `machine` value stays."""
     d = parse_json(out); rows = d.get("terminals") if isinstance(d, dict) else None
     if not isinstance(rows, list): return out
-    mine = [t for t in rows if not isinstance(t, dict) or t.get("machine") in (None, "", "local")]
+    import link
+    me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
+    others = {str(x) for n, s in all_.items() if n != me for x in (n, s.get("herdr")) if x}
+    mine = [t for t in rows if not isinstance(t, dict) or str(t.get("machine")) not in others]
     return out if len(mine) == len(rows) else json.dumps({**d, "terminals": mine})
 
 def gated(args, raw_call, runs, timeout=300):

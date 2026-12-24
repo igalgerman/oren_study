@@ -20,6 +20,7 @@ class Fake:
         self.world, self.name, self.runs = world, name, T / f"w{world.n}" / name / "runs"; self.runs.mkdir(parents=True)
         self.files = {"inspector_handoff": self.runs.parent / f"handoff-{name}.md"}
         self.terms, self.pids, self.bad, self.deaf, self.sick = [], set(), [], (), False
+        self.note = []
     def put(self, **files):
         for rel, text in files.items():
             p = self.runs / rel.replace("__", "/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
@@ -42,6 +43,7 @@ class Fake:
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
     def missing(self): return list(self.bad)
+    def notes(self): return list(self.note)
     def mirror(self): self.mirrored = True
     def hc(self, *a): self.world.hc.append((self.name, a)); return 0, ""
 
@@ -118,6 +120,18 @@ w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.
 assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
+
+# ---- 3b. #5510: what the target cannot do is reported as missing, in the dry run and in the move, and does not stop the move
+w = World(); w.m["server"].note = ["show_sessions has no effect"]; line = "MISSING (the move does not wait for it): server: show_sessions has no effect"
+assert w.to("server", check=True) == 0 and line in w.said, w.text()
+assert w.to("server") == 0 and line in w.said and w.on() == ["server"], w.text()
+class Herdr:
+    HERDR_APP = "herdr-app"
+    def __init__(self, out): self.out = out
+    def run(self, argv, timeout=0): return 0, self.out
+note = S.Machine.notes(type("M", (), {"R": Herdr("")})())
+assert len(note) == 1 and "show_sessions" in note[0]
+assert S.Machine.notes(type("M", (), {"R": Herdr('{"spaces": [{"name": "main", "id": "1"}]}')})()) == []
 
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),

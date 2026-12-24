@@ -24,6 +24,11 @@ hc, said = Hc(), []
 assert W.register(CFG, hc, said.append, check=True) == ["server: not in the herdr app yet: hc machine add factory --label server"] and hc.calls == [("machine", "list")]
 hc = Hc(); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1] == ("machine", "add", "factory", "--label", "server")
 hc = Hc(listed="server  factory  connected"); assert W.register(CFG, hc, said.append) == [] and hc.calls == [("machine", "list")]
+for text in ("No server added yet.", "server-2  other  connected", "NAME  HOST\nold  server.lan  connected"):      # the name in a sentence or inside a longer word is not a row
+    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1][:2] == ("machine", "add"), text
+    assert W.register(CFG, Hc(listed=text), said.append, check=True), text
+for text in ("server\tfactory", "\u2502 server \u2502 factory \u2502", "NAME    HOST\nserver  factory"):
+    assert W.listed("server", text), text
 assert "failed" in W.register(CFG, Hc(rc=1), said.append)[0]
 bare = {"this_machine": "pc", "machines": {"pc": {}, "server": {"switch": ["x"]}}}
 assert len(W.missing(bare)) == 2 and "herdr" in W.missing(bare)[0] and "open" in W.missing(bare)[1]
@@ -82,7 +87,10 @@ assert [n for n, _ in started] == [*recover.CONTROL, "watchdog"] and not any("sp
 
 # ---- 6. the PC herdr lists an added machine's terminals: the factory here leaves them out
 class Back:
-    def call(self, args, timeout=0): return 0, json.dumps({"terminals": [{"name": "inbox", "state": "live"}, {"name": "inspector", "machine": "server", "state": "live"}, {"name": "x", "machine": "local"}]})
+    def call(self, args, timeout=0):
+        rows = [("inbox", None), ("inspector", "server"), ("x", "local"), ("mine", "pc"), ("other", "unknown"), ("by-host", "factory")]
+        return 0, json.dumps({"terminals": [{"name": n, "state": "live", **({"machine": m} if m else {})} for n, m in rows]})
+link.load_cfg = lambda: CFG
 rc, out = TA.raw(("ls", "--all", "--json"), Back(), T / "runs")
-assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x"]
+assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x", "mine", "other"]      # only rows that name another machine of the settings go
 print("test_window: all ok")

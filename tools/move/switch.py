@@ -116,6 +116,12 @@ class Machine:
         rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
         return out if rc == 0 else None
 
+    def notes(self):
+        """#5510: what does not work on this machine but must not stop a move (nothing in the settings can fix it). Reads only."""
+        if recover.spaces(self.R): return []
+        return ["`show_sessions` has no effect on a machine without the herdr app (it has no spaces): every session, the inspector too, starts with no space label. "
+                "A way to mark the shown ones needs a real `hc` (docs/agents/two-machines.md, first day)"]
+
     def mirror(self):
         """#5327: this side's board and panel show the machine the factory is on now."""
         sys.path.insert(0, str(TOOLS / "herdr" / "factory-board")); import away_view
@@ -174,7 +180,7 @@ class Side:
 
     def op_state(self): return {**F.moved_mark(self.runs), "active": bool(self._ours()) or any(not recover.shell_only(t) for t in self._factory())}
 
-    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"])}
+    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"]), "notes": self.io.notes()}
 
     def op_freeze(self): self.runs.mkdir(parents=True, exist_ok=True); (self.runs / "frozen").touch()
     def op_unfreeze(self): F.unfreeze(self.runs)
@@ -416,8 +422,8 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 
 
 # ---------- the commands ----------
-def problems(here, target, cfg, remote):
-    """Why the factory cannot move to `target` now. Reads only."""
+def problems(here, target, cfg, remote, notes=None):
+    """Why the factory cannot move to `target` now. Reads only. notes: gets what is missing there but does not stop the move."""
     me, all_ = link.machines(cfg)
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
@@ -431,7 +437,8 @@ def problems(here, target, cfg, remote):
     try:
         there = remote(target)
         if there.do("state")["active"]: bad.append(f"{target}: a factory runs there already")      # its mark may name a machine the factory left since: it only says `off`
-        bad += [f"{target}: {m}" for m in there.do("check")["missing"]]
+        got = there.do("check"); bad += [f"{target}: {m}" for m in got["missing"]]
+        if notes is not None: notes += [f"{target}: {m}" for m in got.get("notes", [])]
     except Failed as e: bad.append(str(e))
     return bad
 
@@ -439,7 +446,7 @@ def _steps(src, dst, say, first=1):
     for n, s in enumerate(STEPS[first - 1:], first): say(f"{n}. " + s.format(src=src, dst=dst))
 
 def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
-    bad = problems(here, target, cfg, remote)
+    notes = []; bad = problems(here, target, cfg, remote, notes)
     if check:
         _steps(here.name, target, say)
         try:
@@ -450,6 +457,7 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
         for todo in window.register(cfg, here.io.hc, say, check=True, only=target): say(f"the move will do it: {todo}")
     if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)      # #5510: before the move: never a factory the owner cannot drive
     for b in bad: say(f"MISSING: {b}")
+    for t in notes: say(f"MISSING (the move does not wait for it): {t}")
     if bad: say("not ready; nothing was changed"); return 1
     if check: say("ready; nothing was changed"); return 0
     say("1. " + STEPS[0].format(src=here.name, dst=target) + ": ok")

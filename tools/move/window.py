@@ -22,6 +22,10 @@ def missing(cfg, only=None):
     what = (("herdr", "the server's ssh host, for `hc machine add`"), ("open", "the command that runs tools/runner/link.py serve there, for messages"))
     return [f"{n}: no `{key}` under [machines.{n}] ({why})" for n, s in servers(cfg).items() if only in (None, n) for key, why in what if not s.get(key)]
 
+def listed(name, out):
+    """Pure: a whole column of a row of `hc machine list` is the name ("No server added yet." is one column, not a server)."""
+    return any(name in (c.strip() for c in re.split(r"\t|\s{2,}|[|\u2502]", line)) for line in (out or "").splitlines())
+
 def register(cfg, hc, say, check=False, only=None):
     """hc(*args) -> (rc, out). -> what is (still) not done; empty = every server is in the herdr app."""
     bad = []
@@ -29,7 +33,7 @@ def register(cfg, hc, say, check=False, only=None):
         if only not in (None, n) or not s.get("herdr"): continue
         add = ("machine", "add", str(s["herdr"]), "--label", n)
         rc, out = hc("machine", "list")
-        if rc == 0 and re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w.-])", out or ""): say(f"{n} is in the herdr app already"); continue
+        if rc == 0 and listed(n, out): say(f"{n} is in the herdr app already"); continue
         if check: bad.append(f"{n}: not in the herdr app yet: hc {' '.join(add)}"); continue
         rc, out = hc(*add)
         if rc: bad.append(f"{n}: `hc {' '.join(add)}` failed (rc {rc}): {(out or '').strip()[:200]}")
