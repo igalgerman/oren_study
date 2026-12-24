@@ -157,8 +157,13 @@ def named_lines(text, names):
     list of files they take minutes (#5493), and none of them goes over a line end. A name of two words counts by its first."""
     bare = text if text.isascii() else NIKUD.sub("", text)
     at = re.compile("|".join(re.escape(n.split()[0]) for n in names), re.I)
-    if not at.search(bare): return ""
-    return "\n".join(line for line, b in zip(text.split("\n"), bare.split("\n")) if at.search(b))
+    hit, n, pos = [], 0, 0
+    for m in at.finditer(bare):                  # one pass over the text, not a search per line
+        n += bare.count("\n", pos, m.start()); pos = m.start()
+        if not hit or hit[-1] != n: hit.append(n)
+    if not hit: return ""
+    lines = text.split("\n")
+    return "\n".join(lines[i] for i in hit)
 
 def names_child(text, names):
     if not names: return False
