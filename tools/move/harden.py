@@ -12,14 +12,15 @@ Root with no key in authorized_keys: the run says MISSING (nobody gets in as roo
 #5605 The alarm reaches the owner with the PC off: the server itself pushes it (owner_push.py: the phone push through a local session, and the console
 card). The run says MISSING when the factory user's Claude settings lack the phone push or remote control. When the push cannot go from here (the factory
 is still on the PC), the line also waits for the PC (link.py #5322; the PC's [machines.server] needs `open`: 5605_machines.py writes it).
+With the factory on this server, a line that only waits for the PC is not told yet (the PC may be off): the push is tried again every minute.
 Do NOT list `orchestrator` under a machine's `sessions` for this: the roles live where the factory is.
 Test with fakes: tools/move/test_harden.py"""
-import argparse, base64, binascii, hashlib, json, os, re, secrets, shlex, subprocess, sys, time
+import argparse, base64, binascii, hashlib, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "runner"))
-import atomic_io, link
+import atomic_io, freeze, link
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE.parent / "runner" / ".runs")
 STATE = "harden_watch.json"
@@ -205,21 +206,30 @@ def _card(text):
     return owner_push.console_notice(text)
 
 def send(text, cfg=None, runs=None, phone=_phone, card=_card):
-    """One alarm line for the owner -> True when his phone or console got it from here, or it is stored for the PC. False = try again."""
+    """One alarm line for the owner -> True when his phone or console got it from here, or, with the factory not on this machine, it is stored
+    for the PC. False = try again."""
     got = {}
     for name, way in (("phone", phone), ("card", card)):
         try: got[name] = bool(way(text))
         except Exception as e: got[name] = False; print(f"the {name} alarm failed: {type(e).__name__}")
     if got["phone"]: return True
+    runs = Path(runs or RUNS)
+    # the factory is here: its watchdog has beaten and it was not moved away (switch.py removes the beat and marks the side it leaves)
+    here = (runs / "watchdog.beat").exists() and not freeze.moved(runs)
     stored = False      # no push from here: the PC gets it too, when it next collects
     me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
     other = "pc" if "pc" in all_ and me != "pc" else next((n for n in all_ if n != me), "")
     if other:
+        mid = "m" + hashlib.sha256(text.encode()).hexdigest()[:16]
+        mark = runs / "link" / "alarmed" / mid      # one copy for the PC, not one per retry
         try:
-            link.put({"id": "m" + secrets.token_hex(6), "origin": me, "dest": other, "at": time.time(), "from": "watchdog", "to": "orchestrator",
-                      "kind": "ALARM", "text": text, "re": None}, runs, own=True); stored = True
+            if not (mark.exists() and time.time() - mark.stat().st_mtime < AGAIN_S):
+                link.put({"id": mid, "origin": me, "dest": other, "at": time.time(), "from": "watchdog", "to": "orchestrator",
+                          "kind": "ALARM", "text": text, "re": None}, runs, own=True)
+                mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
+            stored = True
         except OSError as e: print(f"the alarm cannot be stored for {other}: {e.strerror}")
-    return got["card"] or stored
+    return got["card"] or (stored and not here)
 
 def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None):
     """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again."""

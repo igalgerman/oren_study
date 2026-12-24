@@ -241,4 +241,27 @@ assert H.send("y", cfg=server_cfg, runs=runs, phone=no, card=yes) is True and wa
 assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=no, card=no) is False
 def boom(text): raise OSError("no herdr")
 assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=boom, card=boom) is False
+
+# the factory is on this server and the PC is off: a line that only waits for the PC is not told; the push is tried until it works
+runs = Path(tempfile.mkdtemp(prefix="link-")); (runs / "watchdog.beat").write_text("1")
+pushed, tries = [], []
+def flaky(text):
+    tries.append(text)
+    return len(tries) > 1 and yes(text)
+log[:] = [accepted(T + 1, ip="203.0.113.50", fp="SHA256:stranger")]
+def real(now):
+    return H.watch(run=journal, send=lambda x: H.send(x, cfg=server_cfg, runs=runs, phone=flaky, card=no), expected=expected,
+                   state=runs / "harden_watch.json", now=now)
+assert real(T + 100) == 1 and len(tries) == 1 and pushed == []
+assert [m[1] for m in waiting(runs)] == ["ALARM"]
+assert real(T + 160) == 0 and len(tries) == 2 and pushed == [tries[0]], (tries, pushed)
+assert real(T + 220) == 0 and real(T + 4000) == 0 and len(tries) == 2, "told: not pushed again"
+# the line is stored once, not at every retry (also after the PC collected it)
+def pc_copies(): return list((runs / "link" / "out").glob("*.json"))
+assert len(pc_copies()) == 1
+pc_copies()[0].unlink()
+assert H.send(tries[0], cfg=server_cfg, runs=runs, phone=no, card=no) is False and pc_copies() == []
+# moved back to the PC: the stored line counts again
+H.freeze.set_moved(runs, "pc")
+assert H.send("w", cfg=server_cfg, runs=runs, phone=no, card=no) is True
 print("ok")
