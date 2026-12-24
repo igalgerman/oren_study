@@ -365,7 +365,6 @@ OTHER["askback.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick
 OTHER["asked.jsonl"] = "#4594: append-only log of cards put to the owner (distinct keys per day = the questions metric), readers skip a bad line; a missing file means 0 asked"
 OTHER["audit.jsonl"] = APPEND_LOG
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
-OTHER["away_sounds.json"] = "#5510: {session: status} of the other machine at the last look (window.relay); a missing, old or bad file means one look with no sound"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock and at worst one repeated alarm"
 OTHER["bench_issues.json"] = STATIC_DATA
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
