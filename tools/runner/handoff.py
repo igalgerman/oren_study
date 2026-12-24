@@ -25,25 +25,29 @@ def _log(runs, msg):
     except OSError: pass
 
 def _read_within(stream, secs):
-    """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
+    """#2719: stream.read() in a daemon thread, None if it does not finish in `secs` (an open pipe that never closes)."""
     import threading
     box = []
     def run():
         try: box.append(stream.read() or "")
         except (OSError, ValueError): box.append("")
     th = threading.Thread(target=run, daemon=True); th.start(); th.join(secs)
-    return box[0] if box else ""
+    return box[0] if box else None
 
 def piped_text(stream=None):
     """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
     stream = sys.stdin if stream is None else stream
+    ready = False
     try:
         if stream is None or stream.isatty(): return ""
         try:
             import select
             if not select.select([stream], [], [], 0.2)[0]: return ""
+            ready = True
         except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: select cannot poll it
-        return _read_within(stream, 0.5)
+        text = _read_within(stream, 0.5)
+        if text is None: return "(piped text not fully read)" if ready else ""   # #2723: data was waiting: save refuses it, never drops it
+        return text
     except (OSError, ValueError): return ""
 
 OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
