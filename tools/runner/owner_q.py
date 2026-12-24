@@ -487,7 +487,7 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
-_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already alarmed in this process; cleared by a good read
 
 def state_alarm(msg):
     """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
@@ -506,11 +506,17 @@ def _retry_perm(fn):
             if i == LOCK_TRIES - 1: raise
             _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
 
+class _Unloaded(dict):
+    """#3613: the empty state of a failed load. _save refuses it, even when the lock has ended by then."""
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
+    try:
+        s = json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8")))   # #3613: retried, one alarm only after the last try
+        _SEEN_BAD.difference_update([k for k in _SEEN_BAD if k[0] == str(path)])   # #3613: readable again: a later failure is a new one and alarms again
+        return s, True
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -525,16 +531,16 @@ def _read_state():
                     except Exception as ce: _log(f"state copy aside failed: {type(ce).__name__}: {ce}")
                 state_alarm(f"owner_q state file {path.name} is unreadable ({type(e).__name__}); it is left untouched"
                             + (f", a copy is kept as {aside.name}" if raw is not None else "") + ". Saves are blocked until it is fixed.")
-        return empty, False
+        return _Unloaded(empty), False
 
 def _state():
     return _read_state()[0]
 
 def _save(s):
-    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read (no empty state replaces the real one)."""
+    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read, nor saves the state of a failed load (no empty state replaces the real one)."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
-    if not _read_state()[1]: return
+    if isinstance(s, _Unloaded) or not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
