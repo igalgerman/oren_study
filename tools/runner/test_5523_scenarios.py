@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -431,6 +431,16 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def cut_prompt():
+    """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
+    import remote
+    prompt, sent = R.remote_worker_prompt(701, "pack"), []
+    remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")
+    remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
+    task = next(c for c in sent if "run" in c)[-1]
+    assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
+
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
