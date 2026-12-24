@@ -221,3 +221,36 @@ for ex in ("needs-triage", "manual", "hand", "later", "P0"):
     rc, msg = _run("--body", "no list", "--label", ex); assert rc != 2 or "Acceptance" not in msg, (ex, rc, msg)
 rc, msg = _run("--body", "x\n\n## Acceptance\n- a thing"); assert not (rc == 2 and "Acceptance" in msg), (rc, msg)
 print("ok: #3845 filer defaults")
+
+# 11 (#5711): a new issue with no P label gets exactly one, also while `intake-rules` is log or off; a P given by the caller or the intake cap stays the only one
+import intake_cap
+def ps(labels): return [l for l in labels if l in ("P0", "P1", "P2", "P3")]
+def filed(title, *extra):
+    sent = []
+    F.gh = lambda args, **kw: (sent.append(list(args)), subprocess.CompletedProcess(args, 0, json.dumps({"number": 56}) if "-X" in args else "[]", ""))[1]
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        rc = F.main(["issue", "--wait", "--title", title, "--body", ACC, *extra])
+    assert rc == 0, (title, extra, rc)
+    post = [c for c in sent if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+    assert len(post) == 1, sent
+    return ps(a.split("=", 1)[1] for a in post[0] if a.startswith("labels[]="))
+real_cap = intake_cap.for_filing
+intake_cap.for_filing = lambda *a, **k: None
+for mode in ("log", "off"):
+    os.environ["HYGIENE_INTAKE_RULES"] = mode
+    assert filed("Add a thing 5711") == ["P2"], mode
+    assert filed("Broken thing 5711") == ["P1"], mode
+    assert filed("Thing 5711", "--label", "bug") == ["P1"], mode
+    assert filed("Thing 5711", "--label", "main-red") == ["P1"], mode
+    assert filed("Thing 5711", "--creator", "main-red") == ["P1"], mode      # only the creator: tag says so
+    assert filed("Thing 5711", "--label", "polish") == ["P3"], mode
+    assert filed("Thing 5711", "--label", "P0") == ["P0"], mode
+    assert filed("Broken thing 5711", "--label", "P3") == ["P3"], mode
+    intake_cap.for_filing = lambda *a, **k: {"action": "low", "labels": ["P3"], "reason": "over the cap"}
+    assert filed("Broken thing 5711") == ["P3"], mode                          # the cap replaces the default
+    assert filed("Thing 5711", "--label", "P1") == ["P3"], mode
+    intake_cap.for_filing = lambda *a, **k: None
+os.environ.pop("HYGIENE_INTAKE_RULES")
+intake_cap.for_filing = real_cap
+assert ps(F.plan("pr", "infra", "Broken x", "b", head="h")["labels"]) == []
+print("ok: #5711 priority at filing")

@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "no_p_label")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -431,6 +431,19 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def no_p_label():
+    """#5711 (24 Dec): 7 open tasks had no P label: nothing added one at filing, and the observer backstop skipped `hand` / `manual` ones."""
+    import observer as ob
+    added = []
+    R.set_labels = lambda n, add=(), remove=(): added.append((n, list(add), list(remove)))
+    R.gh = lambda *a, **k: (0, "")
+    iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": "", "label_times": {}, "touched_min_ago": 99, "no_run_min": 99}
+    sn = {"issues": [iss(901, "hand", "in-progress"), iss(902, "manual", "ready-for-human"), iss(903, "bug")], "orchestrator": "busy",
+          "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+    ob.snapshot = lambda now=None, st=None: sn
+    ob.run_once(now=CLOCK[0])
+    assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
