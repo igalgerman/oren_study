@@ -39,6 +39,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
+from runner_pause import *   # #5596: the cloud start pause (refused: 1 h; a network error: minutes)
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
@@ -3083,30 +3084,6 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
     return f"RESULT: STUCK cloud worker died twice without a RESULT line ({', '.join(urls)})"
 
-REFUSE_PAUSE_S = 3600   # #137: after a refused cloud start: no new cloud start, and at most one orchestrator note, per hour
-TRANSIENT_FIRST_S = 180  # #5596: a network error is no refusal by the cloud: 3 min, doubled while it repeats, up to REFUSE_PAUSE_S
-TRANSIENT_RE = re.compile(r"ECONNRESET|ETIMEDOUT|socket hang ?up", re.I)
-
-def refusal_state():
-    try: return json.loads((RUNS / "remote_refused.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-
-def pause_end(state):
-    return state.get("until", state.get("at", -REFUSE_PAUSE_S) + REFUSE_PAUSE_S)
-
-def remote_paused(state, now):
-    return now < pause_end(state)
-
-def pause_why(state, now):
-    """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
-    if not remote_paused(state, now): return ""
-    end = time.strftime("%H:%M", time.localtime(pause_end(state)))
-    if login_watch.active(): return f"cloud starts paused: login revoked, waiting for the owner to log in (probe every 5 min): {str(state.get('error', '?'))[:80]}"
-    return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
-
-def note_due(state, now, key="noted"):
-    return now - state.get(key, -REFUSE_PAUSE_S) >= REFUSE_PAUSE_S
-
 def lanes_now(remote_lanes, state, now, dead=None):
     """Remote slots for this pass: none while a refused start's pause is on (no retry storm), nor while dead lanes pause starts (#841)."""
     return 0 if remote_paused(state, now) or dead_paused(dead or {}, now) else remote_lanes
@@ -3200,36 +3177,6 @@ def owner_push_send(text):
 def write_refusal(st):
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
-
-def record_refusal(n, error, now=None):
-    """Remember the refusal (pauses cloud starts: 1 h; a network error far shorter, #5596); one orchestrator note + watchdog.log line per hour. -> True when noted."""
-    now = time.time() if now is None else now
-    st = refusal_state()
-    if TRANSIENT_RE.search(error):
-        if remote_paused(st, now): return False      # the same blip hit another lane, or a longer pause is on: nothing changes
-        fails = st.get("tfails", 0) + 1 if now - pause_end(st) < REFUSE_PAUSE_S else 1      # in a row: failed again within 1 h of the last pause's end
-        pause, key = min(REFUSE_PAUSE_S, TRANSIENT_FIRST_S * 2 ** min(fails - 1, 10)), "noted_blip"      # own note throttle: a blip never silences a real refusal
-        st["tfails"] = fails
-    else:
-        pause, key = REFUSE_PAUSE_S, "noted"
-        st.pop("tfails", None)
-    due = note_due(st, now, key)
-    st.update(at=now, until=now + pause, error=error[:300], issue=n)
-    if due: st[key] = now
-    write_refusal(st)
-    try: login_watch.on_refusal(error, now, login_watch.default_card, owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
-    except Exception: pass
-    if due:
-        msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused {pause // 60} min; issues run locally if a local lane is free, else wait"
-        with open(RUNS / "watchdog.log", "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(now)) + msg + chr(10))
-        tell_orchestrator(msg)
-    return due
-
-def note_started():
-    """#5596: a cloud start worked: the next network error is a single one again."""
-    st = refusal_state()
-    if st.pop("tfails", None): write_refusal(st)
 
 def issue_specific(error):
     """#3372: a refusal about ONE issue (its prompt: too long, no description), not the cloud: it holds only that issue."""
