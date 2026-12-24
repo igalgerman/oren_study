@@ -295,7 +295,7 @@ def groom_waits():
             CLOCK[0] += 3600; W.groom_tick()
             for t in threading.enumerate():
                 if t is not threading.current_thread(): t.join(60)
-    G.due = lambda *a, **k: None      # the job itself is stopped: no stage ever starts
+    G.run = lambda *a, **k: dict.fromkeys(("scope", "proposed", "applied", "questions", "rejected", "shadow", "line"), 0)      # the job itself is stopped: no run ever records a finish
     hours(72); assert not idle(), f"an alarm while waiting on purpose: {idle()}"
     week.update(week_pct=40.0, week_projected=80.0)
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
