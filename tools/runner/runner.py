@@ -1835,23 +1835,23 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     out, dropped = [], set()
     hold = None
     PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear()    # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
-    if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full))})      # #3739: at most once per pass; #2294: last pass's unread picks first
+    if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full), nice=nice)})      # #3739: at most once per pass; #2294: last pass's unread picks first
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     k = max(0, slots - len(hand))
     going = files_going(issues)      # #5268
     waits_due = due_skip(issues)      # #5455
-    capped, full = cap_skip(issues), issues; pick_order = order_key(full)   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
+    capped, full = cap_skip(issues), issues; pick_order, nice = order_key(full), nice_only(full)   # #4786: a task parked / at the run cap is no pick at all (never first in the order again, never re-logged each pass)
     issues = [i for i in issues if i["number"] not in capped and i["number"] not in waits_due]
     def rounds(skip):
         nonlocal dropped
         for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
             pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
-                           open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
+                           open_nums=pending_nums(full), due=due, order=pick_order, nice=nice)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due), bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due, nice), bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
             if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
                 if c["number"] in bad | set(clash) and c["number"] not in dropped: PICK_REFUSED[c["number"]] = w = clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv); count_only() or log_line(f"{now()} pick #{c['number']} refused: " + w)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)

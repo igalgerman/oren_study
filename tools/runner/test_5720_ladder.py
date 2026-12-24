@@ -36,6 +36,14 @@ for waiting in (["area:game", "P3"], ["owner-order", "P3"], ["express", "P3"], [
 chain = [I(1, "P3"), I(2, "P3", body="Blocked by: #1"), I(3, "area:game", "P3", body="Blocked by: #2")]
 check("raised through a chain", (r.queue_order(chain), RR.nice_only(chain)), ([1], set()))
 check("game P3 blocker gets picked", nums(r.select([I(1, "P3"), I(2, "area:game", "P3", body="Blocked by: #1")], 3, history={"game": 9, "infra": 0})), [1])
+# the pass leaves a task at its run cap or before its Due: time out of the pool; it still raises its rung 5 blocker (the raise reads the full list)
+def passed(issues): return [c["number"] for c, _ in r.pass_choice([{**i, "body": i["body"] + "\n\n## Acceptance\n- [ ] works"} for i in issues], 0, 3, {"lanes": 3, "stop": False, "pace_far": False}, 0, lambda n: False, off=lambda n: False)]
+old_cap = r.run_cap.refused
+r.run_cap.refused = lambda n, labels=(): "at the cap" if n == 2 else None
+check("P3 blocker starts while its waiter is at the run cap", passed([I(1, "P3"), I(2, "area:game", "P1", body="Blocked by: #1")]), [1])
+check("a P3 that blocks nothing still never starts in a pass", passed([I(1, "P3"), I(2, "area:game", "P1")]), [])
+r.run_cap.refused = old_cap
+check("P3 blocker starts while its waiter waits for its Due time", passed([I(1, "P3"), I(2, "area:game", "P1", body="Blocked by: #1\nDue: 2099-01-01 10:00")]), [1])
 check("blocking only a nice task raises nothing", r.queue_order([I(1, "P3"), I(2, "P3", body="Blocked by: #1")]), [])
 r.write_queue([I(1, "P3"), I(2, "area:game", "P3", body="Blocked by: #1"), I(3, "P3"), I(4, "owner-order")])
 check("queue file ladder", json.loads((Path(TMP) / "queue.json").read_text())["ladder"], [[4, "owner order"], [2, "project"], [1, "high"]])
