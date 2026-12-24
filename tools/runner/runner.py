@@ -2194,7 +2194,7 @@ def wait_fix_lane(n, labels, log=None, ended=None):
     """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express counts inside the cap (#3478), a stale count never blocks."""
     try:
         import lane_count
-        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        gv = lambda: _read_json("governor.json")      # #5758: read at every poll, not once
         return lane_count.wait_for_fix_lane(RUNS, n, labels, gv, time.time, time.sleep, log=(lambda m: log_to(log, "[runner] " + m)) if log else None, ended=ended)
     except Exception: return True
 

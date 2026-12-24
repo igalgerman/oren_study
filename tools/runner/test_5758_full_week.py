@@ -37,4 +37,13 @@ R.CFG["smart_until"] = "2020-01-01T00:00:00Z"; assert R.smart_start("sonnet") ==
 # 5. the cloud slots never stop a pass below the governor's number
 c = tomllib.loads((Path(R.__file__).parent / "config.toml").read_text(encoding="utf-8"))
 assert c["remote_lanes"] >= c["governor_ceiling"]
+# 6. a fix round that waits sees the stop end: the governor's decision is read again at every poll
+import json, time, lane_count as L
+def gov(**k): (R.RUNS / "governor.json").write_text(json.dumps({"lanes": 7, "stop": False, "at": time.time(), **k}))
+real, naps = R.time.sleep, []
+def nap(s): naps.append(s); gov(); assert len(naps) < 5, "still waits after the stop ended"
+L.read_working = lambda runs, now: {"n": 0, "labels": [], "at": now}
+gov(stop=True); R.time.sleep = nap
+try: assert R.wait_fix_lane(31, ["P1"]) is True and len(naps) == 1, naps
+finally: R.time.sleep = real
 print("ok")
