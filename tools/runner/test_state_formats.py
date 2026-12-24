@@ -60,6 +60,11 @@ def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
 def _held(): m("runner").issue_held(7, 1700000100)
 def _login(): m("login_watch").active(RUNS / "login_revoked.json")
+def _login_days():
+    """#5722: the days-left state: a login told once stays told, its check still answers."""
+    L = m("login_watch"); told = []
+    assert L.days_ok("Claude", NOW, RUNS / "login_days.json") is False
+    L.days_tick(NOW, lambda now: {"Claude": (True, 1700300000)}, told.append, RUNS / "login_days.json", log=lambda t: None); assert not told, told
 def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
     assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
@@ -243,6 +248,7 @@ STATE_FILES = {
     "dead_lanes.json": _dead,
     "issue_held.json": _held,
     "login_revoked.json": _login,
+    "login_days.json": _login_days,
     "pass_start.json": _last_pass,
     "sweep_seen.json": _sweep,
     "watchdog_self_restart.json": _self_restart,
@@ -355,6 +361,7 @@ OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review rem
 OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["board_topics.json"] = "#5489: not runner state: the board topics in the private folder; switch.py only copies its bytes to the other machine (board_topics.py owns the format)"
+OTHER[".credentials.json"] = "#5722: not runner state: the Claude CLI's own login file; login_watch reads only the refresh token's expiry time; a missing or changed file means 'expiry cannot be read'"
 OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
