@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5660 (24 Dec): on a server without the herdr app the watchdog restarted the inspector with no herdr.space label: the owner lost its tab on the PC."""
+    global Path, R, W, alarm_keys, contextlib, io, tempfile
     import quiet
     quiet.has_desktop, ran = (lambda *a, **k: False), []
     R.hc = lambda *a, **k: (ran.append(a), (0, ""))[1]

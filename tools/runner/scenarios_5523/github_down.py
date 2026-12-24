@@ -1,5 +1,6 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
+    global WORLD, minutes, one_alarm, steady, working
     for n in steady(): WORLD.finish(n)
     WORLD.github = "down"; minutes(45)
     one_alarm("GitHub down 45 min")

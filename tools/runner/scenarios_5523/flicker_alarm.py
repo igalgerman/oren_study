@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
+    global CLOCK, R, W, WORLD, json, steady
     import gov_agent as A
     woken = []
     def spawn(why):      # the real run, with a fake model, in this process

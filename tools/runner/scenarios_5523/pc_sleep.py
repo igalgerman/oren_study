@@ -1,5 +1,6 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
+    global CLOCK, WORLD, alarm_keys, minutes, steady, working
     for n in steady(): WORLD.finish(n)
     CLOCK[0] += 3 * 3600                     # asleep 3 h: no tick, no reading; the runs ended meanwhile
     WORLD.reader = False; minutes(1)         # awake: the watchdog ticks before the panel has read again (the 23 Dec order)

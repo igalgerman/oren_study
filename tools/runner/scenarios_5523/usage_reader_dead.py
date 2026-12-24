@@ -1,5 +1,6 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
+    global WORLD, alarm_keys, minutes, steady, working
     for n in steady(): WORLD.finish(n)
     WORLD.reader = False                     # the reading goes stale and never comes back
     minutes(90)

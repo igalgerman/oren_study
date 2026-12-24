@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5329 (22 Dec, task 5254): a waiting task whose head, checks and comments keep changing is entered at most twice an hour; a changed verdict enters it at once."""
+    global CLOCK, R, steady, tick, working
     steady()
     n, entered, info = 706, [], {"pr": 7, "verdict": "VERDICT: PASS", "ci_red": []}
     def locked(issue, where): entered.append(CLOCK[0]); return "WAITING: x"

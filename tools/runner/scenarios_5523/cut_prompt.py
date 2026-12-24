@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
+    global R
     import remote
     prompt, sent = R.remote_worker_prompt(701, "pack"), []
     remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")

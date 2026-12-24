@@ -2,6 +2,7 @@
 def scenario():
     """#4587 (24 Dec): a run is gone, its issue stays in-progress with an open PR, and GitHub reads are slow: orphan_tick reads that one PR, not every open PR
     (it read them all on the main loop and hit its 240 s limit)."""
+    global CLOCK, R, W, WORLD, ghcache, iso, json
     def pr(n): return {"number": n, "title": "t", "labels": [], "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "updatedAt": iso(CLOCK[0]), "createdAt": iso(CLOCK[0]),
                        "headRefName": f"lane/{n}", "headRefOid": f"sha{n}", "body": f"Fixes #{n}", "commits": [], "comments": []}
     prs = [pr(n) for n in (701, *range(801, 830))]

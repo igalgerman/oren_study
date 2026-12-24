@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5670 (24 Dec): 1 lane coded of 7-9 while ready tasks waited for the files of finished runs that only waited for review / merge."""
+    global R, WORLD, minutes, steady
     n, other = steady()[:2]
     body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
     WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0"], "body": body}

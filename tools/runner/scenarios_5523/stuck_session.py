@@ -1,5 +1,6 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
+    global WORLD, alarm_keys, minutes, steady, tick, working
     stuck = steady()
     for n in stuck[1:]: WORLD.finish(n)
     minutes(5)

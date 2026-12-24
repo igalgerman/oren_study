@@ -2,6 +2,7 @@
 def scenario():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
     picking in time; the next ones fill the rest."""
+    global CLOCK, R, WORLD, minutes
     import passlog as PL
     PL._clock = lambda: CLOCK[0]
     took, real = [], R.run_pass

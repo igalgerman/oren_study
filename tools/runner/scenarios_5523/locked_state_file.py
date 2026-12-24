@@ -2,6 +2,7 @@
 def scenario():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
     position does not kill its waiter, and the queued line is still handed out."""
+    global R, WORLD, os
     import inspector_queue as Q, owner_q as OQ
     R.RUNS.mkdir(parents=True, exist_ok=True); real = os.replace; left = [8]
     def locked(a, b):

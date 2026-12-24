@@ -1,5 +1,6 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
+    global CLOCK, R, WORLD, alarm_keys, minutes, working
     for n in (701, 702, 703, 704, 705): WORLD.add_run(n, extra=("manual",))      # started by hand, more than the cap
     minutes(5)
     lanes = R.governor_now(CLOCK[0])["lanes"]

@@ -2,6 +2,7 @@
 def scenario():
     """#5575 (23 Dec): the day limit refuses the fix round of a task whose PR keeps going into conflict: it is parked ONCE, no pass releases it for a resolve step
     (7 parks of one task in 6 h, then a false STUCK), and the other work goes on."""
+    global R, minutes, starts, steady, working
     steady()
     n, parks = 799, []
     starts.ON_DAY = lambda k, lim: parks.append(k)

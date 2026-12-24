@@ -2,6 +2,7 @@
 def scenario():
     """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
     no run ever finishes, it raises ONE."""
+    global CLOCK, W, WORLD, os, threading
     import groom as G
     os.environ["HYGIENE_GROOM"] = "on"
     week = {"week_pct": 95.0, "week_projected": 130.0}

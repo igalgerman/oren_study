@@ -2,6 +2,7 @@
 def scenario():
     """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
     order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
+    global CLOCK, R, W, WORLD, minutes
     import eta, owner_push
     def task(n, files, *labels): WORLD.issues[n] = {**WORLD.issues[706], "number": n, "labels": ["ready-for-agent", "pack", *labels],
                                                     "body": f"edit {files}\n\n## Acceptance\n- [ ] `x` ends with y\n"}
