@@ -114,7 +114,7 @@ ok('an honest device can still save', (await put(FAM, { v: 4, gems: 3, ft: { gem
 { const pp = (b, a = 'sub', h = O, id = FAM) => post('/api/pp/' + id + '/' + a, b, h), good = { endpoint: 'https://fcm.googleapis.com/fcm/send/abcdef' };
   ok('from another page, or none: refused', (await pp(good, 'sub', {})).status === 403 && (await pp({ i: 'a', x: 'b' }, 'ask', { origin: 'https://other.test' })).status === 403);
   ok('another id: refused', (await pp(good, 'sub', O, 'f1'.repeat(16))).status === 401);
-  for (const e of ['https://evil.test/abcdefgh', 'https://fcm.googleapis.com.evil.test/abcdefgh', 'http://fcm.googleapis.com/abcdefgh', 'https://fcm.googleapis.com:8443/abcdefgh', 'https://u@fcm.googleapis.com/abcdefgh', 'https://127.0.0.1/abcdefgh']) ok('address refused: ' + e, (await pp({ endpoint: e })).status === 400);
+  for (const e of ['https://evil.test/abcdefgh', 'https://fcm.googleapis.com.evil.test/abcdefgh', 'http://fcm.googleapis.com/abcdefgh', 'https://fcm.googleapis.com:8443/abcdefgh', Object.assign(new URL(good.endpoint), { username: 'u' }).href, 'https://127.0.0.1/abcdefgh']) ok('address refused: ' + e, (await pp({ endpoint: e })).status === 400);
   for (const e of [good.endpoint, 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'https://web.push.apple.com/abcdef', 'https://wns2-par02p.notify.windows.com/w/?token=abc']) ok('address accepted: ' + e, (await pp({ endpoint: e })).status === 200);
   db.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1')").run(); ok('with connected devices only: refused without one', (await pp({ i: 'a', x: 'b' }, 'ask')).status === 401); db.prepare("DELETE FROM meta WHERE k='fam_enforce'").run(); }
 
