@@ -485,6 +485,15 @@ assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CL
 assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
 for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):
     assert val("S1", {**base, "cache": {**two, "prs": [{**top, **more}]}})[1] == "r", f"#5191: still counted: {more}"
+# #5425: a PR rebuilt from main is released by the merge guard for exactly this PR head: it no longer waits for the owner. A chain is released by the PR that names the record
+def rec5425(n, free): (Path(os.environ["RUNNER_RUNS"]) / str(n) / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc", **({"free": free} if free else {})}}), encoding="utf-8")
+one5425 = {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [{**sk, "headRefOid": "c" * 40}]}
+for free, want in ({"9": "c" * 40}, "r"), ({"9": "d" * 40}, "g"), ({"7": "c" * 40}, "g"), (None, "g"):
+    rec5425(31, free); assert val("S2", {**base, "cache": one5425})[1] == want, f"#5425: release {free}"
+chain5425 = {**two, "prs": [{**top, "headRefOid": "c" * 40}]}
+rec5425(32, {"10": "c" * 40}); assert val("S2", {**base, "cache": chain5425})[1] == "r", "#5425: the PR that names task 32 is released from its record"
+rec5425(32, {"12": "c" * 40}); assert val("S2", {**base, "cache": chain5425}) == (0.0, "g"), "#5425: another PR's release does not count"
+rec5425(31, None); rec5425(32, None)
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
