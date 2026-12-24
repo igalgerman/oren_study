@@ -75,6 +75,7 @@ def _pr_snap_reset():
     """#3153: a new loop starts: the next PR read is live again. Never waits for a read still running (it fills the old dict, nobody reads that)."""
     global _pr_snap_box
     with _pr_snap_lock: _pr_snap_box = {}
+    pr_list.new_pass()      # #4587: an unchanged PR read in this pass is not read again, however long the pass is
     _pass_drop()
 
 # #5036: net_due_tick and conflicts_tick answer from ONE per-pass snapshot of the gh cache (ghcache_tick keeps it): the full list above asks for check names and every
@@ -772,13 +773,15 @@ def orphan_tick(rts):
     import lanes
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
+    whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
-        pj = _SNAP_UNKNOWN if unreadable else _snap_pr(n, comments.get(n))
+        pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
             return R.resume_lookup(n)
-        return R.resume_info(n, pj) if pj else None
+        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
     try: f.write_text(json.dumps(seen), encoding="utf-8")
@@ -3396,6 +3399,23 @@ def _snap_pr(n, comments=None, read=None):
         if prs[rp] is None: return _SNAP_UNKNOWN
     hit = R.bulk_find_pr(n, prs, comments, list(prs))
     return hit[0] if hit else None
+
+_PR_UNREAD = object()
+RESUME_FIELDS = "number,state,isDraft,mergeable,headRefName,headRefOid,baseRefName,commits,comments,statusCheckRollup"   # what runner.resume_info reads
+def _orphan_pr(n, comments=None):
+    """#4587: issue n's open PR for orphan_tick, reading ONLY that PR: it is found in the pass snapshot (the gh cache), then read once. The list of every open PR with
+    its heavy fields cost ~5 calls a PR on the main loop. A full list this loop already read is used as it is. None = no open PR, _SNAP_UNKNOWN = a repo's list is
+    unreadable, _PR_UNREAD = this one PR is."""
+    import repos
+    prs = {}
+    for rp in repos.both(R.remote.REPO):
+        prs[rp] = _pass_prs(rp)
+        if prs[rp] is None: return _SNAP_UNKNOWN
+    hit = R.bulk_find_pr(n, prs, comments, list(prs))
+    if not hit: return None
+    pj, rp = hit
+    if pj in (_pr_snap_done("" if rp == R.remote.REPO else rp) or []): return pj
+    return _pr_read(pj["number"], rp, RESUME_FIELDS) or _PR_UNREAD
 
 def _bulk_refuse(issues):
     """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
