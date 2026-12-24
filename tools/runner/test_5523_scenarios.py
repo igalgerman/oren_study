@@ -3,6 +3,7 @@ running while work is ready, or with exactly one alarm. Only the outside world i
 Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
 Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, each in its own process with its own empty .runs)"""
 import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "double_review", "groom_waits")
@@ -10,7 +11,11 @@ SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_do
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
-    bad = [s for s in SCENARIOS if subprocess.run([sys.executable, __file__, s], timeout=600).returncode]
+    def one(s): return subprocess.run([sys.executable, __file__, s], timeout=600, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    with ThreadPoolExecutor(3) as ex: runs = list(zip(SCENARIOS, ex.map(one, SCENARIOS)))      # side by side: one after another took over the 90s file budget on CI
+    for s, r in runs: print(r.stdout + r.stderr, end="")
+    bad = [s for s, r in runs if r.returncode]
     assert not bad, f"failed scenarios: {bad}"
     print("ok #5523 factory scenarios"); sys.exit(0)
 
