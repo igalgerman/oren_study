@@ -44,17 +44,16 @@ stuck.json stuck_ladder.json loop_gate_state.json loops_state.json loop_cases.js
 groom_*.json groom_*.jsonl ticket_groom.json hygiene_*.json skeptic_*.json skeptic_log.jsonl start_gate_*.json start_gate_log.jsonl needs_update.json world_map.json
 prestart_rules.json unblock_priority.json blocker_hygiene.json label_first_seen.json sweep_seen.json task_trigger.json creator_score.json
 nightly.state.json trends.state.json observer.state.json ai_observer.state.json goals.json mission.json topics.json three_repos.json starts_per_pr.json
-owner_apply/approved.json owner_apply/changed.json
 [0-9]*/where [0-9]*/remote.json [0-9]*/record.json [0-9]*/answer.json [0-9]*/rung [0-9]*/rung.blocked [0-9]*/resume [0-9]*/stacked_on [0-9]*/tester_wait
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
 [0-9]*/wait_checkpoint.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
-                "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "projects.local.toml", "private_projects.txt",
+                "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "owner_apply/changed.json", "projects.local.toml", "private_projects.txt",
                 "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
 # #5551: the owner's word on what runs without asking him. The machine that ran decides: it replaces also a newer file, and one it does not have is removed.
-OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json")
+OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json", "owner_apply/approved.json")
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
