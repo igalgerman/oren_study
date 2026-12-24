@@ -50,3 +50,16 @@ r2 = Path(tempfile.mkdtemp())
 for p in (91001, 91002, 91003, 91004): lanes.write_state(r2, p, {p}, T0, T0, retired=True)
 assert S.World(0, 0, r2, lambda p: p != 91004, None, None).retired == 3
 print("ok: never asked while 3 retired pollers still run")
+
+# #5857: a busy poller asked by poller_tick, the SOS clears in the same tick: the journal says the restart ended it; one asked before the SOS opened does not count
+import factory_journal as J
+for asked_before, want in ((False, "restart"), (True, "no_ready_work")):
+    r = Path(tempfile.mkdtemp()); f5 = r / "sos.json"; io5 = IO(3); io5.runs = r; io5.lanes, io5.ready = 0, 3
+    if asked_before: S.poller_tick(T0 - 60, io5, f5)
+    new, io5.code = io5.code, 50
+    S.tick(T0, io5, f5); S.tick(T0 + 1800, io5, f5); assert json.loads(f5.read_text()).get("since"), "the SOS should be open"
+    io5.code, io5.ready = new, 0
+    assert bool(S.poller_tick(T0 + 1860, io5, f5)) != asked_before and S.tick(T0 + 1860, io5, f5) == "cleared"
+    got = [e["detail"].get("cause") for e in J.read(runs=r, event="incident_resolved")]
+    assert got == [want], (got, want)
+print("ok: the journal keeps the restart as the cause")
