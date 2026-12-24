@@ -55,7 +55,7 @@ class BoardPart extends View {
   render() { return OWNER ? OWNER.draw(this.name) : div(); }
 }
 const ROWS_MAX = 26, TODO_CHUNK = 4, TODO_CHUNKS = 8, AREAS_MAX = 14;
-const PARTS = ["head", "tiles", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-server", "fold-health", "fold-tasks", "fold-budget", "dayhead",
+const PARTS = ["head", "tiles", "fold-server", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
   ...Array.from({ length: ROWS_MAX }, (_, i) => "row" + i), "thead", ...Array.from({ length: AREAS_MAX }, (_, i) => "tr" + i), "tfoot", "foot"];
 
 export default class FactoryBoard extends View {
@@ -176,7 +176,7 @@ export default class FactoryBoard extends View {
     const P = L.panel;
     if (!P) return ["head", "foot", "fold-server"];
     const todos = Math.min(TODO_CHUNKS, Math.ceil(P.needs.todo.length / TODO_CHUNK));
-    return ["head", "tiles", "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), ...(P.folds.some((f) => f.id === "server") ? ["fold-server"] : []), "fold-health", "fold-tasks", "fold-budget", "dayhead",
+    return ["head", "tiles", ...(P.server ? ["fold-server"] : []), "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
       ...P.day.rows.slice(0, ROWS_MAX).map((_, i) => "row" + i), "thead", ...P.table.rows.slice(0, AREAS_MAX).map((_, i) => "tr" + i), "tfoot"];
   }
 
@@ -288,7 +288,7 @@ export default class FactoryBoard extends View {
     }
     // #5665: the SERVER section, drawn also when the rest of the board is stale or the server does not answer
     if (name === "fold-server") {
-      const f = P ? P.folds.find((x) => x.id === "server") : L.server;
+      const f = P ? P.server : L.server;
       if (!f) return null;
       const head = clickable(row_([["w_full"], ["items_center"], ["gap", 10], ["py", 10]], S(div(), ["flex_none"], ["child", T(f.title, { s: 13.5, bold: true })]),
         grow(S(div(), ["child", rich(f.summary.map((s) => ({ t: s.t, c: col(s.tone), s: 12.5 })), inner - 90, 12.5)])), chev(f.open)), "fold-server", () => this.toggle("server", f.open));
