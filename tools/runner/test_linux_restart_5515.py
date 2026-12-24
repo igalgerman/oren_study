@@ -20,7 +20,8 @@ print("ok boot time")
 # ---- 2. watchdog self-restart from a process that owns a pseudo terminal: the new one survives the old one's exit
 import pty, signal
 d = Path(tempfile.mkdtemp(prefix="pty-5515-")); seen = d / "new-alive"
-(d / "watchdog.py").write_text(f"import time\ntime.sleep(1.5)\nprint('new watchdog', flush=True)\nopen({str(seen)!r}, 'w').write('alive')\n")
+(d / "watchdog.py").write_text(f"import time\nif __name__ == '__main__':      # #5689: the old one imports this first\n    time.sleep(1.5)\n    print('new watchdog', flush=True)\n    open({str(seen)!r}, 'w').write('alive')\n")
+(d / "mainsync.py").write_text("")
 OLD = f"""import os, signal, sys
 from pathlib import Path
 signal.signal(signal.SIGHUP, signal.SIG_DFL)
