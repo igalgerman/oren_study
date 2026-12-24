@@ -157,7 +157,11 @@ def _harden():
     assert sent == [], sent
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
+def _temp_overrides():
+    L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
+
 STATE_FILES = {
+    "temp_overrides.json": _temp_overrides,      # #5858
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
     "owner_count.json": lambda: m("owner_count").report(path=RUNS / "owner_count.json", limit=5),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),

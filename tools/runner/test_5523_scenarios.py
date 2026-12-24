@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "broken_merge", "lost_timer")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -475,6 +475,23 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def lost_timer():
+    """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
+    that starts long after it (nothing in memory) puts the value back in the file and in its own settings, once."""
+    import localcfg, tomllib
+    h = Path(tempfile.mkdtemp(prefix="tmpo-"))
+    (h / "config.toml").write_text("budget_zero = true\n", encoding="utf-8")
+    localcfg.temp_set("budget_zero", False, CLOCK[0] + 600, h, R.RUNS, now=CLOCK[0])
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert R.CFG["budget_zero"] is False, "a new override must reach the running watchdog"
+    CLOCK[0] += 7200
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert tomllib.loads((h / "config.local.toml").read_text(encoding="utf-8")) == {} and R.CFG["budget_zero"] is True, R.CFG.get("budget_zero")
+    W.temp_override_tick(CLOCK[0] + 60, here=h)
+    assert len([n for n in WORLD.notes if "#5858" in n]) == 1 and not alarm_keys(), (WORLD.notes, alarm_keys())
+    import inspect
+    assert 'step("temp_override_tick", temp_override_tick)' in inspect.getsource(sys.modules["watchdog"].tick)
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
