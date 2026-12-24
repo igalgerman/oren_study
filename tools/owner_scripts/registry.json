@@ -632,6 +632,15 @@
    "reason": "settings",
    "added": "2026-12-24T02:30:00Z",
    "note": "standing tool for a server move: gives the other machine this one's Claude permission mode and rules, phone push and user instructions (backup, --check, --undo); not run by agents"
+  },
+  {
+   "id": "5605",
+   "file": "5605_machines.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T09:00:00Z",
+   "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
   }
  ]
 }
