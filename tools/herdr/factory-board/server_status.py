@@ -9,11 +9,12 @@ sys.path += [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolv
 import utf8run
 
 WATCH_S, LANES_S, BEATCHECK_S, TERM_S, CLOUD_S, BACKUP_S = 300, 1800, 900, 300, 3600, 26 * 3600
+WEEKLY_S = 8 * 86400     # the weekly play-data job: red only after a missed week
 CMD_TIMEOUT_S = 5
 SERVICES = (("ssh", "SSH"), ("cron", "cron"), ("tailscaled", "Tailscale"), ("systemd-timesyncd", "סנכרון שעון"))
 ROLES = (("orchestrator", "מתזמר"), ("inbox", "תיבת משימות"), ("inspector", "מפקח"), ("executor", "מבצע"))
 STATUS_HE = {"working": "עובד", "done": "ממתין", "idle": "ממתין", "blocked": "תקוע"}
-TASK_HE = {"running": "רץ", "waiting": "מחכה לתשובה שלך", "parked": "מוחזק"}
+TASK_HE = {"running": "רץ", "waiting": "מחכה לתשובה שלך"}
 GB = 1024 ** 3
 
 def enabled(runs):
@@ -89,8 +90,9 @@ def _factory_rows(runs, now, windows, seen):
     passes = [t for t in (_mtime(runs / "pass.json"), _mtime(runs / "pass_start.json")) if t is not None]
     beat("lanes", "מריץ המסלולים", max(passes) if passes else None, LANES_S)
     beat("jobq", "תור הכתיבות", _beat(runs / "jobq.beat"), WATCH_S)
-    out.append(_row("hc", "מנהל החלונות", "לא עונה" if windows is None else f"{len(windows)} חלונות",
-                    seen.get("hc") if windows is None else now, bad=windows is None))
+    # watchdog.windows() is [] when `hc ls` fails, and a server with no window at all is down too: empty is never green
+    out.append(_row("hc", "מנהל החלונות", f"{len(windows)} חלונות" if windows else "לא עונה" if windows is None else "אין חלונות או לא עונה",
+                    now if windows else seen.get("hc"), bad=not windows))
     live = {w.get("name"): w for w in windows or [] if isinstance(w, dict) and w.get("state") == "live"}
     for key, name in ROLES:
         w = live.get(key)
@@ -100,17 +102,20 @@ def _factory_rows(runs, now, windows, seen):
 
 def _unit_rows(runs, now, probe, seen):
     out = []
-    rc, text = probe.run(["systemctl", "--user", "list-timers", "--all", "--output=json", "--no-pager"])
-    try: timers = {t["unit"]: (t.get("last") or 0) / 1e6 for t in json.loads(text)}
-    except (ValueError, KeyError, TypeError): timers = None
-    last = (timers or {}).get("factory-beatcheck.timer") or None
+    timers = {}
+    for scope in ([], ["--user"]):      # the play-data timers are system units (tools/move/data_user.py), the factory's are user units
+        rc, text = probe.run(["systemctl", *scope, "list-timers", "--all", "--output=json", "--no-pager"])
+        try: timers.update({t["unit"]: (t.get("last") or 0) / 1e6 for t in json.loads(text)})
+        except (ValueError, KeyError, TypeError): pass
+    last = timers.get("factory-beatcheck.timer") or None
     out.append(_row("beatcheck", "טיימר בדיקת הדופק", "לא נמצא" if last is None else "רץ" if now - last <= BEATCHECK_S else "לא רץ בזמן",
                     last or seen.get("beatcheck"), BEATCHECK_S, last is None))
     ok = probe.run(["systemctl", "--user", "is-enabled", "factory-recover.timer"])[1].strip() == "enabled"
     out.append(_row("recover", "טיימר התאוששות אחרי אתחול", "מופעל" if ok else "כבוי", now if ok else seen.get("recover"), bad=not ok))
-    for unit, at in sorted((timers or {}).items()):
+    for unit, at in sorted(timers.items()):
         if unit.startswith("play-data"):
-            out.append(_row(unit, f"טיימר {unit.removesuffix('.timer')}", "רץ" if at else "עוד לא רץ", at or None, BACKUP_S))
+            out.append(_row(unit, f"טיימר {unit.removesuffix('.timer')}", "רץ" if at else "עוד לא רץ", at or None,
+                            WEEKLY_S if unit == "play-data-weekly.timer" else BACKUP_S))
     for unit, name in SERVICES:
         ok = probe.run(["systemctl", "is-active", unit])[1].strip() == "active"
         out.append(_row(f"svc-{unit}", name, "פועל" if ok else "לא פועל", now if ok else seen.get(f"svc-{unit}"), bad=not ok))
@@ -126,17 +131,19 @@ def _unit_rows(runs, now, probe, seen):
     word = "לא מחובר" if not b.get("connected_at") else "שגיאה" if err else "תקין"
     out.append(_row("backup", "גיבוי", word, at if isinstance(at, (int, float)) else None, BACKUP_S, word != "תקין"))
     at, fails = _mtime(runs / "harden_watch.json"), (_json(runs / "harden_watch.json") or {}).get("fails")
-    out.append(_row("logins", "שמירה על כניסות", f"{fails} כניסות כושלות" if fails else "אין אות" if at is None else "אין כניסות כושלות",
+    out.append(_row("logins", "שמירה על כניסות", "יומן הכניסות לא נקרא" if fails else "אין אות" if at is None else "פועלת",
                     at if at is not None else seen.get("logins"), WATCH_S, bool(fails) or at is None))
     return out
 
 def _tasks(runs, now, windows, workers, seen):
     """The owner's running workers (owner_task.json rows). Local: the live herdr tab is the heartbeat; cloud: the newest file of its run folder."""
+    from board import OVER_STATES, OWN_STATES     # here: board.py imports this module when it writes
     live = {w.get("name"): w for w in windows or [] if isinstance(w, dict) and w.get("state") == "live"}
     out = []
     for r in workers or []:
         n, state = r.get("issue"), r.get("state")
-        if not isinstance(n, int) or state not in TASK_HE or r.get("reported_done"): continue
+        if r.get("still_on") and state in OVER_STATES: state = "running"     # #5090: the same rule as "Working now"
+        if not isinstance(n, int) or state not in OWN_STATES or r.get("reported_done"): continue
         where = "cloud" if r.get("where") == "cloud" else "local"
         if where == "local":
             w = live.get(f"owner-task-{n}")

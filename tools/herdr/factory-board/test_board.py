@@ -2277,6 +2277,34 @@ class ServerSection(unittest.TestCase):
         self.assertTrue(r["mem"]["bad"]); self.assertFalse(r["svc-ssh"]["bad"])
         self.assertEqual((later["tasks"][0]["bad"], later["tasks"][0]["at"]), (True, NOW))
         self.assertGreater(NOW + 600 - r["watchdog"]["at"], r["watchdog"]["max_s"], "an old beat turns red by its age")
+    def test_login_watch_fails_means_the_log_was_not_read(self):
+        d = self.runs(); (d / "harden_watch.json").write_text(json.dumps({"fails": 3}), encoding="utf-8")
+        r = self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["logins"]
+        self.assertEqual((r["value"], r["bad"]), ("יומן הכניסות לא נקרא", True))
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, FakeProbe()))["logins"]
+        self.assertEqual((r["value"], r["bad"]), ("פועלת", False))
+    def test_play_data_timers_are_system_units_and_the_weekly_one_may_be_a_week_old(self):
+        class Split(FakeProbe):
+            def run(self, argv):
+                if "list-timers" not in argv or "--user" in argv: return super().run(argv)
+                return 0, json.dumps([{"unit": f"play-data-{j}.timer", "last": (NOW - 6 * 86400) * 1000000} for j in ("health", "weekly")])
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, Split()))
+        self.assertIn("beatcheck", r); self.assertFalse(r["beatcheck"]["bad"])
+        age = lambda k: NOW - r[f"play-data-{k}.timer"]["at"]
+        self.assertGreater(age("health"), r["play-data-health.timer"]["max_s"])
+        self.assertLessEqual(age("weekly"), r["play-data-weekly.timer"]["max_s"])
+        self.assertGreater(r["play-data-weekly.timer"]["max_s"], 7 * 86400)
+    def test_a_window_list_that_is_empty_is_never_green(self):
+        r = self.rows(SS.snapshot(self.runs(), NOW, [], None, None, FakeProbe()))["hc"]
+        self.assertTrue(r["bad"]); self.assertNotIn("0", r["value"])
+    def test_owner_tasks_are_the_ones_working_now_lists(self):
+        workers = [{"issue": 7, "state": "finished", "still_on": True}, {"issue": 8, "state": "finished"}, {"issue": 9, "state": "parked"},
+                   {"issue": 10, "state": "waiting"}]
+        snap = SS.snapshot(self.runs(), NOW, self.WINDOWS, None, workers, FakeProbe())
+        self.assertEqual([(t["n"], t["value"]) for t in snap["tasks"]], [(7, "רץ"), (10, "מחכה לתשובה שלך")])
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"issue": 7, "state": "finished"}]}})
+        rows = B.build(d, NOW, windows=self.WINDOWS)["owner_workers"]["rows"]
+        self.assertTrue(rows[0].get("still_on"), "board.py marks the worker with a live tab")
     def test_nothing_readable_never_crashes(self):
         class Dead(FakeProbe):
             def run(self, argv): return 1, ""
