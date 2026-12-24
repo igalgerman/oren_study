@@ -8,7 +8,7 @@ Callers outside this file go through runner.hc or runner.TERMS; tools/runner/tes
 import json
 
 VERBS = ("list", "read", "send", "keys", "status", "run", "kill", "wait")
-CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to the dot's command runner (dot_ops._run) is a seam call: it goes to runner.hc_raw, never to a subprocess
+CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to a command runner (runner.run #4999, dot_ops._run, ...) is a seam call: it goes to runner.hc / hc_raw, never to a subprocess of its own
 
 class Herdr:
     """The herdr backend. exe: a callable that gives the hc path at call time (tests swap runner.HC); run(argv, timeout=) -> (rc, out)."""
