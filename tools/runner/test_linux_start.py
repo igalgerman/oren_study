@@ -58,7 +58,7 @@ for mod, unit, script, when in ((RC, "factory-recover", "recover.py", ("OnStartu
     assert "\r" not in svc + tim
     assert key(svc, "ExecStart") == [f'"{sys.executable}" "{HERE / script}"'], svc
     assert key(svc, "Type") == ["oneshot"] and key(svc, "KillMode") == ["process"], "what the job started must outlive it"
-    assert key(svc, "Environment") == ['"PATH=/home/u/50%%/bin:/usr/bin"'], "the user's own PATH (claude, gh), % escaped"
+    assert key(svc, "Environment") == ['"PATH=/home/u/50%%/bin:/usr/bin"', '"TZ=Asia/Jerusalem"'], "the user's own PATH (claude, gh), % escaped; Israel time (#5688)"
     assert key(tim, when[0]) == [when[1]] and key(tim, "WantedBy") == ["timers.target"], tim
     f = Fake(); assert mod.install(f, os_name="posix", unit_dir=d, env=ENV) == 0      # again, now switched on
     assert f.calls[0] == ["systemctl", "--user", "daemon-reload"] and any(c[:3] == ["systemctl", "--user", "enable"] and c[-1] == f"{unit}.timer" for c in f.calls), f.calls
