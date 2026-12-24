@@ -37,6 +37,15 @@ def view(issues):
         out.append({**i, "labels": sorted(L)})
     return out
 
+def own_slot(core, seen, R, limit, used):
+    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane for break-glass, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
+    if not core: return set()
+    running = [i for i in seen if "in-progress" in i["labels"]]
+    off = {i["number"] for i in running if R.off_lane(i["number"])}
+    big = 10 ** 6
+    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, R.BREAK_GLASS, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
+                                                  open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: 0)}
+
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     """-> {n: wait line} of the ready (or marked) tasks the pick cannot start for the core limit, a run cap, a merge-OK or their own PR: ready_hold.split's buckets.
     Core and factory only when NO such task can start (else the pick chooses which one). A PR hold counts only while R.pr_waits, the pick's own refusal, says so:
@@ -48,7 +57,9 @@ def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     sp = ready_hold.split(seen, prs, limit, used, runner=R, game_prs=game_prs)
     out = {}
     if used >= limit:
-        out.update({n: CORE for n in sp.get("core", []) if not resumes(n) and not doublework.red_p0(by[n]["labels"])})
+        full = [n for n in sp.get("core", []) if not resumes(n) and not doublework.red_p0(by[n]["labels"])]
+        own = own_slot([by[n] for n in full], seen, R, limit, used)
+        out.update({n: CORE for n in full if n not in own})
     if not any(R.side_of(by[n]["labels"]) == "infra" for n in sp["startable"] if sp.get("factory")):
         out.update({n: CAP for n in sp.get("factory", [])})
     out.update({n: CAP for k in ("run_cap", "parked") for n in sp.get(k, [])})

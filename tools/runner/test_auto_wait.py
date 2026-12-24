@@ -140,6 +140,9 @@ class Picker:
     def pr_waits(self, n): return n in self.waiting
     def refused(self, n, labels): return "at the cap" if n in self.capped else ""
     def _resume_file(self, n, k): return self.RUNS / f"{n}_{k}"
+    EXPRESS, BREAK_GLASS, CANARY_SLOT, FAST_LANES = 1, ["P0"], 1, 1
+    def off_lane(self, n): return False
+    select = staticmethod(runner.select)      # the real pick
 
 class PickerHolds(unittest.TestCase):
     """The ready count leaves out what the pick holds, and gives ready-for-agent back when the hold ends."""
@@ -162,6 +165,19 @@ class PickerHolds(unittest.TestCase):
     def test_free_core_slot_marks_none_the_pick_chooses(self):
         g = Repo(issue(2, ["ready-for-agent", "core"]), issue(3, ["ready-for-agent", "core"])); self.run_holds(g, Picker())
         self.assertEqual(g.edits, 0)
+
+    def test_break_glass_and_canary_start_above_a_full_core_limit(self):
+        for labels in (["core", "P0", "express"], ["core", "canary"]):
+            g = Repo(issue(2, ["ready-for-agent", *labels]), issue(3, ["ready-for-agent", "core"])); self.run_holds(g, Picker(used=1))
+            self.assertEqual(set(g.by[2]["labels"]), {"ready-for-agent", *labels})
+            self.assertIn(AW.MARK, g.by[3]["labels"], "a plain core task still waits")
+
+    def test_break_glass_and_canary_wait_while_their_slot_is_taken(self):
+        for labels in (["core", "P0", "express"], ["core", "canary"]):
+            g = Repo(issue(1, ["in-progress", *labels]), issue(2, ["ready-for-agent", *labels])); R = Picker(used=1)
+            self.run_holds(g, R); self.assertIn(AW.MARK, g.by[2]["labels"])
+            g.close(1); self.run_holds(g, R)
+            self.assertEqual(set(g.by[2]["labels"]), {"ready-for-agent", *labels}, "its slot is free, the core limit is still full")
 
     def test_run_cap(self):
         self.check([], AW.CAP, lambda R: R.capped.add(2), lambda R: R.capped.clear())
@@ -216,5 +232,18 @@ class WatchdogCoreHold(unittest.TestCase):
             with mock.patch.object(R, "gh", gh), mock.patch.object(R, "core_held", lambda: used):
                 watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
             self.assertEqual(set(by[2]["labels"]), want)
+
+class CoreLimitStillRises(unittest.TestCase):
+    def test_a_marked_core_task_counts_as_waiting_and_raises_the_limit(self):
+        import json
+        from unittest import mock
+        task = {**issue(2, ["blocked", AW.MARK, "core"], "## Acceptance\n- [ ] x\n\n" + AW.CORE), "createdAt": "2026-12-01T00:00:00Z"}
+        gv, sent, now = {"lanes": 9, "stop": False}, [], 1_000_000
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(runner, "RUNS", Path(d)), mock.patch.object(runner, "CORE_LIMIT_FILE", Path(d) / "core_limit.json"), \
+             mock.patch.object(runner, "DRY", False), mock.patch.object(runner, "CORE_NOTICE", sent.append), mock.patch.object(runner, "log_line", lambda t: None):
+            runner.CORE_LIMIT_FILE.write_text(json.dumps({"limit": 3, "at": 0, "reason": ""}), encoding="utf-8")
+            self.assertEqual(runner.core_waiting([task], gv, 3), [2])
+            for t in (now, now + 1860): runner.core_limit_pass([task], gv, now=t, core_held_n=3)
+            self.assertEqual(runner.core_limit_now(), 4); self.assertEqual(len(sent), 1)
 
 if __name__ == "__main__": unittest.main()

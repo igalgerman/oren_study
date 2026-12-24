@@ -1690,8 +1690,8 @@ CORE_NOTICE = None     # #903: text -> the owner notice (tests swap in a fake; N
 
 def core_waiting(issues, gv, core_held_n=0):
     """#903: the ready core issues that select() leaves out ONLY because of the core limit (not blocked, Acceptance list present, not held
-    by the pace rule): select with the limit vs select without it, both with unlimited lanes."""
-    pool, _ = gate(issues)
+    by the pace rule): select with the limit vs select without it, both with unlimited lanes. #5830: a task marked auto-wait still waits: judged without the mark."""
+    pool, _ = gate(auto_wait.view(issues))
     hold = None
     if gv.get("pace_far"):
         import pace
