@@ -1331,7 +1331,6 @@ def pick_alarms(al, sent, fin, finish, now):
         new.append(t)
     return new, sent, fin
 
-_idle = {}
 _ghstale = {}
 def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
@@ -1364,7 +1363,12 @@ def idle_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
+        cause = __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now))
+        cause = "; ".join(x for x in (__import__("pass_times").stuck_step(R.RUNS), cause) if x)      # #5527: a slow or killed pass is named
+        f = R.RUNS / "idle_alarm.json"; st = read_state(f, {})      # #5527: the clock is on disk: a reload or restart does not start it again
+        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
+        try: f.write_text(json.dumps(st), encoding="utf-8")
+        except OSError as e: log(f"idle clock not saved: {e!r}")
         if msg:
             alarm("STARVE", "lanes", msg)
     except Exception as e: log(f"idle tick failed: {e!r}")
@@ -2610,9 +2614,14 @@ def _kill_pid(pid):
 
 def pass_lock_tick(now=None, kill=None, say=None):
     """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
-    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
-    now, limit = now or time.time(), float(R.CFG.get("pass_lock_max_min", 10))
-    lk = R.FileLock("pass")
+    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. #5527: the same for its housekeeping (house.lock). No Claude session needed.
+    -> 'ok' | 'ended' | 'cleared'."""
+    got = [_end_hung_pass(name, now or time.time(), kill, say) for name in ("pass", "house")]
+    return next((d for d in ("ended", "cleared") if d in got), "ok")
+
+def _end_hung_pass(name, now, kill, say):
+    limit = float(R.CFG.get("pass_lock_max_min", 10))
+    lk = R.FileLock(name)
     def look(): info = lk.info(); return info, pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, limit)
     if look()[1] == "ok": return "ok"
     try:
@@ -2624,8 +2633,8 @@ def pass_lock_tick(now=None, kill=None, say=None):
                 except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
             if lk.info() == info: lk.path.unlink(missing_ok=True)      # not the lock of a new pass that already took over
     except R.Blocked: return "ok"
-    if d == "clear": log("pass lock held by a dead process: removed"); return "cleared"
-    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    if d == "clear": log(f"{name} lock held by a dead process: removed"); return "cleared"
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held {name}.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
     log(msg); (say or alarm)("PASS-LOCK", "", msg)
     return "ended"
 

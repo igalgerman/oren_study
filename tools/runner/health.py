@@ -936,6 +936,8 @@ def tick(now=None, runs=None, snap=None, **kw):
     d = hdir(runs); st = load_state(d)
     if now - st.get("last", 0) < STEP_S - 5: return None
     prev_beat = _beat(d / "health.beat")
+    try: (d / "health.running").write_text(str(now), encoding="utf-8")      # #5527: when this tick began: a slow one is told from a silent one
+    except OSError: pass
     try:
         trk = st.setdefault("track", {})
         ctx = (snap or snapshot)(now, runs, trk, **kw)

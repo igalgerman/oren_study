@@ -3291,9 +3291,9 @@ def _pass2185(step):
     r.governor_pass = lambda *a, **k: {"lanes": 2, "stop": False, "why": "ok"}; r.core_limit_pass = lambda *a, **k: None
     r.remote_busy = lambda b: 0; r.notify_pass = lambda *a, **k: None; r.tell_orchestrator = lambda t: None; r.spawn_lanes = lambda: (0, "")
     r.gate = lambda i: (i, []); r.drop_over = lambda c, state=None: c; r.dedupe_open_prs = lambda: []
-    r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not (refuse and refuse(i["number"]))]
+    r.pass_now = lambda issues, gv=None, refuse=None, **k: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not (refuse and refuse(i["number"]))]
     r.resume_lookup = _refuse if step == "resume" else (lambda n: None)
-    if step == "start-checks": r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not refuse(i["number"])]
+    if step == "start-checks": r.pass_now = lambda issues, gv=None, refuse=None, **k: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not refuse(i["number"])]
     if step == "start-checks": r.held_refuse = lambda *a, **k: (lambda n: False); r.refuse_logged = _refuse
     if step == "open-pr": r.open_pr_resumes = lambda c, lookup, gate=None: [x for x in c if x["number"] != 7002] or _refuse()
     r.start_chosen = lambda chosen, wmap, **k: [(c["number"], started.append(c["number"]) or "started") for c in chosen]
