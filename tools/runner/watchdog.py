@@ -562,10 +562,13 @@ def check_intake(ts):
     except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
     import recover
-    prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then /to-tickets for what comes out of it, "
-              f"then close #{n} with links to the new tickets. Every ticket gets an '## Acceptance' section before ready-for-agent: 3-7 checkable points "
-              f"+ the tests that prove them, and 'Out of scope' (#186). If #{n} is only waiting because it has no Acceptance section, "
-              f"skip the grilling: write that section into #{n}'s body. " + recover.TRIAGE_STEPS)
+    prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then write the result into #{n} (#5438): "
+              f"#{n}'s body gets the '## Acceptance' section (3-7 checkable points + the tests that prove them) and 'Out of scope' (#186), #{n} stays open "
+              f"and becomes ready-for-agent. One piece of work = no new ticket. If there are really separate parts, #{n} keeps the first part and /to-tickets "
+              f"files new tickets only for further separate parts, each names #{n} and has the same sections; never a one-for-one replacement of #{n}, "
+              f"and #{n} is not closed for the split. If #{n} repeats a bug that already has an open issue: add a comment there, close #{n} as a duplicate, "
+              f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
+              f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
     args = ["--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]

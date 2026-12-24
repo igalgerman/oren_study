@@ -29,6 +29,13 @@ assert c[c.index("--name") + 1] == "intake-3" and "--outlive-parent" in c and "h
 assert "/grill-me" in c[-1] and "#3" in c[-1] and "/to-tickets" in c[-1], c[-1]
 assert "## Acceptance" in c[-1] and "{n}" not in c[-1], c[-1]          # #186: the intake writes the Acceptance section
 assert told == [], told   # #3521: opening a window sends no NEEDS YOU (the window has asked nothing yet)
+# #5438: the result of intake is written INTO #n; a repeat or a one-for-one re-file is not a new ticket
+p = c[-1]
+assert "write the result into #3" in p and "stays open" in p and "with links to the new tickets" not in p and "then close #3" not in p, p
+assert "only for further separate parts" in p and "never a one-for-one replacement of #3" in p and "names #3" in p, p
+assert "repeats a bug that already has an open issue" in p and "add a comment there" in p and "close #3 as a duplicate" in p and "file nothing" in p, p
+assert "A different bug" in p and "duplicate check" in p and "every new ticket" in p, p
+assert "ready-for-agent" in p and "'Out of scope'" in p, p
 # #3521: a window that waits for the owner is told once, via the normal waiting line
 assert W.needs_you_line("intake-3", "QUESTION: which one?", "").startswith("NEEDS YOU: intake-3 which one?")
 # #29: every new ticket goes through the triage steps (mattpocock-skills:triage)
