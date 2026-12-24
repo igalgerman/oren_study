@@ -443,15 +443,19 @@ def load():
 def projects_root():
     return Path(os.environ.get("CLAUDE_PROJECTS") or Path.home() / ".claude" / "projects")
 
-def compute(now=None, root=None, known=None, terminals=None):
-    """Read everything for the last 24 h -> the table dict (not written). terminals = live herdr terminals (#955)."""
-    now = now or time.time(); since = now - 86400
+def raw_rows(since, root=None, known=None, terminals=None):
+    """Every usage row since then: transcripts, headless calls and the cloud run-minute estimate."""
     raw = []
     try: raw += transcript_rows(root or projects_root(), since, known, terminal_hints(terminals))
     except Exception: pass
     local = {r["issue"] for r in raw if r.get("issue") is not None}
     # #955: an issue run in a local wt-<n> window has real tokens: its run-minute proxy rows would count it twice
-    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since, _jsonl("review_log.jsonl", since)) if r["issue"] not in local]
+    return raw + headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since, _jsonl("review_log.jsonl", since)) if r["issue"] not in local]
+
+def compute(now=None, root=None, known=None, terminals=None):
+    """Read everything for the last 24 h -> the table dict (not written). terminals = live herdr terminals (#955)."""
+    now = now or time.time()
+    raw = raw_rows(now - 86400, root, known, terminals)
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
     day = time.strftime("%Y-%m-%d", time.localtime(now))
