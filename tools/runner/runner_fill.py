@@ -9,7 +9,7 @@ def _R(): return sys.modules["runner"]
 
 __all__ = ['once', 'as_running', 'store_resume', 'fill_lanes', 'fill_pass', 'end_fill', 'FILL_LOCK', 'FILL_CHECK_S']
 
-FILL_CHECK_S = 420      # the start checks of one pass together: each pick starts at once, so this only keeps the pass under pass_lock_max_min (10 min)
+FILL_CHECK_S = 420      # no new pick is checked this long after the pass began (and the checks alone take no longer): the watchdog ends a pass at pass_lock_max_min (10 min)
 FILL_LOCK = []          # [the 'pass' lock] while one_pass holds it for the filler
 
 def end_fill():
@@ -38,22 +38,25 @@ def store_resume(n):
         step, red = R.resume_of(info)
         if step: R.set_resume(n, step, red, info.get("sha", ""))
 
-def fill_lanes(pick, check, start, holds_lane, first=()):
+def fill_lanes(pick, check, start, holds_lane, first=(), late=lambda: False):
     """pick(out, running) -> [(issue, where)], local checks only; check(issue) -> True = free to start; start(issue, where). One pick at a time: check it, start it,
-    pick again. Only a pick offered now is checked; `first` only orders the offered ones (the canary #5096, then the picks an earlier pass left unread #2294).
-    -> ({n: where}, numbers checked)."""
+    then the next of the same selection; pick again only when that selection is used up or a check refused one (a selection took about 20 s on the loaded PC).
+    Only a pick offered now is checked; `first` only orders the offered ones (the canary #5096, then the picks an earlier pass left unread #2294).
+    late() -> True = no time for another pick (asked only after one was checked, so every pass moves on). -> ({n: where}, numbers checked, picks left unchecked)."""
     rank = {n: i for i, n in enumerate(first)}
-    running, out, started, checked = {}, set(), set(), []
+    running, out, started, checked, queue = {}, set(), set(), [], []
     while True:
-        offered = [(c, w) for c, w in pick(out, running) if c["number"] not in started | out]
-        if not offered: break
-        c, w = min(offered, key=lambda p: rank.get(p[0]["number"], len(rank)))
+        if not queue:
+            queue = sorted([(c, w) for c, w in pick(out, running) if c["number"] not in started | out], key=lambda p: rank.get(p[0]["number"], len(rank)))
+            if not queue: break
+        if checked and late(): break
+        c, w = queue.pop(0)
         n = c["number"]
         checked.append(n)
-        if not check(c): out.add(n); continue
+        if not check(c): out.add(n); queue = []; continue
         started.add(n); start(c, w)
         if holds_lane(n): running[n] = w
-    return running, checked
+    return running, checked, [c["number"] for c, _ in queue]
 
 def fill_pass(issues, gv, safe, after=None):
     """The filler of one runner pass. safe(n) -> True = do not start n (the live check, asked once per issue); after = the other-provider step (#5061).
@@ -64,8 +67,9 @@ def fill_pass(issues, gv, safe, after=None):
         R.DUE_FILE[0] = True      # red / conflicting PRs of blocked issues: from the list housekeeping wrote, never a live read
         try:
             refuse = lambda n: n in out
-            if out or running: pairs = R.pass_now(R.as_running(issues, running), gv, refuse, where=lambda n: running.get(n) or R.where_of(n), kept=running)
-            else: pairs = R.pass_now(issues, gv, refuse)
+            with PL.step("select"):
+                if out or running: pairs = R.pass_now(R.as_running(issues, running), gv, refuse, where=lambda n: running.get(n) or R.where_of(n), kept=running)
+                else: pairs = R.pass_now(issues, gv, refuse)
         finally: R.DUE_FILE[0] = False
         drops.update({**R.PICK_REFUSED, **R.PICK_DROPPED})
         return pairs
@@ -90,9 +94,13 @@ def fill_pass(issues, gv, safe, after=None):
         canary = [i["number"] for i in issues if R.CANARY_SLOT > 0 and "canary" in i["labels"]]
         first = canary + list(getattr(safe, "first", ()))
         holds = lambda n: not R.tester_waits(n)      # a tester wait holds no lane
+        late = lambda: PL.age() >= R.FILL_CHECK_S
         with R.lookups_once():
-            running, picked = fill_lanes(pick, check, start, holds, first)
-            if after:
+            running, picked, left = fill_lanes(pick, check, start, holds, first, late)
+            for n in left:      # not checked: the next pass checks them first (save_unread)
+                R.REFUSED[n] = dropped[n] = "time-limit"
+            if late(): PL.note(f"fill stopped: {PL.age():.0f} s since the pass began, the rest is for the next pass")
+            if after and not late():
                 for c, w in after(R.as_running(issues, running), [(c, wmap[c["number"]]) for c in chosen]):
                     if c["number"] not in wmap and c["number"] not in dropped:
                         if check(c): picked.append(c["number"]); start(c, w)

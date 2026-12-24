@@ -26,7 +26,9 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner as R
+import model_pins
 import creator   # #4315
+import private_jobs   # #5516
 
 STATE = R.RUNS / "nightly.state.json"
 MAX_PROPOSALS, TIMEOUT_S, MODEL = 3, 900, "sonnet"
@@ -256,8 +258,8 @@ def build_prompt(now):
 
 def command():
     m, eff = R.floors("retro", MODEL)    # #714
-    return [shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
 
 def ask_claude(prompt):
     import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482
@@ -843,6 +845,7 @@ PLAYLOG_RETRY_MIN = 60
 def playlog_if_due(log, now=None, run=None):
     """#641, every watchdog tick: once a day archive yesterday's play events on this PC (tools/playlog.py day <yesterday>
     -> ~/.oren/playlog/<day>.json, private, never in the repo). A failed run is tried again at most once an hour. -> rc or None."""
+    if private_jobs.skip(R.CFG, log): return None   # #5516
     now = now or time.time()
     lt = time.localtime(now); day = time.strftime("%Y-%m-%d", time.localtime(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - 1, 12, 0, 0, 0, 0, -1))))
     st = load_state()

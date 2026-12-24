@@ -230,7 +230,7 @@ health_card_push = true
 # #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
 owner_weekly_push = true
 
-# #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml):
+# #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml; a new server: tools/owner_scripts/5605_machines.py writes it):
 #   [machines.server]
 #   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
 #   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
@@ -300,6 +300,14 @@ max_budget_usd = 3.0               # per job run (the SDK stops the run at this 
 [stage_models]
 tester = "sonnet"
 fix_step_up_round = 2
+
+# #5110 the model VERSION of each alias, for every Claude start (model_pins.py): "" = the alias (the CLI picks the newest, so a new CLI can
+# move it). Pin or go back with one line, e.g. opus = "claude-opus-N-N". Read at every start; a running session keeps its model. Cloud starts
+# get the full id in --model; a cloud session's own sub-agents are not pinned (the env does not reach the cloud machine).
+[model_pins]
+sonnet = ""
+opus = ""
+haiku = ""
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
@@ -497,6 +505,8 @@ reviewer = "claude"
 tester = "claude"
 
 # #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
+# opus.*, sonnet.*: the 5.6 scores (#5112), page dated 23 Dec 2026, read 24 Dec 2026 by the orchestrator (#5112 comment; the page was not reachable from the
+# worker to check them again). Every opus/sonnet row has a 5.6 score; sonnet low has a score but no row (not added). Other rows: the 21 Dec read.
 # frozen = models whose grade never moves. Weekly proposal and the owner's OK: providers.py grades [--approve].
 [grades]
 frozen = []
@@ -510,11 +520,11 @@ need = { small = 40, standard = 60, strong = 80 }
 "sol.high" = 88.5
 "sol.medium" = 87.7
 "sol.low" = 86.0
-"opus.high" = 85.0
-"opus.medium" = 83.1
-"opus.low" = 76.5
-"sonnet.high" = 84.0
-"sonnet.medium" = 77.6
+"opus.high" = 91.24
+"opus.medium" = 91.63
+"opus.low" = 91.12
+"sonnet.high" = 89.14
+"sonnet.medium" = 86.35
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
 
