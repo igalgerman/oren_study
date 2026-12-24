@@ -52,10 +52,23 @@ Moved to the skill `flow-tester` (.claude/skills/flow-tester/SKILL.md): read it 
 - Roy: a plain status ask uses `STATUS` (answered by script); a do-this ask uses `DO <task>` (#3716; dot-protocol.md); a track-this ask uses `ADD TASK` (an ADD TASK that names the owner, a priority, an approval or a decision is filed AND still reaches the inspector, guard in `dot_exec.py`). Anything the script cannot answer with certainty (analysis, why, plans, free text, `ASK`) reaches the inspector.
 - Moved: `REFRESH ... restarted` -> watchdog log only (`REFRESH FAILED` still to the inspector); owner-order-open-2h -> orchestrator only; relayed cloud worker reports -> orchestrator.
 - Owner chat (#5286): only the owner's own words and slash commands are typed into the inspector's chat. Every other line to it (roles, watchdog, Dot, bridge alarms) is queued and read with `python tools/runner/inspector_queue.py wait` (background) or `read` (`inspector_queue.py`; unread 30 min = ONE alarm to the orchestrator). Only the inspector asks the owner questions, in its own short words; other roles send theirs to it (`NEEDS OWNER:`). He can still talk to any role.
-- Never filtered: owner chat and shell, owner Slack text and yes/no, DOT APPROVAL COUNTS, TIERS ALARM, hard-stop refusals, FACTORY NO, ROY REQUEST UNANSWERED, DOT NO ACK, refused posts, instant alarms, REFRESH FAILED, any NEEDS OWNER line.
+- Never filtered: owner chat and shell, owner Slack text and yes/no, DOT APPROVAL COUNTS, TIERS ALARM, hard-stop refusals, FACTORY NO, refused posts, instant alarms, REFRESH FAILED, any NEEDS OWNER line. DOT NO ACK, DOT NO ROY ACK, ROY REQUEST UNANSWERED, DOT MESSAGE UNANSWERED and DOT LINK NOT DELIVERED go into the 3-hour digest (#2885).
 
 ## Alarms (#3374)
 - An alarm names its action and owner; an alarm with no action in 7 days is removed. (Removed rules and reasons: `alerts.REMOVED_RULES`; a rule is told once per change of state. The nightly line `ALARMS` prints per rule opened/sent, then sent/resolved (a send is not handled). REVIEW-GAP and LIVE-BUILD keep one journal event per failure, #3513. SOS and main-red alarms are never removed.)
+
+## When to wake an agent (#2885, owner 8 Dec 2026)
+Wake an agent only if it must act or answer now.
+| Type of message | What happens |
+|---|---|
+| A question for the owner, or something only the owner can do | wake the inspector (`NEEDS OWNER:` / `NEEDS YOU:`; asking the owner to do something is always sent as a question, even if worded as news) |
+| Answer or result of something the owner or an agent asked | wake the one who asked |
+| An order | wake the receiver |
+| An alarm only the receiver can fix | wake them once, no copies (one owner per alarm) |
+| Restart notes | no wake; a failed refresh wakes |
+| News and progress | no wake: read it when needed (`startup.py state`, the run records) |
+| Repeated reminders and copies of alarms | send once, drop, or group into the 3-hour digest |
+Dot requests stay pushed. The orchestrator never re-sends Dot text the bridge already delivered. The first usage alarm of the day stays; later ones go into the digest. Workers and remote launches send no exit note (`hc run --no-notify`; the runner tracks exits).
 
 ## The runner does the rest
 On reviewer PASS and, for T2+, `TEST: PASS` the RUNNER (never a worker or reviewer, #636) marks the PR `--auto --squash`, tied to the reviewed head, and waits for MERGED; a FIX verdict or a PR the runner gives up on gets `--disable-auto`. A draft or `blocked` PR is never merged. A Tier R PR (`no-automerge` / `owner-merge` label on the PR or issue, or a merge-gate / owner-question / workflow / secrets path, `runner.TIER_R_PATHS`) merges only after the owner's merge-OK for exactly that head (an owner_q answer record, `python3 tools/runner/owner_q.py gate #n` must print OPEN; #904, #1390), and an owner-gated issue's PR only while that gate is OPEN. A conflicting PR gets a resolve run (cloud session, 2 rounds, then `blocked` + `needs-orchestrator`). After the merge: ONE build + deploy of main, then the issue closes; a game issue closes only with a `LIVE: <what was seen on production, date>` line (#1343). On any failure nothing goes live and the issue gets `blocked` + `needs-orchestrator` with the reason (the owner only sees `ready-for-human` / `needs-triage`). Auto-resume (#264): an open `blocked` issue with an open PR is restarted by itself at the right step (`resolve` / `fix` / `merge` / `review`), max 2 per issue, then it stays blocked for the orchestrator. Every detail (merge variants, head moved, agent approval #1607, watchdog backstops, in-flight reload): `docs/agents/flow-runner.md` ('The runner does the rest').
