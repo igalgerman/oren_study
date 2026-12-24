@@ -285,4 +285,16 @@ assert len(got) == 2 and "old22" in g.files, got
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
 
+# 10. #5682: the backup key is kept in the owner's Google Drive: no text sends the owner to a USB stick, and each still says "not on the machine, not in the repo"
+for f, drive_word, off in (("docs/setup.md", "Google Drive", ("never left on the machine or in the repo",)), ("docs/setup-secrets.he.md", "Google Drive", ("לא על המחשב", "לא ב-repo")),
+                           ("tools/backup/drive.py", "Google Drive", ("לא על המחשב", "לא ב-repo")), ("tools/backup/backup.py", "Google Drive", ("never left on this machine or in the repo",))):
+    text = (ROOT / f).read_text(encoding="utf-8")
+    assert "usb" not in text.lower() and "דיסק" not in text, f"{f} still names a USB stick"
+    lines = [l for l in text.splitlines() if drive_word in l and all(w in l for w in off)]
+    assert lines, f"{f}: the key is kept in the owner's Google Drive, never on the machine or in the repo"
+assert any("Google Drive" in s and "new-key" in s for s in item["steps_he"]), item["steps_he"]
+try: backup.new_key(backup.scrub.HOME / "k.pem", TMP / "k.pub"); raise SystemExit("a key in the private folder was accepted")
+except backup.Refused as e: assert "Google Drive" in str(e) and "never left on this machine or in the repo" in str(e), e
+assert "Google Drive" in backup.__doc__
+
 print("test_backup_drive: ok")

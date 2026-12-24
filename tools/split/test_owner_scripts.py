@@ -49,7 +49,13 @@ def mk(url, old_remote=None):
 def url(d, r): return subprocess.run(["git", "-C", d, "config", "--get", f"remote.{r.split(':')[-1]}.{'pushurl' if r.startswith('push:') else 'url'}"], capture_output=True, text=True).stdout.strip()
 OLD, NEW = "me/oldrepo", "me/newrepo"
 a, b = mk("https://github.com/me/oldrepo.git"), mk("git@github.com:me/oldrepo.git")
-W.NEW_EXISTS = lambda slug: True
+def gh(repo=True, main=True, name="main"):     # GitHub as gh sees it: repos/X and repos/X/branches/main only
+    def f(path):
+        assert path in (f"repos/{NEW}", f"repos/{NEW}/branches/main"), path
+        if path == f"repos/{NEW}": return (0, json.dumps({"full_name": NEW})) if repo else (1, "HTTP 404")
+        return (0, json.dumps({"name": name})) if repo and main else (1, "HTTP 404")
+    return f
+W.READ = gh()
 def sw(*argv):
     buf = []; rc = W.main(list(argv), out=buf.append); return rc, "\n".join(buf)
 cfg = Path(a) / ".git" / "config"; before = cfg.read_text()
@@ -89,12 +95,26 @@ assert url(g, "old-prev") == "https://x/history.git", urls(g)      # the history
 rc, txt = sw("--old", OLD, "--new", NEW, "--path", g2)
 assert rc == 0 and url(g2, "old-prev") == "https://x/other.git" and url(g2, "old-prev2") == "https://x/history.git" and url(g2, "old") == "https://github.com/me/oldrepo.git", urls(g2)
 # #3978: the new repo must exist, else nothing changes
-h = mk("https://github.com/me/oldrepo.git"); W.NEW_EXISTS = lambda slug: False
+h = mk("https://github.com/me/oldrepo.git"); W.READ = gh(repo=False)
 hb = (Path(h) / ".git" / "config").read_text()
 for extra in ([], ["--check"]):
     rc, txt = sw("--old", OLD, "--new", NEW, "--path", h, *extra)
     assert rc == 2 and "REFUSED" in txt and "does not exist" in txt and (Path(h) / ".git" / "config").read_text() == hb, txt
-W.NEW_EXISTS = lambda slug: True
+# #5682: the new repo needs a `main` that can be read (missing, a renamed branch GitHub redirects to, no gh on the machine): one reason line, no change, no backup
+real_run = W.utf8run.run
+def no_gh(cmd, **kw):
+    if cmd[0] == "gh": raise FileNotFoundError("gh")
+    return real_run(cmd, **kw)
+for read, why in ((gh(main=False), "no `main` branch"), (gh(name="trunk"), "no `main` branch"), (W._read, "cannot read it")):
+    W.READ = read; W.utf8run.run = no_gh
+    for extra in ([], ["--check"]):
+        rc, txt = sw("--old", OLD, "--new", NEW, "--path", h, *extra)
+        assert rc == 2 and txt.count("REFUSED") == 1 and why in txt and len(txt.splitlines()) == 2 and (Path(h) / ".git" / "config").read_text() == hb, txt
+        assert not list((Path(h) / ".git").glob("config.bak-*")), txt
+W.utf8run.run = real_run; W.READ = gh()
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", h, "--check"); assert rc == 0 and "DRY RUN" in txt, txt        # with `main`: allowed
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", h); assert rc == 0 and url(h, "origin") == "https://github.com/me/newrepo.git", txt
+print("ok #5682 new repo has main")
 print("ok")
 
 # #3366: --check replaces --dry-run (no alias); any unknown flag = exit 2 before any change

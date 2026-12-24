@@ -5,9 +5,9 @@ and keeps the old one as the read-only remote `old` (push URL disabled).
   python tools/split/owner_switch_remote.py --old OWNER/OLD --new OWNER/NEW [--path DIR ...] [--check]
 Worktrees share the .git/config of their main checkout, so one path per checkout (default: the current directory).
 Any unknown flag stops with exit 2 before any change. --check = dry run (changes nothing, #3366). Refuses, changing NOTHING for any path, when a path is not a git repo, has no `origin`, or its origin is not the old repo
-exists with another URL (#3978: that remote is KEPT, renamed to old-prev, old-prev2 ...; no URL is lost). Refuses when the NEW repo does not exist (gh api). A path already switched is reported and skipped. Every .git/config is copied to `config.bak-<time>` first; the
+exists with another URL (#3978: that remote is KEPT, renamed to old-prev, old-prev2 ...; no URL is lost). Refuses when the NEW repo does not exist, or has no `main` branch, or gh cannot read it (#5682). A path already switched is reported and skipped. Every .git/config is copied to `config.bak-<time>` first; the
 undo line is printed. No fetch happens here: run `git fetch origin` yourself after."""
-import argparse, shutil, subprocess, sys, time
+import argparse, json, shutil, subprocess, sys, time
 from pathlib import Path
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -22,9 +22,19 @@ def slug_url(url, old, new):
     if i < 0 or low[i + len(o):] not in ("", ".git", "/") or (i and low[i - 1] not in "/:"): return ""
     return url[:i] + new + url[i + len(o):]
 
-def _new_exists(slug):
-    r = utf8run.run(["gh", "api", f"repos/{slug}"], capture_output=True); return r.returncode == 0
-NEW_EXISTS = _new_exists        # tests swap in a fake
+def _read(path):
+    try: r = utf8run.run(["gh", "api", path], capture_output=True)
+    except OSError as e: return 1, str(e)          # no gh on this machine: the same as "cannot read"
+    return r.returncode, r.stdout
+READ = _read        # tests swap in a fake
+
+def new_repo_problem(slug):
+    """'' when the new repo can be read and has a `main` branch, else the one reason to refuse (#5682)."""
+    if READ(f"repos/{slug}")[0]: return f"{slug} does not exist (or gh cannot read it): create it first"
+    rc, text = READ(f"repos/{slug}/branches/main")
+    try: name = "" if rc else json.loads(text).get("name")
+    except (ValueError, AttributeError): name = ""
+    return "" if name == "main" else f"{slug} has no `main` branch (or gh cannot read it): do the first import, then run again"       # a renamed branch answers with its new name
 
 def free_name(path, base):
     """#3978: 'old-prev', else 'old-prev2', ... : a remote name not used yet."""
@@ -61,7 +71,7 @@ def main(argv=None, out=print):
     ap.add_argument("--path", action="append"); ap.add_argument("--check", action="store_true", help="dry run: change nothing, print the plan")
     a = ap.parse_args(argv)
     steps, bad = plan(a.path or ["."], a.old, a.new)
-    if not bad and not NEW_EXISTS(a.new): bad.append(f"{a.new} does not exist (or gh cannot read it): create it first")
+    if not bad: bad = [w for w in [new_repo_problem(a.new)] if w]
     if bad:
         for b in bad: out("REFUSED: " + b)
         out("Nothing changed."); return 2
