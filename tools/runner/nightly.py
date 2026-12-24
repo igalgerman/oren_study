@@ -889,7 +889,9 @@ def followup_prune_if_due(log, now=None):
     for i in json.loads(out):
         if not (i.get("title") or "").startswith(severity.FOLLOWUP_ROLL) or any((l.get("name") if isinstance(l, dict) else l) == "in-progress" for l in i.get("labels") or []): continue
         body, n = severity.prune_body(i.get("body") or "", day)
-        if n and gh("issue", "edit", str(i["number"]), "--body", body)[0] == 0:
+        if not n: continue
+        with R.body_file(body) as path: rc = gh("issue", "edit", str(i["number"]), "--body-file", path)[0]     # #5340: too long for a command line
+        if rc == 0:
             edited.append(i["number"]); log(f"follow-up #{i['number']}: dropped {n} finding(s) older than {severity.FOLLOWUP_DAYS} days, never started")
     st["followup_prune_day"] = day; save_state(st)
     return edited
