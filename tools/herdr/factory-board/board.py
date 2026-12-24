@@ -1495,7 +1495,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         if by_rec: r["by"] = by_rec      # #5061: the row says who runs it, when its record says so
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
-    owner_workers = None if ow is None else {"rows": [{**r, "title": str(r.get("title") or (by_issue.get(r.get("issue")) or {}).get("title") or ""), "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
+    owner_workers = None if ow is None else {"rows": [{**r, "title": str(r.get("title") or (by_issue.get(r.get("issue")) or {}).get("title") or ""), "project": _side(reg, _names(by_issue.get(r.get("issue")))), **({"still_on": True} if r.get("issue") in still else {})} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
     out = {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
@@ -1594,8 +1594,8 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
-    except Exception: prev, prev_t = None, None
+    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t, prev_server = old.get("health"), old.get("tiles"), old.get("server")
+    except Exception: prev, prev_t, prev_server = None, None, None
     if isinstance(prev, list) and (time.time() if now is None else now) - (_num_of(old.get("at")) or 0) > LOOP_STALE_S:
         prev = [r for r in prev if not (isinstance(r, dict) and r.get("key") == "this_pc")]   # #3954: nobody looked meanwhile, so "running without a break since" starts again
     df = out.parent / DONE_FILE
@@ -1606,6 +1606,11 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     if done is not None:
         try: dtmp = df.with_suffix(".tmp"); dtmp.write_text(json.dumps(done), encoding="utf-8"); os.replace(dtmp, df)
         except OSError: pass
+    try:   # #5665: the SERVER section (only a server writes it; its failure never stops the board)
+        import server_status as SS
+        if SS.enabled(runs): b["server"] = SS.snapshot(runs, b.get("at"), windows, prev_server, (b.get("owner_workers") or {}).get("rows"))
+    except Exception as e:
+        if view_log is not None: view_log(f"panel server section failed: {e!r}")
     body = json.dumps(_strip(runs, _nocard_gap(out, _name_gap(out, b))), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
