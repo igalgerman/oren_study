@@ -9,7 +9,7 @@ import json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import owner_todo as OT, console_mirror as CM, trust
+import owner_todo as OT, console_mirror as CM, trust, owner_auto
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "owner_action.json"   # {"last": ts, "seen": {"<repo>#<pr>": "<issue updated_at>|<pr updated_at>"}}
 EVERY = 300                          # s between two scans (the watchdog ticks every 60 s)
@@ -116,7 +116,7 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
         if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
         if r == "added":
             n["added"] += 1
-            if send: send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])
+            if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # #5654: self-managed = the 09:00 text (owner_todo) carries it
         else: n["exists"] += 1
     return n
 

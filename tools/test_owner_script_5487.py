@@ -25,4 +25,11 @@ assert m.main(undo=True, home=h, backups=b) == 0 and files(h) == before and OA.a
 # undo with no backup: nothing changed
 h, b = dirs(); assert m.main(undo=True, home=h, backups=b) == 1 and files(h) == {}
 assert subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True).returncode == 2
+# #5654: already on = a line that starts 'Already done' (what tools/owner_run.py recognises), for a real run and for --check
+import contextlib, io, owner_run as OR
+h, b = dirs(); assert m.main(home=h, backups=b) == 0
+for check in (False, True):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): assert m.main(check=check, home=h, backups=b) == 0
+    assert OR.is_done_output(out.getvalue()), out.getvalue()
 print("ok #5487 owner script")
