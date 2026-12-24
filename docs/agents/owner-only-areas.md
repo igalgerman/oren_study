@@ -17,6 +17,11 @@ A review that was not an Opus medium+ run on the head (docs-only Sonnet review, 
 **Opus approver** (`approver.py`, #1607; it logs model + effort too) does a merge check first: the diff matches the issue, no owner-only area, review
 verdict and CI ok. It merges only if the approver approves; otherwise it goes back to review, or to the owner as one card.
 
+## The command guard (#5449, owner 24 Dec 2026)
+Agents may change `.claude/hooks/guard.py` and its tests by a reviewed change. It is an agent PR of its own task that needs ALL of: `tools/runner/test_guard_dangerous.py` and `tools/runner/test_guard.py` green, the change made on Opus with
+effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test, or a refused row (`BLOCK`, `BYPASS`) of `test_guard.py`, is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
+A refusal by the guard stays final: changing the guard is never a way round a block of the task at hand. The merge code still asks the owner for the merge OK of a `.claude/hooks` file (lists below).
+
 ## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)
 Owner's words: "i want faster and less approver for me.. the factory should go without me". The merge system is no longer an owner card. The separate Opus approver decides it
 as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds`). The approver must APPROVE the exact head: a review alone never merges it. The owner gets the usual notice after the merge

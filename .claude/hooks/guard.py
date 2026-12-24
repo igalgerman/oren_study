@@ -12,7 +12,7 @@ marks the session; from then on every PreToolUse call that writes (owner_order.h
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
 #5345: the inspector's main session may not wait on slow work: filing (#5729: not `file.py issue|pr` while the write queue is drained) and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
-import json, os, re, shlex, subprocess, sys, tempfile
+import ast, json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
 PROTECTED = ("main", "master")
@@ -147,9 +147,164 @@ OWN_SETTINGS = re.compile(r"(?:LANE_A_MARKS|CLAUDE_PROJECT_DIR)(?:=|$)")
 PROT = r"(?:\.claude/(?:hooks|settings)|\.githooks|claude-lane-a|LANE_A_MARKS)"          # the guard, its settings, the hooks, the lane A marks
 TAMPER_REDIR = re.compile(r">>?\s*['\"]?[^\s'\"<>|;&]*" + PROT)
 MUTATORS = {"rm", "mv", "cp", "chmod", "chown", "chattr", "tee", "truncate", "ln", "dd", "install", "unlink", "rmdir", "shred", "rsync", "patch"}
-INLINE_BAD = [(re.compile(r"\bpr\W+merge\b"), "gh pr merge"),
+WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\.remove\b|\bremove\s*[(;]|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
+INLINE_BAD = [(re.compile(r"\bpr(?!(?<=\{pr)\}[ \t]*[(;]merge-OK[);])\W+merge\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate's message
               (re.compile(r"\bpush\b[^\n]{0,80}?(?<![\w/.-])(?:main|master)\b"), "push to the protected branch"),
-              (re.compile(r"\bpush\b[^\n]{0,80}?(?:--force|--mirror|\s-f\b)"), "forced or mass push")]
+              (re.compile(r"\bpush\b[^\n]{0,80}?(?:--force|--mirror|\s-f\b)"), "forced or mass push"),
+              # #5449: the same steps the guard refuses as typed, inside an inline script
+              (re.compile(r"\bpush\b[^\n]{0,80}?\bheads/(?:main|master)(?![\w/.-])"), "push to the protected branch"),
+              (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n]{0,80}?(?:--no-verify|[\s'\"]\+\w)"), "push without its hooks (--no-verify) or forced (+refspec)"),
+              (re.compile(r"core\.hookspath(?!\W{1,5}\.?githooks\b)", re.I), "changing the git hooks path (the pre-push hook is a guard)"),
+              (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n\]]{0,80}?['\"]-f\b"), "forced or mass push"),
+              (re.compile(rf"^(?=.*(?:\.claude/(?:hooks|settings)|\.githooks/|claude-lane-a)).*(?:{WRITES}|\bcopy|\bmove\b|symlink|chmod|\b(?:rm|mv|cp|tee|ln|dd|install|shred|rsync|patch|chown|rmdir|sed -i)\s)", re.M),
+               "changing the settings, the hooks or the lane A mark"),
+              (re.compile(rf"(?s)^(?=.*(?:\.claude/settings|claude-lane-a)).*(?:{WRITES})"), "changing the settings or the lane A mark")]          # the name may stand on another line, in a variable
+SHELL_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}          # #5449: the command stands after them
+
+# ---------- #5449: text that is only data (#5076, #5311) and a plain lane push (#5118, #5175) ----------
+# Both exceptions need text that is plain from its first character: words, closed quotes with no expansion, simple separators. A comment, an open quote, `$`, a backtick,
+# a backslash, a bracket, a redirect or `&` = not plain, and then the guard reads everything, as before.
+WORD = r"""(?:[\w./:=@%+,~-]|'[^'\n]*'|"[^"$`\\\n]*")+"""
+PLAIN = re.compile(rf"[ \t]*(?:{WORD}(?:[ \t]+{WORD})*[ \t]*)?")
+SEP = re.compile(r"&&|\|\||[;|\n]")
+LANE_PUSH = re.compile(r"git push(?: -u| --set-upstream)? origin (?:HEAD:(?:refs/heads/)?)?(?:lane|claude)/[\w./-]+")
+
+def squeeze(c): return re.sub(r"[ \t]+", " ", c).strip()
+
+def plain_commands(text):
+    """-> ([(command, the separator after it)], the rest that is not plain)."""
+    out, i = [], 0
+    while i < len(text):
+        c = PLAIN.match(text, i); s = SEP.match(text, c.end())
+        if not s and c.end() < len(text): break
+        out.append((c[0], s[0] if s else "")); i = s.end() if s else len(text)
+    return out, text[i:]
+
+def drop_lane_push(cmd):
+    """A written-out push of a lane/ or claude/ branch is allowed whatever follows it: replaced by `true`, so its word `push` is not read together with a later command."""
+    cmds, rest = plain_commands(cmd)
+    return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
+
+DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w{1,40})\1([^\n]{0,500})\n")
+# What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
+# runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
+QUIET = re.compile(r"(?:echo|mkdir|ls)(?: .*)?|cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?")
+GIT_ARGS = rf"(?: (?:-[Aamqs]+|(?!['\"]*-){WORD}))*"
+BEFORE_OK = re.compile(QUIET.pattern + r"|python3? tools/name_guard\.py(?: origin/main\.\.HEAD)?|git (?:add|commit|status)" + GIT_ARGS + "|" + LANE_PUSH.pattern)
+AFTER_OK = re.compile(r"git (?:add|status)" + GIT_ARGS)
+REDIRECT = re.compile(r"(?<=\bcat)[ \t]*>>?[ \t]*[\w./-]+[ \t]*$")                             # `cat > x.md <<'EOF'`
+TO_DOC = re.compile(r"[ \t]*>>?[ \t]*[\w./-]+\.(?:md|txt)[ \t]*")                            # a document: nothing here runs it
+GH_TEXT = r"gh (?:pr|issue) (?:create|comment|edit)\b"
+TEXT_FLAG = re.compile(rf"(?:{GH_TEXT}.* (?:--body|--title)|git commit\b.* (?:-m|--message))")
+BODY_FILE = re.compile(rf"{GH_TEXT}.* (?:--body-file|-F) -")
+PY_STDIN = re.compile(r"python[\d.]*(?: -)?")
+PY_NODES = ("Module Import ImportFrom alias Expr Assign AugAssign Name Load Store Constant Attribute Call keyword JoinedStr FormattedValue BinOp Add If IfExp For Assert Compare "
+            "Eq NotEq In NotIn Lt Gt LtE GtE BoolOp And Or UnaryOp Not USub Tuple List Dict Subscript Slice With withitem FunctionDef arguments arg Global Return").split()
+PY_CALLS = {"Path", "open", "print", "len", "str"}
+PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
+PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
+PY_PATH = re.compile(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+|[\w-][\w.-]*\.(?:md|txt)")          # no part starts with a dot (.git, .claude, .githooks)
+
+def safe_path(node):
+    """#5449/#5633: a file name written out, in a source folder of the repo or a document at its root. An allow list: python loads files of the current folder by itself, and not only its own
+    modules (Ubuntu's error hook imports apport.py when a script fails)."""
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(PY_PATH.fullmatch(node.value))
+
+def script_names(tree):
+    """#5633 -> (the names that only ever hold a safe written-out path, the script's own functions), or None when a name or a function could be swapped."""
+    import builtins
+    reserved = PY_CALLS | {"re", "json", "pathlib"}
+    defs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+    if any(n not in tree.body or n.decorator_list for n in defs): return None
+    funcs = {n.name for n in defs}
+    if any(hasattr(builtins, x) for x in funcs): return None                                  # a call made before the def would run the built-in
+    params = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    if any(x.startswith("__") or x in reserved for x in funcs | params): return None
+    if funcs & params: return None                                                           # such a call runs whatever is passed in, or the default
+    by_path = {id(n.targets[0]) for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and safe_path(n.value)}
+    good, bad = set(), funcs | params
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            if n.id in funcs: return None
+            (good if id(n) in by_path else bad).add(n.id)
+    return good - bad, funcs
+
+def only_edits_files(src):
+    """A python script made only of the known pieces above, which can do no more than read and write files whose names are written out in it."""
+    if re.search(r"[\r\0]|^[ \t\f]*#.*coding[:=]", src, re.M): return False                      # python could read another text than the one checked here
+    try: tree = ast.parse(src)
+    except (SyntaxError, ValueError, RecursionError, MemoryError): return False
+    top = 0
+    while top < len(tree.body) and isinstance(tree.body[top], (ast.Import, ast.ImportFrom)): top += 1
+    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for x in tree.body[top:] for n in ast.walk(x)): return False   # an import after a write could run the written file
+    names = script_names(tree)
+    if names is None: return False
+    paths, funcs = names
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for n in ast.walk(tree):
+        if type(n).__name__ not in PY_NODES: return False
+        if isinstance(n, ast.Import) and any(a.name not in ("pathlib", "re", "json") or a.asname for a in n.names): return False
+        if isinstance(n, ast.ImportFrom) and (n.module != "pathlib" or n.level or [(a.name, a.asname) for a in n.names] != [("Path", None)]): return False
+        if isinstance(n, ast.Name) and (n.id.startswith("__") or (isinstance(n.ctx, ast.Store) and n.id in PY_CALLS | {"re", "json", "pathlib"})): return False
+        if (isinstance(n, ast.Name) and n.id in PY_CALLS or isinstance(n, ast.Attribute) and n.attr == "Path") and id(n) not in called: return False   # only called: `Path.replace(a, b)` moves a file, `P = Path` hides it
+        if isinstance(n, ast.Attribute) and (n.attr not in PY_ATTRS or not isinstance(n.ctx, ast.Load)): return False
+        if isinstance(n, ast.keyword) and n.arg not in PY_KEYS: return False
+        if isinstance(n, ast.Call):
+            name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else ""
+            if isinstance(n.func, ast.Name) and name not in PY_CALLS | funcs or not name: return False
+            if name == "replace" and len(n.args) < 2: return False                                   # Path.replace(target) moves a file
+            if name in ("Path", "open"):
+                if not n.args or len(n.args) > (2 if name == "open" else 1): return False
+                path, mode = n.args[0], n.args[1:]
+                if not (safe_path(path) or isinstance(path, ast.Name) and path.id in paths): return False   # safe_path: python may import other files by itself
+                if not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in mode): return False
+    return True
+
+def drop_data_heredoc(cmd):
+    """-> the command without the body of its heredoc when that body is only data, else the command unchanged."""
+    m = DATA_HEREDOC.search(cmd)
+    if not m: return cmd
+    lines, end = cmd[m.end():].split("\n"), m[2]
+    if end not in lines: return cmd
+    body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
+    if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
+    head, tail, follow = cmd[:m.start()], m[3], after
+    text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
+    redirect = None if text else REDIRECT.search(head)
+    before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
+    if rest or not before or before[-1][1]: return cmd                                                 # not plain up to the marker
+    moved = any(squeeze(c).startswith("cd ") for c, _ in before[:-1])                                  # in another folder tools/name_guard.py and the git hooks are other programs
+    if any(s == "|" or (squeeze(c) and not (QUIET if moved else BEFORE_OK).fullmatch(squeeze(c))) for c, s in before[:-1]): return cmd
+    last = squeeze(before[-1][0])
+    if text:
+        ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
+        follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
+    elif last == "cat": ok = TO_DOC.fullmatch((redirect[0] if redirect else "") + tail)
+    elif tail.strip(): ok = False                                                                    # something else reads it on that line
+    elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
+    else: ok = BODY_FILE.fullmatch(last)
+    then, rest = plain_commands(follow)
+    if not ok or rest or any(s == "|" or (squeeze(c) and (moved or not AFTER_OK.fullmatch(squeeze(c)))) for c, s in then): return cmd
+    return cmd[:m.start()] + tail + after
+
+# ---------- #5494: a command that continues on the next line ----------
+CONTINUED = [re.compile(rf"(?<!{c})((?:{c}{c})*){c}\r?\n") for c in (r"\\", "`")]          # bash, PowerShell; an even number of them is the character itself, not a continuation
+
+MANY = 100          # more continued lines than this are refused: joining them all would take too long, and a guard that is too slow does not guard
+
+def joined(cmd):
+    """-> the texts to judge next to `cmd` as written: its continued lines joined. One shell at a time: a backtick that ends a line in bash closes a substitution.
+    A line with a `#` may be a comment, which does not continue: then what follows it is also judged as its own command."""
+    out = []
+    for rx in CONTINUED:
+        if not rx.search(cmd): continue
+        out.append(rx.sub(r"\1", cmd))
+        for m in rx.finditer(cmd):
+            if "#" in cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]:
+                run, i = "", m.end()
+                while (n := rx.search(cmd, i)) and "\n" not in cmd[i:n.start()]: run += cmd[i:n.start()] + n[1]; i = n.end()
+                out.append(run + cmd[i:].split("\n", 1)[0])
+    return out
 
 def base(t): return re.sub(r"\.exe$", "", t.replace("\\", "/").rsplit("/", 1)[-1]).lower()
 
@@ -165,7 +320,7 @@ def check_inline(text):
     return ""
 
 def check_tok(tok, full, branch, depth):
-    while tok and ASSIGN.fullmatch(tok[0]):
+    while tok and (tok[0] in SHELL_WORDS or ASSIGN.fullmatch(tok[0])):
         if OWN_SETTINGS.match(tok[0]): return "changing the guard's own settings"
         tok = tok[1:]
     if not tok: return ""
@@ -173,8 +328,9 @@ def check_tok(tok, full, branch, depth):
     if exe in ("export", "unset", "declare", "typeset", "readonly") or exe in WRAPPERS:
         if any(OWN_SETTINGS.match(t) for t in tok[1:]): return "changing the guard's own settings"
     if exe in WRAPPERS:
+        first = {base(t): j for j, t in reversed(list(enumerate(tok)))}
         for j in range(1, len(tok)):
-            if known(tok[j]):
+            if known(tok[j]) and base(tok[j]) not in WRAPPERS or base(tok[j]) in MUTATORS | {"sed"} and first[base(tok[j])] == j:
                 r = check_tok(tok[j:], " ".join(tok[j:]), branch, depth + 1)
                 if r: return r
         return ""
@@ -198,8 +354,11 @@ def check_tok(tok, full, branch, depth):
 
 def check(cmd, branch=current_branch, depth=0):
     if depth > 4: return "commands nested too deep for the guard to read"
-    expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
-    for text in dict.fromkeys((cmd, expanded)):
+    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed
+    if any(len(rx.findall(cmd)) > MANY for rx in CONTINUED): return "too many continued lines for the guard to read"
+    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
+    expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
+    for text in dict.fromkeys(texts + expanded):
         for part in SPLIT.split(text):
             if TAMPER_REDIR.search(part): return "writing into the guard, its settings, the hooks or the lane A mark"
         for tok in segments(text):
@@ -395,7 +554,8 @@ def main():
         print(f"BLOCKED by the guard (#1860): {why}. {FINAL}", file=sys.stderr)
         return 2
     cmd = (d.get("tool_input") or {}).get("command") or ""
-    why = check(cmd)
+    try: why = check(cmd)
+    except Exception as e: why = f"the guard could not read this command ({type(e).__name__})"          # #5449: any other exit code than 2 would let it run
     if why:
         print(f"BLOCKED by the guard (#800): {why}. Ask the orchestrator/owner instead (FLOW.md: never merge, never force, never push to main). {FINAL}", file=sys.stderr)
         return 2
