@@ -51,7 +51,7 @@ def forecast_at(gv: GovernorState, now, lanes) -> float | None:
 def share_of(gv: GovernorState, now, target, floor=1) -> tuple[float, float, float]:
     """pure: (share, spare, h) = how much of one worker's cost for all the hours left the week can pay (#3541).
     reserve = base burn x hours left + the owner's kept points; spare = target - week now - reserve; share = spare / (cost x floor x hours left)."""
-    r, W, reset = gv["rates"], float(gv["week_pct"]), float(gv["week_reset"])      # type: ignore[arg-type]  # apply() returns before this when it is None
+    r, W, reset = gv["rates"], float(gv["week_pct"]), float(gv["week_reset"])      # type: ignore[arg-type]  # the callers (apply, gov_agent) check for None or catch the error
     h = max(0.0, (reset - now) / 3600)
     spare = target - W - float(gv.get("owner_kept") or 0.0) - r["base_h"] * h
     c = r["cost"] * floor * h
@@ -61,7 +61,7 @@ def restart(gv: GovernorState, now, target, floor=1, on=ON_SHARE) -> tuple[float
     """pure: (until epoch, enough) = when the workers may start again: when the share (it grows as the hours left shrink, the spare does not change while no worker runs)
     reaches `on`. enough False = no spare at all: until = the weekly reset."""
     share, spare, h = share_of(gv, now, target, floor)
-    reset, cost = float(gv["week_reset"]), gv["rates"]["cost"] * floor      # type: ignore[arg-type]  # apply() returns before this when it is None
+    reset, cost = float(gv["week_reset"]), gv["rates"]["cost"] * floor      # type: ignore[arg-type]  # the callers (apply, gov_agent) check for None or catch the error
     if spare <= 0 or cost <= 0: return reset, False
     return reset - min(h, spare / (on * cost)) * 3600, True
 

@@ -94,7 +94,7 @@ class RepoCache(TypedDict, total=False):
     prs: list[PullRequest]
     open_prs: int
     prs_complete: bool
-    lanes: dict[str, str]               # lane/<n> branch -> date of its last commit
+    lanes: dict[str, str]               # the <n> of a lane/<n> branch -> date of its last commit
     lanes_complete: bool
 
 
@@ -106,6 +106,22 @@ class GhCache(RepoCache, total=False):
     deploy_runs: dict[str, list[dict[str, Any]]]
     rate: dict[str, list[int]]          # graphql / core -> [remaining, limit]
     rate_owner: dict[str, list[int]]
+
+
+class Rates(TypedDict, total=False):
+    """The measured burn (forecast.rates), week-% per hour."""
+    at: float
+    total_h: float
+    base_h: float           # owner chats and control sessions, without lanes
+    lane_h: float
+    cost: float             # per busy lane-hour
+    busy: float
+    by_cause: dict[str, float]
+    hours: float
+    points: float
+    source: str
+    base_scale: float
+    cost_scale: float
 
 
 class BudgetZero(TypedDict, total=False):
@@ -143,18 +159,18 @@ class GovernorState(TypedDict, total=False):
     # the lane plan
     hours: float
     budget_h: float
-    p: float | None
+    p: float | None         # budget pressure: need / (b x n_hi)
     shift: int
     need: float
     n_hi: float
     n_lo: int
     n_week: float
     reserve: float
-    c: float
+    c: float                # the week-% cap the need is computed against
     ready: int | None
-    b: float
-    b0: float
-    k: float
+    b: float                # week-% per busy lane-hour
+    b0: float               # base burn, week-% per hour without lanes
+    k: float                # 5h-% per week-%
     fit: bool
     target: float
     burn_b: float | None
@@ -165,12 +181,12 @@ class GovernorState(TypedDict, total=False):
     # what the later steps add
     formula_lanes: int
     lane_rule: str
-    rates: dict[str, Any]
+    rates: Rates
     owner_kept: float
     cost: dict[str, Any]
     auto: dict[str, Any]
     plan_target: float
-    plan_need: float
+    plan_need: float | None
     plan_reserve: float
     ci_gate: dict[str, Any]
     pace: dict[str, Any]
@@ -180,7 +196,7 @@ class GovernorState(TypedDict, total=False):
     cap_note: str
     gov_rules: str
     pause_until: float
-    budget_zero: BudgetZero | None
+    budget_zero: BudgetZero | None      # runner.governor_now (not checked) returns a short form with a plain True here: only test it for truth there
     budget_zero_capped: float
     gap_uncapped: int
     run_cap: int

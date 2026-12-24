@@ -67,6 +67,13 @@ class TypeCheck(unittest.TestCase):
     def test_right_use_passes(self):
         self.assertEqual(self.check("from shapes import PullRequest\ndef f(p: PullRequest) -> int:\n    return p['number'] + 1\n"), "")
 
+    def test_the_governor_shape_tells_the_truth(self):
+        """The rates have a shape of their own; plan_need may be None (auto_lanes.plan_need)."""
+        head = "from shapes import GovernorState\n"
+        self.assertIn('"base_hh"', self.check(head + "def f(gv: GovernorState):\n    return gv['rates']['base_hh']\n"))
+        self.assertIn("seam.py:3", self.check(head + "def f(gv: GovernorState) -> float:\n    return gv['plan_need']\n"))
+        self.assertEqual(self.check(head + "def f() -> GovernorState:\n    return {'plan_need': None}\n"), "")
+
     def test_a_file_without_a_shape_is_not_checked(self):
         self.assertEqual(self.check("def f(x: int) -> str:\n    return x\n"), "")
 
