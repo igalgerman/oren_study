@@ -5,13 +5,14 @@ reinstall the previous version and raise TOOL-UPDATE-FAILED naming the failing c
 failing = nothing installed, the row names that check; a failed npm install = nothing to restore). The Codex user runs the standalone codex.exe
 named in its settings and has no Node (#4149), so npm never updates it; #4953: the public release exe (GitHub, no login) is downloaded next to
 the old one, asked --version as that user, and only then its settings point at it (backup codex.json.bak, the old exe stays, older downloads
-are removed, #4870; a failed check keeps the old exe). A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
+are removed, #4870; a failed check keeps the old exe). #5525: on Linux the same with the Linux release program, once the Codex settings file
+is there (without it nothing is looked at). A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
 Usage: tool_update.py run | status | check     (check = look only, installs nothing)
 Every system call goes through Sys; the tests replace it."""
-import json, os, re, subprocess, sys, time
+import json, os, platform, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,7 +30,9 @@ DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-
                     {"name": "codex-user", "tool": "codex", "codex_user": True}]
 VER = re.compile(r"\d+\.\d+\.\d+")
 WIN_ASSET = "codex-x86_64-pc-windows-msvc.exe.zip"                  # #4953 the public Codex release asset for Windows
-RELEASE = "https://github.com/openai/codex/releases/download/rust-v{v}/" + WIN_ASSET
+DOWNLOADS = "https://github.com/openai/codex/releases/download/rust-v{v}/"
+LINUX_ASSET = "codex-{arch}-unknown-linux-musl.tar.gz"              # #5525 one program inside, named after the platform
+LINUX_ARCH = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 
 def user_prefix():
     """#5515: not on Windows, the npm prefix the factory user owns (as setup.sh installs): /usr is root's, `npm install -g` fails there."""
@@ -48,8 +51,10 @@ def newer(latest, installed):
     return bool(a and b and a > b)
 
 def load_installs(path=None, os_name=None):
-    """The installs to keep up to date. #5318: on Linux Codex is not updated by this job (the release it knows is the Windows one), so it is not looked for there and never alarms."""
-    return [i for i in _installs(path) if (os_name or os.name) == "nt" or i["tool"] != "codex"]
+    """The installs to keep up to date. #5525: on Linux the only Codex this job updates is the Codex user's, and only once the Codex settings file
+    is there (#5318: else it is not looked for and never alarms)."""
+    if (os_name or os.name) == "nt": return _installs(path)
+    return [i for i in _installs(path) if i["tool"] != "codex" or (i.get("codex_user") and _CL.set_up(os_name))]
 
 def _installs(path):
     try: d = json.loads(Path(path or scrub.HOME / SETTINGS).read_text(encoding="utf-8-sig"))
@@ -89,14 +94,21 @@ def busy_in(listing, tool):
 
 class Sys:
     """The real world: npm and the OS process list. The Codex user's install is run through codex_launch (its own Windows user)."""
+    def __init__(self, os_name=None, machine=None):
+        self.linux = (os_name or os.name) != "nt"
+        self.machine = (machine or platform.machine()).lower()
+    def _settings(self):
+        import codex_launch as L
+        return L.load_settings(linux=True) if self.linux else L.load_settings()
     def _run(self, i, argv, timeout=300):
         try:
             if i.get("codex_user"):
                 import codex_launch as L
-                cfg = L.load_settings()
+                cfg = self._settings()
                 if argv[0] == BIN["codex"]: argv = [cfg["codex"], *argv[1:]]            # the Codex user's own codex.exe
                 elif argv[0] == "npm" and os.name == "nt": argv = [L.system32("cmd.exe"), "/d", "/c", *argv]   # npm is npm.cmd there
-                rc, out, err, late = L.launch(cfg, L.System(), subprocess.list2cmdline(argv), argv[0], timeout=timeout)
+                system, line = (L.here("posix"), list(argv)) if self.linux else (L.System(), subprocess.list2cmdline(argv))
+                rc, out, err, late = L.launch(cfg, system, line, argv[0], timeout=timeout)
                 if isinstance(out, (bytes, bytearray)): out = bytes(out).decode("utf-8", "replace")      # launch returns text; tolerate bytes
                 return (1 if late else rc), (out or "")
             own = user_prefix()      # its programs come before the system ones: the version read and checked is the one just installed
@@ -141,19 +153,25 @@ class Sys:
             with urllib.request.urlopen(url, timeout=600) as r: return r.read()
         except Exception as e: print(f"tool_update: download failed: {e!r}"[:200], file=sys.stderr); return None
     def fetch_exe(self, i, version):
-        """#4953 the release codex.exe saved as codex-<version>.exe next to the old one (same folder = same rights for the Codex user). -> path or None."""
-        import codex_launch as L, io, zipfile
-        data = self.download(RELEASE.format(v=version))
+        """#4953 the release program saved as codex-<version>(.exe) next to the old one (same folder = same rights for the Codex user). -> path or
+        None; self.step then names the failed step."""
+        self.step = "download"
+        arch = LINUX_ARCH.get(self.machine)
+        if self.linux and not arch:
+            print(f"tool_update: no Codex release for processor {self.machine}"[:200], file=sys.stderr); return None
+        data = self.download(DOWNLOADS.format(v=version) + (LINUX_ASSET.format(arch=arch) if self.linux else WIN_ASSET))
         if not data: return None
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                names = [n for n in z.namelist() if n.lower().endswith(".exe")]
-                if not names: return None
-                exe = z.read(names[0])
-            dst = Path(L.load_settings()["codex"]).parent / f"codex-{version}.exe"
-            tmp = dst.with_name(dst.name + ".part"); tmp.write_bytes(exe); AW.replace(tmp, dst)
+            self.step = "unpacking"
+            exe = unpack(data, self.linux)
+            if exe is None: return None
+            self.step = "saving"
+            dst = Path(self._settings()["codex"]).parent / f"codex-{version}{'' if self.linux else '.exe'}"
+            tmp = dst.with_name(dst.name + ".part"); tmp.write_bytes(exe)
+            if self.linux: os.chmod(tmp, 0o755)          # the Codex user is another user; the umask must not close it
+            AW.replace(tmp, dst)
             return str(dst)
-        except Exception as e: print(f"tool_update: unpacking codex {version} failed: {e!r}"[:200], file=sys.stderr); return None
+        except Exception as e: print(f"tool_update: {self.step} codex {version} failed: {e!r}"[:200], file=sys.stderr); return None
     def exe_version(self, i, path):
         """The version the given exe answers to --version, run as the Codex user. None = no answer."""
         rc, out = self._run(i, [path, "--version"], 60); m = VER.search(out or "")
@@ -174,12 +192,24 @@ class Sys:
         rc, out = self._run(i, list(cmd), 120)
         return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
 
+def unpack(data, linux):
+    """The Codex program inside a release file, read in memory (nothing is extracted to disk). None = it holds no program."""
+    import io, tarfile, zipfile
+    if linux:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            found = [m for m in t.getmembers() if m.isfile() and _base(m.name).startswith("codex")]
+            return t.extractfile(found[0]).read() if found else None
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = [n for n in z.namelist() if n.lower().endswith(".exe")]
+        return z.read(names[0]) if names else None
+
 def prune_exes(new, prev):
     """#4870: after a good switch only the new exe and the previous one (the rollback target) stay: older codex-<X>.exe downloads
-    (about 100 MB each) in the same folder are removed. The original codex.exe is never touched. Never raises."""
+    (about 100 MB each) in the same folder are removed. The original codex(.exe) is never touched. Never raises."""
     keep = {os.path.normcase(str(Path(x))) for x in (new, prev) if x}
-    for f in Path(new).parent.glob("codex-*.exe"):
-        if VER.search(f.name) and os.path.normcase(str(f)) not in keep:
+    exe = str(new).lower().endswith(".exe")            # Linux downloads have no ending (#5525)
+    for f in Path(new).parent.glob("codex-*.exe" if exe else "codex-*"):
+        if (VER.search(f.name) if exe else re.fullmatch(rf"codex-{VER.pattern}", f.name)) and os.path.normcase(str(f)) not in keep:
             try: f.unlink()
             except OSError as e: print(f"tool_update: removing old {f.name} failed: {e!r}"[:200], file=sys.stderr)
 
@@ -236,7 +266,7 @@ def one(i, now, system, prev, alarm, log, dry=False):
 def codex_exe(i, cur, latest, system, alarm, log):
     """#4953 the Codex user's codex.exe: fetch the release exe, it must answer --version with the new version, then switch the settings. -> row fields."""
     name = i["name"]; path = system.fetch_exe(i, latest)
-    if not path: return {"result": f"not updated: the codex.exe {latest} download failed; {cur} kept, will retry"}
+    if not path: return {"result": f"not updated: the codex.exe {latest} {getattr(system, 'step', 'download')} failed; {cur} kept, will retry"}
     got = system.exe_version(i, path)
     if got != latest:
         alarm("TOOL-UPDATE-FAILED", name, f"TOOL UPDATE: {name}: the downloaded codex.exe {latest} did not answer --version ({got or 'no answer'}); {cur} kept. The orchestrator checks it. No owner step.")

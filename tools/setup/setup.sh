@@ -3,7 +3,7 @@
 #   bash tools/setup/setup.sh [--install] [--check]
 #   --install  also installs the missing programs that apt (root, or sudo without a password) / npm (into ~/.local, no root) can give
 #   --check    dry run: changes nothing
-# Each step prints OK / FIXED / MISSING <what to do>; exit 1 when something is MISSING, 2 on an unknown flag.
+# Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING, 2 on an unknown flag.
 # Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
 # are written only; the first move here, or tools/recover.sh --install, switches them on).
 # Test: tools/test_setup_linux.py
@@ -61,6 +61,17 @@ program gh "have gh" gh "install the GitHub CLI: https://cli.github.com"
 program "node >= 22" node_ok "" "install node 22 or newer: https://nodejs.org"
 program "python >= 3.12" python_ok python3 "install python 3.12 or newer"
 program "python psutil" psutil_ok python3-psutil "apt-get install python3-psutil (or rerun with --install)"
+# #5511: the SDK of the reviews on API credit. No apt package, and not in requirements.txt (setup.ps1 installs that file): pip, for this user only
+sdk_ok()    { have python3 && python3 -B -c 'import claude_agent_sdk' >/dev/null 2>&1; }
+SDK_PIP="pip install --user --break-system-packages claude-agent-sdk"
+if sdk_ok; then ok "python claude-agent-sdk"
+else
+  if may_install && have python3; then
+    python3 -m pip --version >/dev/null 2>&1 || apt_install python3-pip
+    python3 -m $SDK_PIP >/dev/null 2>&1
+  fi
+  if sdk_ok; then done_ "python claude-agent-sdk (pip)"; else missing "python claude-agent-sdk (reviews on API credit): python3 -m $SDK_PIP (or rerun with --install)"; fi
+fi
 program openssl "have openssl" openssl "apt-get install openssl (or rerun with --install)"
 if have claude; then ok claude
 else
@@ -69,6 +80,11 @@ else
   if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
+# #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
+for p in agy opencode; do
+  if have $p; then state="program $p found"; else state="program $p not found"; fi
+  echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
+done
 
 # 2 folders
 folder() {   # <path> [mode]
