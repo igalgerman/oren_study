@@ -530,6 +530,7 @@ print("ok #2185 retry-in wait, shared slot")
 
 # #2570: a 60000-char prompt is capped (never refused as TOOLONG); the cap keeps the head, the newest part and the RESULT/VERDICT/QUESTION lines
 _calls = []
+_line_max = r.MAX_CMD_CHARS; r.MAX_CMD_CHARS = r.default_cmd_chars("nt")   # #5686: the #2570 cases are the Windows line limit, on any machine
 _old = "".join(f"old comment {i} " + "x" * 190 + "\n" for i in range(400))
 _big = "HEAD instructions\n" + _old + "QUESTION: keep me old\n" + "".join(f"new comment {i} " + "y" * 190 + "\n" for i in range(40)) + "LAST STEP post RESULT: DONE"
 assert len(_big) > 60000
@@ -550,3 +551,23 @@ for _lim in (1000, 7000, 9000):                                                 
     assert len(r.cap_prompt(_many, _lim)) <= _lim, _lim
 assert r.cap_prompt("short", 1000) == "short"
 print("ok #2570 capped long prompt")
+
+# #5686: off Windows the standing worker and reviewer prompts reach the session whole; Windows keeps 8191; a truly oversized one is still capped
+assert r.default_cmd_chars("nt") == 8191 and r.default_cmd_chars("posix") == 60000
+import runner as _R
+_standing = {"worker": _R.remote_worker_prompt(5686, "pack"), "reviewer": _R.remote_review_prompt(5686, 1)}
+assert all(len(p) > 7000 for p in _standing.values()), {k: len(p) for k, p in _standing.items()}   # real prompts, not stubs
+_nums = iter(range(568600, 568700))                        # a fresh issue number per start: the #1259 start brake is per issue
+def _sent(prompt, os_name):
+    r.MAX_CMD_CHARS = r.default_cmd_chars(os_name); calls = []
+    r.launch(next(_nums), prompt, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1], model="opus", effort="high")
+    return next(c for c in calls if "run" in c)[-1]
+for _who, _p in _standing.items():
+    assert "left out" not in _sent(_p, "posix") and r.one_line(_p.replace('"', "'")) in _sent(_p, "posix"), _who
+assert "left out" in _sent(_standing["worker"], "nt")
+for _ch in ("x", "\u05d0", "\u2192"):                                                 # 1, 2, 3 bytes a char: Linux caps ONE argument at 131072 BYTES
+    _cut = _sent("HEAD " + _ch * 200000 + " LAST STEP", "posix")
+    assert len(_cut.encode()) < 131072 and "left out" in _cut and "HEAD" in _cut and "LAST STEP" in _cut, (_ch, len(_cut.encode()))
+    if os.name != "nt": assert __import__("subprocess").run(["true", _cut]).returncode == 0, _ch      # the real kernel takes it
+r.MAX_CMD_CHARS = _line_max
+print("ok #5686 full prompts off Windows")
