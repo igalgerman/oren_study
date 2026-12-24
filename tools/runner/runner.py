@@ -48,6 +48,7 @@ from runner_tests_hold import *   # #5544: tests_wait, held_tests
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
+from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
@@ -1748,7 +1749,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
         gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "stale_why": stale_why(usage, now, g), "why": "stale reading: hold" if holding else "stale reading: floor"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
@@ -1757,7 +1758,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
         gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
     pct = reset = None; h5 = None
     if mode == "5h+week":
@@ -2343,13 +2344,6 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
         return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
-    except Exception: return gv
-
-def pace_step(gv, now):
-    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
-    try:
-        import pace
-        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
 def _open_prs():
@@ -3922,6 +3916,7 @@ CANCELLED = (124, "skipped: this watchdog step was abandoned (#3669)")
 
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if step_cancelled(): return CANCELLED
+    if cmd[:1] == [term_adapter.CMD]: return term_adapter.run_seam(cmd, hc_raw, HC, log, timeout)   # #4999: a seam argv (#4647)
     if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = localcfg.native_path(CFG["extra_path"]) + os.pathsep + e["PATH"]
@@ -3966,9 +3961,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
-    if log:
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(f"\n$ {' '.join(map(str, cmd))[:300]}\n{out}\n[exit {rc}]\n")
+    if log: term_adapter.log_cmd(log, cmd, rc, out)
     return rc, out
 
 MAIN_CHECKOUT = Path(CFG.get("main_checkout", str(ROOT)))   # the checkout the watchdog/runner/panel import code from
@@ -4451,7 +4444,7 @@ def space_args(name=""):
     if _SPACE is None:
         _SPACE = ""
         try:
-            rc, out = run([HERDR_APP, "ls"], timeout=30)
+            rc, out = run([HERDR_APP, "ls"], timeout=30)      # herdr-only UI mod: space ls
             import recover                            # #331: falls back to the old 'Oren workers' space, never makes a new one
             _SPACE = recover.pick_space({sp.get("name"): sp.get("id") for sp in json.loads(out).get("spaces", [])},
                                         CFG["herdr_space"])
@@ -4495,12 +4488,12 @@ def parent_args():
 
 def worker_run_cmd(name, cwd, n, role):
     """#2885: the `hc run` head of a worker window. --no-notify: herdr types no exit note into the parent (the runner tracks the exit itself)."""
-    return [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(name), *parent_args()]
+    return [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(name), *parent_args()]
 
 def pass_cmd(name, parent):
     """#279: hc command for a runner pass. Notify off (--no-parent: herdr sends no exit note); the pass itself tells
     --notify=<parent> only when it started or blocked something (notify_pass)."""
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--no-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+    cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
            pythonw(), str(HERE / "runner.py"), f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
@@ -4514,7 +4507,7 @@ def notify_pass(started, stuck, line, to, send, batch=None):
 def run_cmd(name, extra, parent):
     """#1513: hc command for a per-issue run-<n> window. With a known parent: notify off (--no-parent: herdr sends no exit note);
     the run tells --notify=<parent> itself at its end (notify_run), batched when clean. No parent known: herdr's default note as before."""
-    cmd = [HC, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+    cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
            sys.executable, str(HERE / "runner.py"), *extra, f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
@@ -6996,7 +6989,7 @@ def close_windows(n):
     # (the inspector confirms it once after a DONE); harmless if wrong: kill and rm below still run.
     for t in (f"issue-{n}", f"issue-{n}-fix", f"issue-{n}-resolve1", f"issue-{n}-resolve2", f"review-{n}", f"review-{n}-2", f"review-{n}-3", f"issue-{n}-fix2"):
         addr = hc_json("get", t, "--json").get("address", "")     # #26: settle the tab so it leaves Herdr's active lists
-        if addr and Path(HERDR_APP).exists(): run([HERDR_APP, "do", "tab.settle", "--terminal", addr], timeout=30)
+        if addr and Path(HERDR_APP).exists(): run([HERDR_APP, "do", "tab.settle", "--terminal", addr], timeout=30)      # herdr-only UI mod
         hc("kill", t, timeout=30); hc("rm", t, timeout=30)
 
 def resolve_pr(n, k):
@@ -7206,7 +7199,7 @@ def spawn_lanes():
     want = 1 + lanes.retired_count(RUNS, pid_alive)
     names = POLLER_NAMES[:want]
     for i, name in enumerate(names):
-        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
+        cmd = [term_adapter.CMD, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
         tail = [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"]
         rc, out = run(cmd + tail)
