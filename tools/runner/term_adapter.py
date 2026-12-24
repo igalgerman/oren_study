@@ -8,7 +8,18 @@ Callers outside this file go through runner.hc or runner.TERMS; tools/runner/tes
 import json
 
 VERBS = ("list", "read", "send", "keys", "status", "run", "kill", "wait")
-CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to the dot's command runner (dot_ops._run) is a seam call: it goes to runner.hc_raw, never to a subprocess
+CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to a command runner (runner.run #4999, dot_ops._run, ...) is a seam call: it goes to runner.hc / hc_raw, never to a subprocess of its own
+
+def log_cmd(log, cmd, rc, out):
+    """One command and its result, appended to a run's log file."""
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"\n$ {' '.join(map(str, cmd))[:300]}\n{out}\n[exit {rc}]\n")
+
+def run_seam(cmd, hc_raw, hc, log=None, timeout=None):
+    """runner.run for a seam argv [CMD, verb, ...] (#4999): hc_raw is hc minus the spam gate, which only reads `send`. The log shows the real hc line."""
+    rc, out = hc_raw(*cmd[1:], timeout=timeout)
+    if log: log_cmd(log, (hc, *cmd[1:]), rc, out)
+    return rc, out
 
 class Herdr:
     """The herdr backend. exe: a callable that gives the hc path at call time (tests swap runner.HC); run(argv, timeout=) -> (rc, out)."""

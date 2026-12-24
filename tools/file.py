@@ -12,6 +12,8 @@ import creator   # #4315: the creator:<name> tag on every issue
 import mission   # #3957: the project and sub-project tag lists
 import utf8run   # #1111: one UTF-8 helper
 
+QUEUED_POST_S = 60   # #5309: the time limit of one gh call of the write queue: one hung post must not stop the queue until the 15 min hung-step exit
+
 def gh(args, **kw):
     """Every gh call goes through the privacy scrub (#783)."""
     cmd, inp = scrub.scrub_cmd(["gh", *args])[0], kw.pop("input", None)

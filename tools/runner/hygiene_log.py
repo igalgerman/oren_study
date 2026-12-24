@@ -5,14 +5,14 @@ read(since_epoch=0, path=None) -> list of entries, oldest first. Privacy: why an
 import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rundir
 
 KINDS = ("close", "fold", "rewrite", "split", "hold", "label")
 NAME = "groom_log.jsonl"
 
 def _path(path=None):
     if path: return Path(path)
-    R = sys.modules.get("runner")      # #5283: file.py must not load the runner just to find the run folder
-    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / NAME
+    return rundir.runs() / NAME
 
 def _clean(v):
     import scrub

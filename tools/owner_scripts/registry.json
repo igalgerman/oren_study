@@ -643,6 +643,15 @@
    "note": "#5633: the command guard lets a source-editing script with a path variable and its own functions pass when it only quotes merge words; run after the #5449 PR is merged, via branch + PR; agents never run it; --check changes nothing"
   },
   {
+   "id": "5487",
+   "file": "5487_self_managed.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T18:00:00Z",
+   "note": "#5487: turns the self-managed rules on (changes who decides: a permission of the agents); backup, --check, --undo; only the private data folder is written"
+  },
+  {
    "id": "5514",
    "file": "5514_claude_user.py",
    "status": "standing",
@@ -650,6 +659,15 @@
    "reason": "settings",
    "added": "2026-12-24T02:30:00Z",
    "note": "standing tool for a server move: gives the other machine this one's Claude permission mode and rules, phone push and user instructions (backup, --check, --undo); not run by agents"
+  },
+  {
+   "id": "5273",
+   "file": "5273_blocked_by_wording.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T15:45:00Z",
+   "note": "#5273: the instructions say Blocked by is only for a real dependency (CLAUDE.md, /bug /idea /task, play-review); the wording gate refuses it; makes a PR he merges; --check changes nothing"
   },
   {
    "id": "5605",
