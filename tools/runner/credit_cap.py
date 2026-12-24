@@ -94,14 +94,19 @@ class _Lock:
     def __init__(self, runs): self.p = Path(runs) / "credit_cap.lock"
     def __enter__(self):
         self.p.parent.mkdir(parents=True, exist_ok=True)
-        for _ in range(100):
-            try: os.close(os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)); return self
-            except FileExistsError:
-                try:
-                    if time.time() - self.p.stat().st_mtime > 30: self.p.unlink()          # a dead holder
-                except OSError: pass
-                time.sleep(0.05)
+        if not self._take():
+            with __import__("ghcache").waiting(f"lock {self.p.stem}"):   # #5638
+                for _ in range(100):
+                    time.sleep(0.05)
+                    if self._take(): break
         return self
+    def _take(self):
+        try: os.close(os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)); return True
+        except FileExistsError:
+            try:
+                if time.time() - self.p.stat().st_mtime > 30: self.p.unlink()          # a dead holder
+            except OSError: pass
+            return False
     def __exit__(self, *a):
         try: self.p.unlink()
         except OSError: pass
