@@ -123,7 +123,7 @@ assert HS.merged_by(ev, 50, 200, True) == 1.0 and HS.merged_by(ev, 50, 200, Fals
 # --- every owner script card says why the gate could not run it
 p = Path(tempfile.mkdtemp()) / "s.py"; p.write_text("print('hi')\n", encoding="utf-8")
 t = G.todo_title(p, "T"); assert "needs you: gate cannot run it:" in t and "--check" in t, t
-p.write_text("print(token)\n", encoding="utf-8"); assert "needs you: gate cannot run it: a secret shown or sent" in G.todo_title(p, "T")
+p.write_text("print(token)\n", encoding="utf-8"); t = G.todo_title(p, "T"); assert "--check" in t and "secret" not in t, t      # #5726: a missing rule is the reason, never a word in the source
 # --- a main-only merge keeps the Opus review (carry); a head with other commits does not
 L.record(20, H1, "opus", "medium", "review", "pass"); assert not L.opus_pass(20, H2)
 assert L.carry(20, H1, H2) and L.opus_pass(20, H2) and not L.carry(20, H1, H2)          # copied once, idempotent
