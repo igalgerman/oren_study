@@ -77,7 +77,7 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
     # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
     flight = _flights[repo]
-    held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
+    with __import__("ghcache").waiting("lock pr-list", "lock" if reuse_s > 0 and flight.locked() else ""): held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
     try: prs = _fill_heavy(gh, prs, heavy, reuse_s if held or reuse_s <= 0 else max(reuse_s, WAITED_REUSE_S), now, repo, own_clock)
     finally:
         if held: flight.release()

@@ -22,7 +22,8 @@ cl, cx = C["providers"]["claude"], C["providers"]["codex"]
 check((cl["enabled"], cl["local"], cl["online"], cl["five_hour_limit"], cl["week_aim"], cl["stop_pct"]) == (True, False, True, 0, 100, 0), "claude row")
 check((cx["enabled"], cx["local"], cx["online"], cx["stop_pct"], cx["limit_pct"], sorted(cx["models"])) == (True, True, False, 50, 60, ["astra", "sol"]), "codex row")
 check(not C["providers"]["agy"]["enabled"] and not C["providers"]["opencode"]["enabled"], "agy and opencode are disabled stubs")
-check(C["grades"]["start"]["astra.high"] == 92.9 and C["grades"]["start"]["opus.high"] == 85.0 and C["grades"]["start"]["sonnet.medium"] == 77.6, "start grades = the leaderboard totals")
+check(C["grades"]["start"]["astra.high"] == 92.9 and {k: v for k, v in C["grades"]["start"].items() if k.split(".")[0] in ("opus", "sonnet")} ==
+      {"opus.high": 91.24, "opus.medium": 91.63, "opus.low": 91.12, "sonnet.high": 89.14, "sonnet.medium": 86.35}, "start grades = the leaderboard totals (opus, sonnet: the 5.6 scores, #5112)")
 check(all(C["role_routing"][r] == "claude" for r in P.ROLES) and not P.routed(C, "worker"), "shipped with every role on the old rules")
 check(P.routed({"role_routing": {"worker": "router"}}, "worker"), "the switch")
 
@@ -33,7 +34,9 @@ check(P.need_of(["model:opus", "tier:small"], C)[0] == "small", "a tier label wi
 
 # the pick
 pk = lambda labels, st=None, use=USE, role="worker", **k: P.pick(C, role, labels, st or {}, use, NOW, **k)
-check(who(pk(["model:sonnet"])) == ("claude", "online", "sonnet", "medium"), f"standard: the lowest grade that is enough: {who(pk(['model:sonnet']))}")
+check(who(pk(["model:sonnet"])) == ("codex", "local", "sol", "low"), f"standard, near tie (sol low 86.0, sonnet medium 86.35): the provider behind its pace: {who(pk(['model:sonnet']))}")
+ahead = {**USE, "codex": {"pct": 50}}
+check([who(pk([f"tier:{t}"], use=ahead)) for t in ("standard", "strong")] == [("claude", "online", "sonnet", "medium")] * 2, "Claude only: sonnet medium is enough for standard and for strong work (#5112)")
 check(who(pk(["model:opus"])) == ("codex", "local", "sol", "low"), f"strong, near tie: the provider behind its pace: {who(pk(['model:opus']))}")
 check(who(pk(["model:opus"], use={**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}}))[0] == "claude", "strong, near tie: Codex ahead of its pace -> Claude")
 every = [e for t in P.TIERS for e in [pk([f"tier:{t}", "effort:high"])]]
@@ -57,7 +60,7 @@ for kind in ("limit", "error", "outage", "login", "timeout"):
     second = P.choose(1, "worker", ["model:opus"], C, r, NOW, USE, said.append, after=first)
     check(first["provider"] == "codex" and second["provider"] == "claude" and second["grade"] >= second["need"] and not second["weaker"] and not said, f"{kind}: moved, same need or stronger, no alarm")
     v = P.view(C, r, NOW, USE)
-    check(v["move"] and v["move"]["text"] == "Codex sol low -> Claude opus medium" and {x["name"]: x["state"] for x in v["rows"]} == {"claude": "working", "codex": "blocked"}, f"{kind}: the panel says it: {v}")
+    check(v["move"] and v["move"]["text"] == "Codex sol low -> Claude sonnet medium" and {x["name"]: x["state"] for x in v["rows"]} == {"claude": "working", "codex": "blocked"}, f"{kind}: the panel says it: {v}")
     later = NOW + P.BLOCK_MIN[kind] * 60 + 1
     check(P.view(C, r, later, USE)["move"] is None and P.choose(1, "worker", ["model:opus"], C, r, later, USE)["provider"] == "codex", f"{kind}: the block ends by itself, the line goes away")
 r, said = tmp(), []
@@ -84,9 +87,9 @@ import unittest.mock as UM
 with UM.patch.dict(sys.modules, {"journal_events": None}): P.journal(r, "provider_moved", "info", 1, {})      # a journal that cannot be loaded never stops the router
 
 # one tier weaker: only a task that is not strong, and it is marked
-W = {**C, "providers": {"claude": {**cl, "models": {"opus": ["low"], "sonnet": ["medium"]}}}, "grades": {**C["grades"], "need": {"small": 40, "standard": 80, "strong": 80}}}
+W = {**C, "providers": {"claude": {**cl, "models": {"opus": ["low"], "sonnet": ["medium"]}}}, "grades": {**C["grades"], "need": {"small": 40, "standard": 95, "strong": 95}}}
 w = P.pick(W, "worker", ["tier:standard"], {}, USE, NOW)
-check(w and w["weaker"] and w["model"] == "sonnet" and P.pick(W, "worker", ["tier:strong"], {}, USE, NOW) is None and P.pick(W, "reviewer", ["tier:standard"], {}, USE, NOW) is None, "weaker only for a non-strong task, never for a review")
+check(w and w["weaker"] and w["model"] == "opus" and P.pick(W, "worker", ["tier:strong"], {}, USE, NOW) is None and P.pick(W, "reviewer", ["tier:standard"], {}, USE, NOW) is None, "weaker only for a non-strong task, never for a review")
 
 # permissions: a provider + mode without the right setup is refused, one alarm, never left waiting on a question
 import codex_task as T, remote
@@ -126,11 +129,11 @@ P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 2 an
 row = lambda m, e, ok, k: [{"model": m, "effort": e, "tier": "strong", "first_pass": ok, "fix_rounds": 0 if ok else 2}] * k
 out = row("opus", "medium", False, 10) + row("sol", "low", True, 10)
 p = {x["key"]: x for x in P.propose(C, out)}
-check(p["opus.medium"]["new"] == 78.1 and p["sol.low"]["new"] == 91.0, f"at most 5 a week: {p}")
+check(p["opus.medium"]["new"] == 86.6 and p["sol.low"]["new"] == 91.0, f"at most 5 a week: {p}")
 check(P.propose(C, row("opus", "medium", False, 9) + row("sol", "low", True, 10)) == [], "under 10 runs: no change")
 check("opus.medium" not in {x["key"] for x in P.propose({**C, "grades": {**C["grades"], "frozen": ["opus"]}}, out)}, "a frozen model never moves")
-p2 = {x["key"]: x["new"] for x in P.propose(C, out, {"opus.medium": {"grade": 69.0}, "sol.low": {"grade": 101.0}})}
-check("sol.low" not in p2 and p2["opus.medium"] == 68.1, f"never more than 15 from the start: {p2}")
+p2 = {x["key"]: x["new"] for x in P.propose(C, out, {"opus.medium": {"grade": 77.6}, "sol.low": {"grade": 101.0}})}
+check("sol.low" not in p2 and p2["opus.medium"] == 76.6, f"never more than 15 from the start: {p2}")
 ev = lambda n, *k, m="gpt-6.2-sol": [{"issue": n, "event": "worker_done", "model": m, "effort": "low", "ts": 1}, *({"issue": n, "event": x, "ts": NOW} for x in k)]
 o = P.outcomes(ev(1, "review_pass", "merged") + ev(2, "review_fix", "review_pass", "test_fail", "merged") + ev(3, "review_pass"), C)
 check([(x["issue"], x["model"], x["first_pass"], x["fix_rounds"], x["tester_ok"]) for x in o] == [(1, "sol", True, 0, None), (2, "sol", False, 1, False)], f"outcomes: {o}")

@@ -187,4 +187,43 @@ os.environ["OREN_TEST"] = "0"
 rc, out, _ = call(M.main, ["send", "nobody", "ASK", "q", "--from", "executor"])
 os.environ["OREN_TEST"] = "1"
 assert rc == 1 and not out.startswith("queued") and not Q.jobs(), (rc, out)
+# 16 #5309: gh reported an error although the PR was created: the retry finds the open PR of the branch, adds its labels, counts as posted
+fresh(); Q.beat(); posts.clear(); reads.clear(); alarms.clear()
+def gh_pr_err(args, **kw):
+    if args[:3] == ["api", "-X", "POST"]:
+        posts.append(args); return subprocess.CompletedProcess(args, 1 if args[3].endswith("/pulls") else 0, "{}", "502")
+    reads.append(args)
+    return subprocess.CompletedProcess(args, 0, json.dumps([{"number": 55, "html_url": "https://x/pull/55"}] if "head=o:lane/9" in args[1] else []), "")
+F.gh = gh_pr_err
+pr = {"args": ["api", "-X", "POST", "repos/o/r/pulls", "-f", "title=P", "-f", "head=lane/9"], "repo": "o/r", "title": "P", "labels": ["pack"], "pr": True}
+Q.enqueue("gh", pr)
+assert Q.drain(Q.post, al, now=1000) == [] and len(posts) == 1 and not reads, (posts, reads)
+assert len(Q.drain(Q.post, al, now=2000)) == 2 and not Q.jobs() and not alarms, (Q.jobs(), alarms)
+assert [p[3] for p in posts] == ["repos/o/r/pulls", "repos/o/r/issues/55/labels"] and "labels[]=pack" in posts[1], posts
+assert "state=open" in reads[0][1], reads
+# 16b no open PR of the branch: it is posted again, as before
+fresh(); posts.clear()
+Q.post({"id": "j", "kind": "gh", "payload": {**pr, "args": [*pr["args"][:-1], "head=lane/8"]}, "fails": 1, "at": time.time()})
+assert [p[3] for p in posts] == ["repos/o/r/pulls"], posts
+
+# 17 #5309: a queued post has a time limit; a post cut by it may have been posted (never again by itself) and the queue goes on
+fresh(); Q.beat(); posts.clear(); alarms.clear(); limits = []
+def gh_hung(args, **kw):
+    limits.append(kw.get("timeout"))
+    if "repos/o/r/issues/1/comments" in args: raise subprocess.TimeoutExpired(args, kw.get("timeout"))
+    posts.append(args); return subprocess.CompletedProcess(args, 0, "{}", "")
+F.gh = gh_hung
+hung, ok_job = [Q.enqueue("gh", {"args": ["api", "-X", "POST", f"repos/o/r/issues/{n}/comments"], "repo": "o/r"}) for n in (1, 2)]
+assert Q.drain(Q.post, al) == [ok_job] and alarms == [hung], (Q.jobs(), alarms)
+left = Q.jobs()[0][1]
+assert left["state"] == "stuck" and "may have" in left["why"], left
+assert limits == [F.QUEUED_POST_S] * 2 and 0 < F.QUEUED_POST_S < 900, limits
+F.gh = fake_gh
+
+# 18 #5309: one helper finds the run folder without the runner; the five readers use it
+import rundir
+assert rundir.runs() == RUNS
+for name in ("task_hygiene", "hygiene_flags", "hygiene_log", "intake_cap", "churn"):
+    src = (HERE / f"{name}.py").read_text(encoding="utf-8")
+    assert "rundir.runs()" in src and 'sys.modules.get("runner")' not in src, name
 print("test_jobq_5283: ok")

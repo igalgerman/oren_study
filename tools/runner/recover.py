@@ -14,6 +14,7 @@ Usage: python recover.py [--install [--write-only] | --remove | --open]   (--ope
 import no_lane as NL
 import fnmatch, json, os, re, shutil, sys, time, uuid
 import repos, localcfg, linux_units as LU   # #1837, #5317
+import model_pins
 from pathlib import Path
 
 TASK = "Oren recover"
@@ -146,7 +147,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     def cl(role, *rest):
         model, effort = role_model(role, models)
         env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
-        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = model_pins.model_id(subagent_model)
         if role_env: env["OREN_ROLE"] = role        # #3344: msg.py names the sender from it (the hc name of this session); start_control turns it on
         st = {"env": env} if env else {}
         # #1482: the executor's sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md).
@@ -155,7 +156,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
         dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest]
+        return model_pins.pin([claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest])
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -347,6 +348,15 @@ def shown(name, cfg):
     """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
     return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
 
+SERVER_SPACE = "factory"   # #5660: any space id works, also one the machine does not know: the PC herdr then lists the session under that machine
+
+def tab_space(name, cfg, space):
+    """#5660: the herdr.space id `name` starts with ('' = no label, in the background). space: the real space found by name, or ''.
+    A shown session on a machine where the herdr app is not installed (a server) gets SERVER_SPACE; with the app, never, also when its list is empty."""
+    if not shown(name, cfg): return ""
+    app = cfg.get("herdr_app")
+    return space or ("" if not app or Path(app).exists() else SERVER_SPACE)
+
 def herdr_ready(ls_rc, spaces, desktop):
     """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
     return ls_rc() == 0 and (not desktop or bool(spaces()))
@@ -481,7 +491,7 @@ def _R():
 def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
-    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
+    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}      # herdr-only UI mod: space ls
     except Exception: return {}
 
 def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
@@ -517,7 +527,7 @@ def start_control(R, name, space_id=None):
     import freeze
     if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
-    if name in CONTROL and not shown(name, R.CFG): space_id = ""      # #5510: in the background
+    if name in CONTROL: space_id = tab_space(name, R.CFG, space_id)      # #5510: in the background unless shown; #5660: a server has no spaces
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
@@ -929,7 +939,7 @@ def main():
     def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
         if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
-        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())      # herdr-only UI mod: app start
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
