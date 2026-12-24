@@ -1,5 +1,5 @@
 """Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report."""
-import calendar, json, os, sys, time
+import calendar, json, os, sys, threading, time
 from pathlib import Path
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -20,6 +20,32 @@ def read_events(path=LOG):
             try: out.append(json.loads(line))
             except ValueError: pass
     except OSError: pass
+    return out
+
+_SEEN, _SEEN_LOCK = {}, threading.Lock()      # path -> (stat, bytes parsed, the last of them, their events)
+
+def read_appended(path=LOG):
+    """#5687: read_events() for the pick step, which asks many times in one pass: a line is parsed once per process, later calls parse only what was appended.
+    A rewritten file is read again. The list is the caller's; the event dicts are shared, so only read them."""
+    with _SEEN_LOCK:
+        try:
+            with open(path, "rb") as f:
+                st = os.fstat(f.fileno()); old, done, end, out = _SEEN.get(str(path)) or (None, 0, b"", [])
+                same = old and (old.st_dev, old.st_ino) == (st.st_dev, st.st_ino) and (st.st_size > old.st_size or (st.st_size, st.st_mtime_ns) == (old.st_size, old.st_mtime_ns))
+                if same: f.seek(done - len(end)); same = f.read(len(end)) == end
+                if not same: done, end, out = 0, b"", []; f.seek(0)
+                new = f.read()
+        except OSError: return []
+        cut = new.rfind(b"\n") + 1      # a last line without its newline may still be being written: parsed now, not kept
+        out = out + _parse(new[:cut])
+        _SEEN[str(path)] = (st, done + cut, (end + new[:cut])[-64:], out)
+        return out + _parse(new[cut:])
+
+def _parse(data):
+    out = []
+    for line in data.splitlines():
+        try: out.append(json.loads(line))
+        except ValueError: pass
     return out
 
 def _avg(xs): return sum(xs) / len(xs) if xs else None

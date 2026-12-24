@@ -195,4 +195,54 @@ R.start_chosen = lambda chosen, wmap, **k: [(EVENTS.append(("start", c["number"]
 assert len(one(many, lanes=12)) == 1, EVENTS
 R.governor_pass = real_gov
 print("ok the fill ends before the pass lock limit")
+R.start_chosen = lambda chosen, wmap, **k: [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
+(R.RUNS / "unread_picks.json").unlink(missing_ok=True)
+# 9. #5687: one pass parses each stats.jsonl line once (the selection and the run cap, also after a start appended to it)
+stats_file = R.RUNS / "stats.jsonl"
+stats_file.write_text("".join(json.dumps({"ts": 1, "issue": 1, "event": "old", "mark": "seen-once"}) + "\n" for _ in range(3)), encoding="utf-8")
+parsed, real_loads = [], json.loads
+json.loads = lambda s, *a, **k: (parsed.append(1) if "seen-once" in str(s) else None, real_loads(s, *a, **k))[1]
+def writing_start(chosen, wmap, **k):      # a real start appends to the stats file
+    for c in chosen: R.stat(c["number"], "pack", "start")
+    return [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
+quick, R.start_chosen = R.start_chosen, writing_start
+assert one(TASKS, closed={701}) == [702, 703, 704], EVENTS
+R.start_chosen = quick
+json.loads = real_loads
+assert len(parsed) == 3, ("3 lines, each parsed once", len(parsed))
+# the reader: appended lines only, a half-written line waits, a rewritten file is read again
+f = R.RUNS / "s.jsonl"; f.write_bytes(b'{"a": 1}\n{"a": 2}')
+assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2]
+with open(f, "ab") as h: h.write(b'\n{"a": 3')
+assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2]
+with open(f, "ab") as h: h.write(b'}\n')
+assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2, 3]
+f.write_bytes(b'{"a": 7}\n' * 9); assert [e["a"] for e in R.stats.read_appended(f)] == [7] * 9
+assert R.stats.read_appended(R.RUNS / "none.jsonl") == []
+print("ok stats parsed once per pass")
+
+# 10. #5687: a pick refused earlier in the fill is not selected again and is logged once per pass
+pools, real_select = [], R.select
+R.select = lambda pool, *a, **k: (pools.append([i["number"] for i in pool]), real_select(pool, *a, **k))[1]
+def refused_lines(issues, **k):
+    (R.RUNS / "runner.log").write_text("", encoding="utf-8"); pools.clear()
+    started = one(issues, **k)
+    return started, collections.Counter(l.split("pick #")[1].split()[0] for l in (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines() if " refused: " in l and "pick #" in l)
+with R.FileLock("issue-701"):
+    started, lines = refused_lines(TASKS, closed={702})
+assert started == [703, 704, 705] and lines["701"] == 1, (started, lines)
+assert sum(701 in p for p in pools) == 1, ("701 is offered to select once", pools)
+a = "## Acceptance\n- [ ] `x` ends with y\nEdit `tools/a.py`.\n"
+# same file as a pick that then starts: refused, logged once, dropped from the later rounds
+started, lines = refused_lines([it(701, body=a), it(702, body=a), it(703), it(704)], closed={703})
+assert started == [701, 704] and lines["702"] == 1, (started, lines)
+assert sum(702 in p for p in pools) <= 2, pools
+# same file as a pick whose start check refused it: still picked (which task is picked does not change)
+started, lines = refused_lines([it(701, body=a), it(702, body=a)], closed={701})
+assert started == [702] and lines["702"] <= 1, (started, lines)
+# the next pass starts with nothing remembered
+with R.FileLock("issue-701"): assert refused_lines(TASKS)[1]["701"] == 1
+assert refused_lines(TASKS)[0] == [701, 702, 703]
+R.select = real_select
+print("ok a refused pick is logged once per pass")
 print("ok #5527 fill")
