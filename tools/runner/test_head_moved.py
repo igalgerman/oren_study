@@ -220,7 +220,7 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False, premerge=None, gh=None):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False, premerge=None, gh=None, bounce=0, ci=None, fixres="RESULT: DONE"):
     seen = []
     open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
     cur = lambda: 10 if redo and 9 not in open_prs else 9
@@ -247,7 +247,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
         if edit == "link": meta[0] = f"Summary\nFixes #{n}"           # #4275: the fix round adds the missing closing line
         if edit == "unblock": meta[1] = "pack"                        # #4275: the fix round removes the `blocked` label
-        return "RESULT: DONE"
+        return fixres
     mechs = []
     def fake_mech(*a, **k):                                   # #5829: call 1 = before the review, call 2 = the script merge of main before the fix round
         mechs.append(1)
@@ -270,6 +270,15 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         pr_now = lambda: {"body": meta[0], "labels": [{"name": x} for x in meta[1].split(",") if x], "files": [{"path": "tools/runner/x.py", "additions": 3}, {"path": "tools/runner/test_x.py", "additions": 3}], "statusCheckRollup": [], "state": "OPEN", "mergeable": "MERGEABLE"}
         fakes.update(gh=prfake.gh(pr_now, stale=pr_now()), wait_tools_green=lambda *a, **k: "green")
         del fakes["precheck_text"]
+    if bounce:      # #5600: the pre-check sends the head back `bounce` times (a CI check failed); `ci` = the conclusion of the `tools` check of the head read later
+        left = [bounce]
+        def fake_precheck(*a, **k):
+            if not left[0]: return None
+            left[0] -= 1
+            return r.precheck.verdict_text(["CI check failed: tools"])
+        fakes.update(precheck_text=fake_precheck, wait_tools_green=lambda *a, **k: "green")
+    view = r.pr_rest.view
+    if ci: r.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
     saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
     set_email = r.gitid.set_email
     for k, v in fakes.items(): setattr(r, k, v)
@@ -281,6 +290,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
     try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
         r.remote._sleep = real_sleep
+        r.pr_rest.view = view
         for k, v in saved.items(): setattr(r, k, v)
         for k, v in rsaved.items(): setattr(r.remote, k, v)
         r.gitid.set_email = set_email
@@ -362,6 +372,15 @@ for what, nn in (("body", 4180), ("label", 4181)):
 # the same round with NOTHING changed (no commit, same body, same labels) is still STUCK
 out, seen = flow1219([FIX], push=False, n=4182)
 assert out.startswith("BLOCKED") and "pushed no new commit" in out and r.run_cap.fix_repeats(4182, "a" * 40), out
+# #5600: the pre-check asked for a fix for a red CI check, the fix round found nothing to change and CI on the head is green now: to review, not STUCK
+for res, nn in (("RESULT: DONE", 5600), ("RESULT: STUCK nothing to change, the check passes", 5601)):
+    out, seen = flow1219([PASS], push=False, bounce=1, ci="SUCCESS", fixres=res, n=nn)
+    assert out.startswith("DONE") and [t for t, _ in seen][:2] == ["fix", "review"] and not [1 for t, _ in seen if t == "blocked"], (res, out, seen)
+    assert not r.run_cap.fix_repeats(nn, "a" * 40), "no no-push mark: a later review FIX may still start a round"
+# ... but with CI still red on the head, or for reviewer points, nothing changes
+for kw, nn in (({"bounce": 1, "ci": "FAILURE"}, 5602), ({"ci": "SUCCESS"}, 5603)):
+    out, seen = flow1219([FIX], push=False, n=nn, **kw)
+    assert out.startswith("BLOCKED") and "pushed no new commit" in out, (kw, out, seen)
 # pr_state: pure; a head, body or label change shows, the order of labels does not
 s0 = crap.pr_state("a" * 40, "b", ["x", "y"])
 assert s0 == crap.pr_state("a" * 40, "b", ["y", "x"]) and len({s0, crap.pr_state("c" * 40, "b", ["x", "y"]), crap.pr_state("a" * 40, "B", ["x", "y"]), crap.pr_state("a" * 40, "b", ["x"])}) == 4

@@ -120,8 +120,13 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
 
 # ---------- #5279: the steps of an open PR and their own brake.
 def step_name(what):
-    """'review-12-2' -> 'review', 'review-12-sec1' -> 'review-sec', 'approver-99' -> 'approver'."""
-    return re.sub(r"-?\d+", "", what)
+    """'review-12-2' -> 'review', 'review-12-sec1' -> 'review-sec', 'approver-99' -> 'approver', 'review-12-pr99' -> 'review'."""
+    return re.sub(r"-pr\d+$|-?\d+", "", what)
+
+def step_pr(what):
+    """The PR a step name carries ('approver-99', 'review-12-pr99' -> 99), else None: then it is the task's own PR. A task may have several PRs (#5857)."""
+    m = re.search(r"^approver-(\d+)$|-pr(\d+)$", what)
+    return int(m[1] or m[2]) if m else None
 
 def _pr_step(k, d, what, head, runs, now):
     """Log one start of a PR step (never counted). The third start of the same step on the same head: ON_STEP, LimitHit, nothing started."""
