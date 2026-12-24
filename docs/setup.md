@@ -23,6 +23,8 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 
 ## A new server: day one (#5605)
 
+The owner's own commands, in order, with what a good result looks like: `docs/agents/two-machines.md`, "First day". Below: what each script does.
+
 In this order. Every script has `--check` (dry run, changes nothing) and can be run again. `SERVER` is the server's address; `factory` is the ssh name the PC uses for its factory user (`~/.ssh/config`).
 
 | # | Where | Command | What it does |
@@ -54,7 +56,7 @@ From a checkout:
 
 ## Move the factory to another machine, and back (#5326)
 
-Run it from a plain terminal on the machine that runs the factory now. The machines are the `[machines.<name>]` list of the settings; each needs its `switch` line (example in `tools/runner/config.toml`).
+Run `to` from a plain terminal on the machine that runs the factory now, and `back` from the machine it left. The machines are the `[machines.<name>]` list of the settings; each needs its `switch` line (example in `tools/runner/config.toml`).
 
     python3 tools/move/switch.py to NAME --check   # every step and what is missing; changes nothing
     python3 tools/move/switch.py to NAME           # wait for running work, stop here, copy, start there
