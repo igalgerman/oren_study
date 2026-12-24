@@ -244,4 +244,45 @@ assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [
 src = (ROOT / "tools/runner/watchdog.py").read_text(encoding="utf-8")
 assert 'bg_run("backup_tick", backup_tick)' in src and "def backup_tick" in src and "drive.tick(" in src
 
+# 9. #5697: the counts of a run are kept; files or bytes down by more than 30 % against the last checked run = nothing is pruned, ONE alarm with the counts
+shr = machine("shrink"); fill(shr); STATE.unlink(missing_ok=True); g.files.clear(); g.fail = set(); alarms.clear()
+assert backup.main(["new-key", str(TMP / "usb/shrink.pem")]) == 0
+put(drive.token_file(), json.dumps({"client_id": "cid", "client_secret": "csecret", "refresh_token": "rt-secret", "daily": True}))
+for i in range(10): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
+put(shr["runs"] / "77/worker1.log", "printed")
+with contextlib.redirect_stdout(io.StringIO()): made = backup.make(TMP / "made.bin", backup.settings()[1], backup.settings()[0])
+# runs: owner_q.json (11 bytes) + 10 x 1000; private: notes.md (16), backup.toml, backup.pub, the Drive login; left out: the session log and the names list
+own = sum((shr["private"] / n).stat().st_size for n in ("backup.toml", "backup.pub", drive.TOKEN))
+assert made == {"files": 15, "bytes": 11 + 10_000 + 16 + own, "left": {backup.TALK: 1, backup.ABOUT_CHILD: 1}}, made
+T = NOW + 100 * 24 * H
+assert tick(T)["counts"] == made
+def old_copy(days): g.files[f"old{days}"] = {"name": "factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(T - days * 24 * H)) + ".bin", "appProperties": {"checked": "1"}, "data": b"full", "createdTime": rfc(T - days * 24 * H)}
+# a fall of less than 30 % prunes as before
+for i in range(2): (shr["runs"] / f"secretname{i}.txt").unlink()
+old_copy(20); st = tick(T + 24 * H)
+assert "old20" not in g.files and st["counts"]["files"] == 13 and alarms == [], (st, alarms)
+# bytes down by more than 30 % (the file count is not): held
+for i in range(2, 6): put(shr["runs"] / f"secretname{i}.txt", "x")
+old_copy(21); full = st["counts"]; st = tick(T + 48 * H)
+assert "old21" in g.files and st["counts"] == full and st["held"]["files"] == 13 and st["checked_at"] == T + 48 * H, (st, g.files)
+assert len(alarms) == 1 and alarms[0][0] == "BACKUP", alarms
+text = alarms[0][2]
+assert all(str(n) in text for n in (full["bytes"], st["held"]["bytes"], 13)) and f"{backup.TALK}: 1" in text and "secretname" not in text and "Who must act" in text, text
+# the next day is still held (the shrunk run is not the new measure), by the CLI too; no second alarm
+st = tick(T + 72 * H); assert "old21" in g.files and len(alarms) == 1, (alarms, g.files)
+drive._save(drive.state_file(), json.loads(STATE.read_text()))
+rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old21" in g.files, (out, err)
+# the files are back: pruned again, the hold is gone
+for i in range(6): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
+st = tick(T + 96 * H); assert "old21" not in g.files and "held" not in st and not st.get("held_alarmed"), st
+# the file count down by more than 30 % (the bytes are not): held; a deferred alarm is raised again; the CLI says so
+put(shr["runs"] / "big.txt", "x" * 100_000); st = tick(T + 120 * H)
+for i in range(10): (shr["runs"] / f"secretname{i}.txt").unlink(missing_ok=True)
+old_copy(22); answers = iter(["deferred", "told"]); got = []
+for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
+    drive.tick(state=STATE, now=t, alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+assert len(got) == 2 and "old22" in g.files, got
+drive._save(drive.state_file(), json.loads(STATE.read_text()))
+rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
+
 print("test_backup_drive: ok")
