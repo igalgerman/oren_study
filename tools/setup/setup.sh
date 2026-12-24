@@ -163,7 +163,7 @@ github_app_key = "${PRIV}app.pem"
 # max_core = 8
 # auto_week_reserve = 0
 # fast_local = 1
-# this_machine = "server"                  # this machine's name in [machines] (needed by tools/move/switch.py, on both machines)
+# this_machine = "server"                  # this machine's name in [machines]; tools/owner_scripts/5605_machines.py on the PC writes it and the table below
 # [machines.server]                        # see "#5322 the machines of the factory" in config.toml; tables go below the plain keys
 # sessions = []
 # [slack.channels]
