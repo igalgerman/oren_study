@@ -22,6 +22,8 @@
 ## The switch: one proposal, one command
 `python tools/owner_run.py --only 5487` (script `tools/owner_scripts/5487_self_managed.py`; `--check` dry run, `--undo`). Until he runs it nothing in the table marked "by the switch" changes. It also turns on the one-round hold of question cards (`owner-auto.md`, #4597). A card that cannot wait is asked with `owner_q.py ask --keep <kind> ... --urgent`.
 
+While the switch is on (#5654): a merged owner step sends no push of its own; an open card gets the 10-minute push only when asked with `--urgent`; the 09:00 text counts every open item (on Sunday it also lists the open merge cards).
+
 The plain wording of the rules is #5488.
 
 ## Daily count and alarm

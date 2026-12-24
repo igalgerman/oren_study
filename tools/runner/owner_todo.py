@@ -614,21 +614,22 @@ def _open_of(items, now):
     return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
              **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
-def daily_text(items, now):
-    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
-    old = [i for i in items if i.get("status") == "open" and now * 1000 - (i.get("created_at") or 0) > DAY * 1000]
+def daily_text(items, now, min_age=DAY):
+    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over `min_age` s (#5654: 0 = every open item)."""
+    old = [i for i in items if i.get("status") == "open" and (not min_age or now * 1000 - (i.get("created_at") or 0) > min_age * 1000)]
     if not old: return ""
     per = {}
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
 
-def weekly_text(items, notices, unseen=""):
+def weekly_text(items, notices, unseen="", merge=""):
     """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
     lines = ["📋 סיכום שבועי"]
     if unseen: lines += [unseen]
     if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
     keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
     if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
+    if merge: lines += [merge]      # #5654: the open merge cards (merge_ok_list_text)
     return "\n".join(lines) if len(lines) > 1 else ""
 
 def israel_now(now):
@@ -852,8 +853,12 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         today = w.strftime("%Y-%m-%d")
         if rh is None: daily_due = now - st.get("daily", 0) >= DAY
         else: daily_due = w.hour >= rh and st.get("daily_day") != today and not weekly_due      # on Sunday the weekly text IS the round
+        told = act      # #5654: self-managed = the round carries every open step made before today's round hour; a later one waits for the next round
+        if rh is not None:
+            cut = now - (w.hour - rh) * 3600 - w.minute * 60 - w.second
+            told = [i for i in act if (i.get("created_at") or 0) <= cut * 1000]
         if daily_due:
-            t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
+            t = daily_text(told + [m for m in merge_ok_items() if m.get("key") not in waits], now, DAY if rh is None else 0)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"], st["daily_day"] = now, today
         merge_ok_batch(now, send, st)                                  # #2469
         try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
@@ -865,10 +870,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
                 try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
                 except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
-            t = weekly_text(act, notices, unseen)
+            t = weekly_text(told, notices, unseen, "" if rh is None else merge_ok_list_text(merge_ok_cards_now()))
             if t: send(t)
-            st["weekly"] = week
-            if rh is not None: st["daily"], st["daily_day"] = now, today
+            if rh is None: st["weekly"] = week
+            elif t: st["weekly"], st["daily"], st["daily_day"] = week, now, today      # #5654: nothing sent = the day is not done
         gone = set(_st().get("dropped", []))
         st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)

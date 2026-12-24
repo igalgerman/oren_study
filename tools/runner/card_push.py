@@ -3,11 +3,13 @@ after PUSH_AFTER_S unseen -> one console notice (owner_push.console_notice, the 
 #3619: a merge-OK card of the merge system that is no KEEP kind (quiet) gets neither; a held card never arrives (console_mirror.shown).
 after ALARM_AFTER_S still open -> ONE alarm naming the card in plain words, with the action. Each once per card. Never raises.
 "Unseen" = still open (the console has no seen state). Test cards (key 7e57..., window test-...) are skipped, like roy_push.
+#5654: while the owner's self-managed rules are on, only a card asked with --urgent gets the 10-minute notice; the alarm to the agents stays.
 Called from console_mirror.tick with the open cards of every console project."""
 import time
 import qwin as QW
 import scrub as SC
 import merge_ok as MOK
+import owner_auto
 
 PUSH_AFTER_S = 600          # 10 min
 ALARM_AFTER_S = 1800        # 30 min
@@ -37,12 +39,12 @@ def tick(qs, st, now=None, notify=None, alarm=None):
     cards = st.setdefault("cards", {})
     live = {q["key"] for q in qs}
     for k in [k for k in cards if k not in live]: cards.pop(k)
-    done = []
+    done, managed = [], owner_auto.self_managed()
     for q in qs:
         if QW.is_note(q) or str(q["key"]).startswith("7e57") or str(q.get("window", "")).startswith("test-") or quiet(q): continue
         c = cards.setdefault(q["key"], {"first": now})
         age, name = now - c["first"], card_name(q)
-        if age >= PUSH_AFTER_S and not c.get("pushed"):
+        if age >= PUSH_AFTER_S and not c.get("pushed") and (not managed or q.get("urgent")):      # #5654: self-managed = only an --urgent card rings before the 09:00 round
             try:
                 if notify(f"כרטיס מחכה לך: {name}"): c["pushed"] = now; done.append(("push", q["key"]))
             except Exception: pass

@@ -32,6 +32,9 @@ for k in ("judgment", "merge-system"):
 rc, out = ask("Settings? Recommend: yes", "settings"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out
 rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 2, ("urgent does not wait", out)
 assert "2 question" in C.report(limit=99), C.report(limit=99)
+# #5654: --urgent is remembered with the card (card_push reads it); another card is not marked
+urgent = [OQ.meta_of(OQ.KEY_RE.search(c["body"])[1]).get("urgent", False) for c in cards()]
+assert urgent == [False, True], urgent
 
 
 # 3. a file delete git can restore: the Opus approver decides it while on (never a review alone); off = the owner's as before
@@ -101,4 +104,26 @@ tick(T7 + 2 * 3600 + 60); assert len(sent) == 1, sent      # 09:01: the ONE roun
 rows.append(step("c")); tick(T7 + 3 * 3600); tick(T7 + 10 * 3600); assert len(sent) == 1, ("one a day", sent)
 tick(T7 + day + 2 * 3600 + 60); assert len(sent) == 2, sent
 assert "step" in C.report(limit=99), C.report(limit=99)
+
+# 5. #5654 the 09:00 text counts every open item (a step of the day before at 10:00 too); nothing made after 09:00 leaves before the next round
+il = lambda d, h, m=0: calendar.timegm((2026, 12, d, h - 2, m, 0))          # Israel winter time
+assert israel_time.now_il(il(23, 9)).hour == 9
+def made(k, at): return {**step(k), "created_at": at * 1000}
+def fresh():
+    T.STATE.unlink(missing_ok=True); sent.clear(); rows.clear()
+fresh(); tick(il(23, 9, 1)); assert sent == []                               # nothing open: nothing sent
+rows.append(made("late", il(23, 10))); tick(il(23, 10, 5)); assert sent == [], ("made after 09:00: waits for the next round", sent)
+tick(il(24, 9, 1)); assert len(sent) == 1 and "סה״כ 1" in sent[0], sent        # less than 24 h old, and counted
+# 6. #5654 Sunday: the weekly text carries the open merge cards; an empty Sunday is not marked done
+import datetime
+assert datetime.date(2026, 12, 27).weekday() == 6
+T.merge_ok_cards_now = lambda: [{"pr": 7, "title": "the title"}]
+fresh(); c = {"url": "x", "push_key": "k"}
+T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
+assert len(sent) == 1 and "PR #7 - the title" in sent[0], sent
+T.tick(now=il(27, 11), send=sent.append, ctx=T.Ctx(now=il(27, 11)), c=c, notices=[], unseen=""); assert len(sent) == 1
+T.merge_ok_cards_now = lambda: []
+fresh()
+T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
+assert sent == [] and not T._st().get("weekly") and not T._st().get("daily_day"), ("nothing sent: the day is not done", T._st())
 print("test_self_managed: ok (all)")
