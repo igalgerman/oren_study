@@ -43,6 +43,7 @@ from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_gra
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
+from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_house import *   # #5527: housekeeping, DUE_FILE
@@ -4715,7 +4716,7 @@ def strike_followups(pr, rv):
                 body, n, left = severity.strike_fixed(x.get("body") or "", fps, pr)
                 if not n: continue
                 log_line(f"strike_followups: PR #{pr}: {n} fixed line(s) struck from #{x['number']}")
-                if left: gh("issue", "edit", str(x["number"]), "--body", redact(body))
+                if left: followup_write(pr, [], "issue", "edit", str(x["number"]), body=body)
                 else: gh("issue", "close", str(x["number"]), "--comment", f"All lines were fixed by later review rounds (last: PR #{pr}); nothing left (#3989).")
     except Exception as e: log_line(f"strike_followups: PR #{pr}: {e!r}")
 
@@ -5418,19 +5419,17 @@ def post_followup(n, pr, findings, from_followup=False):
             rows = json.loads(out) if rc == 0 else None
             if not isinstance(rows, list):
                 log_line(f"post_followup: follow-up list unreadable (rc {rc}); nothing filed for PR #{pr}"); return None
-            mine = next((x for x in rows if x.get("title") == title), None)
-            plan = severity.plan_followup(pr, findings, len(rows), mine.get("body") if mine else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"), tree=tree, new=new)
+            mine = max((same := [x for x in rows if x.get("title") == title]), key=lambda x: x["number"], default=None)     # #5340: a full list gets a successor: the newest takes the lines
+            plan = severity.plan_followup(pr, findings, len(rows), "\n".join(x.get("body") or "" for x in same) if same else None, from_followup, limit, read=read, day=time.strftime("%Y-%m-%d"), tree=tree, new=new)
+            appended = (mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"]) if mine else ""
+            if len(appended) > severity.FOLLOWUP_BODY_MAX and plan["action"] == "append": plan["action"] = "create"
+            write = lambda *a, body: followup_write(pr, plan["issue_lines"] or plan["pr_log"], *a, body=body)
             for f in plan["dropped"]: log_line(f"post_followup: PR #{pr}: dropped finding fp:{f['fp']} (@{f['where']} is gone on main)")
             if plan["pr_log"]:
-                gh("pr", "comment", str(pr), "--body", redact("Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"])))
-            if plan["action"] == "create":
-                gh("label", "create", severity.FOLLOWUP_LABEL, "--color", "ededed", "--force")
-                gh("label", "create", creator.label("followup"), "--color", "ededed", "--force")
-                lane = "core" if area == "game" else "pack"      # #3988: filed already triaged (lane, model, effort, ready-for-agent): no needs-triage, no owner intake window
-                gh("issue", "create", "--title", title, "--label", ",".join([severity.FOLLOWUP_LABEL, "P3", lane, "model:sonnet", "effort:medium", "ready-for-agent", creator.label("followup")]),
-                   "--body", redact(f"Rolling list of low-priority review findings (levels 3-5) for the {area} area, one line per finding with its PR. One issue per area; it never spawns another. It runs only on a budget surplus. Lines older than {severity.FOLLOWUP_DAYS} days that were never started are dropped by the daily cleanup.\n\n## Acceptance\n- Each line below is fixed or deliberately dropped, with the tests that prove it.\n\n" + "\n".join(plan["issue_lines"])))
+                write("pr", "comment", str(pr), body="Review findings logged here (not filed as issues: " + ("this is a follow-up PR" if from_followup else f"{limit}+ follow-ups are open") + "):\n" + "\n".join(plan["pr_log"]))
+            if plan["action"] == "create": followup_create(write, title, area, plan["issue_lines"])
             elif plan["action"] == "append" and mine:
-                gh("issue", "edit", str(mine["number"]), "--body", redact((mine.get("body") or "").rstrip() + "\n" + "\n".join(plan["issue_lines"])))
+                write("issue", "edit", str(mine["number"]), body=appended)
         return plan
     except Exception as e:
         log_line(f"post_followup: PR #{pr}: {e!r}"); return None

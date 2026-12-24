@@ -43,6 +43,23 @@ def issue_of(p):
     m = re.match(r"^lane/(\d+)(?:-\d+)?$", head) or FIXES.search(p.get("body") or "") or re.match(r"^claude/github-issue-(\d+)-", head)
     return int(m[1]) if m else p.get("issue")
 
+def pr_numbers(gh, path):
+    """#5196: is_pr(n) over the INFRA numbers: a PR number (a merged PR mentioned in a body) is never an issue, so it is read once and remembered in `path`.
+    A failed or unreadable read = unknown = False (the lookup is asked as before, nothing is remembered)."""
+    known = set(_load(path).get("prs") or [])
+    def is_pr(n):
+        if n in known: return True
+        import remote
+        rc, out = gh("api", f"repos/{remote.REPO}/issues/{n}")
+        try: hit = rc == 0 and "pull_request" in json.loads(out)
+        except (ValueError, TypeError): hit = False
+        if hit:
+            known.add(n)
+            try: path.write_text(json.dumps({"prs": sorted(known)}), encoding="utf-8")
+            except OSError: pass
+        return hit
+    return is_pr
+
 def lookup(p, find):
     """#3808: a claude/* (#4816: or lane/*) head that names no issue: the runner's own PR lookup (find(n) -> (pr, branch, ...), the find_pr rule: lane,
     RESULT line, Fixes) is asked about the number of a lane/<n>-<word> head, then the issues the body mentions, `Refs #n` first, at most LOOKUPS.
