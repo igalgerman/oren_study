@@ -479,9 +479,11 @@ def expand_steps(steps):
     out = []
     for x in steps:
         if str(x).startswith("ONE_COMMAND:"):
-            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+            import owner_run as OR; x = OR.paste_step(x.split(":", 1)[1])
         elif "{{" in str(x):
             import owner_run as OR; x = x.replace("{{PYTHON}}", OR._py.python()).replace("{{MAIN}}", OR._py.main_checkout())
+        if "owner_run.py" in str(x):
+            import owner_run as OR; x = OR.written_step(x)
         out.append(x)
     return out
 
