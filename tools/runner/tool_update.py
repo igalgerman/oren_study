@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#4144 keep Claude Code and Codex up to date on the factory PC, run daily by the watchdog (no model, no new service).
-For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
+Linux installs into the factory user's own ~/.local (#5515). For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
 reinstall the previous version and raise TOOL-UPDATE-FAILED naming the failing check (#4454: the check also runs BEFORE an install; already
 failing = nothing installed, the row names that check; a failed npm install = nothing to restore). The Codex user runs the standalone codex.exe
 named in its settings and has no Node (#4149), so npm never updates it; #4953: the public release exe (GitHub, no login) is downloaded next to
@@ -33,6 +33,10 @@ WIN_ASSET = "codex-x86_64-pc-windows-msvc.exe.zip"                  # #4953 the 
 DOWNLOADS = "https://github.com/openai/codex/releases/download/rust-v{v}/"
 LINUX_ASSET = "codex-{arch}-unknown-linux-musl.tar.gz"              # #5525 one program inside, named after the platform
 LINUX_ARCH = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
+
+def user_prefix():
+    """#5515: not on Windows, the npm prefix the factory user owns (as setup.sh installs): /usr is root's, `npm install -g` fails there."""
+    return "" if os.name == "nt" else str(Path.home() / ".local")
 
 def codex_settings_path():
     """The Codex user's settings file: codex_launch's own rule (#4870), so the two never drift apart."""
@@ -107,7 +111,9 @@ class Sys:
                 rc, out, err, late = L.launch(cfg, system, line, argv[0], timeout=timeout)
                 if isinstance(out, (bytes, bytearray)): out = bytes(out).decode("utf-8", "replace")      # launch returns text; tolerate bytes
                 return (1 if late else rc), (out or "")
-            p = utf8run.run(argv, capture_output=True, text=True, timeout=timeout, shell=(os.name == "nt"))
+            own = user_prefix()      # its programs come before the system ones: the version read and checked is the one just installed
+            env = {**os.environ, "PATH": f"{own}/bin{os.pathsep}{os.environ.get('PATH', os.defpath)}"} if own else None
+            p = utf8run.run(argv, capture_output=True, text=True, timeout=timeout, shell=(os.name == "nt"), env=env)
             self.err = p.stderr or ""
             return p.returncode, p.stdout
         except Exception as e:
@@ -128,7 +134,8 @@ class Sys:
     def install(self, i, version):
         """-> (ok, the reason: npm's error code only, so no local path reaches the status; "" when ok)."""
         self.err = ""
-        rc, _ = self._run(i, ["npm", "install", "-g", f"{PKG[i['tool']]}@{version}"], 600)
+        own = "" if i.get("codex_user") else user_prefix()
+        rc, _ = self._run(i, ["npm", "install", "-g", *(["--prefix", own] if own else []), f"{PKG[i['tool']]}@{version}"], 600)
         code = re.search(r"npm (?:error|ERR!) code (\w+)", self.err)
         return (True, "") if rc == 0 else (False, f"npm {code.group(1)}" if code else f"npm exit {rc}")
     def health(self, i):

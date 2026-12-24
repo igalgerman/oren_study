@@ -23,7 +23,13 @@ assert [i for i, n in enumerate(names) if n.startswith("Build check")][0] < [i f
 for j in ("changes", "shard", "tools", "console"):
     m = re.search(r"^    needs: (.+)$", J[j], re.M)
     assert m and re.search(r"\breuse\b", m.group(1)), j
-    assert "needs.reuse.outputs.reused != 'true'" in re.search(r"^    if: (.+)$", J[j], re.M).group(1), j
+    cond = re.search(r"^    if: (.+)$", J[j], re.M).group(1)
+    assert "needs.reuse.outputs.reused != 'true'" in cond, j
+    assert "!cancelled()" in cond and "needs.reuse.result != 'failure'" in cond, j + ": must still run when `reuse` is skipped (PR runs)"
+# #5547: on a PR `reuse` does nothing, so it takes no runner (it cost every PR run one more wait in the runner queue)
+assert re.search(r"^    if: github\.event_name == 'push'$", J["reuse"], re.M), "reuse runs on pushes only"
+assert "needs.changes.result == 'success'" in re.search(r"^    if: (.+)$", J["shard"], re.M).group(1)
+assert 'needs.reuse.result }}" = skipped' in J["tests"] and "github.event_name }}\" = pull_request" in J["tests"], "a skipped reuse counts only on a PR"
 assert "needs: [reuse, changes]" in J["shard"]
 # --- tests: the one required check
 t = J["tests"]

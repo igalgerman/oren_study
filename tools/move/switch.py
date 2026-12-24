@@ -7,6 +7,7 @@
 Settings (config.local.toml): the machines as in tools/runner/link.py, on both machines, and here how to run this file on the other one:
       [machines.server]
       switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]
+      herdr = "factory"      # #5510: its ssh host, added to the herdr app here (window.py); also needs `open` (link.py)
 The rule: one side is started only after the other one said that it is stopped. `back` is the same move the other way round. The mark .runs/moved_away.json
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
 it stopped, nothing is started here. `back` first updates this checkout (fast-forward to origin/main, #5516). Copied: ALLOW, and the private places of Side._private (#5489: private notes, Claude memory, work-folder notes and
@@ -19,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 for _d in ("backup", "move", "", "runner"): sys.path.insert(0, str(TOOLS / _d))
-import backup, freeze as F, handoff, link, localcfg, recover, scrub
+import backup, freeze as F, handoff, link, localcfg, recover, scrub, window
 
 CALL_S = 600             # one call of the other side (the setup check asks GitHub and Claude; a copy can be large)
 POLL_S = 10
@@ -58,7 +59,7 @@ OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json")
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
-STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there",
+STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
          "the roles on {src} write their handoffs",
          "mark {src} as moved away, stop its role sessions and watchdog, and look that they are gone",
@@ -102,6 +103,8 @@ class Machine:
 
     def with_lanes(self, terms): return self.R.with_lanes(terms)
 
+    def hc(self, *args): return self.R.hc(*args, timeout=120)
+
     def end(self, addr):
         for args in (("keep", addr, "--off"), ("kill", addr), ("rm", addr)): self.R.hc(*args, timeout=60)
 
@@ -116,14 +119,21 @@ class Machine:
         """The normal recovery, in its own process (it can take minutes), and the start at boot. -> what to say, or ''."""
         import procs, slack_io
         script = [sys.executable, str(TOOLS / "runner" / "recover.py")]
-        rc = self.R.run([*script, "--install"], timeout=120)[0]
+        rc, out = self.R.run([*script, "--install"], timeout=120)
         with open(self.runs / "switch.log", "a", encoding="utf-8") as log: slack_io.spawn_detached(script, log, cwd=str(TOOLS.parent))
-        return "it will not start by itself after a restart of the machine: `recover.py --install` failed" if rc else ""
+        if rc: return "it will not start by itself after a restart of the machine: `recover.py --install` failed"
+        return next((l for l in out.splitlines() if "enable-linger" in l), "")      # #5510: without it nothing starts until a login
 
     def cli(self, script, *args):
         """-> what one of the runner's read-only commands printed, or None."""
         rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
         return out if rc == 0 else None
+
+    def notes(self):
+        """#5510: what does not work on this machine but must not stop a move (nothing in the settings can fix it). Reads only."""
+        if recover.spaces(self.R): return []
+        return ["`show_sessions` has no effect on a machine without the herdr app (it has no spaces): every session, the inspector too, starts with no space label. "
+                "A way to mark the shown ones needs a real `hc` (docs/agents/two-machines.md, first day)"]
 
     def mirror(self):
         """#5327: this side's board and panel show the machine the factory is on now."""
@@ -186,7 +196,7 @@ class Side:
 
     def op_state(self): return {**F.moved_mark(self.runs), "active": bool(self._ours()) or any(not recover.shell_only(t) for t in self._factory())}
 
-    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"])}
+    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"]), "notes": self.io.notes()}
 
     def op_freeze(self): self.runs.mkdir(parents=True, exist_ok=True); (self.runs / "frozen").touch()
     def op_unfreeze(self): F.unfreeze(self.runs)
@@ -432,8 +442,8 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 
 
 # ---------- the commands ----------
-def problems(here, target, cfg, remote):
-    """Why the factory cannot move to `target` now. Reads only."""
+def problems(here, target, cfg, remote, notes=None):
+    """Why the factory cannot move to `target` now. Reads only. notes: gets what is missing there but does not stop the move."""
     me, all_ = link.machines(cfg)
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
@@ -443,10 +453,12 @@ def problems(here, target, cfg, remote):
     except Failed as e: bad.append(f"{me}: {e}")
     if not scrub.names(): bad.append(f"{me}: the private names list is empty")
     if not all_[target].get("switch"): return bad + [f"no `switch` command under [machines.{target}] (see the top of tools/move/switch.py)"]
+    bad += window.missing(cfg, target)
     try:
         there = remote(target)
         if there.do("state")["active"]: bad.append(f"{target}: a factory runs there already")      # its mark may name a machine the factory left since: it only says `off`
-        bad += [f"{target}: {m}" for m in there.do("check")["missing"]]
+        got = there.do("check"); bad += [f"{target}: {m}" for m in got["missing"]]
+        if notes is not None: notes += [f"{target}: {m}" for m in got.get("notes", [])]
     except Failed as e: bad.append(str(e))
     return bad
 
@@ -454,7 +466,7 @@ def _steps(src, dst, say, first=1):
     for n, s in enumerate(STEPS[first - 1:], first): say(f"{n}. " + s.format(src=src, dst=dst))
 
 def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
-    bad = problems(here, target, cfg, remote)
+    notes = []; bad = problems(here, target, cfg, remote, notes)
     if check:
         _steps(here.name, target, say)
         try:
@@ -462,7 +474,10 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
             for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
         except Failed as e: say(str(e))
+        for todo in window.register(cfg, here.io.hc, say, check=True, only=target): say(f"the move will do it: {todo}")
+    if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)      # #5510: before the move: never a factory the owner cannot drive
     for b in bad: say(f"MISSING: {b}")
+    for t in notes: say(f"MISSING (the move does not wait for it): {t}")
     if bad: say("not ready; nothing was changed"); return 1
     if check: say("ready; nothing was changed"); return 0
     say("1. " + STEPS[0].format(src=here.name, dst=target) + ": ok")

@@ -13,7 +13,7 @@ import fnmatch, json, re, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import atomic_io as AW, localcfg, msg as M
+import atomic_io as AW, freeze as F, localcfg, msg as M
 
 RESEND_S = 3600          # handed to a carrying machine and no ack for this long: sent again (the receiver drops a repeat)
 KEEP_S = 30 * 86400      # how long a received id is remembered
@@ -36,14 +36,18 @@ def machines(cfg):
     if not isinstance(all_, dict) or len(all_) < 2 or me not in all_: return "", {}
     return me, {n: s if isinstance(s, dict) else {} for n, s in all_.items()}
 
-def where(to, frm, re_, asks, cfg=None):
+def where(to, frm, re_, asks, cfg=None, runs=None):
     """-> the other machine the session `to` lives on, or "" = here. The `sessions` lists decide (an exact name before a pattern); a session in no list is answered
-    on the machine its open ask came from. asks: the open asks of msg_open.json."""
+    on the machine its open ask came from. A control role in no list lives where the factory is: after a move (switch.py) that is the machine of this
+    machine's moved mark (#5510). asks: the open asks of msg_open.json."""
     me, all_ = machines(load_cfg() if cfg is None else cfg)
     if not me: return ""
     for hit in (lambda pat: pat == to, lambda pat: fnmatch.fnmatchcase(to, pat)):
         for n, s in all_.items():
             if any(hit(p) for p in s.get("sessions", [])): return "" if n == me else n
+    import recover
+    gone = F.moved(M._runs(runs)) if to in recover.CONTROL else ""
+    if gone in all_ and gone != me: return gone
     ask = asks.get(re_) or max((a for a in asks.values() if a.get("from") == to and a.get("to") == frm), key=lambda a: a.get("at", 0), default={})
     got = ask.get("origin", "") if ask.get("from") == to else ""
     return got if got in all_ and got != me else ""
@@ -151,8 +155,9 @@ def exchange(peer, argv, runs, cfg, call, now):
     return ""
 
 # ---------- the watchdog ----------
-def _deliver(runs, now):
-    """Stored messages go to the local queue, oldest first. The queue is asked first: a restart between the two writes never types one twice."""
+def _deliver(runs, now, deliver=None):
+    """Stored messages go to the local queue, oldest first. The queue is asked first: a restart between the two writes never types one twice.
+    deliver(env) -> bool: used instead of the queue where no watchdog drains it (the PC while the factory is away, #5510); False = tried again."""
     import jobq as Q
     todo = _records(_dir(runs, "in"))
     if not todo: return
@@ -163,11 +168,13 @@ def _deliver(runs, now):
     for f in seen.iterdir():
         if now - f.stat().st_mtime > KEEP_S: f.unlink(missing_ok=True)
     for p, env in todo:
-        if env["id"] not in known:
-            Q.enqueue("msg", {k: env.get(k) for k in ("from", "to", "kind", "text", "re", "origin")}, runs=runs, jid=env["id"], now=env["at"])
+        if env["id"] not in known and not (seen / env["id"]).exists():
+            if deliver:
+                if not deliver(env): continue
+            else: Q.enqueue("msg", {k: env.get(k) for k in ("from", "to", "kind", "text", "re", "origin")}, runs=runs, jid=env["id"], now=env["at"])
         (seen / env["id"]).touch(); p.unlink(missing_ok=True)
 
-def tick(runs=None, cfg=None, call=None, now=None, wait=WAIT_S):
+def tick(runs=None, cfg=None, call=None, now=None, wait=WAIT_S, deliver=None):
     """One pass over the machines this one can open, then the local hand-over -> log lines (a machine that stopped or started to answer)."""
     cfg = load_cfg() if cfg is None else cfg; me, all_ = machines(cfg)
     if not me or not _lock.acquire(blocking=False): return []
@@ -180,7 +187,7 @@ def tick(runs=None, cfg=None, call=None, now=None, wait=WAIT_S):
             if not why and n in _down: out.append(f"machine {n} answers again")
             if why: _down[n] = now
             else: _down.pop(n, None)
-        _deliver(runs, now)
+        _deliver(runs, now, deliver)
         return out
     finally: _lock.release()
 
