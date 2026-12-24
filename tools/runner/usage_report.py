@@ -134,6 +134,9 @@ def tick(tell=print, now=None, enabled=True):
             import owner_task as OT; d = OT._load(RUNS)      # #2654: daily and weekly sums of the owner workers (the watchdog keeps them), unknown stays unknown
             if d.get("usage_day"): text += " | " + OT.usage_text(d["usage_day"]) + " (today); " + OT.usage_text(d["usage_week"]) + " (7 days)"
         except Exception: pass
+        try:
+            import control_usage; control_usage.save(control_usage.collect(now), RUNS)      # #5674: the control sessions' causes, one row a day (control_usage.py compare)
+        except Exception: pass
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")
         (RUNS / "usage_report.json").write_text(json.dumps({"at": now}), encoding="utf-8")
