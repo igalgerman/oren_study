@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
+import model_pins
 import trust
 
 LAST, STATE = R.RUNS / "ai_observer.last", R.RUNS / "ai_observer.state.json"
@@ -67,8 +68,8 @@ def build_prompt():
 def command(model=None):
     """The claude command line. The prompt goes on stdin (--allowedTools takes a list and would swallow it)."""
     m, eff = R.floors("observer", model or MODEL)    # #714
-    return [shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS, "--disallowedTools", *DENY]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS, "--disallowedTools", *DENY])
 
 def ask_claude(prompt):
     """-> (ok, stdout or error text)."""
