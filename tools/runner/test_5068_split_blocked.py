@@ -6,7 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 if not os.environ.get("GITHUB_ACTIONS") and "runner" not in sys.modules:     # this PC: churn.py imports runner (7000 lines, the real tick); a tiny stand-in keeps this test pure. CI runs the real one.
-    sys.modules["runner"] = types.SimpleNamespace(RUNS=Path(os.environ["RUNNER_RUNS"]), REPO="test/test", CFG={})
+    sys.modules["runner"] = types.SimpleNamespace(RUNS=Path(os.environ["RUNNER_RUNS"]), REPO="test/test", CFG={}, pr_issues=lambda b: [int(x) for x in __import__("re").findall(r"(?:Fixes|Refs) #(\d+)", b or "")])
 import groom as G, groom_apply as GA, hygiene_log as HL, groom_fake as K
 import split_blocked as SB
 G.CHECKED_MIN = 0                                   # #4715: the checked-closes gate is open here (tested in test_groom.py)

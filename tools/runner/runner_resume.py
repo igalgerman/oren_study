@@ -136,7 +136,10 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
     for i in issues:
         n, L = i["number"], i["labels"]
         if "in-progress" not in L or R.NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
-        info = lookup(n)
+        try: info = lookup(n)
+        except R.remote.ReadRefused:                                       # #5857: one refused read skips this issue only; it ended the whole step, so after a restart no run was picked up and no poller came back
+            if str(n) in seen: now_orph.add(str(n))                        # unknown is not 'no longer runless': its first-seen time stays
+            continue
         if R._resume_file(n, "merge_ok_hold").exists():
             try: h = json.loads(R._resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
             except (OSError, ValueError): h = {}
