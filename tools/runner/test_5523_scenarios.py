@@ -5,7 +5,7 @@ Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all,
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits", "busy_ci_queue")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -238,6 +238,23 @@ def slow_checks():
     d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
     assert d.get("code") == "TIME-LIMIT", d
     assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def busy_ci_queue():
+    """#5544 (24 Dec, #5529 and #5507): a busy CI queue: a review waits for its tests. Nothing is blocked, the other work runs, a long wait raises ONE line with
+    the queue length, and the review is due again by itself once the checks finish."""
+    steady()
+    n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
+    R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
+    R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
+    held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
+    for _ in range(5):
+        CLOCK[0] += 3600; assert held()
+    assert len(told) == 1 and "CI queue" in told[0], told
+    working("one held review does not stop the others")
+    state["status"] = "COMPLETED"; CLOCK[0] += 120
+    assert not held() and not R._resume_file(n, "tests_hold").exists()
 
 def waiting_task():
     """#5329 (22 Dec, task 5254): a waiting task whose head, checks and comments keep changing is entered at most twice an hour; a changed verdict enters it at once."""
