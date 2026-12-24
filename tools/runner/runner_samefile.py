@@ -11,13 +11,15 @@ def overlap_probe(n):
     """#2881: another running issue (in-progress, or #5343 an extra-provider run: `hand`) names the same file as n -> why text, else ''. gh unreadable -> ''."""
     try:
         rc, out = _R().gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
-        rc2, mine = _R().gh("issue", "view", str(n), "--json", "body")
+        rc2, mine = _R().gh("issue", "view", str(n), "--json", "body,labels")
         if rc or rc2: return ""
+        me = json.loads(mine)
+        if _R().doublework.red_p0(me.get("labels")): return ""      # #5576
         running = json.loads(out)
         if _extras():      # read the `hand` list only when an extra run exists
             rc3, hand = _R().gh("issue", "list", "--state", "open", "--label", "hand", "--limit", "50", "--json", "number,body")
             if not rc3: running += [i for i in json.loads(hand) if i["number"] in _extras()]
-        return _R().doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in running])
+        return _R().doublework.overlap_why(n, me.get("body", ""), [(i["number"], i.get("body", "")) for i in running])
     except (OSError, ValueError, KeyError): return ""
 
 def _extras():
@@ -34,7 +36,9 @@ def files_going(issues):
     return [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"] or i["number"] in queued]
 
 def file_clash(issue, running):
-    """#5268: why this pick must wait: an issue in `running` = [(n, body)] names the same file ('' = none). A resume (stored step, owner answer) never waits."""
+    """#5268: why this pick must wait: an issue in `running` = [(n, body)] names the same file ('' = none). A resume (stored step, owner answer) never waits,
+    nor does a red-main P0 (#5576)."""
+    if _R().doublework.red_p0(issue.get("labels")): return ""
     why = _R().doublework.overlap_why(issue["number"], issue.get("body") or "", running)
     return "" if not why or _resumes(issue["number"]) else why
 
@@ -47,7 +51,7 @@ def pick_clashes(picks, going, skip, due=None, orders=()):
     for c in sorted(picks, key=lambda c: not owner_order.is_order(c.get("labels"))):
         if skip(c["number"]): continue
         why = file_clash(c, taken)
-        if not why and not owner_order.is_order(c.get("labels")) and not _resumes(c["number"]):
+        if not why and not owner_order.is_order(c.get("labels")) and not _R().doublework.red_p0(c.get("labels")) and not _resumes(c["number"]):
             why = _R().doublework.overlap_why(c["number"], c.get("body") or "", orders, "is an owner order that goes first and")
         if why and not (due and due(c["number"])): out[c["number"]] = why
         else: taken.append((c["number"], c.get("body") or ""))
