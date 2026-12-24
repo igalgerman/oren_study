@@ -2,12 +2,13 @@
 An owner script of this class prints its exact change as a unified diff with `--diff` (changes nothing). An agent may run it ONLY when:
   1. refusal(diff) is empty: only instruction files, few lines, no owner-only term, and the meaning words/numbers are unchanged (in doubt = refused);
   2. an independent tool-less Opus approver approved THAT diff (hash);
-  3. the owner's recorded chat yes names THAT diff: a gate answer `yes <code>`, code = first 8 chars of the diff hash. A changed diff = a new code = both again.
+  3. (not while the owner's self-managed rules are on, #5487) the owner's recorded chat yes names THAT diff: a gate answer `yes <code>`, code = first 8 chars of the diff hash. A changed diff = a new code = both again.
 Permissions, settings, keys/secrets, money/limits, privacy, deletes, force pushes, approvals and who may approve are owner-only: refused here.
   decide(diff, approver, owner_yes, home) -> {status: allowed|refused, diff, why}      (pure; tests inject approver and owner_yes)
   run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then applies THAT diff itself with
   `git apply` (audit line). The script's real run never happens (#4120), so the effect cannot differ from the approved diff; no commit, push or PR here."""
 import hashlib, json, os, re, subprocess, sys, time
+import model_pins
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -86,7 +87,7 @@ Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY
 
 def claude_approver(prompt):
     import shutil; import usage_entities as UE; UE.log_start("wording-gate-approver", "opus")
-    p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""],
+    p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""]),
                        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
     if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
     return p.stdout
@@ -107,7 +108,12 @@ def _audit(home, who, dh, verdict, note=""):
     row = {"who": who, "diff": dh, "verdict": verdict, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "note": note[:200]}
     with open(h / "wording_gate.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
 
-def decide(diff, approver=None, owner_yes=None, home=None, who="?"):
+def _managed():
+    """#5487: the owner's self-managed rules (his script): a reviewed wording change needs no yes of his."""
+    try: sys.path.insert(0, str(HERE)); import owner_auto; return owner_auto.self_managed()
+    except Exception: return False
+
+def decide(diff, approver=None, owner_yes=None, home=None, who="?", managed=None):
     dh = dhash(diff)
     def no(why): _audit(home, who, dh, "REFUSED", why); return {"status": "refused", "diff": dh, "why": why}
     why = refusal(diff)
@@ -115,7 +121,8 @@ def decide(diff, approver=None, owner_yes=None, home=None, who="?"):
     try: v = verdict_of((approver or claude_approver)(PROMPT.format(head=dh, diff=diff)))
     except Exception as e: return no(f"no reviewer approval (approver failed: {type(e).__name__})")
     if v != "APPROVE": return no("no reviewer approval of this diff")
-    if not (owner_yes and owner_yes(dh)): return no(f"no owner yes for this diff (needs a chat yes with code {dh[:8]})")
+    managed = _managed() if managed is None else managed
+    if not managed and not (owner_yes and owner_yes(dh)): return no(f"no owner yes for this diff (needs a chat yes with code {dh[:8]})")
     _audit(home, who, dh, "ALLOWED"); return {"status": "allowed", "diff": dh, "why": ""}
 
 def script_diff(script, timeout=120):
