@@ -1,0 +1,1 @@
+{"id": "j0a1b2c", "kind": "gh", "payload": {"args": ["api", "-X", "POST", "repos/o/r/issues/7/comments", "-f", "body=hello"], "repo": "o/r", "comment": {"n": 7, "body": "hello"}}, "at": 1700000000.0, "state": "queued", "fails": 0, "alarmed": false}
