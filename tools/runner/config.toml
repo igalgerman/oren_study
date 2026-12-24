@@ -67,7 +67,6 @@ shots_dir = "C:/work/Oren_study/shots"       # #5315: screenshots of the workers
 reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owner workers
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
 show_sessions = ["inspector"]    # #5510: the sessions that get a tab in the owner's herdr (names or patterns: "orchestrator", "issue-*"); the rest run in the background: `hc attach <name>`; no effect yet where there is no herdr app (a server)
-sound_relay = true              # #5510: the PC plays the server's blocked / done sounds; false if herdr already plays them (every sound twice)
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
