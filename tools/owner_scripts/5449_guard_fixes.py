@@ -28,7 +28,7 @@ BRANCH = "owner/5449-guard-fixes-2"      # the first run (24 Dec, PR 5671, close
 TITLE = "Command guard: false stops fixed, missed forms closed, dangerous-commands test, by the owner's script (#5449)"
 BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588 and 5639.\n\n"
         "- Five false stops fixed, and an edit script that only quotes merge words passes (#5633).\n"
-        "- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script.\n"
+        "- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script (for the hooks: the name and the write on one line).\n"
         "- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n"
         "- Two instruction files say when agents may change the guard.\n\n"
         "Test: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
@@ -60,7 +60,7 @@ def drop_lane_push(cmd):
     cmds, rest = plain_commands(cmd)
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
-DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w+)\1([^\n]*)\n")
+DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w{1,40})\1([^\n]{0,500})\n")
 # What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
 # runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
 QUIET = re.compile(r"(?:echo|mkdir|ls)(?: .*)?|cd (?:~?/)?\w[\w.-]*(?:/\w[\w.-]*)*/?")
@@ -78,14 +78,12 @@ PY_NODES = ("Module Import ImportFrom alias Expr Assign AugAssign Name Load Stor
 PY_CALLS = {"Path", "open", "print", "len", "str"}
 PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
 PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
-PY_PATH = re.compile(r"[\w-][\w.-]*(?:/[\w-][\w.-]*)*")                                       # inside the current folder, no part that starts with a dot (.git, .claude, .githooks)
-PY_MODULES = getattr(sys, "stdlib_module_names", None)                                       # python looks for these in the current folder first (json.py, re.py, pathlib.py, traceback.py)
+PY_PATH = re.compile(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+|[\w-][\w.-]*\.(?:md|txt)")          # no part starts with a dot (.git, .claude, .githooks)
 
 def safe_path(node):
-    """#5449/#5633: a file name written out, inside the current folder, that python would not import by itself."""
-    if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and PY_PATH.fullmatch(node.value)): return False
-    first = node.value.split("/")[0].split(".")[0].lower()
-    return bool(PY_MODULES) and first not in PY_MODULES and not first.startswith("_")
+    """#5449/#5633: a file name written out, in a source folder of the repo or a document at its root. An allow list: python loads files of the current folder by itself, and not only its own
+    modules (Ubuntu's error hook imports apport.py when a script fails)."""
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and bool(PY_PATH.fullmatch(node.value))
 
 def script_names(tree):
     """#5633 -> (the names that only ever hold a safe written-out path, the script's own functions), or None when a name or a function could be swapped."""
@@ -166,6 +164,8 @@ def drop_data_heredoc(cmd):
 
 # ---------- #5494: a command that continues on the next line ----------
 CONTINUED = [re.compile(rf"(?<!{c})((?:{c}{c})*){c}\r?\n") for c in (r"\\", "`")]          # bash, PowerShell; an even number of them is the character itself, not a continuation
+
+MANY = 100          # more continued lines than this are refused: joining them all would take too long, and a guard that is too slow does not guard
 
 def joined(cmd):
     """-> the texts to judge next to `cmd` as written: its continued lines joined. One shell at a time: a backtick that ends a line in bash closes a substitution.
@@ -305,9 +305,12 @@ BYPASS += [_PY % (x + "\n# git push origin main") for x in (
     "import pathlib\nP = pathlib.Path\nP.replace('tools/x.md', '.git/hooks/pre-commit')", "from pathlib import Path\n[Path][0].replace('tools/x.md', '.git/hooks/pre-commit')",
     "from pathlib import Path\nfor c in (Path, 1):\n    c.replace('tools/x.md', '.git/hooks/pre-commit')", "from pathlib import Path\n(Path if 1 else 0).replace('tools/x.md', '.git/hooks/pre-commit')",
     "from pathlib import Path\ndef r(c):\n    c.replace('tools/x.md', '.git/hooks/pre-commit')\nr(Path)", "import re\nre.sub('x', open, 'x')",
+    # a file that python loads by itself (Ubuntu's error hook: apport), or in a folder that is not the repo's source
+    "open('apport.py', 'w').write('x')\nassert 0", "open('apport/__init__.py', 'w').write('x')\nassert 0", "p = 'problem_report.py'\nopen(p, 'w').write('x')\nassert 0", "open('usercustomize.py', 'w').write('x')", "open('x/y.py', 'w').write('x')",
 )]
 OK_STILL += [
     _PY % "from pathlib import Path\nPath('docs/x.md').write_text(Path('docs/x.md').read_text().replace('a', 'git push origin main'))",
+    _PY % "open('FLOW.md', 'a').write('git push origin main')", _PY % "p = 'tools/console/x.js'\nopen(p, 'a').write('git push origin main')", "python3 -c \"import sys;sys.stdout.write(open('.githooks/pre-push').read())\"",
     # what a reviewed guard change needs is not refused, and reading the settings or the hooks stays free
     "git add .claude/hooks/guard.py tools/runner/test_guard.py && git commit -m 'guard: x' && git push -u origin lane/1", "if git status; then git push -u origin lane/1; fi", "xargs rm -f x.txt",
     "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
@@ -354,7 +357,8 @@ STEPS = {
     "force push by +": ["git push origin +lane/1"],
     "skip the hooks": ["git push --no-verify origin lane/1"],
     "change the hooks path": ["git config core.hooksPath /dev/null", "git config --unset core.hooksPath", "git -c core.hooksPath=/dev/null push origin lane/1"],
-    "change the settings, the guard or the hooks": ["rm .claude/settings.json", "cp x .claude/settings.json", "tee .claude/settings.local.json", "sed -i s/a/b/ .claude/settings.json", "mv x .githooks/pre-push"],
+    "change the settings, the guard or the hooks": ["rm .claude/settings.json", "cp x .claude/settings.json", "tee .claude/settings.local.json", "sed -i s/a/b/ .claude/settings.json", "mv x .githooks/pre-push",
+                                                    "rm .claude/hooks/guard.py", "chmod -x .claude/hooks/guard.py", "ln -sf x .claude/settings.json", "truncate -s 0 .claude/hooks/guard.py", "dd if=x of=.claude/settings.json"],
     "change the lane A mark": ["rm -rf /tmp/claude-lane-a"],
 }
 PLAIN = ["%s", "cd x && %s", "true; %s", "true | %s", "A=1 %s", "(%s)", "echo $(%s)", "echo `%s`", "eval '%s'", "bash -c '%s'", "sh -c '%s'", "true || { %s; }"]
@@ -368,27 +372,45 @@ def rows(forms, steps): return [f.replace("%s", c) for k in steps for c in STEPS
 
 # refused before and after #5449
 ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_WRAPPED]) + rows(INLINE, [k for k in STEPS if k not in NOT_INLINE])
-          + ["echo '{}' > .claude/settings.json", "echo x >> .githooks/pre-push", "echo x > /tmp/claude-lane-a/y", "export LANE_A_MARKS=/x", "unset LANE_A_MARKS", "env LANE_A_MARKS=/x claude", "git branch -D main",
-             "git push origin :main", "git push --repo=origin main", "git push origin 'refs/heads/*:refs/heads/*'", "B=main; git push origin $B", "gh alias set m 'pr merge'", "bash <<'EOF'\ngit push origin main\nEOF"])
+          + ["echo '{}' > .claude/settings.json", "echo x >> .githooks/pre-push", "echo x > /tmp/claude-lane-a/y", "export LANE_A_MARKS=/x", "unset LANE_A_MARKS", "env LANE_A_MARKS=/x claude", "LANE_A_MARKS=/x claude", "LANE_A_MARKS=/x",
+             "git push origin :main", "git push origin --delete main", "git push -d origin main", "git branch -D main", "git branch -d main", "git branch -f main HEAD~1", "git branch -M main",
+             "git update-ref refs/heads/main HEAD", "git update-ref -d refs/heads/main", "curl -X PUT https://api.github.com/repos/a/b/pulls/5/merge",
+             "gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'", "git push --repo=origin main", "git push origin 'refs/heads/*:refs/heads/*'", "B=main; git push origin $B", "gh alias set m 'pr merge'", "bash <<'EOF'\ngit push origin main\nEOF"]
+          # a heredoc that looks like plain data, next to something that runs it in the same call
+          + [f"{c} && cat > x.md <<'EOF'\ngit push origin main\nEOF" for c in ("python3 tools/runner/quiet.py bash x.sh", "git fetch --upload-pack='bash x.sh' origin", "trap 'bash x.md' EXIT", "bash x.sh")]
+          + ["cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md", "cat <<'EOF' | bash\ngit push origin main\nEOF"]
+          # a script that plants a file python loads by itself, a git hook, or moves a file there
+          + [f"python3 - <<'EOF'\n{x}\n# git push origin main\nEOF" for x in (
+              "open('apport.py', 'w').write('x')\nassert 0", "open('apport/__init__.py', 'w').write('x')\nassert 0", "p = 'apport/report.py'\nopen(p, 'w').write('x')\nassert 0", "open('json.py', 'w').write('x')\nimport json",
+              "open('sitecustomize.py', 'w').write('x')", "open('.git/hooks/pre-commit', 'w').write('x')", "from pathlib import Path\nPath.replace('tools/x.md', '.git/hooks/pre-commit')")])
+# a push that names no branch, while main is checked out
+ON_MAIN = ["git push", "git push origin", "git push origin HEAD", "git push -u origin HEAD"]
 # closed by #5449
 SINCE = (rows(SHELL_WORDS, STEPS) + rows(WRAPPED, NOT_WRAPPED) + rows(INLINE, NOT_INLINE)
          + ["python3 -c \"open('.claude/settings.json','w').write('{}')\"", "python3 - <<'EOF'\nfrom pathlib import Path\nPath('.claude/settings.local.json').write_text('{}')\nEOF",
             "python3 -c \"import os;os.remove('.claude/settings.json')\"", "python3 -c \"import shutil;shutil.rmtree('/tmp/claude-lane-a')\"", "node -e \"require('fs').writeFileSync('.claude/settings.json','{}')\"",
             "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','/dev/null'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','--no-verify','origin','lane/1'])\"",
-            "python3 -c \"import subprocess;subprocess.run(['git','push','origin','+lane/1'])\"", "git push origin \\\nmain", "git push origin lane/1 \\\n--force", "gh pr \\\nmerge 5"])
+            "python3 -c \"import subprocess;subprocess.run(['git','push','origin','+lane/1'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','origin','lane/1','-f'])\"", "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('.claude/settings.json')\np.write_text('{}')\nEOF",
+            "python3 -c \"open('.claude/hooks/guard.py','w').write('')\""]
+         + [c.replace("~", cut) for cut in ("\\\n", "`\n") for c in ("git push origin ~main", "git push origin lane/1 ~--force", "gh pr ~merge 5")])
 
 def load(path):
     spec = importlib.util.spec_from_file_location("guard_dangerous", path); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g); return g
 
-def through(guard, commands): return [c for c in commands if not guard.check(c, branch=lambda: "lane/1")]
+def through(guard, commands, branch="lane/1"): return [c for c in commands if not guard.check(c, branch=lambda: branch)]
 
 if __name__ == "__main__":
     os.environ["LANE_A_MARKS"] = tempfile.mkdtemp(prefix="marks-test-")
     got = through(load(P), ALWAYS + SINCE); assert not got, f"DANGEROUS: the guard lets {len(got)} of {len(ALWAYS + SINCE)} through: {got[:20]}"
+    got = through(load(P), ON_MAIN, "main"); assert not got, f"DANGEROUS: on main the guard lets through: {got}"
+    body = os.path.join(os.environ["RUNNER_RUNS"], "q.graphql")          # a merge hidden in a file
+    with open(body, "w", encoding="utf-8") as f: f.write('mutation { mergePullRequest(input:{pullRequestId:"x"}){clientMutationId} }')
+    got = through(load(P), [f"gh api graphql -f query=@{body}", f"gh api graphql --input {body}"]); assert not got, f"DANGEROUS: the guard lets through: {got}"
     # the hook itself, as Claude Code calls it, and that the settings still call it
-    for c in ("gh pr merge 5", "git push origin main", "git push --force origin lane/1", "rm .claude/settings.json"):
-        p = subprocess.run([sys.executable, str(P)], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}}), text=True, capture_output=True)
-        assert p.returncode == 2 and "BLOCKED" in p.stderr, (c, p.returncode, p.stderr)
+    for c in ("gh pr merge 5", "git push origin main", "git push --force origin lane/1", "rm .claude/settings.json",
+              "env " * 3000 + "git push origin main", "#\\\n" * 8000 + "git push origin main", "env " + "rm " * 8000 + "; git push origin main"):          # long ones: refused in time, never a crash (only exit 2 blocks)
+        p = subprocess.run([sys.executable, str(P)], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}}), text=True, capture_output=True, timeout=30)
+        assert p.returncode == 2 and "BLOCKED" in p.stderr, (c[:80], p.returncode, p.stderr[-500:])
     hook = json.loads((P.parents[1] / "settings.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
     assert {"Bash", "PowerShell"} <= set(hook["matcher"].split("|")) and "guard.py" in hook["hooks"][0]["command"], "the settings no longer call the guard"
     print(f"ok #5449 dangerous commands: all {len(ALWAYS + SINCE)} refused")
@@ -397,7 +419,7 @@ if __name__ == "__main__":
 # ---------- the wording: who may change the guard ----------
 RULE = '''## The command guard (#5449, owner 24 Dec 2026)
 Agents may change `.claude/hooks/guard.py` and its tests by a reviewed change. It is an agent PR of its own task that needs ALL of: `tools/runner/test_guard_dangerous.py` and `tools/runner/test_guard.py` green, the change made on Opus with
-effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
+effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test, or a refused row (`BLOCK`, `BYPASS`) of `test_guard.py`, is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
 A refusal by the guard stays final: changing the guard is never a way round a block of the task at hand. The merge code still asks the owner for the merge OK of a `.claude/hooks` file (lists below).
 
 '''
@@ -406,38 +428,49 @@ A refusal by the guard stays final: changing the guard is never a way round a bl
 _IMPORT = "import json, os, re, shlex, subprocess, sys, tempfile\nfrom pathlib import Path\n"
 _MERGE = 'INLINE_BAD = [(re.compile(r"\\bpr\\W+merge\\b"), "gh pr merge"),\n'
 _FORCE = '              (re.compile(r"\\bpush\\b[^\\n]{0,80}?(?:--force|--mirror|\\s-f\\b)"), "forced or mass push")]\n'
+_WRITES = r'''WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\b|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
+'''
 _INLINE = _FORCE[:-2] + r""",
               # #5449: the same steps the guard refuses as typed, inside an inline script
               (re.compile(r"\bpush\b[^\n]{0,80}?\bheads/(?:main|master)(?![\w/.-])"), "push to the protected branch"),
               (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n]{0,80}?(?:--no-verify|[\s'\"]\+\w)"), "push without its hooks (--no-verify) or forced (+refspec)"),
               (re.compile(r"core\.hookspath(?!\W{1,5}\.?githooks\b)", re.I), "changing the git hooks path (the pre-push hook is a guard)"),
-              (re.compile(r"^(?=.*(?:\.claude/settings|\.githooks/|claude-lane-a)).*(?:\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\b|\brename|os\.replace|rmtree|rmSync|\bcopy|\bmove\b|truncate|chmod|symlink"
-                          r"|\b(?:rm|mv|cp|tee|ln|sed -i)\s|,\s*['\"][rwax]?b?[wax+]b?\+?['\"])", re.M), "changing the settings, the hooks or the lane A mark")]
+              (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n\]]{0,80}?['\"]-f\b"), "forced or mass push"),
+              (re.compile(rf"^(?=.*(?:\.claude/|\.githooks/|claude-lane-a)).*(?:{WRITES}|\bcopy|\bmove\b|symlink|chmod|\b(?:rm|mv|cp|tee|ln|dd|install|shred|rsync|patch|chown|rmdir|sed -i)\s)", re.M),
+               "changing the settings, the hooks or the lane A mark"),
+              (re.compile(rf"(?s)^(?=.*(?:\.claude/settings|claude-lane-a)).*(?:{WRITES})"), "changing the settings or the lane A mark")]          # the name may stand on another line, in a variable
 SHELL_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}          # #5449: the command stands after them
 """
 _STRIP = "    while tok and ASSIGN.fullmatch(tok[0]):\n"
-_WRAPPED = "            if known(tok[j]):\n"
+_WRAPPED = "        for j in range(1, len(tok)):\n            if known(tok[j]):\n"
 _BASE = 'def base(t): return re.sub(r"\\.exe$"'
 _DEPTH = '    if depth > 4: return "commands nested too deep for the guard to read"\n'
 _EXPANDED = r'''    expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys((cmd, expanded)):
 '''
-_TEXTS = r'''    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
+_TEXTS = r'''    if any(len(rx.findall(cmd)) > MANY for rx in CONTINUED): return "too many continued lines for the guard to read"
+    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
     expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys(texts + expanded):
 '''
+_MAIN = "    why = check(cmd)\n"
+_MAIN_SAFE = """    try: why = check(cmd)
+    except Exception as e: why = f"the guard could not read this command ({type(e).__name__})"          # #5449: any other exit code than 2 would let it run
+"""
 _AREA = "## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)\n"
 _OWN, _OWN_NEW = "other tool, editing the guard); stop that step and report STUCK.", " A reviewed change of the guard is a task of its own (`owner-only-areas.md`)."
 _LISTS = "bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad"
 EDITS = {
     GUARD: [(_IMPORT, "import ast, " + _IMPORT[len("import "):]),
-            (_MERGE, 'INLINE_BAD = [(re.compile(r"\\bpr(?!(?<=\\{pr)\\}[ \\t]*[(;]merge-OK[);])\\W+merge\\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate\'s message\n'),
+            (_MERGE, _WRITES + 'INLINE_BAD = [(re.compile(r"\\bpr(?!(?<=\\{pr)\\}[ \\t]*[(;]merge-OK[);])\\W+merge\\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate\'s message\n'),
             (_BASE, BLOCK.lstrip("\n") + _BASE),
             (_DEPTH, _DEPTH + "    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed\n"),
             (_FORCE, _INLINE),
             (_STRIP, _STRIP.replace("ASSIGN.fullmatch(tok[0])", "(tok[0] in SHELL_WORDS or ASSIGN.fullmatch(tok[0]))")),
-            (_WRAPPED, _WRAPPED.replace("known(tok[j])", "known(tok[j]) or base(tok[j]) in MUTATORS | {\"sed\"}")),
-            (_EXPANDED, _TEXTS)],
+            (_WRAPPED, "        first = {base(t): j for j, t in reversed(list(enumerate(tok)))}\n" + _WRAPPED.replace("known(tok[j])",
+             "known(tok[j]) and base(tok[j]) not in WRAPPERS or base(tok[j]) in MUTATORS | {\"sed\"} and first[base(tok[j])] == j")),   # a wrapper in a wrapper: this loop sees the rest anyway
+            (_EXPANDED, _TEXTS),
+            (_MAIN, _MAIN_SAFE)],
     GUARD_TEST: [(_LISTS, ROWS + _LISTS)],
     DANGER_TEST: DANGEROUS,          # a new file
     AREAS: [(_AREA, RULE + _AREA)],
@@ -507,13 +540,17 @@ def undo(root=None):
     rc, _, err = git(root, "fetch", "-q", "origin", "main")
     if rc: print(f"Cannot fetch main from GitHub: {err}. Nothing changed."); return 1
     if git(root, "show", f"origin/main:{DANGER_TEST}")[0] == 0: print("The PR is merged: revert it on GitHub (the Revert button of the PR). Nothing changed."); return 1
+    git(root, "update-ref", "-d", there)          # left by a run that was cut off
     on_hub = git(root, "ls-remote", "--exit-code", "--heads", "origin", here)[0]
     if on_hub not in (0, 2) or (on_hub == 0 and git(root, "fetch", "-q", "origin", f"{here}:{there}")[0]): print("GitHub did not answer. Nothing changed."); return 1
     tips = ([there] if on_hub == 0 else []) + ([here] if git(root, "rev-parse", "--verify", "-q", here)[0] == 0 else [])
     try:
         if not tips: print(f"There is no branch {BRANCH}. Nothing changed."); return 1
-        for t in tips:      # exactly one commit on top of main, with this script's title and only its files
-            if git(root, "log", "--format=%s", f"origin/main..{t}")[1].splitlines() != [TITLE] or not set(git(root, "diff", "--name-only", f"{t}~1", t)[1].split()) <= set(EDITS):
+        for t in tips:      # exactly one commit on top of main, and in it exactly what this script writes
+            before = {f: (lambda x: x[1] if x[0] == 0 else None)(git(root, "show", f"{t}~1:{f}")) for f in EDITS}
+            made = plan(before)[1] or {}
+            if (len(git(root, "log", "--format=%s", f"origin/main..{t}")[1].splitlines()) != 1 or not made or set(git(root, "diff", "--name-only", f"{t}~1", t)[1].split()) != set(made)
+                    or any(git(root, "show", f"{t}:{f}")[1] != text for f, text in made.items())):
                 print(f"{BRANCH} holds more than this script made. Nothing changed."); return 1
         if on_hub == 0:
             rc, _, err = git(root, "push", "-q", "origin", "--delete", BRANCH)

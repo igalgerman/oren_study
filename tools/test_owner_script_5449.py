@@ -56,6 +56,8 @@ if status == "change":
     # c2. --undo: a branch somebody added to stays; the script's own commit goes, here and on GitHub, and only that; then the script can run again
     git(co, "checkout", "-q", m.BRANCH); write(co, {"other.txt": "x"}); git(co, "add", "-A"); git(co, "commit", "-q", "-m", "more"); git(co, "push", "-q", "origin", m.BRANCH); snap = state(co)
     rc, out = undo(co); assert rc == 1 and "Nothing changed" in out and state(co) == snap, out
+    git(co, "reset", "-q", "--hard", "HEAD~1"); write(co, {m.SHEET: "somebody else's text\n"}); git(co, "commit", "-q", "-a", "--amend", "--no-edit"); snap = state(co)      # the same title and files, another content
+    rc, out = undo(co); assert rc == 1 and "Nothing changed" in out and state(co) == snap, out
     git(co, "checkout", "-q", "main"); co = fake(real); before = state(co); rc, out = undo(co); assert rc == 1 and state(co) == before, out
     go(co, tmp / "u"); assert state(co) != before; rc, out = undo(co); assert rc == 0 and state(co) == before, out
     assert go(co, tmp / "u2")[0] == 0
