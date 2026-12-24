@@ -51,8 +51,15 @@ assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("q
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
 
-# 2. the link drops: the last data stays with its own time and is marked, never as current
-assert A.pull(pc, CFG, down) == "down"
+# 2. #5749: a short gap: one missed fetch while the data is a few minutes old marks nothing (the panel keeps it, with its age; the pane too)
+for age in (30, 120, 300):
+    assert A.pull(pc, CFG, down, clock=lambda: AT + age) == "down"
+    for rel in ("board.json", "panel/board.json"):
+        b = board(rel); assert not b.get("link_down") and b["at"] == AT and b["open_prs"] == 5, (age, b)
+    assert json.loads(view("meta.json")) == {"to": "server", "ok": True, "at": AT}, age
+
+# 3. a real outage (older than a few minutes): the last data stays with its own time and is marked, never as current
+assert A.pull(pc, CFG, down, clock=lambda: AT + 301) == "down"
 for rel in ("board.json", "panel/board.json"):
     b = board(rel); assert b["link_down"] == "server" and b["at"] == AT and b["open_prs"] == 5, b
 meta = json.loads(view("meta.json")); assert meta == {"to": "server", "ok": False, "at": AT}, meta
@@ -90,4 +97,35 @@ A.loop(pc, CFG, pull_=one_pull, sleep=lambda s: None); assert len(pulls) == 3
 (pc / "away_view.lock").write_text("900009\nloop\n1")
 io = Io(pc); io.alive = lambda pid: True; io.with_lanes = lambda t: []; io.terminals = lambda: []
 assert S.Side("pc", io).do("running") == []
+# #5749: one slow or failed side command of the server never loses the board or the other files, and the file left out keeps its last copy here
+import contextlib, io as _io, subprocess, types, testguard, utf8run
+def slow(*a, **k): raise subprocess.TimeoutExpired("cmd", 30)
+def side(**over):
+    io = Io(srv); vars(io).update(over)
+    return lambda argv, request: json.loads(json.dumps(S.serve(request, {**CFG, "this_machine": argv[1]}, lambda n: S.Side(n, io))))
+F.set_moved(pc, "server")
+put(srv, board_DOT_json=json.dumps({"at": AT, "open_prs": 5}))
+assert A.pull(pc, CFG, remote) == "ok"
+kept = {n: view(n) for n in ("cloud.json", "questions.json", "windows.json")}
+one = lambda bad, how: lambda script, *a: how() if script == bad else Io(srv).cli(script, *a)
+for n, over in (("cloud.json", {"cli": one("remote.py", slow)}), ("cloud.json", {"cli": one("remote.py", lambda: None)}),
+                ("questions.json", {"cli": one("owner_q.py", slow)}), ("windows.json", {"terminals": slow})):
+    put(srv, board_DOT_json=json.dumps({"at": AT + 7, "open_prs": 6})); put(pc, board_DOT_json=json.dumps({"at": AT - 9000}))
+    assert A.pull(pc, CFG, side(**over)) == "ok", n
+    assert board()["open_prs"] == 6 and board()["at"] == AT + 7 and not board().get("link_down"), n
+    assert view(n) == kept[n], n
+    assert view("governor.json") == '{"text": "g"}' and all((pc / A.VIEW / k).exists() for k in kept), n
+# a file that is simply gone on the server still goes here
+(srv / "governor.json").unlink(); assert A.pull(pc, CFG, remote) == "ok" and not (pc / A.VIEW / "governor.json").exists()
+
+# #5749: the log names why a fetch got no answer: too slow, or the command's exit code and last error line (a dropped link)
+real = utf8run.run, testguard.run
+testguard.run = lambda *a, **k: None
+for run, want in ((slow, "no answer in 150 s"),
+                  (lambda argv, **k: types.SimpleNamespace(returncode=255, stdout="", stderr="x\nssh: connection timed out\n"), "exit 255: ssh: connection timed out"),
+                  (lambda argv, **k: types.SimpleNamespace(returncode=0, stdout="Welcome", stderr=""), "the answer is not readable")):
+    utf8run.run, err = run, _io.StringIO()
+    with contextlib.redirect_stderr(err): assert S._call(["ssh", "factory"], {}, timeout=150) is None
+    assert want in err.getvalue(), (want, err.getvalue())
+utf8run.run, testguard.run = real
 print("test_away_view: all ok")
