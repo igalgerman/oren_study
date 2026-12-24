@@ -464,6 +464,7 @@ OTHER["merge-ok-post.lock"] = LOCK_BEAT
 OTHER["mergegap_why.json"] = "#5068: {\"pr-<n>\": {text, at}} the last merge-gap text and when it was written read for the stuck ladder's alarm text; missing = no gate text"
 OTHER["metrics.jsonl"] = APPEND_LOG
 OTHER["models_seen.json"] = MODELS_SEEN
+OTHER["move_check.json"] = "#5111: {sent: [who got the 48 h message]}, read with an empty list default; a missing or bad file means the message is sent once more"
 OTHER["msg_line.json"] = "#3347: {day number: {sent, missing, raw}} (7 rows), read with a {} default and .get per key; a missing or bad file means the 7-day check starts again"
 OTHER["next_try.json"] = "#4957, #5329: {fp, until, runs: [epochs of the no-model waits]} read with a {} default (a file without runs counts none); a missing or bad file means no throttle: the issue may be entered at once"
 OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read with a default; a missing or bad file means one extra full scan"
