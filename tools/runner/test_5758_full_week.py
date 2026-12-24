@@ -46,7 +46,9 @@ def gov(**k): (R.RUNS / "governor.json").write_text(json.dumps({"lanes": 7, "sto
 real, naps = R.time.sleep, []
 def nap(s): naps.append(s); gov(); assert len(naps) < 5, "still waits after the stop ended"
 L.read_working = lambda runs, now: {"n": 0, "labels": [], "at": now}
-gov(stop=True); R.time.sleep = nap
-try: assert R.wait_fix_lane(31, ["P1"]) is True and len(naps) == 1, naps
+R.time.sleep = nap
+try:
+    assert R.wait_fix_lane(30, ["P1"]) is True and not naps, "no governor.json: the round goes at once, as before"
+    gov(stop=True); assert R.wait_fix_lane(31, ["P1"]) is True and len(naps) == 1, naps
 finally: R.time.sleep = real
 print("ok")
