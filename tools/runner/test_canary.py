@@ -386,6 +386,8 @@ old_fails(401, 402)
 gh, st = rolling(), {}
 tick(gh, st, T0)
 assert st["run"]["n"] == 401 and L.failed_attempts(None, 401) == 0 and not L.retry_stopped(401), ("a new run starts from 0 failed attempts", L.failed_attempts(None, 401))
+last = [e for e in map(json.loads, ST.LOG.read_text(encoding="utf-8").splitlines()) if e.get("issue") == 401][-1]
+assert last["event"] == "unblocked", ("the restart is logged as unblocked, not groomed", last)
 assert L.failed_attempts(None, 402) == 3 and L.retry_stopped(402), "no other task's count changes"
 for k in (1, 2, 3): block(401, T0 + k * M)
 assert L.failed_attempts(None, 401) == 3 and L.retry_stopped(401), "failures inside one run still count"
