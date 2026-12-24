@@ -24,6 +24,10 @@ Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effo
 
 **Model version (#5110):** `sonnet`, `opus` and `haiku` mean the newest version the CLI knows, unless `tools/runner/config.toml` `[model_pins]` names a full model id (one line pins, `""` unpins; `config.local.toml` wins; read at every start, a running session keeps its model). Local starts get the full id in `--model` plus `ANTHROPIC_DEFAULT_*_MODEL` for their sub-agents; a new local start path goes through `model_pins.pin()` (test: `test_5110_model_pins.py`). Cloud starts get the full id in `--model`; the variables do not reach the cloud machine, so a cloud session's own sub-agents are **not** pinned. The full id of a run is `model_id` in `stats.jsonl` and `review_log.jsonl`.
 
+**48 h check of the move to 5.6 (#5111):** `tools/runner/move_check.py` sends the orchestrator and the inspector one KEEP or PIN BACK message 48 h after 21 Dec 20:00 UTC; it changes nothing. PIN BACK = a quality measure (first-review pass, fix rounds, tester fails) clearly worse, or both merges per hour and week % per merge.
+
+**Model weights (decided 22 Dec, #5111):** sonnet 1, opus 2 (`runner.MODEL_W`, `usage_entities.WEIGHTS`) stay unless measured numbers show a clear change (measured opus/sonnet burn above 3 or under 1.33). None are measured yet; the 48 h message carries the measured ratio.
+
 ## Table: task type -> model, effort
 
 | Task type | Model | Effort |
