@@ -270,4 +270,17 @@ for key in ("home/app.pem", "home/playlog/x.json", "reports/../x.md", "reports/a
 (w.m["laptop"].reports / ".git").mkdir(parents=True)
 try: w.side("laptop").do("write", files={"reports/x.md": ["", 1]}, frm="pc"); raise SystemExit("wrote into a checkout")
 except S.Failed as e: assert "git checkout" in str(e)
+# ---- 13. #5551: the owner's approval files go with the factory, and the machine that ran decides: a rule turned off there stays off
+w = World(); pc, srv, lap = w.m["pc"], w.m["server"], w.m["laptop"]; private(pc); private(srv); private(lap)
+words = ("owner_auto/approved.json", "owner_auto/self_managed.json")
+for rel in words: put(pc.home / rel, '{"at": 1}')
+assert w.to("server") == 0, w.text()
+for rel in words: assert (srv.home / rel).read_text() == '{"at": 1}', rel
+for rel in words: (srv.home / rel).unlink()
+assert w.back() == 0, w.text()
+for rel in words: assert not (pc.home / rel).exists() and (pc.runs / "before_move/home" / rel).exists(), rel
+for rel in words: put(lap.home / rel, "left over", 9000)
+put(pc.home / words[0], "as on the PC", 2000); assert w.to("laptop") == 0, w.text()
+assert (lap.home / words[0]).read_text() == "as on the PC", "an older word of the running machine beats a newer leftover"
+assert not (lap.home / words[1]).exists(), "a rule that is off where the factory ran is off where it goes"
 print("test_switch: all ok")

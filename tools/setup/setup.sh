@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Factory setup for a new Linux machine (#5320), the Linux twin of setup.ps1. Run from a checkout; safe to run again.
 #   bash tools/setup/setup.sh [--install] [--check]
-#   --install  also installs the missing programs that apt / npm can give (root, or sudo without a password)
+#   --install  also installs the missing programs that apt (root, or sudo without a password) / npm (into ~/.local, no root) can give
 #   --check    dry run: changes nothing
 # Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING, 2 on an unknown flag.
 # Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
@@ -23,6 +23,7 @@ MAIN="$ROOT/a"                  # the checkout
 CONF="$(dirname "${BASH_SOURCE[0]}")/../runner/config.toml"
 LOCAL="$MAIN/tools/runner/config.local.toml"
 PRIV=~/.oren/                  # the private folder (keys, names list)
+export PATH="$HOME/.local/bin:$PATH"   # the user's own programs (Claude Code goes there, #5515); ssh gives a short PATH
 conf_value() { sed -n "s/^$1[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$2" 2>/dev/null; }
 REPO="$(conf_value repo "$CONF")"
 EMAIL="$(conf_value git_email "$CONF")"
@@ -74,8 +75,9 @@ fi
 program openssl "have openssl" openssl "apt-get install openssl (or rerun with --install)"
 if have claude; then ok claude
 else
-  if may_install && have npm; then $SUDO npm install -g @anthropic-ai/claude-code >/dev/null 2>&1; hash -r; fi
-  if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g @anthropic-ai/claude-code"; fi
+  # no root: the factory user owns this install, so the daily update (tool_update.py) can replace it
+  if may_install && have npm; then npm install -g --prefix "$HOME/.local" @anthropic-ai/claude-code >/dev/null 2>&1; hash -r; fi
+  if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
 # #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail

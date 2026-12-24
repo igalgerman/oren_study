@@ -115,6 +115,20 @@ class _RO(_R):
 _oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
 _o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
 assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
+# #1832 (24 Dec): only the tasks the free lanes can take wait on the runner (queue order); the rest wait their turn, so their age is not a ready wait
+class _RQ(_R):
+    def ready_issues(s, o): return [i for i in o if "in-progress" not in i["labels"]]
+    def order_key(s, issues): return lambda i: (0 if "P1" in i["labels"] else 1, i["number"])
+def _qi(n, *l): return {"number": n, "labels": ["ready-for-agent", *l]}
+_qc = {"open": [_qi(20, "P3"), _qi(21, "P1"), _qi(22, "P2"), {"number": 8, "labels": ["in-progress"]}]}
+_qs, _qn = {}, Path(_tf.mkdtemp())
+_q = H.snapshot(T0, _qn, _qs, cache=_qc, conf={}, R=_RQ(2))                  # 2 lanes, 1 busy: 1 free
+assert set(_q["ready_free"]) == {21}, ("one free lane = one waiting task, the queue head", _q["ready_free"])
+_qc2 = {"open": [_qi(20, "P3"), _qi(22, "P2"), {"number": 8, "labels": ["in-progress"]}, {"number": 21, "labels": ["in-progress"]}]}
+_q = H.snapshot(T0 + 200 * M, _qn, _qs, cache=_qc2, conf={}, R=_RQ(3))       # 21 started; the next head starts its clock now, not 200 min ago
+assert H.SPECS["F1"]["fn"](_q) == 0.0, ("a task that waited its turn is not back-dated", _q["ready_free"])
+_q = H.snapshot(T0 + 400 * M, _qn, _qs, cache=_qc2, conf={}, R=_RQ(3))       # the head is still not started with a lane free: that is the fault
+assert abs(H.SPECS["F1"]["fn"](_q) - 200) < .01, H.SPECS["F1"]["fn"](_q)
 # F5: same rule
 _bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
 _bs = {}
