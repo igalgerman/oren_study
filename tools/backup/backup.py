@@ -2,7 +2,8 @@
 """#5316 (part of #5303) one command packs what the factory needs and GitHub does not hold into ONE encrypted file, one command restores it.
   python3 tools/backup/backup.py new-key PRIVATE_KEY       once: makes a key pair. PRIVATE_KEY (a new file) goes OFF this machine, for example on a USB stick: it is the only
         thing that opens an archive. The public key stays in the private folder (backup.pub); it can only lock
-  python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing
+  python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing. While it works it says
+        where it is (stderr): each entry, every few seconds the file it is at, and each large file before it is searched
   python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file); needs only the public key
   python3 tools/backup/backup.py restore FILE --key PRIVATE_KEY [--to DIR] [--overwrite]
         every entry goes back to its place in the settings file, or under DIR/<entry name> with --to; a target that holds files is refused without --overwrite
@@ -11,7 +12,7 @@ Archive = MAGIC + locked key (2 bytes length first) + HMAC-SHA256 + ciphertext. 
 the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is the openssl CLI the factory already uses, so a fresh machine needs no package.
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
-import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, tomllib
+import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
@@ -20,6 +21,7 @@ import atomic_io, ghauth, scrub
 SETTINGS, PUBLIC = "backup.toml", "backup.pub"
 MAGIC = b"factory-backup-1\n"
 SHOW = 30                     # left-out files printed per reason
+EVERY_S, BIG_B = 10, 20e6     # `size`: a progress line at most this often; a file above this size gets its own line first
 
 
 class Refused(Exception):
@@ -194,12 +196,20 @@ def by_content(data, mark, names):
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
-def walk(pack, names):
+def listing(top, found):
+    """-> every file (and linked folder) under top, sorted. found: gets the count so far after every folder."""
+    out = []
+    for d, ds, fs in os.walk(top):
+        out += [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]
+        found(len(out))
+    return sorted(out)
+
+def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
         if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
-        for f in [top] if top.is_file() else sorted(p for d, ds, fs in os.walk(top) for p in [Path(d) / x for x in fs] + [Path(d) / x for x in ds if linked(Path(d) / x)]):
+        for f in [top] if top.is_file() else listing(top, found):
             rel = "" if f == top else f.relative_to(top).as_posix()
             why = "a link to another folder (give that folder its own entry)" if rel and f.is_dir() else by_path(f.resolve(), real)
             if not why and path_names_child(less_claude_folder(f, rel or f.name), names): why = ABOUT_CHILD
@@ -222,35 +232,55 @@ def listed_bytes(pack, say):
         say(f"  {name}: {part / 1e6:.1f} MB"); total += part
     return total
 
-def collect(pack, mark=b"", stats=None):
-    """-> ([(archive name, file, bytes)], [(why left out, archive name)]) for every file of the list.
-    stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since)."""
+def summary(data):
+    """-> (size, whether the text speaks of the kid): all that the report needs of a packed file."""
+    return len(data), bool(KID_WORD.search(NIKUD.sub("", plain(decode(data)))))
+
+def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
+    """-> ([(archive name, file, keep(bytes))], [(why left out, archive name)]) for every file of the list.
+    stats: filled with archive name -> stat, taken before the bytes are read (a write in between then shows as changed since).
+    say: gets lines that tell where the scan is and why it takes long."""
     names = child_names()
-    files, left = [], []
-    for arc, f, why in walk(pack, names):
-        data = b""
-        if not why:
-            try:
-                if stats is not None: stats[arc] = f.stat()
-                data = f.read_bytes(); why = by_content(data, mark, names)
-            except OSError as e: why = f"could not be read ({e.strerror})"
-        if why: left.append((why, arc))
-        else: files.append((arc, f, data))
+    files, left, last = [], [], time.monotonic()
+    def tell(line, now=False):
+        nonlocal last
+        if say and (now or time.monotonic() - last >= EVERY_S): say("size: " + line()); last = time.monotonic()
+    for name, top in pack.items():
+        began, total, read = time.monotonic(), 0, 0
+        def found(n):
+            nonlocal total
+            total = n; tell(lambda: f"{name}: listing, {n} files so far")
+        tell(lambda: f"{name}: listing ...", True)
+        done = 0
+        for done, (arc, f, why) in enumerate(walk({name: top}, names, found), 1):
+            data = b""
+            if not why:
+                try:
+                    st = f.stat()
+                    if stats is not None: stats[arc] = st
+                    if st.st_size > BIG_B: tell(lambda: f"{shown(arc, names)} is {st.st_size / 1e6:.1f} MB: it is read whole and searched for the names and for play data, so it is slow", True)
+                    data = f.read_bytes(); read += len(data); why = by_content(data, mark, names)
+                except OSError as e: why = f"could not be read ({e.strerror})"
+            if why: left.append((why, arc))
+            else: files.append((arc, f, keep(data)))
+            tell(lambda: f"{name}: {done} of {max(total, done)} files checked, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s; at {shown(arc, names)}")
+        tell(lambda: f"{name}: {done} files, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s", True)
     return files, left
 
 def make_again(): print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
 
-def some(title, arcs):
-    print(f"{title}: {len(arcs)} files"); [print("  " + a) for a in arcs[:SHOW]]
+def some(title, arcs, names):
+    print(f"{title}: {len(arcs)} files"); [print("  " + shown(a, names)) for a in arcs[:SHOW]]      # only what is printed: the check of one name is slow
     if len(arcs) > SHOW: print(f"  and {len(arcs) - SHOW} more")
 
 def report(files, left):
+    """files: [(archive name, size, speaks of the kid)]."""
     names = scrub.names()
-    print(f"{len(files)} files, {sum(len(d) for _, _, d in files) / 1e6:.1f} MB before packing")
+    print(f"{len(files)} files, {sum(n for _, n, _ in files) / 1e6:.1f} MB before packing")
     for why in dict.fromkeys(w for w, _ in left):
-        some(f"left out, {why}", [shown(a, names) for w, a in left if w == why])
-    ask = [shown(a, names) for a, _, d in files if KID_WORD.search(NIKUD.sub("", plain(decode(d))))]
-    if ask: some("PACKED, but the text speaks of the kid: look at these; to leave one out, list narrower folders in the settings file", ask)
+        some(f"left out, {why}", [a for w, a in left if w == why], names)
+    ask = [a for a, _, kid in files if kid]
+    if ask: some("PACKED, but the text speaks of the kid: look at these; to leave one out, list narrower folders in the settings file", ask, names)
     make_again()
 
 def make(out, pack, public):
@@ -264,7 +294,7 @@ def make(out, pack, public):
     blob = seal(public, buf.getvalue()); tmp = atomic_io.tmp_name(out)
     try: tmp.write_bytes(blob); atomic_io.replace(tmp, out)
     except OSError as e: atomic_io.replace_failed(tmp); raise Refused(f"cannot write {out} ({e.strerror})")
-    print(f"made {out}: {len(blob) / 1e6:.1f} MB"); report(files, left)
+    print(f"made {out}: {len(blob) / 1e6:.1f} MB"); report([(a, *summary(d)) for a, _, d in files], left)
 
 
 # ---------- restore ----------
@@ -309,7 +339,9 @@ def main(argv):
             new_key(a.private_key, public)
             print(f"private key: {a.private_key} (keep it off this machine; without it no archive opens)\npublic key: {public} (stays here)")
         elif a.cmd == "make": make(a.file, pack, public)
-        elif a.cmd == "size": report(*collect(pack, private_mark(public) if public.exists() else b""))
+        elif a.cmd == "size":
+            files, left = collect(pack, private_mark(public) if public.exists() else b"", say=lambda line: print(line, file=sys.stderr, flush=True), keep=summary)
+            report([(arc, *s) for arc, _, s in files], left)
         else: restore(a.file, pack, a.key, a.to, a.overwrite, (scrub.HOME / SETTINGS, public, scrub.names_file()))
     except Refused as e: print(f"backup: {e}", file=sys.stderr); return 1
     return 0

@@ -11,7 +11,8 @@ Settings (config.local.toml): the machines as in tools/runner/link.py, on both m
 The rule: one side is started only after the other one said that it is stopped. `back` is the same move the other way round. The mark .runs/moved_away.json
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
 it stopped, nothing is started here. Copied: ALLOW, and the private places of Side._private (#5489: private notes, Claude memory, work-folder notes and
-reports), and of all that nothing with play data, a secret or a session transcript; keys and logins are never copied. The private places are only added to: a newer file
+reports), and of all that nothing with play data, a secret or a session transcript; keys and logins are never copied. A file that names the child stays too, except
+the exact keys of NAME_OK (#5604). The private places are only added to: a newer file
 replaces an older one, nothing is deleted there. Except the owner's approval files (OWNER_WORD, #5551): they are as on the machine that ran.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
 import argparse, base64, fnmatch, json, os, re, shutil, subprocess, sys, time
@@ -55,6 +56,11 @@ PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.jso
                 "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
 # #5551: the owner's word on what runs without asking him. The machine that ran decides: it replaces also a newer file, and one it does not have is removed.
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json")
+# #5604, the owner's decision (24 Dec): working files that the name check wrongly marks may go to his own server. These exact keys skip the name check and
+# no other one, both ways. No folder or pattern; a new entry needs his word. ("work/executor_queue.md" = the queue on a machine whose settings do not name it.)
+NAME_OK = frozenset(("executor_queue", "work/executor_queue.md", "runs/owner_todo.json", "memory/@-a/no-remotetrigger.md", "memory/@-a/recover-open-duplicates-inspector.md",
+                     *(f"memory/@/{n}.md" for n in """MEMORY dot-channels-factory-prefix executor-sonnet-default infra-no-redesign inspector-delegates inspector-no-timers
+                       one-pr-path plan-table-replies quality-over-usage talk-in-english""".split())))
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
@@ -193,7 +199,9 @@ class Side:
         busy = {t["name"] for t in terms if t.get("state") == "live" and WORK.match(t.get("name") or "") and not recover.shell_only(t)
                 and (t["name"].startswith(("run", "resolve")) or t.get("status") not in ("done", "idle"))}
         auto = self.runs / "codex" / "auto.lock"      # the automatic Codex pass writes a time, not a process id (codex_auto.py)
-        if auto.exists() and time.time() - auto.stat().st_mtime < 70 * 60: busy.add("codex")
+        try:
+            if time.time() - auto.stat().st_mtime < 70 * 60: busy.add("codex")
+        except FileNotFoundError: pass      # no pass runs
         return sorted(busy | {n for n, p in locks.items() if p not in ours and n not in ("move", "away_view")})
 
     def op_ask(self):
@@ -274,11 +282,12 @@ class Side:
         if not names: raise Failed(f"{self.name}: the private names list is empty, so nothing is copied")
         tracked = {k: (self.runs if k.startswith("runs/") else p, p) for k, p in self._tracked().items()}
         for key, (top, p) in {**tracked, **self._private()}.items():
-            data = p.read_bytes()
-            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_content(data, b"", names)
+            try: at, data = p.stat().st_mtime, p.read_bytes()
+            except FileNotFoundError: continue      # #5604: gone since it was listed (a job that was just done): nothing to copy
+            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_content(data, b"", [] if key in NAME_OK else names)
             if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
-            else: files[key] = [base64.b64encode(data).decode(), p.stat().st_mtime]
+            else: files[key] = [base64.b64encode(data).decode(), at]
         return {"files": files, "left": left}
 
     def op_write(self, files, frm):
@@ -460,7 +469,8 @@ def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
             for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
         except Failed as e: say(str(e))
-        for todo in window.register(cfg, here.io.hc, say, check=True, only=target): say(f"the move will do it: {todo}")
+        will = []; bad += window.register(cfg, here.io.hc, say, check=True, only=target, will=will)      # #5604: a list that fails is not `ready`
+        for todo in will: say(f"the move will do it: {todo}")
     if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)      # #5510: before the move: never a factory the owner cannot drive
     for b in bad: say(f"MISSING: {b}")
     for t in notes: say(f"MISSING (the move does not wait for it): {t}")

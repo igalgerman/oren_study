@@ -139,6 +139,28 @@ assert ": 3 files" in look and all(f"  {f}\n" in look for f in about) and "plain
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
 
+# 3b. #5604: `size` says where it is while it works (stderr; the result stays on stdout), and why it is slow; never with the name
+put(pc.places["notes"] / f"{KID}_big.md", "x" * 50); rc, out, err = pc.run("size"); assert rc == 0 and re.match(r"\d+ files, ", out), (rc, out, err)
+for name in pc.places: assert f"size: {name}: listing" in err and re.search(rf"size: {name}: \d+ files, \d+\.\d MB read, \d+ s\n", err), (name, err)
+assert KID not in err
+sys.path.insert(0, str(TOOL.parent)); import backup, scrub
+said, real = [], (backup.EVERY_S, backup.BIG_B, scrub.names)
+backup.EVERY_S, backup.BIG_B, scrub.names = 0, 5, lambda: [KID]
+try:
+    files, left = backup.collect({"notes": pc.places["notes"]}, say=said.append, keep=backup.summary)
+    text = "\n".join(said)
+    assert "size: notes: listing, 2 files so far" in text and re.search(r"size: notes: 1 of 2 files checked, \d+\.\d MB read, \d+ s; at notes/", text), text
+    assert "is 0.0 MB: it is read whole and searched" in text and KID not in text, text
+    assert all(type(x) is int and type(ask) is bool for _, _, (x, ask) in files), "`size` does not keep the bytes of every file in memory"
+    # only the names that get printed are looked at: the check of one name is slow, and thousands of files can be left out
+    seen, real_shown = [], backup.shown
+    backup.shown = lambda a, n: (seen.append(a), real_shown(a, n))[1]
+    try: backup.report([], [("why", f"runs/{n}") for n in range(500)])
+    finally: backup.shown = real_shown
+    assert len(seen) == backup.SHOW, len(seen)
+finally: backup.EVERY_S, backup.BIG_B, scrub.names = real
+(pc.places["notes"] / f"{KID}_big.md").unlink()
+
 # 4. restore on another machine: every entry goes to its own place there; the settings file in use stays as it is; no key of its own is needed
 srv = Machine("srv", fill=False); srv.settings(extra="# this machine")
 srv.ok("restore", arc, "--key", pc.key)
