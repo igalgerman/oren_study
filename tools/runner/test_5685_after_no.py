@@ -65,6 +65,7 @@ R.APPROVER_FIRST = lambda pr, labels, log=None: "merge-system"
 R._approver_rerun = lambda *a, **k: None
 R._approver_code = lambda pr, sha, issues: "c0de"
 R.APPROVER_STUCK = lambda pr, sha, issues: ""
+APPROVED_FOR = R._approved_for
 R._approved_for = lambda pr, sha, issues: W["approved"]
 R.APPROVER_OK = lambda pr, head, d: W["approved"]
 R.AUTO_OK = lambda *a, **k: False
@@ -127,6 +128,54 @@ world(HEAD, [answer(DKEY, NO)]); W["qcs"] = None
 assert M.changed_after_no(7, HEAD, [5]) is None
 world(HEAD, [answer(DKEY, NO, at="")]); assert sweep() == [7], "an answer with no readable time: a card, never a silent wait"
 
+# ---- 4b: a failed read never takes the open card away, so one head never gets a second one ----
+real_state, real_approved, real_gate_read = APPROVED_FOR, R._approved_for, OQ.gate_read
+def retire():
+    qs = [{"key": OQ.KEY_RE.search(c["body"])[1], "text": TEXTS[-1]} for c in cards()]      # the list holds the whole question text (the issue comment does not)
+    return M.retire_stale(qs, lambda pr, repo=None: ("OPEN", HEAD), lambda key, text="": W["qcs"].append(com(f"ANSWERED owner-q:{key} {text}", at="2026-12-24T07:30:00Z")) or True, rerouted=M.approver_working)
+def bad_commits(): W["fail"] = "commits"
+def bad_gate(): OQ.gate_read = lambda n, *a, **k: (None, None)
+def bad_approval(): W["fail"] = "comments"; R._approved_for = real_state
+def healthy(): W["fail"] = ""; R._approved_for = real_approved; OQ.gate_read = real_gate_read
+for bad in (bad_commits, bad_gate, bad_approval):
+    world(HEAD, [answer(DKEY, NO)]); assert sweep() == [7]
+    for _ in range(3):
+        bad(); assert R.approver_first_stuck(7, HEAD, [5]) == M.UNREAD, bad.__name__
+        assert not M.approver_working(7, HEAD, [5]) and retire() == [], f"{bad.__name__}: the card stays"
+        healthy(); assert retire() == [] and sweep() == []
+    assert len(cards()) == 1, (bad.__name__, len(cards()))
+# a head whose cards were all retired: an unreadable state posts no new one either
+world(HEAD, [answer(DKEY, NO)]); sweep(); W["qcs"].append(com(f"ANSWERED owner-q:{OQ.KEY_RE.search(cards()[0]['body'])[1]} retired: rerouted", at="2026-12-24T07:30:00Z"))
+assert M.cards_gone(7, HEAD, W["qcs"])[0]
+bad_commits(); assert M.ensure_item(7, [5], HEAD, "t", "VERDICT: PASS", "o/r", live=lambda: ("OPEN", HEAD), conflicting=lambda: False) is None and len(cards()) == 1
+healthy()
+# the retire still works when all is readable and the approver has not decided yet
+world(HEAD, [answer(DKEY, NO)]); sweep(); W["approved"] = False
+assert len(retire()) == 1, "readable, the approver works on this head: the card is moot (#3295)"
+# the approval carries from an older head and this head has only a lost code: an unreadable verdict is no 'not started'
+world(HEAD, [answer(DKEY, NO)]); assert sweep() == [7]
+real_code, R._approver_code = R._approver_code, lambda pr, sha, issues: ""
+lost = R._approver_lost(7, HEAD, [5]); lost.parent.mkdir(parents=True, exist_ok=True); lost.write_text("c0de", encoding="utf-8")
+bad_approval(); assert R.approver_first_stuck(7, HEAD, [5]) == M.UNREAD and retire() == [], "the card stays"
+healthy(); lost.unlink(); R._approver_code = real_code
+# a hold for the approver is not dropped on a failed read
+hold = R._resume_file(5, "merge_ok_hold"); hold.parent.mkdir(parents=True, exist_ok=True)
+hold.write_text(json.dumps({"pr": 7, "sha": HEAD, "issues": [5], "model": True, "kind": "merge-system"}), encoding="utf-8")
+world(HEAD, [answer(DKEY, NO)]); bad_approval()
+assert R.held_merge_ok(5, {"sha": HEAD}) is True and hold.exists()
+healthy(); hold.unlink()
+
+# ---- 4c: his 'no' was queued and reached GitHub only after the fix: it is timed when he answered; the card names the area too ----
+sent = []; real_post_app = OQ.post_app
+OQ.post_app = lambda n, text, gh=None: sent.append(text) or True
+OQ.queue_answer(5, OQ.answer_body(DKEY, NO), now=OQ._iso("2026-12-24T05:33:18Z")); assert OQ.flush_answers() == 1
+OQ.post_app = real_post_app
+late = com(sent[0], at="2026-12-24T09:00:00Z")
+assert OQ.record_answer(late["body"]) == (DKEY, NO), "his words stay exact"
+world(HEAD, [late]); assert closed() and sweep() == [7], "the fix is newer than his answer, whenever the record landed"
+assert M.WHY_AFTER_NO in TEXTS[-1] and "tools" in TEXTS[-1], "why he is asked again, and why this kind of PR is his: " + TEXTS[-1]
+world(WORK, [late]); assert sweep() == [], "no new work: his answer stands"
+
 # ---- 5: card_now says why a read failed ----
 GUARD = "GitHub budget guard: under 40% left (app graphql), card_now reads at most every 15 s, retry in 9 s"
 def said(rc, out):
@@ -150,5 +199,17 @@ assert rc == 0 and "could not be read" in line and GUARD in line, line
 R.ISSUE_LABELS = lambda n, log=None: []
 world(HEAD, [answer(DKEY, NO)])
 rc, line = C.ask(7); assert "card asked" in line and GUARD not in line, "an older reason is never shown again: " + line
+# a read that fails inside changed_after_no: the reason, never 'the approver has this head'
+def call(cmd, raw, **k): return (1, GUARD) if cmd[-1] == "commits" else (0, json.dumps(W["pr"]))
+ghcache.call = call
+world(HEAD, [answer(DKEY, NO)])
+rc, line = C.ask(7); assert rc == 0 and GUARD in line and "approver" not in line and not cards(), line
+def no_gate(n, *a, **k): OQ.LAST_WHY = "issue #5: " + GUARD; return None, None
+ghcache.call = lambda cmd, raw, **k: (0, json.dumps(W["pr"]))
+OQ.gate_read = no_gate; world(HEAD, [answer(DKEY, NO)])
+rc, line = C.ask(7); assert GUARD in line and "approver" not in line and not cards(), line
+OQ.gate_read = lambda n, *a, **k: (None, None)
+rc, line = C.ask(7); assert "could not be read" in line and "approver" not in line, "no known reason: still not 'the approver has this head': " + line
+OQ.gate_read = real_gate_read
 ghcache.call, R.gh = real_call, gh
 print("ok #5685: a card for the head changed after his 'no'; card_now names the reason of a failed read")

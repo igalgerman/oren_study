@@ -1058,7 +1058,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     out = []
     for p, labels, info, issues in cand:
         _SWEEP_LOOKED[(p["number"], info["sha"])] = time.time()
-        if (first or APPROVER_FIRST)(p["number"], labels) and approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}) not in CARD_STUCK: continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
+        if (first or APPROVER_FIRST)(p["number"], labels) and merge_ok.no_card_yet(approver_first_stuck(p["number"], info["sha"], issues, {"labels": labels, "title": p.get("title") or ""}), p["number"], unread): continue     # #3049: the Opus approver decides first (started here for a head it never saw); a card only when it rejected, never started or never answered
         got = post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"])
         if got is None and unread is not None: unread.append(p["number"])
         if got not in (None, ""): out.append(p["number"])
@@ -1183,12 +1183,12 @@ def _review_ok(pr, sha):
 REVIEW_OK = _review_ok          # tests swap in a fake (#2644)
 
 def _approved_for(pr, sha, issues):
-    """#2644: True when this runner's own approver run approved exactly this head (the one-time code in its marker; one PR read, only when a marker exists)."""
+    """#2644: True when this runner's own approver run approved exactly this head (the one-time code in its marker; one PR read, only when a marker exists). #5685: None (falsy: never an approval) when the comments could not be read."""
     import approver
     try:
         code = _approver_code(pr, sha, issues)
         if not code: return bool(_approver_carried(pr, sha, issues))      # #4806: an APPROVE of an older head where only main moved
-        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        if (cs := _pr_comments(pr)) is None: return None
         st = approver.approval_state(pr, sha, cs, code, _trusted); approver_done(pr, sha, st, cs, code)
         return st == "approved" or bool(_approver_carried(pr, sha, issues, cs))
     except (ValueError, AttributeError, TypeError, KeyError): return False
@@ -1288,9 +1288,9 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     """#3049 (fix round 4): the ONE check every moved-kind skip uses (_merge_ok_wait, merge_ok_sweep, mergegap.tier_r_step, held_merge_ok): why the Opus approver
     will NOT clear this head by itself ('not started' is never a card (#3615) but the merge-gap watchdog alarms once per head). With d (labels, title) and no approver run of ours for this head, start it now (APPROVER_ASK, once per head: a head that
     moved after the lane ended, a cloud or manual PR). Then APPROVER_STUCK, or 'not started' when this runner still holds no approver code for the head (the start
-    was refused or its file read failed): never a silent wait. '' = the approver really works on this head."""
+    was refused or its file read failed): never a silent wait. '' = the approver really works on this head. #5685: merge_ok.UNREAD = the approval or the owner's 'no' could not be read now: a wait like '', but nobody may retire a card or drop a hold on it."""
     _approver_rerun(pr, sha, issues, (d or {}).get("labels") or (), log)
-    if not _approver_code(pr, sha, issues) and _approver_carried(pr, sha, issues, log=log): return _MO.after_no(pr, sha, issues)      # #4806: an older head's APPROVE carries (only main moved): nothing is stuck
+    if not _approver_code(pr, sha, issues) and (w := _MO.after_no(pr, sha, issues) if _approver_carried(pr, sha, issues, log=log) else _MO.UNREAD if _head_codes(pr, sha, issues) and _pr_comments(pr, log) is None else None) is not None: return w      # #4806: an older head's APPROVE carries (only main moved): nothing is stuck; #5685: only a lost code (#4391) is left and its verdict is unreadable: a failed read, not 'not started'
     if d is not None and not _approver_code(pr, sha, issues): APPROVER_ASK(pr, sha, issues, d, log)
     st = approver_silent_step(pr, sha, issues, APPROVER_STUCK(pr, sha, issues), d, log) or ("" if _approver_code(pr, sha, issues) else "not started")     # #4672: one retry of a silent approver
     if st == "not started" and d is not None: _approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
@@ -3451,7 +3451,7 @@ def held_merge_ok(n, info, gate=None):
     if red_releases(h, info): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED). #4611: see red_releases
     if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
-        if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
+        if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]) not in ("", _MO.UNREAD): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
     if h.get("model"):                                       # #2644: waits for the Opus approver, no owner card; released by an Opus review on the head or the approval
         if model_gate_cleared(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False

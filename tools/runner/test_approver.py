@@ -288,7 +288,10 @@ assert len(rows_) == 1 and rows_[0]["head"] == HB and rows_[0]["carried_from"] =
 assert R._approver_carried(7, HB, [31]) == HA and len([r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_carry"]) == 1   # remembered, logged once
 started.clear(); R.remote.start = lambda n, task, cwd, **kw: started.append(n) or {"ok": True}
 assert R._approver_ask(7, HB, [31], {"labels": []}, None) is False and started == []          # no new approver run for the carried head
+import owner_q as _oq; _gr = _oq.gate_read
+_oq.gate_read = lambda n, *a, **k: ([], [])
 assert R.approver_first_stuck(7, HB, [31], {"labels": []}) == ""                               # nothing stuck: no owner card
+_oq.gate_read = _gr
 GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 1}; GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
 R.run = lambda cmd, **k: (0, json.dumps(GH[cmd[2]])) if cmd[:2] == ["gh", "api"] and cmd[2] in GH else (0, "")
 R.pr_issues = lambda body: [31]

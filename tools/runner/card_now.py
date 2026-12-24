@@ -29,9 +29,9 @@ def outcome(pr, sha, asked, approver, recorded, unread=False, why=""):
     h = (sha or "")[:7]
     if asked: return f"PR #{pr} head {h}: merge-OK card asked"
     if unread and why: return f"PR #{pr} head {h}: its card state could not be read now ({why}); run it again"      # #5685: before 'the approver has this head': the failed read decides
-    if approver: return f"PR #{pr} head {h}: the Opus merge approver has this head (started now or before)"
     if recorded: return f"PR #{pr} head {h}: its merge-OK card was already asked"
     if unread: return f"PR #{pr} head {h}: its card state could not be read now; run it again"      # #5300: never "nothing to ask now"
+    if approver: return f"PR #{pr} head {h}: the Opus merge approver has this head (started now or before)"
     return f"PR #{pr} head {h}: nothing to ask now (not final yet, or no owner card needed: review + CI merge it)"
 
 def ask(pr):

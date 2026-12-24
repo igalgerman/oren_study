@@ -499,13 +499,25 @@ def changed_after_no(pr, head, issues, read=None):
     except Exception: return None
 
 AFTER_NO = "approved after his no"      # runner.approver_first_stuck's state (one of CARD_STUCK)
+UNREAD = "unreadable now"               # #5685: runner.approver_first_stuck's state when the approval or changed_after_no could not be read: no card, no retire, no release; the next pass reads again
 WHY_AFTER_NO = "העבודה השתנתה אחרי שענית ״לא״ על גרסה קודמת"
 
 def after_no(pr, head, issues):
-    """#5685: AFTER_NO when the Opus approver approved this head but the owner's 'no' to an older version holds the gate (changed_after_no), else ''. Never raises."""
+    """#5685: AFTER_NO when the Opus approver approved this head but the owner's 'no' to an older version holds the gate (changed_after_no), UNREAD when one of the two
+    could not be read (never the same as '' = the approver works on this head), else ''. Never raises."""
     import runner as R
-    try: return AFTER_NO if R._approved_for(pr, head, issues) and changed_after_no(pr, head, issues) else ""
-    except Exception: return ""
+    try:
+        ok = R._approved_for(pr, head, issues)
+        if ok is not None and not ok: return ""
+        new = changed_after_no(pr, head, issues) if ok else None
+        return UNREAD if new is None else AFTER_NO if new else ""
+    except Exception: return UNREAD
+
+def no_card_yet(st, pr, unread=None):
+    """#5685: True when approver_first_stuck's state `st` gives PR `pr` no owner card now (merge_ok_sweep); a failed read (UNREAD) puts the PR in the caller's `unread` list: never 'the approver has this head'."""
+    import runner as R
+    if st == UNREAD and unread is not None: unread.append(pr)
+    return st not in R.CARD_STUCK
 
 def refused_gate(pr, head, issues, read=None):
     """#4408: True when the owner's latest answer on a card gated on one of the issues is a 'no' / 'not now' (nothing to ask until the head moves); False when unreadable,
@@ -858,7 +870,8 @@ REJECT_FIX = reject_to_fix          # tests swap in a fake (#4850)
 
 def approver_working(pr, head, issues=None, repo=None):
     """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
-    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays).
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays);
+    None (falsy: the card stays too) when the approver state or his 'no' could not be read now (#5685, UNREAD): _ensure_locked then posts no new card either.
     #4587: inside pass_reads() the body and labels pr_live just read for this card's PR (`repo` = the card's repo, the same key pr_live stored it under) are used (no second `gh pr view`)."""
     try:
         import json, runner as R
@@ -870,7 +883,8 @@ def approver_working(pr, head, issues=None, repo=None):
             d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
         if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
-        return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
+        st = R.approver_first_stuck(pr, head, [int(n) for n in issues])
+        return None if st == UNREAD else st in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
     except Exception: return False
 
 def log_verdict(pr, head, runs=None):
@@ -963,6 +977,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         if a is None: return None
         if a: return ""
         w = (working or (lambda: approver_working(pr, head, issues) if post is None else False))()      # #4963: the cards were retired as 'rerouted to the Opus approver' (retire_stale) and the approver still works on / has approved this head: a new card would be retired again by the next owner_q pass and posted again by the next sweep (35 posts for one head on 20 Dec)
+        if w is None: return None      # #5685: unreadable now: the next pass reads again
         if w: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not re-posted: the Opus approver works on this head, its earlier cards were retired (#4963)"); return ""
     mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
     known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
@@ -971,11 +986,12 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    if why is None and post is None:                                # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+    after = why == WHY_AFTER_NO
+    if (why is None or after) and post is None:                     # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
         state, area, plain = card_info(pr)
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
         _read_ok(pr, head)
-        why_text = WHY_AFTER_NO if changed_after_no(pr, head, issues) else area      # #5685: the card says why he is asked after a 'no'
+        why_text = ". ".join(x for x in (WHY_AFTER_NO, area) if x) if after or changed_after_no(pr, head, issues) else area      # #5685: the card says why he is asked after a 'no', and why this kind of PR is his
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
     if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
         fin = FINAL(pr, head)
