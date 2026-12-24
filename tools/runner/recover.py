@@ -348,6 +348,14 @@ def shown(name, cfg):
     """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
     return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
 
+SERVER_SPACE = "factory"   # #5660: any space id works, also one the machine does not know: the PC herdr then lists the session under that machine
+
+def tab_space(name, cfg, space):
+    """#5660: the herdr.space id `name` starts with ('' = no label, in the background). space: the real space found by name, or ''.
+    A shown session on a machine with no spaces and no desktop (a server without the herdr app) gets SERVER_SPACE."""
+    if not shown(name, cfg): return ""
+    return space or ("" if __import__("quiet").has_desktop() else SERVER_SPACE)
+
 def herdr_ready(ls_rc, spaces, desktop):
     """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
     return ls_rc() == 0 and (not desktop or bool(spaces()))
@@ -518,7 +526,7 @@ def start_control(R, name, space_id=None):
     import freeze
     if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
-    if name in CONTROL and not shown(name, R.CFG): space_id = ""      # #5510: in the background
+    if name in CONTROL: space_id = tab_space(name, R.CFG, space_id)      # #5510: in the background unless shown; #5660: a server has no spaces
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
