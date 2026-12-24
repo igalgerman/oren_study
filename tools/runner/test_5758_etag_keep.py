@@ -21,7 +21,7 @@ assert [n for n in (1, 2, 3, 4) if f(n).exists()] == [1, 3, 4], "2 is the least 
 # at most one count per ETAG_PRUNE_S, whoever writes; then the store is back at its size
 read(5); read(6)
 assert len(list(G.ETAGS.glob("*.json"))) == 5, "inside ETAG_PRUNE_S nothing is counted"
-for x in G.ETAGS.glob("*.json"): os.utime(x, (T - 500, T - 500))       # files written in one clock tick have the same mtime: 7 must be the newest for sure
+for n in (1, 4, 5, 6): os.utime(f(n), (T - 100 + n, T - 100 + n))      # writes inside one clock tick would tie with 7
 os.utime(G.ETAGS / "pruned", (T - 61, T - 61)); read(7)
 assert len(list(G.ETAGS.glob("*.json"))) == 3 and f(7).exists()
 # the purge of stored error answers opens only files small enough to be one
