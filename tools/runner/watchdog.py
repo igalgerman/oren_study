@@ -188,6 +188,7 @@ import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
 import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
+import private_jobs   # #5516
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -289,7 +290,7 @@ def pin(t, on):
     """Pin a window that waits for the owner to the top of Herdr's agent lists (unpin when answered)."""
     if not t.get("address") or __import__("quiet").no_desktop("window pin", log): return      # #5318
     if Path(R.HERDR_APP).exists():
-        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)
+        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)      # herdr-only UI mod
 
 def needs_you_line(name, q, tail):
     """One console line for the orchestrator: `NEEDS YOU: #n <question>`."""
@@ -1702,6 +1703,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
+    if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
     beat = (lambda *_: None) if fast else _beat_write
     now = now or time.time()
@@ -2484,7 +2486,7 @@ def orch_idle_tick(now=None, ts=None):
     elif act == "escalate":
         _orch["escalated"] = now
         try:
-            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
+            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)      # herdr-only UI mod
         except Exception: pass
         tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
@@ -3313,7 +3315,8 @@ def _allowed_or_none():
     return lane_count.allowed_of(gv) if gv else None
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
+    #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
@@ -3322,6 +3325,11 @@ def owner_order_tick():
     import merge_ok
     done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
+    import eta, owner_push
+    def note(text):
+        if not owner_push.send(text): raise OSError("owner note not sent")
+    late = OO.late_tick(c, eta.read_log(R.RUNS / "eta.jsonl"), now, st, lambda t: _send_to("orchestrator", t), note)
+    if late: OO.save_state(st, f); log(f"owner_order_tick: past the given ETA: {', '.join('#' + str(n) for n in late)}")
 
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""

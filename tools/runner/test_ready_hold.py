@@ -68,6 +68,19 @@ out, s = U.evaluate({}, 0, [], now + 3600, s, live=(0, 1, 4, {"owner": 3, "core"
 t = [x for x in out if x[0] == "IDLE-HELD"]
 assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
 assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
@@ -90,7 +103,12 @@ try:
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
-    assert "live=with_hand(live_idle_full())" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
+    import usage_alarms as _UA
+    got, _tick, _reload, _last = [], _UA.tick, W.importlib.reload, W._ualarm["last"]
+    _UA.tick, W.importlib.reload, W._ualarm["last"] = (lambda *a, **k: got.append(k["live"])), (lambda m: m), 0.0   # reload would undo the stub
+    try: W.usage_alarm_tick()
+    finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
+    assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
@@ -130,6 +148,19 @@ _cache2["open"] = _cache2["open"][:1]
 _st3 = {}
 H.snapshot(now - 7200, _rn2, _st3, cache=_cache2, conf={}, R=FreeR); _c3 = H.snapshot(now, _rn2, _st3, cache=_cache2, conf={}, R=FreeR)
 assert H.SPECS["F1"]["fn"](_c3) == 0.0, "only owner-held ready work = no ready wait"
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # #3118: a reason for EVERY open ready-for-agent issue, and one owner line with the same startable count
