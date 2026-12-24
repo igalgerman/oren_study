@@ -7,6 +7,9 @@ all add to the same count (a per-head count alone is not enough: the head moves 
 #5279: the steps of an open PR (PR_STEPS: resolve, review, approver, test) are never refused by the run cap, the day limit, a park or the token
 ceiling. Their own brake: the same step on the same head starts at most STEP_MAX (2) times, then ON_STEP (the task is blocked, one line).
 #5280: once, a task that made progress gets 50% more (hold_rules.extend).
+#5575: a refused WORK start (worker, fix round, send) is remembered (work_refused = the PR head): while the limit still refuses it, auto_resume does not
+take the hold off for a resolve or review step again (no park / release loop); a merge of another, newer reviewed head still goes on.
+A park the orchestrator confirmed (`python3 tools/runner/starts.py confirm <n>`) is never released by script; `reset <n>` ends it.
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
@@ -90,7 +93,7 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
         d["seq"] = int(d.get("seq", 0) or 0) + 1; d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": "", "free": True, "planner": True}); d["log"] = d["log"][-50:]
         _write(k, d, runs); return
     free = what.startswith(FREE)                                        # #4311: a planner run takes no start; the token ceiling and a park still hold
-    if not free and not d.get("parked"): _day_block(k, what, runs, dlim, now)       # #4957: the 6th real start of the Israel day
+    if not free and not d.get("parked"): _day_block(k, what, head, runs, dlim, now)       # #4957: the 6th real start of the Israel day
     import hold_rules
     def token_over():                                            # #3674: the token ceiling holds like the cap (3x the median task of the last 7 days)
         try: import run_cap; return run_cap.token_block(k, d, runs)
@@ -104,7 +107,8 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
         if first:
             d["parked"] = time.time() if now is None else now
             d["limit_why"] = over or f"{c} model starts (cap {lim})"      # the real cause for the park comment / diagnosis issue (#3674: a token ceiling hit is no cap hit)
-        if first: _write(k, d, runs)
+        if not free: d["work_refused"] = _refused_head(k, what, head)    # #5575
+        if first or not free: _write(k, d, runs)
         if (first or d.get("rereview_out")) and ON_LIMIT:             # #3699 / #5279: out of the hold for a PR step: a refused fix start puts the hold back
             try: ON_LIMIT(k, c, what)
             except Exception: pass
@@ -193,7 +197,14 @@ def clear_day(n, runs=None):
     """A hand reset, or the canary's new run: today's count and the wait throttle start again."""
     _day_file(n, runs).unlink(missing_ok=True); _throttle_file(n, runs).unlink(missing_ok=True)
 
-def _day_block(n, what, runs, dlim, now):
+def _refused_head(n, what, head):
+    """#5575: the PR head a refused work start was for ('?' = unknown: no merge release either)."""
+    if not head and HEAD_OF:
+        try: head = HEAD_OF(n, what) or ""
+        except Exception: head = ""
+    return head[:12] or "?"
+
+def _day_block(n, what, head, runs, dlim, now):
     """The (dlim+1)th real start of the day: park (once a day: ON_DAY) and refuse. No-op under the limit."""
     d = _day_read(n, runs, now)
     if dlim <= 0 or int(d.get("count", 0) or 0) < dlim: return
@@ -201,7 +212,7 @@ def _day_block(n, what, runs, dlim, now):
     if first: d["alarmed"] = True; _day_write(n, d, runs)
     s = _read(n, runs)                                  # #5279: day_hold = auto_resume may leave this hold for a PR step
     again = bool(s.pop("rereview_out", None))           # ... and a refused worker / fix start then puts it back
-    s["day_hold"] = True; _write(n, s, runs)
+    s["day_hold"] = True; s["work_refused"] = _refused_head(n, what, head); _write(n, s, runs)
     if (first or again) and ON_DAY:
         try: ON_DAY(n, dlim)
         except Exception: pass
@@ -252,6 +263,41 @@ def note_ran(n, runs=None):
     """The run did work: the next pass may enter at once. The waits before it still count for the hour (#5329)."""
     if t := _throttle_read(n, runs): _throttle_write(n, {"fp": "", "until": 0, "runs": t.get("runs") or []}, runs)
 
+# ---------- #5575: a hold that no script takes off.
+def confirmed(n, runs=None):
+    """The orchestrator confirmed the park of issue n: no script releases it (a hand reset ends it)."""
+    return issue_of(n) is not None and bool(_read(n, runs).get("confirmed"))
+
+def releases_confirmed(n, add=(), remove=()):
+    """True (and one line) when this label write would take the hold off a confirmed park: runner.set_labels then writes nothing."""
+    if "blocked" not in remove or "blocked" in add or not confirmed(n): return False
+    print(f"#{n}: its park is confirmed (starts.py confirm): labels not released"); return True
+
+def unless_limit(s, line):
+    """A refused cloud start s: the start limit parked the task (a park, never STUCK) -> LimitHit; any other refusal -> line."""
+    if s.get("limit"): raise LimitHit(s.get("error", "?"))
+    return line
+
+def _gh_edit(*args):
+    import subprocess
+    subprocess.run(["gh", *args], check=True, cwd=str(HERE))
+
+def confirm(n, runs=None, edit=_gh_edit):
+    """The orchestrator's `keep it parked`: remember it and put blocked + hand on the issue, so every script that skips a held task leaves it."""
+    d = _read(n, runs); d["confirmed"] = int(time.time()); _write(n, d, runs)
+    edit("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "hand", "--remove-label", "ready-for-agent")
+
+def stays_parked(n, step, sha="", runs=None):
+    """True = auto_resume must not take the hold of n off for `step`: the park is confirmed, or a work start (a fix round) was refused and the
+    limit still refuses it, so the step would only lead to the same park. A merge of a newer head than the refused one needs no work start."""
+    d = _read(n, runs)
+    if d.get("confirmed"): return True
+    head = d.get("work_refused")
+    if not head: return False
+    lim = day_limit()
+    if not (d.get("parked") or d.get("stage") == "parked-final" or (d.get("day_hold") and lim > 0 and day_count(n, runs) >= lim)): return False
+    return not (step == "merge" and head != "?" and sha and not sha.startswith(head[:7]))
+
 def refund(n, base, runs=None, why="waiting"):
     """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no
     work: the starts it took go back, the count is `base` (the count when the run began) again. Never above the current count,
@@ -287,7 +333,9 @@ def reset(n, runs=None):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "reset":
         reset(int(sys.argv[2])); clear_day(int(sys.argv[2])); print(f"#{sys.argv[2]}: model start count, today's count and the wait throttle reset")   # #4957: a look by hand also gives the day count back
+    elif len(sys.argv) == 3 and sys.argv[1] == "confirm":
+        confirm(int(sys.argv[2])); print(f"#{sys.argv[2]}: the park is confirmed; no script releases it until `starts.py reset {sys.argv[2]}`")   # #5575
     elif len(sys.argv) == 3 and sys.argv[1] == "show":
         print(json.dumps(_read(int(sys.argv[2])), indent=1))
     else:
-        print("usage: starts.py reset|show <issue>"); sys.exit(2)
+        print("usage: starts.py reset|confirm|show <issue>"); sys.exit(2)
