@@ -158,6 +158,7 @@ def _harden():
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
+    "lean_start.json": lambda: (m("lean_start").unused("inbox", runs=RUNS, now=1700000100), m("lean_start").report_tick(lambda *a: (0, ""), now=1700000100, runs=RUNS, root=RUNS)),      # #5717
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
     "owner_count.json": lambda: m("owner_count").report(path=RUNS / "owner_count.json", limit=5),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
@@ -412,7 +413,7 @@ OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipped, read with a {} default; a missing or bad file means each capped task is logged once more (the skip itself reads run_cap live)"
-OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more (the hold itself reads the body and GitHub live)"
+OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more and the governor's status line counts them as startable until the next pass writes it (#5758; a start itself reads the body and GitHub live)"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
