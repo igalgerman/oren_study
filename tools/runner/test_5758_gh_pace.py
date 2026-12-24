@@ -25,6 +25,7 @@ def two(core, gql, mins=15):
     B.observe_rate({"core": [core, 5000], "graphql": [gql, 5000]}, "app", now=T); return B.level(now=T)
 assert two(850, 900) == "critical", "core 17% is on pace, GraphQL 18% is not"
 assert "(app:graphql)" in B.allow("view", "app", T)[1], B.allow("view", "app", T)
+two(850, 900); assert B.pool(now=T) == "app:core" and B.low_pool(now=T) == "app:graphql", "the usage note names the pool that decided"
 assert two(3000, 900) == "critical" and two(1372, 4500) == "normal"
 two(850, 900); B.observe("app", 840, 5000, now=T + 60); assert B.level(now=T + 60) == "critical", "a newer core header does not drop the GraphQL count"
 assert B.level(now=T + B.GQL_MAX_AGE + 1) == "normal", "an old GraphQL count is dropped"
