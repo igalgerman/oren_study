@@ -34,7 +34,8 @@ def clean(text, names=None):
     return _SECRET.sub("[x]", scrub.scrub(text, names))
 
 def actions(entries):
-    return [e for e in entries or [] if isinstance(e, dict) and e.get("kind") in L.KINDS and isinstance(e.get("issue"), int)]
+    void = {e.get("undone") for e in entries or [] if isinstance(e, dict) and e.get("void")}      # #5704: logged first, then GitHub refused it: it never happened
+    return [e for e in entries or [] if isinstance(e, dict) and e.get("kind") in L.KINDS and isinstance(e.get("issue"), int) and e.get("id") not in void]
 
 def number(entries):
     """-> [(n, entry)]: factory actions (by kind, then time), then the owner's own (by time). Same input = same numbers."""
@@ -226,8 +227,8 @@ def undo(entry, gh=None, path=None, now=None):
     fold: reopen the closed members; rewrite: restore the old body; label: restore the old labels. Others: by hand.
     On success the issue is immune and the entry is marked undone. -> (ok, plain text)."""
     gh = gh or default_gh
-    if entry.get("source") == "groomer":                                               # #4345: a groomer action restores its full snapshot (state, body, labels, parts)
-        import groom_apply
+    import groom_apply
+    if entry.get("source") in groom_apply.SOURCES:                                     # #4345, #5704: a groomer or upkeep action restores its full snapshot (state, body, labels, parts)
         return groom_apply.undo_entry(entry, gh, Path(path).parent if path else None, now)
     try:
         kind, n, u = entry["kind"], int(entry["issue"]), entry.get("undo") or {}
