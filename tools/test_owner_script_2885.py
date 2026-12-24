@@ -1,21 +1,23 @@
 """#2885: the owner script puts the wake rule into FLOW.md, ORCHESTRATOR.md and docs/roles/EXECUTOR.md: --check changes nothing, backup first, already done = untouched,
-unexpected text = nothing changed; and it applies to the REAL files of the repo. Run: python3 tools/test_owner_script_2885.py"""
-import importlib.util, os, shutil, tempfile
+unexpected text = nothing changed. The files are made here from the script's own old wording: the repo's files already hold the new one. Run: python3 tools/test_owner_script_2885.py"""
+import importlib.util, os, tempfile
 from pathlib import Path
-HERE = Path(__file__).resolve().parent; REPO = HERE.parent
+HERE = Path(__file__).resolve().parent
 os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="oh-")        # before the script loads playlog.py (its HOME)
 spec = importlib.util.spec_from_file_location("owner2885", HERE / "owner_scripts" / "2885_wake_rule_text.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 FILES = ("FLOW.md", "ORCHESTRATOR.md", "docs/roles/EXECUTOR.md")
 def repo():
     r = Path(tempfile.mkdtemp(prefix="r2885-"))
-    for n in FILES: (r / n).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(REPO / n, r / n)
+    flow = f"{m.FLOW_OLD1}\n- Never filtered: {m.FLOW_OLD2} {m.FLOW_OLD3}\n{m.FLOW_ANCHOR}"
+    for n, text in zip(FILES, (flow, m.RULE_3343, m.RULE_3343)):
+        (r / n).parent.mkdir(parents=True, exist_ok=True); (r / n).write_text(text + "\n", encoding="utf-8", newline="\n")
     return r
 r = repo(); before = {n: (r / n).read_bytes() for n in FILES}
 rc = m.main(check=True, root=r)
 assert rc == 0 and {n: (r / n).read_bytes() for n in FILES} == before, "--check changes no file"
 assert not (Path(os.environ["OREN_HOME"]) / "backups").exists(), "--check makes no backup"
-assert m.main(root=r) == 0, "the old wording is found exactly once in the real files"
+assert m.main(root=r) == 0, "the old wording is found exactly once"
 f, o, e = (r / "FLOW.md").read_text(encoding="utf-8"), (r / "ORCHESTRATOR.md").read_text(encoding="utf-8"), (r / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
 assert "## When to wake an agent (#2885" in f and ("No `FYI:` lines" in f or m.FLOW_3357 in f) and "ROY REQUEST UNANSWERED, DOT NO ACK, refused" not in f and "3-hour digest (#2885)" in f
 # #3343 already put the no-FYI rule into ORCHESTRATOR.md and EXECUTOR.md (link to FLOW.md 'Task and report rule'): both stay as they are
@@ -32,6 +34,9 @@ for clause in ("Wake an agent only if it must act or answer now", "| Restart not
 r3 = repo()
 for n, old, new_, *_ in m.EDITS[4:]: (r3 / n).write_text(f"x {old} y\n", encoding="utf-8")
 assert m.main(root=r3) == 0 and m.ORCH_NEW in (r3 / "ORCHESTRATOR.md").read_text(encoding="utf-8") and m.EXEC_NEW in (r3 / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
+# #3357 reworded the first FLOW.md line: that wording counts as done, the line stays
+r4 = repo(); p4 = r4 / "FLOW.md"; p4.write_text(p4.read_text(encoding="utf-8").replace(m.FLOW_OLD1, m.FLOW_3357), encoding="utf-8")
+assert m.main(root=r4) == 0 and m.FLOW_3357 in p4.read_text(encoding="utf-8") and m.FLOW_NEW1 not in p4.read_text(encoding="utf-8")
 snap = {n: (r / n).read_bytes() for n in FILES}
 assert m.main(root=r) == 0 and {n: (r / n).read_bytes() for n in FILES} == snap, "already done: untouched"
 r2 = repo(); (r2 / "ORCHESTRATOR.md").write_text("something else", encoding="utf-8"); b2 = (r2 / "FLOW.md").read_bytes()
