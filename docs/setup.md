@@ -21,6 +21,21 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 - The units' PATH is the installing shell's, with the user's `~/.local/bin` (and `~/bin`) in front and the folder of `hc` at the end, so a short ssh PATH works (#5515).
 - `--remove` (on both) switches the timer off and deletes the files; what is already running goes on. It leaves `loginctl enable-linger` on (it lets the timers run with nobody logged in).
 
+## A new server: day one (#5605)
+
+In this order. Every script has `--check` (dry run, changes nothing) and can be run again. `SERVER` is the server's address; `factory` is the ssh name the PC uses for its factory user (`~/.ssh/config`).
+
+| # | Where | Command | What it does |
+|---|---|---|---|
+| 1 | PC, then root on the server | `scp tools/setup/server_users.py root@SERVER:server_users.py`, then `ssh root@SERVER python3 server_users.py` | the users `factory` (with root's SSH keys) and `codex`, and the base programs (git, gh, node 22, python, openssl, cron) |
+| 2 | server, as `factory` | `gh auth login`, `gh repo clone <owner/repo> ~/factory/a`, `bash ~/factory/a/tools/setup/setup.sh --install` | the rest of the machine (next section); it names every login and file that is still missing. herdr core is installed by hand |
+| 3 | PC, main checkout | `python tools/owner_scripts/5605_machines.py` | `[machines.server]` and `this_machine` in `config.local.toml` on both sides, backed up first; nothing changes if either side looks wrong |
+| 4 | PC, main checkout | `python tools/owner_scripts/5514_claude_user.py` | Claude's permission mode and rules, phone push and user instructions, to the server |
+| 5 | server, as `factory`, in `~/factory/a` | `python3 tools/setup/server_backup.py` | `~/.oren/backup.toml` with the server's paths; names `backup.pub` if it must be copied over. Run again after the move (it then lists the role handoff) |
+| 6 | server, as root | `python3 -B ~factory/factory/a/tools/move/harden.py --user factory` | SSH by key only, firewall, security updates, the login alarm. The alarm goes to the owner's phone from the server itself, so it works with the PC off; a missing step is printed as MISSING |
+
+The Codex work folder, sudo rule and settings are the owner's Codex setup (docs/agents/codex.md, "On Linux").
+
 ## New Linux factory machine (#5320)
 
 From a checkout:

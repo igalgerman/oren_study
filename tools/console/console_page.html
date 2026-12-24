@@ -735,7 +735,7 @@ function tlWire(app){
 const HGL={done:'✓',live:'↑',prob:'!',ans:'↩',wait:'?',gap:'–'},HOWN={owner:'אתה',watchdog:'השומר',inspector:'המפקח',executor:'המבצע',orchestrator:'המתזמר'};
 const hrHM=h=>'<bdi>'+hmS(h*3600)+'</bdi>',durN=s=>{const m=Math.round(s/60),h=Math.floor(m/60),x=m%60,H=h===1?'שעה':h===2?'שעתיים':h+' שעות';return !h?m+' דקות':x?H+' ו-'+x+' דקות':H;};
 const spans=l=>{const o=[];l.forEach(x=>{const z=o[o.length-1];if(z&&z[1]===x.t0)z[1]=x.t1;else o.push([x.t0,x.t1]);});return o.map(([a,b])=>'<bdi>'+hmS(a)+'–'+hmS(b)+'</bdi>').join(', ');};
-const uniq=l=>[...new Set(l)],secs=l=>l.reduce((a,x)=>a+x.t1-x.t0,0);
+const NOPUSH='עוד לא הגיעה מדידה מהמחשב',uniq=l=>[...new Set(l)],secs=l=>l.reduce((a,x)=>a+x.t1-x.t0,0);
 /* pure: the journal state + now (s) + one project or not -> the hours, newest first: {h, sl (its quarters), w, a (its worst quarter), low / gap (quarters below / not counted), why, ev (its events), rt (its routine events were read), stale (after the last good read of the events), pw (one project: the most workers it had)} */
 function dayHours(d,built,now,proj){
  const sl=(tlSlots(d,built,'24',proj&&d.pj&&d.pj[projFilter]?projFilter:'')||[]).filter(x=>x.t1-x.t0>=60),byH=new Map(),nowH=Math.floor(now/3600),rf=!d.evOk?Infinity:d.store&&d.store.routine_from||0,evs=d.events.filter(e=>e.e!=='sample'&&inE(e)&&e.t<=now);
@@ -744,10 +744,11 @@ function dayHours(d,built,now,proj){
  sl.forEach(x=>byH.get(Math.floor(x.t0/3600)).sl.push(x));
  evs.forEach(e=>{const o=byH.get(Math.floor(e.t/3600));if(o)o.ev.push(e);});
  return [...byH.values()].map(o=>{
-  const known=o.sl.filter(x=>x.b[0]!=null),gap=o.sl.filter(x=>x.b[0]==null),low=proj?[]:known.filter(x=>x.b[1]!=null&&x.b[0]<x.b[1]);
+  const end=(o.h+1)*3600,z=o.sl[o.sl.length-1],tail=o.h<nowH&&z&&end-z.t1>=60?{t0:z.t1,t1:end}:null;      /* #5579 the last push is inside this past hour: the rest of it is not measured */
+  const known=o.sl.filter(x=>x.b[0]!=null),gap=o.sl.filter(x=>x.b[0]==null),miss=tail?[...gap,tail]:gap,low=proj?[]:known.filter(x=>x.b[1]!=null&&x.b[0]<x.b[1]);
   const m=known.reduce((z,x)=>!z||(x.b[1]==null?-99:x.b[1]-x.b[0])>=(z.b[1]==null?-99:z.b[1]-z.b[0])?x:z,null);
   const pv=proj?o.sl.filter(x=>x.pv).map(x=>x.pv[0]):[];
-  return {...o,pw:pv.length?Math.max(...pv):null,ppart:pv.length<o.sl.length,w:m?m.b[0]:null,a:m?m.b[1]:null,low,gap,why:uniq(low.map(x=>TLW[x.b[8]]||'הסיבה לא רשומה')),gwhy:o.sl.length?uniq(gap.map(x=>x.nd?TLN[x.nc]:TLW[x.b[8]]||'הסיבה לא רשומה')):['עוד לא הגיעה מדידה מהמחשב'],merged:o.rt?null:o.sl.reduce((a,x)=>a+((proj?x.pv&&x.pv[1]:x.b[4])||0),0)};});
+  return {...o,pw:pv.length?Math.max(...pv):null,ppart:!!tail||pv.length<o.sl.length,w:m?m.b[0]:null,a:m?m.b[1]:null,low,gap:miss,tail:!!tail,why:uniq(low.map(x=>TLW[x.b[8]]||'הסיבה לא רשומה')),gwhy:o.sl.length?uniq([...gap.map(x=>x.nd?TLN[x.nc]:TLW[x.b[8]]||'הסיבה לא רשומה'),...(tail?[NOPUSH]:[])]):[NOPUSH],merged:o.rt?null:o.sl.reduce((a,x)=>a+((proj?x.pv&&x.pv[1]:x.b[4])||0),0)};});
 }
 /* the lines of an hour: [kind, one line, its details, solved] */
 function hourLines(o,all){
@@ -784,7 +785,7 @@ function dayHtml(d){
   new Set([first,end?inDay.get(Math.floor(end.t/3600)):!first&&inDay.get(nowH)]).forEach(o=>{if(o)o.inc.push(c);});});
  /* quiet = nothing to say: it folds with its equal neighbours. An hour that was not measured at all folds with the hours of the same reason */
  const unm=o=>o.w==null&&(!P||o.gap.length>0||!o.sl.length);      /* not measured, as a quiet row says it */
- const rows=hs.map(o=>{const L=hourLines(o,all),none=o.w==null,only=!L.some(x=>x[0]!=='gap');return {o,L,k:o.h===nowH||!only||!P&&!none&&o.gap.length?'':[P?o.pw+'/'+o.ppart:none?o.gwhy.join():o.w+'/'+o.a,unm(o),o.rt,o.stale,yd(o)].join('|')};}),out=[];
+ const rows=hs.map(o=>{const L=hourLines(o,all),none=o.w==null,only=!L.some(x=>x[0]!=='gap');return {o,L,k:o.h===nowH||!only||!P&&!none&&o.gap.length||o.tail&&!none?'':[P?o.pw+'/'+o.ppart:none?o.gwhy.join():o.w+'/'+o.a,unm(o),o.rt,o.stale,yd(o)].join('|')};}),out=[];
  rows.forEach(x=>{const z=out[out.length-1];if(z&&x.k&&z.k===x.k)z.q.push(x.o);else out.push({...x,q:[x.o]});});
  const row=x=>{const o=x.o,y=yd(o)?'<span class="sm">אתמול</span>':'';
   if(x.k){const a=x.q[x.q.length-1],n=x.q.length,none=o.w==null,miss=unm(o),to=(o.h+1)*3600,rng=n===1?'':', מ-'+hrHM(a.h)+' עד <bdi>'+hmS(to)+'</bdi>',N=n===1?'שעה':n===2?'שעתיים':n+' שעות';
@@ -794,7 +795,7 @@ function dayHtml(d){
   return '<details class="hrw'+(o.low.length?' below':'')+'" data-h="'+k+'" data-d="'+(isNow?1:0)+'"'+(op?' open':'')+'><summary><span class="hh">'+hrHM(o.h)+(isNow?'<span class="nowtag">עכשיו</span>':y)+'</span><div class="wk2">'+(P?'<span class="cap">'+(o.pw==null?'לא ידוע':runN('',o.pw))+'</span>':o.w==null?'<div class="sqs" aria-hidden="true"><i class="sq gap"></i></div><span class="cap">לא נמדד</span>':sqsH(o.w,o.a)+'<span class="cap">'+(o.a==null?o.w+', מומלץ לא ידוע':o.w+' מתוך '+o.a)+'</span>')+'</div><div class="evs">'
    +(L.length?L.map(l=>'<div class="hev"><span class="dot '+l[0]+(l[3]?' fixed':'')+'" aria-hidden="true">'+HGL[l[0]]+'</span><div>'+l[1]+'</div></div>').join(''):'<span class="sm">'+(o.rt?'עוד לא קרה משהו בשעה הזאת':'')+'</span>')+(o.rt?'':'<span class="sm">האירועים הרגילים לא נטענו לשעה הזאת</span>')+'</div><span class="chev" aria-hidden="true">›</span></summary><div class="det">'
    +'<div class="wd"><i class="sq '+((P?o.pw:o.w)==null?'gap':'run')+'"></i><span>'+(P?pWords(o):hWords(o))+'</span></div>'+L.map(l=>'<div class="dblk"><div class="dh"><span class="dot '+l[0]+(l[3]?' fixed':'')+'" aria-hidden="true">'+HGL[l[0]]+'</span><span>'+l[4]+'</span></div>'+l[2]+'</div>').join('')+'</div></details>';};
- const w=nowD&&!nowOld()&&workersNow(),f=w?w.sug-w.run:0,th=hs.filter(o=>!yd(o)),low=th.filter(o=>o.low.length),none=!th.some(o=>o.w!=null),gs=th.reduce((a,o)=>a+(o.sl.length?secs(o.gap):o.h<nowH?3600:0),0);      /* a whole hour after the last push counts as not measured */
+ const w=nowD&&!nowOld()&&workersNow(),f=w?w.sug-w.run:0,th=hs.filter(o=>!yd(o)),low=th.filter(o=>o.low.length),none=!th.some(o=>o.w!=null),gs=th.reduce((a,o)=>a+(o.sl.length?secs(o.gap):o.h<nowH?3600:0),0);      /* a whole hour after the last push counts as not measured, and (#5579) so does the rest of the hour of the push */
  const line=P?'<b>כמה עובדים מומלצים לפרויקט אחד: לא ידוע.</b> כאן רק האירועים של הפרויקט.':(w?'<b>עכשיו '+(w.run===0?'אף עובד לא רץ':w.run===1&&!w.est?'רץ אחד':'רצים '+w.est+w.run)+', '+sugN(w.sug)+'.</b> '+(f>0?missN(f)+': '+esc(w.short||NOWHY)+'. ':''):'<b>לא ידוע כמה עובדים רצים עכשיו.</b> ')
   +(!Array.isArray(d.day)||!d.day.length?'אין נתוני עובדים לפי שעה: המחשב לא שלח אותם.':low.length?'היום מתחת למומלץ: כ-'+durN(low.reduce((a,o)=>a+secs(o.low),0))+', ב'+(low.length===1?'שעה אחת':'-'+low.length+' שעות שונות')+'.':none?'היום עוד לא נמדד: '+esc(uniq(th.flatMap(o=>o.gwhy)).join(' · '))+'.':'היום לא נמדד זמן מתחת למומלץ.')+(gs&&!none?' לא נמדד: '+durN(gs)+'.':'');
  const vis=dayAll?out:out.slice(0,6);
