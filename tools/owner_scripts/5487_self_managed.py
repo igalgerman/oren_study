@@ -34,7 +34,7 @@ def main(check=False, undo=False, home=None, backups=None):
     except ImportError as e: print(f"Cannot reach your private data folder ({type(e).__name__}). Nothing changed."); return 1
     state = home / "owner_auto"
     if undo: return _undo(state, bdir, check)
-    if OA.self_managed(home): print("Already on. Nothing changed."); return 0
+    if OA.self_managed(home): print("Already done: the self-managed rules are on. Nothing changed."); return 0
     if check: print(f"CHECK: would back up {' and '.join(NAMES)} of {state} outside the repo, then turn the self-managed rules on. Nothing changed."); return 0
     bak = bdir / (PREFIX + time.strftime("%Y%m%d-%H%M%S"))
     try:
