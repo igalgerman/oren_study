@@ -355,6 +355,7 @@ PRIVATE_FOLDER = "not read from .runs: a file in a private folder outside the re
 WRITE_ONLY = "write-only or only renamed, nobody reads it back"
 OTHER_TOOL = "another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it"
 # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
+OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"

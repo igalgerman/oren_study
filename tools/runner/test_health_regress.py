@@ -46,6 +46,14 @@ assert HR.drift(busy, "F2", "low", NOW) is None, "worse than the rolling median 
 wild = series(lambda i: 100 + (60 if i % 2 else -60))
 assert HR.drift(wild, "F2", "low", NOW) is None
 
+# #2162: C4 (minutes in critical, 24 h) has a zero baseline, so any tick was a "drift"; a rise up to its red line (10 min) is no regression
+def c4(mins, hours=30): return series(lambda i: mins if i <= hours else 0, id="C4")
+for mins in (5, 10):
+    assert HR.drift(c4(mins), "C4", "low", NOW) is None, f"{mins} min in critical is under the red line"
+    assert HR.step_change(c4(mins, 4), "C4", "low", NOW) is None, f"{mins} min: no step either"
+assert HR.drift(c4(15), "C4", "low", NOW), "above the red line is still a drift"
+assert HR.step_change(c4(15, 4), "C4", "low", NOW), "and still a step"
+
 # ---------- H9: the cause (first match wins) ----------
 prs = [{"number": 77, "ts": H - 3 * HR_, "paths": ["tools/runner/runner.py", "tools/runner/test_runner.py"], "labels": []}]
 assert HR.drift_cause("F2", {"now": NOW, "prs": prs}) == "PR #77"
