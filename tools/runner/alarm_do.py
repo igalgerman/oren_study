@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """#5674 One command per alarm: `python3 tools/runner/alarm_do.py <RULE> [subject]` reads the state and does the standard action, one short line per item, so an
 alarm wake-up of the orchestrator is this call and one line of answer. The watchdog puts the ready command under the alarm (hint(), called by watchdog._alarm_send).
-- prs (WAITING-REVIEW, WAITING-FIX, MERGE-GAP): a review PASS -> merge.py (its own guard decides; no PASS for this head -> a cloud review); FIX -> a cloud fix round; no verdict -> a cloud review.
-- lanes (STARVE, IDLE-FREE, ZERO-LANES, LANES-COUNT, ALL-PICKS-REFUSED, P0-NO-WORKER): a lane is free and work is startable -> one runner pass; else only the reason.
+- prs (WAITING-REVIEW, WAITING-FIX): by the verdict of the CURRENT head: PASS -> merge.py (its own guard decides), FIX -> a cloud fix round, none -> a cloud review.
+- lanes (STARVE, IDLE-FREE, ZERO-LANES, LANES-COUNT, P0-NO-WORKER): a lane is free and work is startable -> one runner pass; else only the reason.
+- refused (ALL-PICKS-REFUSED): each refused pick with the rule that holds it (another pass would be refused again); none refused any more -> as lanes.
 - window (STUCK): an idle issue-/review- window gets one line asking for its last line; a busy one, an open dialog and a run- window are only shown.
-Every action is an existing command with its own guards; nothing here merges, approves or raises a cap by itself. exit 0 = acted, 1 = nothing to do (the lines say why), 2 = usage."""
+Every action is an existing command with its own guards; nothing here merges, approves or raises a cap by itself. exit 0 = something was started, 1 = nothing started (nothing to do, or refused: the lines say why), 2 = usage."""
 import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 WIDTH = 200
-RULES = {**dict.fromkeys(("WAITING-REVIEW", "WAITING-FIX", "MERGE-GAP"), "prs"),
-         **dict.fromkeys(("STARVE", "IDLE-FREE", "ZERO-LANES", "LANES-COUNT", "ALL-PICKS-REFUSED", "P0-NO-WORKER"), "lanes"), "STUCK": "window"}
+RULES = {**dict.fromkeys(("WAITING-REVIEW", "WAITING-FIX"), "prs"),
+         **dict.fromkeys(("STARVE", "IDLE-FREE", "ZERO-LANES", "LANES-COUNT", "P0-NO-WORKER"), "lanes"), "ALL-PICKS-REFUSED": "refused", "STUCK": "window"}
 
 def clip(text, width=WIDTH):
     t = " ".join(str(text).split())
@@ -30,18 +31,34 @@ class Factory:
         self.R = R
     def _py(self, *args, timeout=300):
         rc, out = self.R.run([sys.executable, *map(str, args)], cwd=str(HERE.parent.parent), timeout=timeout)
-        return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"no output (rc {rc})"
+        return rc, (out or "").strip().splitlines()[-1] if (out or "").strip() else f"no output (rc {rc})"
+    def _verdict(self, n):
+        """The kind of the review verdict of the PR's CURRENT head: pass | notes | purple | fix | none (also a FIX with no points: the runner starts no round for it)."""
+        rc, out = self.R.gh("pr", "view", str(n), "--json", "number,mergeable,headRefOid,commits,comments")
+        if rc: raise OSError(f"the reviews of PR #{n} cannot be read")
+        info = self.R.pr_resume_info(json.loads(out)); kind = self.R.parse_verdict(info["verdict"])[0]
+        return "none" if kind == "fix" and not self.R.has_points(info["review"] or info["verdict"]) else kind
     def pr(self, n):
         import lookup, watchdog
         p = lookup.gh_api("repos/{owner}/{repo}/pulls/%d" % n)
         sha = p["head"]["sha"]
         c = lookup.checks_summary((lookup.gh_api("repos/{owner}/{repo}/commits/%s/check-runs?per_page=100" % sha) or {}).get("check_runs"))
         return {"state": p.get("state"), "draft": bool(p.get("draft")), "red": c["failed"], "pending": c["pending"], "conflict": p.get("mergeable") is False,
-                "verdict": lookup.last_verdict(lookup.gh_api("repos/{owner}/{repo}/issues/%d/comments?per_page=100" % n)),
+                "verdict": self._verdict(n),
                 "issue": watchdog._gap_issue({"headRefName": p["head"].get("ref"), "body": p.get("body")})}
-    def merge(self, n): return self._py(HERE / "merge.py", n)
-    def review(self, issue, n): return self._py(HERE / "runner.py", issue, "--cloud-review", f"--pr={n}")
-    def fix(self, issue, n): return self._py(HERE / "runner.py", issue, "--cloud-fix=", f"--pr={n}")
+    def merge(self, n):      # -> (done, line), as review and fix
+        rc, line = self._py(HERE / "merge.py", n); return rc == 0, line
+    def _cloud(self, issue, n, flag):
+        rc, line = self._py(HERE / "runner.py", issue, flag, f"--pr={n}"); return rc == 0 and line.startswith("started "), line      # runner.cloud_job: exit 0 also when it refuses
+    def review(self, issue, n): return self._cloud(issue, n, "--cloud-review")
+    def fix(self, issue, n): return self._cloud(issue, n, "--cloud-fix=")
+    def refused(self):
+        """{issue: rule} of the picks the runner refuses now (pass.json); {} when that is too old to say."""
+        import reason
+        try:
+            d = json.loads((self.R.RUNS / "pass.json").read_text(encoding="utf-8"))
+            return dict(d.get("refused") or {}) if time.time() - (d.get("refused_at") or d.get("at", 0)) <= reason.MAX_AGE_S else {}
+        except (OSError, ValueError, TypeError, AttributeError): return {}
     def lanes(self):
         import freeze, lane_count, reason
         now, runs = time.time(), self.R.RUNS
@@ -63,32 +80,34 @@ class Factory:
     def send(self, name, text): return self.R.hc("send", name, text, timeout=30)[0] == 0
 
 def _one_pr(n, io):
-    """-> (one line, acted)."""
+    """-> (one line, True when something was started)."""
     p = io.pr(n)
     if (p["state"] or "").lower() != "open": return "closed: nothing to do", False
     if p["draft"]: return "draft: nothing to do", False
     if p["conflict"]: return "conflicts with main: the resolve session starts by itself", False
     verdict = p["verdict"]
-    if re.search(r"VERDICT:\W*PASS", verdict):
-        out = io.merge(n)
-        if "no review PASS" not in out: return f"PASS -> merge.py: {out}", True
-        verdict = ""      # the PASS was for an older head
-    if re.search(r"VERDICT:\W*FIX", verdict):
+    if verdict in ("pass", "notes"):
+        ok, out = io.merge(n)
+        return f"PASS -> merge.py: {out}", ok
+    if verdict == "purple": return "PURPLE: its question decides, nothing to start", False
+    if verdict == "fix":
         if not p["issue"]: return "FIX, but the PR names no issue: add its Fixes line", False
-        out = io.fix(p["issue"], n)
-        if "run --cloud-review first" not in out: return f"FIX -> fix round for #{p['issue']}: {out}", True
+        ok, out = io.fix(p["issue"], n)
+        return f"FIX -> fix round for #{p['issue']}: {out}", ok
     if p["red"]: return "no verdict for this head, red checks: " + ", ".join(p["red"]), False
     if p["pending"]: return f"no verdict for this head, {p['pending']} checks still run: wait", False
     if not p["issue"]: return "the PR names no issue: add its Fixes line", False
-    return f"no verdict for this head -> review for #{p['issue']}: {io.review(p['issue'], n)}", True
+    ok, out = io.review(p["issue"], n)
+    return f"no verdict for this head -> review for #{p['issue']}: {out}", ok
 
 def _prs(subject, io):
     lines, acted = [], False
+    if not re.fullmatch(r"(prs?-)?\d+(-\d+)*", subject): return ["no PR number in the subject (prs-7-8)"], False
     for n in map(int, re.findall(r"\d+", subject)):
         try: text, a = _one_pr(n, io)
         except Exception as e: text, a = f"not done: {e}", False
         lines.append(f"PR #{n}: {text}"); acted |= a
-    return lines or ["no PR number in the subject"], acted
+    return lines, acted
 
 def _lanes(subject, io):
     s = io.lanes(); w, m, ready = s["working"], s["allowed"], s["ready"]
@@ -97,6 +116,11 @@ def _lanes(subject, io):
     if no: return lines + [f"no pass started: {no}"], False
     ok, text = io.start_pass()
     return lines + [text], ok
+
+def _refused(subject, io):
+    held = io.refused()
+    if not held: return _lanes(subject, io)
+    return [f"#{n}: {why}" for n, why in sorted(held.items(), key=lambda x: int(x[0]))] + ["no pass started: clear the rule that holds each pick first"], False
 
 def _window(subject, io):
     status, tail = io.tab(subject)
@@ -111,7 +135,7 @@ def do(rule, subject, io):
     """-> ([lines], True when an action was started)."""
     kind = RULES.get(rule)
     if not kind: return [f"{rule}: no standard action; decide by the alarm text"], False
-    lines, acted = {"prs": _prs, "lanes": _lanes, "window": _window}[kind](subject, io)
+    lines, acted = {"prs": _prs, "lanes": _lanes, "refused": _refused, "window": _window}[kind](subject, io)
     return [clip(l) for l in lines], acted
 
 def main(argv):
@@ -122,7 +146,7 @@ def main(argv):
     _emit("\n".join(lines))
     if acted:
         import alerts
-        alerts.mark_acted(rule, subject)
+        alerts.mark_acted(rule, subject) or alerts.mark_acted(rule, "#" + subject)      # hint() drops the '#' (a shell comment): P0-NO-WORKER is stored as '#50'
     return 0 if acted else 1
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
