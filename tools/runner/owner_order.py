@@ -2,7 +2,7 @@
 Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA and its basis from eta.py):
   A  read-only investigation: labels `owner-order` + `review`; a worker starts at once; its task starts with LANE_A_MARK, so the repo guard hook refuses every write (cloud and local), and locally only Read/Grep/Glob/Bash exist (LANE_A_CLI), no PR, no code change.
   B  PC-local change: labels `owner-order` + `manual` (the runner ignores `manual`); the executor writes an owner script (tools/owner_scripts/TEMPLATE.py), no PR, the owner runs it.
-  C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
+  C  repo code: label `owner-order` + pack/core; rung 2 of the priority ladder (#5720; only a show stopper goes first, runner.queue_key), takes the next free lane, no batch.
      The normal Opus review and tester stay; no merge without them.
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).

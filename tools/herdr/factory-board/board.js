@@ -453,7 +453,7 @@ function tasksFold(b) {
   const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
     parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
+  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
   return { held, summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],

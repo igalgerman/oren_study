@@ -31,11 +31,11 @@ assert sp([I(1,[R,N]), I(4,[R,G]), I(2,[R,N])], 1, history=H(0,0)) == [4], "a ga
 assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [1,2], "#4458: no game issue startable and lanes free: the cap does not leave them idle"
 assert sp([I(1,[R,N]), I(2,[R,N])], 1, history=H(0,0)) == [1], "#4458: only the free lanes are filled"
 assert sp([I(1,[R,N]), I(4,[R,G])], 1, history=H(6,4)) == [4], "10 starts, 4 infra: one more infra would be 45%: held while a game issue can start"
-assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [1,4], "exactly 40% is allowed (4 of 10), the next one is not"
+assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [4,1], "exactly 40% is allowed (4 of 10), the next one is not"
 assert sp([I(4,[R,G]), I(5,[R,G])], history=H(0,50)) == [4,5], "game work is never held"
-r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [1,2,3,4,5,6], "100 = cap off: the plain order"; r.FACTORY_MAX = 40
-assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [9,8,7], "owner order / express / P0 start at once, cap or not"
-assert sp([I(1,[R,N,"owner-order"]), I(2,[R,N,"express"]), I(3,[R,N,"P0"])], history=H(0,100)) == [1,2,3], "exempt work starts even when the share is blown"
+r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [4,5,6,1,2,3], "100 = cap off: the ladder order (#5720: game before factory)"; r.FACTORY_MAX = 40
+assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [7,9,8], "P0, owner order, express start at once, cap or not (#5720 ladder order)"
+assert sp([I(1,[R,N,"owner-order"]), I(2,[R,N,"express"]), I(3,[R,N,"P0"])], history=H(0,100)) == [3,1,2], "exempt work starts even when the share is blown"
 # the history of the starts: only the first start of an issue counts (a restart or fix round is not new work), last 7 days, exempt starts are not counted
 NOW0 = 1_800_000_000
 ev = lambda **k: {"event": "start", "ts": NOW0 - 3600, "cause": "first", "side": "game", **k}
@@ -44,7 +44,7 @@ assert r.side_counts([ev(issue=7), ev(issue=7), ev(issue=8, side="infra"), ev(is
 assert r.exempt_labels([R, N, "owner-order"]) and r.exempt_labels([R, N, "express"]) and r.exempt_labels([R, N, "P0"]) and r.exempt_labels([R, N, "canary"]) and r.exempt_labels([R, N, "fast-path"]) and not r.exempt_labels([R, N, "P1"]) and not r.exempt_labels([R, G])
 # select() takes the cap from the history of stats.jsonl; the cap off = the plain order
 r.FACTORY_MAX = 100
-assert nums(r.select(q, 3, 5)) == [1,2,3], "cap off: plain order"
+assert nums(r.select(q, 3, 5)) == [4,5,6], "cap off: the ladder order"
 r.FACTORY_MAX = 40
 q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
 assert nums(r.select(q1, 3, 5, history=H(0,0))) == [4,5,1], "game first, then the first infra issue"
@@ -54,8 +54,8 @@ assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4,1,2], "core limit 1: only 
 qs = [I(1,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]; busy_core = I(9,["in-progress",G])
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [1], "core limit full: no game issue can start, a lane is free: #4458 the factory issue starts"
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,3))) == [1], "same, 4 of 10 = 40% is allowed"
-assert nums(r.select(qs, 1, 5, history=H(6,3))) == [1] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "one lane: the infra issue is first in the queue and allowed at 40%; at 45% the game issue takes the lane"
-assert nums(r.select(qs, 3, 5, history=H(6,3))) == [1,4,5] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
+assert nums(r.select(qs, 1, 5, history=H(6,3))) == [4] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "#5720: one lane goes to the game issue (project before factory), whatever the share"
+assert nums(r.select(qs, 3, 5, history=H(6,3))) == [4,5,1] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
 r.FACTORY_MAX = 100   # the older cases below test the plain order rules (tier, bugs, priority, age)
 # core one at a time, oldest first; pack/review parallel
 assert nums(r.select([I(1,[R,"core"]), I(2,[R,"core"]), I(3,[R,"pack"]), I(4,[R])], 3)) == [1,3]
@@ -334,17 +334,15 @@ ob.integrating = lambda: False; assert ob.execute("make_ready", 1, "r", {"termin
 ob.integrating, ob.R.set_labels, ob.comment = _old
 print("observer ok")
 # priority: P0, then bug, then P1<P2<P3 (missing = P2), then oldest (#437: P0 now before bugs)
-assert nums(r.select([I(1,[R,"pack","P3"]), I(2,[R,"pack"]), I(3,[R,"pack","P1"]), I(4,[R,"pack","P0"])], 4)) == [4,3,2,1]
-assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","bug","P3"]), I(3,[R,"pack","P1"])], 3)) == [1,2,3]
+assert nums(r.select([I(1,[R,"pack","P3"]), I(2,[R,"pack"]), I(3,[R,"pack","P1"]), I(4,[R,"pack","P0"])], 4)) == [4,3,2]
+assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","bug","P3"]), I(3,[R,"pack","P1"])], 3)) == [1,3]
 assert nums(r.select([I(5,[R,"pack","P1"]), I(3,[R,"pack","P1"])], 2)) == [3,5]
 assert r.priority_of(["P1", "x"]) == 1 and r.priority_of([]) == 2
 print("ok priority")
-# #437 tiers: express, then P0 (any tier), then tier-1 (no label) < tier-2 < tier-3, then bug, then P1..P3, then oldest
-assert r.tier_of([]) == 1 and r.tier_of(["tier-2"]) == 2 and r.tier_of(["tier-3", "P1"]) == 3
-assert nums(r.select([I(1,[R,"pack","P1","tier-2"]), I(2,[R,"pack","P2"])], 2)) == [2,1]               # P1 tier-2 after P2 tier-1
-assert nums(r.select([I(1,[R,"pack","P1"]), I(2,[R,"pack","P0","tier-2"])], 2)) == [2,1]               # P0 tier-2 before P1 tier-1
-assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","P3","tier-3","express"])], 1, express_lanes=0)) == [2]   # express first
-assert nums(r.select([I(1,[R,"pack","tier-2","bug"]), I(2,[R,"pack","P3"]), I(3,[R,"pack","tier-3"])], 3)) == [2,1,3]   # tier before bug
+# #5720 the ladder: show stopper (P0) > owner order (express) > project > high > nice to have; inside a rung bug, then P0..P3, then oldest
+assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","express"])], 1, express_lanes=0)) == [1]   # show stopper before express
+assert nums(r.select([I(1,[R,"pack","P1"]), I(2,[R,"pack","area:game","P2"])], 2)) == [2,1]               # project before factory high
+assert nums(r.select([I(1,[R,"pack","bug"]), I(2,[R,"pack","P1"]), I(3,[R,"pack","P3"])], 3)) == [1,2]   # factory P3 is nice to have: not started
 print("ok tiers")
 # stale window on resume: a finished (done/idle) window is stale, because every window found at the start of a run is older than this run
 # (and than the latest push); only working / blocked / waiting-for-an-answer windows are re-attached

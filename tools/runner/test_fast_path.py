@@ -20,9 +20,9 @@ q2 = busy + [iss(3, "in-progress", "fast-path"), iss(4, "fast-path")]
 assert R.select(q2, 3, 8, 0, 0, None, (), None, None, 0, 1) == []
 # a game / core task is out of scope: no fast slot
 assert R.select(busy + [iss(5, "fast-path", "core")], 3, 8, 0, 0, None, (), None, None, 0, 1) == []
-# owner-now goes ahead of the whole queue (also ahead of P0 / express)
+# owner-now is first of the owner orders (#5720: only a show stopper, P0, goes ahead of it)
 order = [i["number"] for i in sorted([iss(1, "P0"), iss(2, "express"), iss(3, "owner-now"), iss(4)], key=R.queue_key)]
-assert order[0] == 3, order
+assert order[:2] == [1, 3], order
 # the pace hold / governor stop do not hold a fast task back (fast_path.urgent), the week stop (99) still does
 assert F.urgent(["fast-path"]) and F.urgent(["owner-now"]) and not F.urgent(["pack"])
 

@@ -16,6 +16,7 @@ import console_mirror as CM
 import eta as ETA
 import ghcache
 import no_lane as NL
+import prio_ladder as PL
 import projects as P
 import runner as R
 import scrub as SC
@@ -57,13 +58,13 @@ def build(issues, prs, deploy=None, lanes=None, scrub=None):
     for i in opn:
         ls = ETA._labels(i)
         o[next((p for p in LEVELS if p in ls), "none")] += 1
-    waiting = sorted([i for i in opn if NEED in ETA._labels(i)], key=ETA._rank)
+    waiting = sorted([i for i in opn if NEED in ETA._labels(i)], key=ETA.queue_rank)
     prc = dict.fromkeys(("green", "red", "wait"), 0)
     for p in prs:
         if str(p.get("state", "OPEN")).upper() == "OPEN": prc[pr_class(p)] += 1
     return {"open": o, "blocked": sum(1 for i in opn if "blocked" in ETA._labels(i)), "human": len(waiting), "prs": prc,
             "deploy": deploy, "lanes": cut(scrub(lanes), 300) if lanes else None,
-            "titles": [{"n": i["number"], "t": cut(scrub(i.get("title") or ""), 120)} for i in waiting[:MAX_TITLES]]}
+            "titles": [{"n": i["number"], "t": cut(PL.RUNGS_HE[PL.rung_of(ETA._labels(i))] + " · " + scrub(i.get("title") or ""), 120)} for i in waiting[:MAX_TITLES]]}      # #5720: the rung in plain words
 
 def deploy_of(commits, st, repo, now):
     """-> {at, ok} of the newest main commit with a finished `deploy` status, or None. `at` = when this script first saw that (sha, state)."""

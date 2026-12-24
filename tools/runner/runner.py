@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins, prio_ladder   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = __import__("providers").for_machine(localcfg.load(HERE))                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -202,9 +202,9 @@ def open_pr_checker():
 
 def ready_issues(issues, open_nums=None, due=None):
     """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
-    the fix / resolve run of an existing PR must not wait for the blocker's merge."""
-    open_nums = pending_nums(issues) if open_nums is None else open_nums
-    return [i for i in issues if "ready-for-agent" in i["labels"]
+    the fix / resolve run of an existing PR must not wait for the blocker's merge. #5720: a nice-to-have task (nice_only) is never one of them."""
+    open_nums, nice = pending_nums(issues) if open_nums is None else open_nums, nice_only(issues)
+    return [i for i in issues if "ready-for-agent" in i["labels"] and (i["number"] not in nice or (due is not None and due(i["number"])))
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
@@ -214,9 +214,9 @@ def open_blockers(body, issues):
     return [b for b in blockers(body) if b in pend]
 
 def side_of(labels):
-    """#1228: 'game' (label core, game or area:game) or 'infra' (label infra, or none: same rule as repos.route). #4260: area:game alone is game too."""
+    """#1228: 'game' (label core, game or area:game; #5720: also any project of projects.toml) or 'infra' (label infra, or none). #4260: area:game alone is game too."""
     l = set(labels or ())
-    return "game" if "infra" not in l and ({"core", "game", "area:game"} & l) else "infra"
+    return "game" if prio_ladder.is_project(l) else "infra"
 
 def exempt_labels(labels):
     """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots). #3998: the rule lives in lane_count.exempt_kind."""
@@ -312,8 +312,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
         return True
     held = []
-    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=order):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
-        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=order):   # #5720: the ladder (queue_key)
+        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and order(i)[0] > 1 and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
         start(i)
     for i in held:
         if not factory_over(n): start(i)
