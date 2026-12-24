@@ -261,7 +261,7 @@ def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -492,6 +492,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
+    if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
@@ -801,13 +802,18 @@ def orphan_tick(rts):
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
     whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
+    refused = None
+    def live_lookup(n):               # #5857: GitHub refuses (budget): the other issues do not each wait for their own three tries; they are asked in the next run
+        nonlocal refused
+        if refused: raise refused
+        try: return R.resume_lookup(n)
+        except R.remote.ReadRefused as e: refused = e; raise
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
         pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
-            return R.resume_lookup(n)
-        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        if pj is _SNAP_UNKNOWN or pj is _PR_UNREAD: return live_lookup(n)
         return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -1010,7 +1016,7 @@ def journal_merges_tick():
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
-    login_watch.tick()
+    login_watch.tick(log=log)
 
 def alive_tick():
     """#5336: ask each server of [alive.machines] (PC settings) if it reports and its logins work; ONE alarm per change. No machine = nothing."""
@@ -1193,11 +1199,21 @@ def net_alarm(what, msg):
 SYNC_MIN = int(R.CFG.get("sync_minutes", 1))     # #1877: every tick
 _sync = {"last": 0.0, "msg": ""}
 
+def import_check():
+    """#5689: import the code now in the checkout in a child process, as a new watchdog would -> "" or the last error line."""
+    rc, out = R.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import watchdog, mainsync", str(R.HERE)], cwd=str(R.MAIN_CHECKOUT), timeout=60)
+    return "" if rc == 0 else (out.strip().splitlines() or [f"rc {rc}"])[-1][:200]
+
 def restart_self():
     """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
+    #5689: new code that does not import is not started: one alarm, this process stays.
     The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
     import mainsync
     __import__("testguard").popen("watchdog.restart_self")   # #2802: before the lock is freed
+    if err := import_check():
+        log(f"restart (#1877) refused, the new code does not import: {err}")
+        alarm("SYNC", "restart-import", f"WATCHDOG (#5689): the new code on main does not import ({err}). No restart: the old watchdog keeps running. Fix main.")
+        return False
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()
@@ -1648,13 +1664,16 @@ def loop(once):
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
-                parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
-                reload_all(parts.append)
-                old = getattr(W, "SRC_HASH", None)
-                W = reload_self(W)
-                if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
-                if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
-                st = now                      # only after a clean reload: a failed one is retried next tick
+                try:
+                    parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
+                    reload_all(parts.append)
+                    old = getattr(W, "SRC_HASH", None)
+                    W = reload_self(W)
+                    if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
+                    if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
+                    st = now                      # only after a clean reload: a failed one is retried next tick
+                except Exception as e:            # #5689: a broken merged file never stops the ticks (and the beat): the old code goes on
+                    if repr(e) not in seen: seen.add(repr(e)); log(f"reload failed, the old code goes on: {e!r}")
             W.tick()
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
@@ -3510,6 +3529,8 @@ def sos_tick(rts, now=None):
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now
     import sos; importlib.reload(sos)
+    sf = R.RUNS / "sos.json"
+    sos.poller_tick(now, sos.World(0, 0, R.RUNS, R.pid_alive, _send_orch, log), sf)      # #5758: first, it needs no GitHub read
     ex = {f"run-{n}" for n in __import__("provider_run").extras(R.RUNS)}      # #5098: a run of another provider does not hide an idle Claude lane
     tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass") and t["name"] not in ex]
     import lane_count; wk = lane_count.read_working(R.RUNS, now)       # #2750: the one working count (None = stale / unknown)
@@ -3524,7 +3545,6 @@ def sos_tick(rts, now=None):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in issues]
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
-    sf = R.RUNS / "sos.json"
     _gv = _gov_file()
     c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gv, now) or bool(sos.day_limit_hold(_gv)))      # #3501: the workers wait on purpose (week budget): no stall, no SOS; #4031: the day limit (0 lanes, room used) too
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
@@ -3882,4 +3902,5 @@ def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budge
 FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick), ("jobq_kick", jobq_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     main()

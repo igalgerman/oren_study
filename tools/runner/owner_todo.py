@@ -19,10 +19,12 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   drive-connected (#5321: `drive.py connect` turned the daily backup on; only the login file's `daily` flag is used)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
+  login-days:<tool> (#5722: the Claude / GitHub / Drive login has more than 7 days left again, or no expiry; no push when such an item appears)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
   secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
+  codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -202,6 +204,9 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
+        if name == "login-days":    # #5722: the login <arg> has more than 7 days left again (login_watch's hourly reading); not read = stays open
+            import login_watch
+            return login_watch.days_ok(arg)
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
@@ -280,6 +285,12 @@ def run_check(check, repo, ctx):
             if not a: return False
             try: return Path(a[2]).expanduser().read_text(encoding="utf-8", errors="replace").lstrip().startswith(("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"))
             except OSError: return False
+        if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
+            import codex_launch
+            if os.name == "nt": return None
+            try: done = json.loads(Path("/etc/factory-codex-setup.json").read_text(encoding="utf-8")).get("done")   # written after the restart, the last step
+            except (OSError, ValueError): done = False
+            return bool(done) and codex_launch.set_up()
         if name == "script-done":   # #4083: an owner script is done when its registry entry says so (done / retired) or the runner's done mark for it exists; no such script = stays open
             import owner_run as OR
             hd = OR.home_dir()
@@ -293,6 +304,10 @@ def run_check(check, repo, ctx):
     except Exception as e:
         log(f"check {check} on {repo} failed: {type(e).__name__}"); return None
     return "unknown"
+
+def pings_at_once(it):
+    """#5722: an early warning about a login waits for the daily round; no '➕' push when it appears."""
+    return not (it.get("check") or "").startswith("login-days:")
 
 def run_item(it, ctx):
     if retired(it): return True
@@ -863,7 +878,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
             import owner_count
             for i in new:
                 if i.get("kind") == "step": owner_count.note("step", i["key"], now)
-            if rh is None: send(f"➕ מחכה לך ({len(act)})")
+            if rh is None and any(pings_at_once(i) for i in new): send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]

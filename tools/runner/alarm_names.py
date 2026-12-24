@@ -5,7 +5,7 @@ import re
 
 RULE_HE = {
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
-    "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONTROL": "חלון בקרה בבעיה",
+    "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONSOLE-CARD-REFUSED": "הקונסולה דחתה כרטיס", "CONTROL": "חלון בקרה בבעיה",
     "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-LOW": "הקרדיט כמעט לא בשימוש", "CREDIT-STOP": "עצירה בגלל קרדיט",
     "D1-METER-UNKNOWN": "מונה מסד הנתונים לא ידוע", "D1-ROWS-READ": "קריאות רבות ממסד הנתונים", "EXPRESS": "משימות דחופות", "GAP-CHECK": "פער במגבלת העובדים",
     "GH-CACHE-RECOVERED": "מטמון GitHub חזר", "GOAL": "יעד שלא התקדם", "GOV-WORKERS-OFF": "המגבלה עצרה את העובדים", "GOVERNOR-AGENT-SILENT": "סוכן המגבלה שותק",
@@ -23,7 +23,7 @@ RULE_HE = {
     "USAGE-HOOKS": "קריאת השימוש", "USAGE-IDLE": "שימוש נמוך", "USAGE-LANES-SHORT": "פחות עובדים מהנדרש", "GOV-UNFIXED-LANES-SHORT": "פחות עובדים מהנדרש", "USAGE-OVERUSE": "שימוש מעל הקצב", "USAGE-READ-STUCK": "קריאת השימוש תקועה", "USAGE_REVIEW": "סקירת שימוש",
     "USE-IT-IDLE": "מכסה לא מנוצלת", "WAITING": "חלון מחכה לבעלים", "WAITING-FIX": "תיקון מחכה", "WAITING-REVIEW": "סקירה מחכה", "WEEK-FILL": "מילוי השבוע",
     "API-CREDIT": "קרדיט ה-API", "GRAPHQL-CALLS": "קריאות GraphQL", "STARTUP-OVER-CAP": "קובץ הפתיחה גדול מדי", "CONTEXT-OVER": "ההקשר מלא", "PANEL-VIEW-OLD": "תצוגת הלוח ישנה",
-    "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה",
+    "TOOL-BEHIND": "כלי מפגר אחרי הגרסה החדשה", "TOOL-UNREADABLE": "גרסת כלי לא נקראת", "TOOL-UPDATE-FAILED": "עדכון כלי נכשל", "TOOL-UPDATE-IDLE": "בדיקת עדכוני הכלים לא רצה", "HERDR-NOT-UPDATED": "כלי החלונות לא עודכן",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "ZERO-LANES": "אין אף עובד כשיש עבודה",

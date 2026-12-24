@@ -123,6 +123,7 @@ assert len(tell) == 1 and "PushNotification" in tell[0] and "6 min" in tell[0] a
 assert not any(x[0] == "comment" for x in done)
 done.clear(); B.check(d)                                            # next run, beat still stale: nothing more
 assert done == [], done
+done.clear(); B.check(d); B.check(d); assert done == [], done        # #5689: a quiet run keeps the state (it was wiped: a session alarm every 3rd run)
 done.clear(); B.check(mk(now - 400, send_rc=1))                     # orchestrator unreachable: owner issue comment instead
 assert any(x[0] == "comment" for x in done), done
 d2 = mk(now - 400); _t = d2["terminals"]; d2["terminals"] = lambda: [t for t in _t() if t["name"] != "orchestrator"]
@@ -141,5 +142,27 @@ tell = [x[1] for x in done if x[0] == "tell"]
 assert len(tell) == 1 and "step merge_ok_sweep_tick" in tell[0], tell
 done.clear(); d = mk(now - 400); d["step"] = lambda: None; B.check(d)
 assert "step " not in [x[1] for x in done if x[0] == "tell"][0], done
+# #5689: the restart did not help (the new watchdog died at start, the beat is unchanged): again 15 min after the restart, then at most hourly
+st = {"beat": now - 400, "at": now}
+assert B.decide(now - 400, now + 14 * 60, st) == ([], st)
+acts, st2 = B.decide(now - 400, now + 15 * 60, st)
+assert acts == ["push", "restart"] and st2["at"] == now + 15 * 60, (acts, st2)
+assert B.decide(now - 400, st2["at"] + 59 * 60, st2) == ([], st2), "at most once per hour"
+assert B.decide(now - 400, st2["at"] + 3600, st2)[0] == ["push", "restart"]
+assert B.decide(st2["at"] + 100, st2["at"] + 200, st2) == ([], {}), "a fresh beat ends the episode"
+# the wiring: the repeat restarts again and pushes the owner DIRECTLY: no session is told
+clock = [now]
+d = mk(now - 400); d["now"] = lambda: clock[0]; d["push"] = lambda t: done.append(("push", t)) or 1
+done.clear(); B.check(d); clock[0] += 16 * 60; done.clear(); B.check(d)
+assert [x for x in done if x[0] == "start"] == [("start",)] and ("stop", 4242) in done, done
+push = [x[1] for x in done if x[0] == "push"]
+assert len(push) == 1 and "22 " in push[0] and "watchdog" in push[0], push
+assert not any(x[0] in ("tell", "comment") for x in done), done
+done.clear(); clock[0] += 5 * 60; B.check(d); assert done == [], done
+d["push"] = lambda t: 0; clock[0] += 3600; done.clear(); B.check(d)      # the push was not delivered: a trace on the owner issue
+assert any(x[0] == "comment" for x in done), done
+_root = Path(__file__).resolve().parents[2]
+for f, words in (("docs/agents/flow-observer.md", "at most once per hour"), ("docs/agents/flow-observer.md", "the old watchdog imports the new code (#5689)")):
+    assert words in (_root / f).read_text(encoding="utf-8"), f
 print("beatcheck: ok")
 print("test_beat: all ok")

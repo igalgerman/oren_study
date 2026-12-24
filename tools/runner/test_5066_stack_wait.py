@@ -78,4 +78,28 @@ world["pr"] = "MERGED"; fresh()
 assert not R.pr_waits(N, look(ok)) and [c["number"] for c in R.open_pr_resumes(ready(), look(ok))] == [N]
 R._resume_file(N, "resume").unlink(missing_ok=True)
 assert resume(ok) == [(N, "merge")]
+
+# 5. #5425: one answer everywhere for a PR rebuilt from main: the guard, the "wait, no lane" check, and the pure count of health and board
+import runner_stack as RS
+CH, NEW = "b" * 40, "e" * 40
+world.update(pr="OPEN", child=CH, shared=[])
+def gh2(*a, **k):
+    if a[0] != "api": return gh(*a, **k)
+    path = a[1].partition("?")[0]
+    if "/compare/" in path: return 0, "ahead" if world["shared"] else "diverged"
+    child = "/pulls/5051" in path; head = world["child"] if child else "a" * 40
+    shas = [*(world["shared"] if child else []), head]
+    if path.endswith("/commits"): return 0, json.dumps([{"sha": s} for s in shas] if "page=1" in a[1].split("&") else [])
+    return 0, json.dumps({"body": "", "commits": len(shas), "head": {"ref": f"lane/{N if child else PARENT}", "sha": head}, "base": {"ref": "main"}})
+R.gh = gh2
+def answers():
+    """(guard, wait check, health and board): True = held. The PR list is what the shared cache shows."""
+    fresh(); prs = [{"number": 5051, "state": "OPEN", "headRefName": f"lane/{N}", "headRefOid": world["child"], "body": f"Fixes #{N}"}]
+    return bool(R.stack_refusal([N], pr=5051, sha=world["child"])), R.stack_waits(N, {**ok, "sha": world["child"]}), bool(RS.stack_holders(N, prs, {N, PARENT}, R.RUNS))
+assert answers() == (False, False, False), answers()
+assert R.stack_why(N, look(ok)) == ""
+world.update(child=NEW, shared=["a" * 40])            # a new head that merged the parent branch in
+prs = [{"number": 5051, "state": "OPEN", "headRefName": f"lane/{N}", "headRefOid": NEW, "body": f"Fixes #{N}"}]
+assert RS.stack_holders(N, prs, {N, PARENT}, R.RUNS) == {PARENT}, "the stored release is only for the head it was checked on"
+assert answers() == (True, True, True), answers()
 print("ok #5066 a stacked PR waits for its parent, never blocked")

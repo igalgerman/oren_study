@@ -10,7 +10,7 @@ The PC is only the window: its herdr app has the server as a machine, so the own
 - **Which sessions show:** `show_sessions` in the settings of the machine that runs the factory (default `["inspector"]`; names or patterns such as `"orchestrator"`, `"issue-*"`). The others start with no tab, in the background: open one with `hc attach <name>`. **A server without the herdr app** has no spaces. The PC's herdr app lists no tab for a server session without a `herdr.space` label (seen with herdr 0.1.23; `hc ls` still lists it as `server/<address>`), so each listed session starts there with the label `herdr.space=factory`: it shows under the machine `server`, in a space named after its folder, also after a restart or a handoff. The others get no label and stay in the background. This covers the roles and the sessions the runner names; owner task tabs and the governor tab do not read `show_sessions` and get no label there. Not tried yet: the phone view. A change takes effect at the session's next start (`python3 tools/runner/recover.py refresh <role>`).
 - **Messages:** `msg.py` works role to role on the server. From a PC session, a control role is found on the server by the move mark. The server never has to reach the PC: the PC collects (`away_view.py`, once a minute).
 - **Sounds:** none. herdr 0.1.23 has no notification command, so the PC plays no blocked or done sounds for server sessions (`window.py` says so).
-- **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down, or when the server stops writing for 10 min, they show one line with the time of the last data. `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
+- **The board and lanes:** `away_view.py` also asks the server for its board (read only) and writes `.runs/board.json`, `.runs/panel/board.json` and `.runs/away_view/`; the board view and the oren-lanes pane show the server's. With the link down and the last data over 5 min old, or when the server stops writing for 10 min, they show one line with the time of the last data; a shorter gap keeps the last data with its age (#5749). `switch.py to` starts it; after a restart of the PC the heartbeat check starts it (every 5 min); it ends by itself after `back`. Log: `.runs/away_view.log`.
 
 ## The owner's approvals move with the factory (#5551)
 `~/.oren/owner_auto/approved.json` and `self_managed.json`, and the allow-list approval `~/.oren/owner_apply/approved.json` (#5585), are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
@@ -18,11 +18,25 @@ The PC is only the window: its herdr app has the server as a machine, so the own
 ## Notes that name the kid (#5604)
 A copied file that names the kid stays on its machine. Exception, the owner's decision of 24 Dec (copies to his own server and into his encrypted backup only): the exact files of `NAME_OK` in `tools/backup/backup.py` (one list; `tools/move/switch.py` and the backup use it) skip that one check. The secret, path, not-text and play-data checks still apply to them. A new entry needs his word. The backup has the entry `executor_queue` also without a line in `backup.toml`.
 
+## Who updates what (#5715)
+| What | Server (the factory) | PC (the factory moved away) |
+|---|---|---|
+| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: one `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
+| Claude Code | `tool_update.py` daily, from the watchdog. Role sessions always run, so the new version is installed beside the old one (`~/.local/share/factory-claude/<version>`) and only `~/.local/bin/claude` moves; running sessions keep the old files, the next start takes the new | `tool_update.py` daily, from `away_care.py`; skipped while Claude Code runs |
+| Codex | `tool_update.py` (only the Codex user's program) | `tool_update.py`; skipped while it runs |
+| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
+| git, gh and other system packages | unattended-upgrades (Ubuntu) | the owner's Windows, not the factory |
+
+`hc update` has not been tried with running terminals, so it is never run while one runs. The latest herdr-core version is read from the releases of `herdrdev/herdr-core` (not tried live; if unreadable, `TOOL-UNREADABLE` after 3 days).
+
+On the PC the beatcheck timer (every 5 min) starts `away_care.py`; no watchdog, runner, model or staying loop. Each check is one child process: hidden, below-normal priority, never two at once, a hard limit (code 3 min, tools 30 min) that also ends its child processes. Log with run time and CPU seconds: `.runs/away_care.log`; by hand: `python3 tools/runner/away_care.py measure`. Tool status: `python3 tools/runner/tool_update.py status` on each machine.
+
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
 
 | Needs the PC | While it is off |
 |---|---|
+| The PC's own code and tool updates (above) | they wait and run when the PC is back |
 | The window: herdr, board, lanes pane | nothing to look at from the PC; the phone (Claude app remote control, push, Slack) still works |
 | A message from a server role to a PC session | waits on the server, delivered when the PC is back |
 | Jobs that read the play log | nothing changes: they run on the server, by their own timers (below) |
@@ -54,7 +68,7 @@ When the factory is back on the PC, its watchdog runs the jobs there as before; 
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): not built.
-- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). `switch.py back` updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
+- **The PC's installed board view is not updated** while away (the checkout is, above). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.
@@ -86,7 +100,7 @@ Only what needs the owner: money, a login, a key file, root on the server, a set
 
 The factory does the rest itself and is not asked of the owner:
 - After step 3: adds the ssh name `factory` (the address, user `factory`) to the PC's `~/.ssh/config`.
-- After step 5: `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
+- After step 5: `ssh root@SERVER timedatectl set-timezone Asia/Jerusalem` (Israel time, else `setup.sh` says MISSING), `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
 - After step 6: `ssh factory "chmod 600 ~/.oren/app.pem"`, `scp ~/.oren/backup.pub factory:~/.oren/`, `ssh factory python3 factory/a/tools/setup/server_backup.py`.
 - After step 9: `ssh factory bash factory/a/tools/setup/setup.sh --check` (nothing `MISSING`, nothing left that only the owner can do).
 - Before step 11: `python tools/move/switch.py to server --check` (`ready; nothing was changed`).
@@ -115,7 +129,7 @@ Right after the switch:
 - [ ] After the switch, and again after a restart of the server, the roles and watchdog run without anyone logging in (`loginctl enable-linger` done).
 - [ ] `msg.py`: one message role to role on the server; one from a PC session to a server role, and its reply arrives.
 - [ ] **Switch the PC off** for an hour: on the server (by phone) the runner still starts work, the timers run and the daily backup runs.
-- [ ] Cut the link (turn the network off for a minute): both show the time of the last data. Turn it on: they recover.
+- [ ] Cut the link (turn the network off for a minute): both keep the last data with its age; off for 6 minutes: both show the time of the last data. Turn it on: they recover.
 - [ ] Restart the PC: nothing starts there, and within 5 min the board shows the other machine again.
 - [ ] Restart the other machine: the factory starts by itself.
 - [ ] One issue goes start to merge there (worker, review, merge).

@@ -51,7 +51,7 @@ check("the reviewer prompt carries the read-only mark first", GR.prompt([("r0", 
 gh, rec, r, seen = run_with([issue(1), issue(2)], "note\n" + line(issue=2, action="IMPORTANCE", importance="low", reason="only untidy") + "\nnot json")
 dec = list((Path(r) / "groom").glob("*.decisions.jsonl"))
 check("the decisions file is the session's output", len(dec) == 1 and json.loads(dec[0].read_text(encoding="utf-8").splitlines()[0])["issue"] == 2, dec)
-check("no GitHub write but through apply of a confirmed action", all(c[0][1] in ("view", "edit", "comment") for c in gh.calls) and rec["applied"] == 1, (gh.calls, rec))
+check("no GitHub write but through apply of a confirmed action", all(c[0][1] in ("view", "list", "edit", "comment") for c in gh.calls) and rec["applied"] == 1, (gh.calls, rec))
 
 # ---- the packet: one line per open issue, full text only in scope; the weekly pass reads all open bodies ----
 iss = [issue(n, title=f"Follow-up: thing {n}", body=f"## Acceptance\n- [ ] body-of-{n} (test.py)\n") for n in range(10, 16)]
@@ -484,6 +484,29 @@ check("#4715 gate: at 30 checked closes the close is applied", gh.issues[2]["sta
 check("#4715 rule 14 unchanged: still over 1 in 10 of at least 5", G.RULE14_MIN == 5)
 G.CHECKED_MIN = 0
 
+# 9. #5700: until the close gate passed, intake is log mode (script facts only, no model session); nightly still judges and counts; the daily line shows n/30
+G.CHECKED_MIN = 30
+runsl = tempfile.mkdtemp(prefix="groom-runs-")
+new2 = [issue(1, age=600), issue(2, age=600)]
+gh, rec, r, seen = run_with(new2, line(issue=2, action="IMPORTANCE", importance="low"), prs=[merged_pr(5, 1)], runs=runsl, stage="intake")
+st = G._read(Path(runsl) / G.STATE, {})
+check("#5700 intake before the gate: no model session, no tokens, nothing written", not seen and rec["tokens"] == 0 and rec["applied"] == 0 and not gh.writes() and rec["scope"] == 2, (rec, gh.calls))
+would = G._jsonl(Path(runsl) / G.WOULD)
+check("#5700 intake before the gate: the script's finding is only logged", [(w["issue"], w["action"]) for w in would] == [(1, "CLOSE")] and rec["shadow"] == 1 and not st.get("checked_closes"), (would, st))
+check("#5700 the tasks stay unjudged (nightly reads them) and take no day slot", not st.get("judged") and not st.get("day_runs") and "checked closes 0/30" in rec["line"], (st, rec["line"]))
+ran = []; real_run, G.run = G.run, lambda stage, *a, **k: (ran.append(stage), {"scope": 0, "proposed": 0, "applied": 0, "questions": 0, "rejected": 0, "shadow": 0, "line": ""})[1]
+G._write(Path(runsl) / G.STATE, {**st, "since": NOW, "last_run": {"nightly": NOW, "intake": NOW - 3600}})
+G.tick(NOW, runsl); G.run = real_run
+check("#5700 a task already logged does not start intake again", "intake" not in ran, ran)
+gh, rec, r, seen = run_with(new2, line(issue=2, action="CLOSE", rule=1, evidence=[{"type": "pr", "ref": 6}]), prs=[merged_pr(6, 2)], runs=runsl)
+st = G._read(Path(runsl) / G.STATE, {})
+check("#5700 nightly keeps running: the model judges and checked closes add up", seen and st.get("checked_closes") == 1, (rec, st))
+check("#5700 the daily summary line shows checked closes n/30", "checked closes 1/30" in G.note(NOW, runsl), G.note(NOW, runsl))
+st["checked_closes"] = 30; G._write(Path(runsl) / G.STATE, st)
+gh, rec, r, seen = run_with([issue(7, age=600)], line(issue=7, action="IMPORTANCE", importance="low"), runs=runsl, stage="intake")
+check("#5700 after the gate passed, intake asks the model and applies again", seen and rec["applied"] == 1, rec)
+G.CHECKED_MIN = 0
+
 # ---- #5068 (b): a failed run is never silent (groom_health.py; the pure cases are in test_5068_groom_failed.py) ----
 runsf = tempfile.mkdtemp(prefix="groom-runs-"); K.flags(groom="on"); K.ALARMS.clear(); tries = []; alarms5068 = []
 ghf = FakeGH([issue(1)])
@@ -505,6 +528,63 @@ G.IO["propose"] = lambda t: (True, "", 0)
 G.run("nightly", LATER + 120, runsf)
 acts = G.health(LATER + 120, runsf, G.IO["cache"](), lambda n, t: alarms5068.append((n, t)))
 check("#5068 b: the next good run clears the episode by itself", acts.get("groom:nightly") == "cleared" and len(alarms5068) == 1, (acts, alarms5068))
+
+# ---- #5704: the target's live text, an undo out of order, a PR opened after the proposal ----
+T0, S1, S2 = "## Acceptance\n- [ ] base (t.py)\n", "## Acceptance\n- [ ] one (t.py)\n", "## Acceptance\n- [ ] two (t.py)\n"
+def three(): return FakeGH([issue(30, body=T0), issue(31, body=S1), issue(32, body=S2)])
+def setup57(gh, prs=()):
+    K.flags(groom="on"); r = K.setup(G, gh, prs=prs, root=ROOT); return r, G.world(NOW)
+def merge57(n, new_text, action="MERGE-INTO", **kw): return {"issue": n, "action": action, "target": 30, "new_text": new_text, "group": "ordinary", "rule": 2, "reason": "same thing", **kw}
+for act in ("MERGE-INTO", "FOLD-LEFTOVER"):
+    gh = three(); r, cx = setup57(gh); gh.issues[30]["body"] = T0 + "- [ ] added by hand (t.py)\n"
+    res = GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n", act), cx, "r1", NOW, r, gh=gh)
+    check(f"#5704 {act}: a target edited since the proposal is skipped, its edit stays", not res["ok"] and "target changed" in res["why"] and "added by hand" in gh.issues[30]["body"] and gh.issues[31]["state"] == "OPEN" and not gh.writes(), res)
+    gh = three(); r, cx = setup57(gh)
+    res = GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n", act), cx, "r1", NOW, r, gh=gh)
+    check(f"#5704 {act}: an unchanged target is rewritten", res["ok"] and gh.issues[30]["body"] == T0 + "- [ ] one (t.py)\n" and gh.issues[31]["state"] == "CLOSED", res)
+gh = three(); r, cx = setup57(gh)
+app = [GA.apply(merge57(n, "unused", append=s), cx, "r1", NOW, r, gh=gh) for n, s in ((31, "From #31: one"), (32, "From #32: two"))]
+check("#5704: two members appended into one survivor both apply (the second on the changed live text)", all(a["ok"] for a in app) and all(x in gh.issues[30]["body"] for x in ("base", "From #31: one", "From #32: two")), (app, gh.issues[30]["body"]))
+
+def ids57(r): return [e for e in HL.read(0, Path(r) / HL.NAME) if e.get("kind")]
+body2 = gh.issues[30]["body"]; first, second = ids57(r)
+dry = GA.undo(issue=31, check=True, gh=gh, runs=r); n_w = len(gh.writes()); res = GA.undo(issue=31, gh=gh, runs=r)
+check("#5704 undo: the older of two folds is refused and names the later entry", not res[0][1] and second["id"] in res[0][2] and "#32" in res[0][2] and gh.issues[30]["body"] == body2 and gh.issues[31]["state"] == "CLOSED" and len(gh.writes()) == n_w, res)
+check("#5704 undo --check says the same", not dry[0][1] and second["id"] in dry[0][2], dry)
+import hygiene_summary as HS57
+ok_, why_ = HS57.undo(first, gh, path=Path(r) / HL.NAME)
+check("#5704 undo: the daily summary's undo refuses it too", not ok_ and second["id"] in why_, why_)
+one = GA.undo(issue=32, gh=gh, runs=r); check("#5704 undo: the newer fold alone keeps the older section", one[0][1] and "From #31: one" in gh.issues[30]["body"] and "From #32" not in gh.issues[30]["body"], one)
+two = GA.undo(issue=31, gh=gh, runs=r); check("#5704 undo: then the older one works", two[0][1] and gh.issues[30]["body"] == T0 and all(gh.issues[n]["state"] == "OPEN" for n in (31, 32)), two)
+for how in ("run", "day"):
+    gh = three(); r, cx = setup57(gh)
+    for n, s in ((31, "From #31: one"), (32, "From #32: two")): GA.apply(merge57(n, "unused", append=s), cx, "r1", NOW, r, gh=gh)
+    kw = {"run": "r1"} if how == "run" else {"day": G.day(NOW)}
+    dry = GA.undo(check=True, gh=gh, runs=r, **kw); res = GA.undo(gh=gh, runs=r, **kw)
+    check(f"#5704 undo --{how}: both, newest first (and --check agrees)", [ok for _, ok, _ in dry] == [True, True] and [ok for _, ok, _ in res] == [True, True] and gh.issues[30]["body"] == T0, (dry, res))
+gh = three(); r, cx = setup57(gh); GA.apply(merge57(31, "unused", append="From #31: one"), cx, "r1", NOW, r, gh=gh)
+HL.log_action("rewrite", 99, "parked", "another task", {"old_body": "x"}, now=NOW + 5, path=Path(r) / HL.NAME)
+check("#5704 undo: a later entry of another task does not stop it", GA.undo(issue=31, gh=gh, runs=r)[0][1])
+
+def pr57(num, n, **kw): return {"number": num, "title": "work", "state": "OPEN", "body": f"Fixes #{n}", "headRefName": "x", "closingIssuesReferences": [], **kw}
+for what, n in (("task", 31), ("target", 30)):
+    for body in (f"Fixes #{n}", f"Fixes #77\nFixes {__import__('repos').INFRA}#{n}"):      # the full ref is what our PRs really carry; a batch PR names several
+        gh = three(); r, cx = setup57(gh); gh.prs = [pr57(500, n, body=body)]
+        res = GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n"), cx, "r1", NOW, r, gh=gh)
+        check(f"#5704: a PR opened on the {what} after the proposal skips ({body!r})", not res["ok"] and "#500" in res["why"] and not gh.writes(), res)
+        gh = three(); gh.prs = [pr57(500, n, body=body)]; r, cx = setup57(gh, prs=gh.prs)
+        res = GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n"), cx, "r1", NOW, r, gh=gh)
+        check(f"#5704: a PR the {what} already had at proposal time does not skip ({body!r})", res["ok"], res)
+gh = three(); r, cx = setup57(gh); gh.prs = [pr57(500, 32)]
+check("#5704: a new PR of another task does not skip", GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n"), cx, "r1", NOW, r, gh=gh)["ok"])
+gh = three(); r, cx = setup57(gh); gh.fail.add("pr list"); res = GA.apply(merge57(31, T0 + "- [ ] one (t.py)\n"), cx, "r1", NOW, r, gh=gh)
+check("#5704: an unreadable PR list skips", not res["ok"] and "open PRs" in res["why"] and not gh.writes(), res)
+import runner as R57
+argv57, real57 = [], R57.run
+R57.run = lambda cmd, **kw: (argv57.append(cmd), (0, "[]"))[1]; io57 = G.IO.pop("gh")
+try: GA._gh()(["pr", "list", "--repo", "o/game"]); GA._gh()(["issue", "view", "1"])
+finally: R57.run = real57; G.IO["gh"] = io57
+check("#5704: the real gh call keeps a named repo and adds the backlog repo only when none is named", argv57[0].count("--repo") == 1 and "o/game" in argv57[0] and argv57[1][-2:] == ["--repo", R57.REPO], argv57)
 
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok test_groom")
