@@ -57,3 +57,7 @@ Where an older note below or above names a block, a fold or an icon of the first
 - Data beyond the snapshot comes from `board_day.py` (journal samples and events, open owner steps). A value nothing records is said to be not recorded.
 - The header and the numbers that come from GitHub say `ישן מאז HH:MM` when GitHub was not read (#5060). A layout, a section or a drawing that throws shows one line that says so, never a black panel (#4055).
 - Review it live before a merge: `python preview.py on` installs this folder's view with its own data file, `python preview.py off` puts the old panel back (it first waits for a data round that is writing, `once.lock`, so the round cannot write the preview files over the old ones). Running `on` again replaces the writer (never two).
+
+## Server section (#5665)
+
+Only a Linux factory machine that is not `pc` writes `board.json` `server` (`server_status.py`): the machine, the factory processes, systemd units, backup, login watch and the owner's running tasks. Every entry has `at` (last seen) and `max_s`; `board.js` draws it first, shows how long ago, and turns it red when stale, down or never seen, also when the server stops writing or does not answer. The PC gets it through `away_view.py`; its installed panel is updated once by `tools/owner_scripts/5665_pc_board.py`.
