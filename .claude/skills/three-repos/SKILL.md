@@ -7,7 +7,7 @@ description: The move to three repos (infra, the game, private data): what each 
 
 Slack talk with the dot (Roy) during the move follows `docs/agents/dot-protocol.md` (receipt, ETA, nudge, read-back, numbered parts).
 
-Owner, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped. It starts on the GO line plus the owner's one time answer, not on a date.
+Owner, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped. It starts only on the GO line plus the owner's one time answer, not on a date.
 
 ## Live status (script, never notes)
 Run `python3 tools/runner/three_repos.py` (every step, its issue, status; `unknown` where no tool shows it). `python3 tools/runner/startup.py state` prints one `three repos:` line of it. Do not copy a status into notes or a comment: it is old at once. Not an issue state, so read it yourself: proof run and mirror lag `python3 tools/split/mirror.py --status`, the watch day `python3 tools/runner/cutover_watch.py`, access `python3 tools/runner/repo_access.py`, owner gate `python3 tools/runner/owner_q.py gate #n`.
