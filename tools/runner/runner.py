@@ -46,6 +46,7 @@ from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere,
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
+from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
@@ -1732,12 +1733,6 @@ def new_week(prev_week_reset, usage_week_reset, now):
     if prev_week_reset is None: return False
     return prev_week_reset <= now or (usage_week_reset is not None and usage_week_reset > prev_week_reset + 86400)
 
-def no_reading(gv, g):
-    """Pure (#5498): a decision made without a usage reading: marked (the pace never brakes it) and, unless the week gate stops it, never under the floor (a held 0 is lifted)."""
-    gv = week_gate({**gv, "no_reading": True}, g)
-    if not gv["stop"]: gv["lanes"] = max(gv["lanes"], g["floor"])
-    return gv
-
 def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None, prev_week_reset=None):
     """Pure (#239, #705): usage.json dict (or None) + samples + now -> {lanes, stop, pct, projected, reset, week_pct, week_reset, need, n_hi, mode, why}.
     #705 lane_plan: lanes follow the remaining week budget evenly (W, hours to the reset, busy lanes `busy`, ready issues `ready`), bounded by the
@@ -2362,15 +2357,6 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
         return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
-    except Exception: return gv
-
-def pace_step(gv, now):
-    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop.
-    #5498: with automatic lanes a decision made without a usage reading (`no_reading`) is never braked."""
-    if gv.get("no_reading") and auto_on(): return gv
-    try:
-        import pace
-        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
 def _open_prs():
