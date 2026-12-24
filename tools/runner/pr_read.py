@@ -31,6 +31,11 @@ def _get(gh, path):
     try: return 0, json.loads(out)
     except ValueError: return 2, f"pr_read: not JSON from {path}"
 
+def commits(gh, repo, n):
+    """The commits of PR n in the shape gh prints, without reading the PR itself (#5785). -> (0, list) | (rc, error text)."""
+    try: return 0, pr_rest.commit_rows(gh, repo, n)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as e: return 1, f"pr_read: {e}"
+
 def read(cmd, gh, default_repo):
     """-> (rc, json text), or None (REST cannot answer it, or answered with something that is not JSON: the old gh call then runs)."""
     r = _read(cmd, gh, default_repo)

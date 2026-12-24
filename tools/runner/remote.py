@@ -13,6 +13,7 @@ The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
 import term_adapter as TA
@@ -670,8 +671,21 @@ def lane_dates(nums, run=sh):
         if d: out[n] = d
     return out
 
+LANE_READS = 4   # #5785: lanes read side by side; 8 were no faster
+
+def _direct(read):
+    """rest()'s one retry for a direct list read. -> the list, [] when unreadable; a read that raises (a timeout outside a tick) is unreadable too."""
+    for k in range(2):
+        try: got = read()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log_line(f"cloud lane read failed: {e}"); break
+        if got and got[0] == 0: return got[1]
+        if k == 0: _sleep(RETRY_S)
+    return []
+
 def cloud(run=sh, now=None):
-    """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236)."""
+    """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236).
+    #5785: 3 list reads, then per lane the comments and one more read (its PR's commits, or the lane/<n> date), LANE_READS lanes at a time."""
     import time
     now = time.time() if now is None else now
     def listed(label):
@@ -682,26 +696,22 @@ def cloud(run=sh, now=None):
     issues = {i["number"]: i for i in listed("cloud")}
     for i in listed("in-progress"):
         if i["number"] not in issues and where(i["number"]) == "remote": issues[i["number"]] = i
-    issues = list(issues.values())
-    for i in issues:                                                  # #2438: the comments, one REST read per cloud issue (ETag: a repeat is free)
-        rc_, o_ = rest(run, "issue", "view", i["number"], "--repo", REPO, "--json", "comments")
-        i["comments"] = _json(rc_, o_, {}).get("comments", [])
     rc, out = rest(run, "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,body,mergedAt,state")   # #329: what the cache holds; #2438: commits by REST per matched PR below
     allp = json.loads(out) if rc == 0 and out.strip() else []
     prs = {p["headRefName"]: p for p in allp}
-    rows = []
-    prof = {i["number"]: prs.get(f"lane/{i['number']}") or next((p for p in allp if fixes(p.get("body"), i["number"])), None) for i in issues}   # #246: claude/* head
-    dates = lane_dates([n for n, p in prof.items() if not p], run)       # #911: one call for all lanes without a PR
-    for i in sorted(issues, key=lambda i: i["number"]):
-        pr = prof[i["number"]]
-        if pr and "commits" not in pr:                      # #2438: the list no longer carries commits (GraphQL); one REST read for this lane's PR
-            rc_, o_ = rest(run, "pr", "view", pr["number"], "--repo", REPO, "--json", "commits")
-            pr = {**pr, "commits": _json(rc_, o_, {}).get("commits", [])}
-        commit = max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
-        if not pr: commit = dates.get(i["number"], "")
-        rows.append(cloud_lane(i, pr, commit, now, manual=not (RUNS / str(i["number"])).is_dir(),
-                               waiting=waiting_core(i["number"]), since=run_since(i["number"])))
-    return rows
+    def lane(i):
+        n = i["number"]
+        pr = prs.get(f"lane/{n}") or next((p for p in allp if fixes(p.get("body"), n)), None)   # #246: claude/* head
+        i["comments"] = _direct(lambda: issue_rest.comments(run, REPO, n))
+        if pr:                                              # #2438: the list carries no commits (GraphQL); one REST read for this lane's PR
+            commit = last_commit({"commits": _direct(lambda: pr_read.commits(run, REPO, pr["number"]))})
+        else:
+            try: commit = lane_dates([n], run).get(n, "")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                commit = ""; log_line(f"cloud lane read failed: {e}")
+        return cloud_lane(i, pr, commit, now, manual=not (RUNS / str(n)).is_dir(), waiting=waiting_core(n), since=run_since(n))
+    with ThreadPoolExecutor(max_workers=LANE_READS) as ex:
+        return list(ex.map(ghcache.in_thread(lane), sorted(issues.values(), key=lambda i: i["number"])))
 
 def main(argv):
     if len(argv) == 3 and argv[0] == "start":
