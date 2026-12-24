@@ -369,6 +369,43 @@ tick(gh, st, T0)
 assert st["run"]["n"] == 401, st
 assert (C.R.take_resume(401), C.R.take_resume_sha(401), C.R.take_resume_verdict(401)) == ("", "", ""), "the new run starts from the start"
 
+# #5666: the failed worker attempts of earlier runs (loops rule 11) never refuse a new run; counted only from the run's opening
+import loops as L, stats as ST
+assert ST.LOG.parent == C.R.RUNS, "the test reads the log mark_decided writes"
+os.environ["HYGIENE_GROOM"] = "on"   # rule 11 refuses a pick only with the groomer on
+def block(n, ts):
+    L._append(C.R.RUNS / "stats.jsonl", {"ts": int(ts), "issue": n, "event": "blocked", "why": "stuck"}); L._EV["sig"] = None
+def old_fails(*issues):
+    ST.LOG.unlink(missing_ok=True)
+    for n in issues:
+        for k in (3, 2, 1): block(n, T0 - k * 3600)
+    assert all(L.retry_stopped(n) for n in issues), "3 failed attempts refuse the pick"
+def rolling(state="CLOSED"):
+    g = GH(); g.issue = {"number": 401, "state": state, "labels": []}; return g
+old_fails(401, 402)
+gh, st = rolling(), {}
+tick(gh, st, T0)
+assert st["run"]["n"] == 401 and L.failed_attempts(None, 401) == 0 and not L.retry_stopped(401), ("a new run starts from 0 failed attempts", L.failed_attempts(None, 401))
+assert L.failed_attempts(None, 402) == 3 and L.retry_stopped(402), "no other task's count changes"
+for k in (1, 2, 3): block(401, T0 + k * M)
+assert L.failed_attempts(None, 401) == 3 and L.retry_stopped(401), "failures inside one run still count"
+# only when a run really starts: queued behind a running one or an open PR, or a failed issue edit, leaves the count
+for label, pr in ((["in-progress"], None), ([], "OPEN")):
+    old_fails(401)
+    gh, st = rolling("OPEN"), {}
+    gh.issue["labels"] = [{"name": l} for l in label]; gh.pr, gh.pr_at = pr, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 - M))
+    tick(gh, st, T0)
+    assert st.get("queued") and not st.get("run") and L.failed_attempts(None, 401) == 3, ("a queued request leaves the count", label, pr)
+class EditFails(GH):
+    def _raw(self, cmd, env=None):
+        return (1, "HTTP 502") if cmd[:3] == ["gh", "issue", "edit"] else super()._raw(cmd, env)
+old_fails(401)
+gh, st = EditFails(), {}
+gh.issue = {"number": 401, "state": "CLOSED", "labels": []}
+tick(gh, st, T0)
+assert not st.get("run") and L.failed_attempts(None, 401) == 3, "a failed issue edit leaves the count"
+del os.environ["HYGIENE_GROOM"]
+
 # #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
 import remote as _R
 def _old_run(cmd):
