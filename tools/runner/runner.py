@@ -7111,4 +7111,4 @@ import budget as _budget
 stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import
 
 if __name__ == "__main__":
-    sys.exit(main())
+    __import__("israel_time").use_il_clock(); sys.exit(main())      # #5688

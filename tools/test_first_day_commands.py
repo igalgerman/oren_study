@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "agents" / "two-machines.md"
 HEAD = "### The owner's commands, in order"
-PROGRAMS = {"ssh", "scp", "python", "python3", "bash", "gh", "chmod", "git", "shutdown"}      # anything else in backticks is not a command
+PROGRAMS = {"ssh", "scp", "python", "python3", "bash", "gh", "chmod", "git", "shutdown", "timedatectl"}      # anything else in backticks is not a command
 SSH_FLAGS, SCP_FLAGS = {"-t"}, {"-r"}
 ORDER = ["server_users.py root@SERVER:", "python3 server_users.py", "gh auth login", "app.pem", "5605_machines.py", "5514_claude_user.py",
          ".local/bin/claude", "harden.py", "switch.py to server", "switch.py back"]
@@ -62,6 +62,7 @@ def verify(words):
         known(script(args[0]), args[1:])
     elif prog == "gh":
         assert args[:2] in (["auth", "login"], ["auth", "setup-git"], ["repo", "clone"]) and not [a for a in args if a.startswith("-")], f"gh: {args}"
+    elif prog == "timedatectl": assert args == ["set-timezone", "Asia/Jerusalem"], args
     elif prog == "chmod": assert args[0] == "600", args
     elif prog == "git": assert args == ["status"], args
     elif prog == "shutdown": assert args == ["/s", "/t", "0"], args
