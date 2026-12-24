@@ -128,6 +128,7 @@ def run(cmd, *a, **k):
     return 0, "[]" if "--json" in cmd else ""
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
+REAL_GH, REAL_RUN = R.gh, R.run
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
