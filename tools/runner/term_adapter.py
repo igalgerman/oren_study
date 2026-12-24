@@ -8,7 +8,18 @@ Callers outside this file go through runner.hc or runner.TERMS; tools/runner/tes
 import json
 
 VERBS = ("list", "read", "send", "keys", "status", "run", "kill", "wait")
-CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to the dot's command runner (dot_ops._run) is a seam call: it goes to runner.hc_raw, never to a subprocess
+CMD = "@terminals"      # #4995: an argv [CMD, verb, ...] given to a command runner (runner.run #4999, dot_ops._run, ...) is a seam call: it goes to runner.hc / hc_raw, never to a subprocess of its own
+
+def log_cmd(log, cmd, rc, out):
+    """One command and its result, appended to a run's log file."""
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"\n$ {' '.join(map(str, cmd))[:300]}\n{out}\n[exit {rc}]\n")
+
+def run_seam(cmd, hc_raw, hc, log=None, timeout=None):
+    """runner.run for a seam argv [CMD, verb, ...] (#4999): hc_raw is hc minus the spam gate, which only reads `send`. The log shows the real hc line."""
+    rc, out = hc_raw(*cmd[1:], timeout=timeout)
+    if log: log_cmd(log, (hc, *cmd[1:]), rc, out)
+    return rc, out
 
 class Herdr:
     """The herdr backend. exe: a callable that gives the hc path at call time (tests swap runner.HC); run(argv, timeout=) -> (rc, out)."""
@@ -27,12 +38,26 @@ def raw(args, backend, runs, timeout=300):
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     if args[:1] == ("send",) and len(args) > 2:      # #4199: every factory line to a session carries the marker the handoff check skips
         import handoff; args = (*args[:2], handoff.factory_text(args[1], args[2]), *args[3:])
+        import inspector_queue      # #5286: only the owner's words are typed into the inspector's chat; the rest it reads from a queue
+        if inspector_queue.hold(str(args[1]), args[2], runs): return 0, "queued for the inspector (#5286)"
     rc, out = backend.call(tuple(args), timeout=timeout)
+    if rc == 0 and args[:1] == ("ls",) and "--json" in args: out = local_rows(out)
     if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
     if args[:1] == ("send",) and len(args) > 1:
         try: import journal_events; journal_events.on_message(runs, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
         except Exception: pass
     return rc, out
+
+def local_rows(out, cfg=None):
+    """#5510: a herdr with an added machine may list that machine's terminals too: the factory here never counts or stops them.
+    Dropped: only a row that names another machine of [machines] (its name or its `herdr` host); any other `machine` value stays."""
+    d = parse_json(out); rows = d.get("terminals") if isinstance(d, dict) else None
+    if not isinstance(rows, list): return out
+    import link
+    me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
+    others = {str(x) for n, s in all_.items() if n != me for x in (n, s.get("herdr")) if x}
+    mine = [t for t in rows if not isinstance(t, dict) or str(t.get("machine")) not in others]
+    return out if len(mine) == len(rows) else json.dumps({**d, "terminals": mine})
 
 def gated(args, raw_call, runs, timeout=300):
     """#4162: every `send` passes the spam gate (spam_gate.check, fail open); a dropped one is logged, not sent, and reports rc 0."""

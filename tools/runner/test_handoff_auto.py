@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as t:
     # busy (turn running) over the hard size: ONE HANDOFF NOW, no refresh mid-turn, refreshed at the turn end
     e = h1383(state="working"); e.run(NOW); e.run(NOW + 60)
     assert not e.refreshed, "#2098: not before the handoff wait (120 s) is over"
-    assert len(e.sent) == 1 and e.sent[0][0] == "addr-inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
+    assert len(e.sent) == 1 and e.sent[0][0] == "inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
     e.run(NOW + 130)
     assert e.refreshed == ["inspector"] and len(e.sent) == 1, "#2098: busy over the hard cap, owner chat 15 min ago: restarted mid-turn after the wait, still one HANDOFF NOW"
     e = h1383(state="working"); e.cfg["handoff_never_idle"] = False; e.run(NOW); e.run(NOW + 130); assert not e.refreshed, "switch off: never mid-turn"
@@ -444,6 +444,13 @@ with tempfile.TemporaryDirectory() as t:
     assert ot_run3(130_000, C + 100_000, said="All merged.\nRESULT: DONE https://x/pr/1") == [] and len(ot_sent) == n0, "RESULT: DONE: no notice"
     assert ot_run3(130_000, C + 100_060) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "working again (no DONE): the notice goes out"
     print("ok #5015 failed restart recorded once; RESULT: DONE gets no notice")
+    # ---- #5200: a failed record written before the fix (a bare time, no reason: all were "model of the old terminal unknown") is tried again; a new one is final
+    sf3.write_text(json.dumps({"_ot_failed": {"owner-task-77": C}})); n0, f0 = len(ot_sent), len(fails)
+    assert ot_run3(130_000, C + 110_000) == ["owner-task-77"] and len(ot_sent) == n0 + 1, "the notice goes out again"
+    assert ot_run3(130_000, C + 110_120, saved=C + 110_030) == [] and len(fails) == f0 + 1, "and the restart is tried again"
+    assert json.loads(sf3.read_text())["_ot_failed"]["owner-task-77"] == "model of the old terminal unknown"
+    assert ot_run3(130_000, C + 111_000, saved=C + 110_900) == [] and len(fails) == f0 + 1 and len(ot_sent) == n0 + 1, "a new failure is final"
+    print("ok #5200 old failed record tried again")
     # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
     for who, ago in (("owner message", 1), ("owner answer", 1.5)):
         e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
@@ -618,7 +625,7 @@ with tempfile.TemporaryDirectory() as t:
     e.sess["orchestrator"] = {"session": "s-orchestrator", "cwd": cwd["orchestrator"], "started": 1}
     d_ = e.d(NOW); d_["pending"] = lambda: {"orchestrator"}
     for i in range(4): H.tick({**d_, "now": NOW + i * 60})
-    held = [x for x in e.sent if x[0] == "addr-inspector"]
+    held = [x for x in e.sent if x[0] == "inspector"]
     assert e.refreshed == ["orchestrator"] * 4 and len(held) == 1, ("#5063: rc 5 of another role keeps the hold episode: ONE HANDOFF NOW", e.refreshed, held)
     print("ok #5063 owner hold")
 

@@ -9,10 +9,11 @@ The method (skill `.claude/skills/groom/SKILL.md`, run by the inbox role through
      (groom_apply.py); otherwise the task stays as it is. Close only when both fail to keep it.
 Stages (D3): `intake` (new tasks), `prestart` (the next-up window, before a worker starts), `nightly` (02:00 Israel: changed tasks, rule 25, plus what the event
 triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every stage tasks 3+ deep in a blocked chain wait (rule 36, #4520). Day stages: at least 30 min apart, at most 12 a day.
-D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
-D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm. Rule 24: a run has a token limit and is skipped when the week budget is tight.
+D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep; with the self-managed switch on (#5656) a proven close applies and nothing is asked. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
+D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm (none while runs wait on purpose, `_waiting`; the 26 h then start over, #5617). Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
 import json, re, shutil, subprocess, sys, time
+import model_pins
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -608,7 +609,7 @@ READ_TOOLS = "Read,Grep,Glob"
 DENY = ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Agent", "Task", "WebFetch", "WebSearch"]
 
 def _read_deny(path):
-    """A Read deny rule (Claude Code rule paths: '//' = absolute; Windows C:\\x -> //c/x). Covers Grep and Glob too (as credit_review.read_deny)."""
+    """A Read deny rule (Claude Code rule paths: '//' = absolute; Windows drive C -> //c/x). Covers Grep and Glob too (as credit_review.read_deny)."""
     s = str(path).replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
     elif not s.startswith("/"): s = Path(path).absolute().as_posix()
@@ -624,8 +625,8 @@ def private_denies():
 def command(model=MODEL, effort=EFFORT):
     """The headless proposer or reviewer: a fresh session with ONLY read tools; every write tool is disallowed, and so is any read of the private data folder;
     the prompt (first line LANE_A_MARK) goes on stdin."""
-    return [shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json", "--no-session-persistence",
-            "--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json", "--no-session-persistence",
+            "--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()])
 
 def refuses(tool, tool_input=None):
     """The read-only guard of a groom session: True = refused. Only Read, Grep and Glob pass; the repo guard hook (LANE_A_MARK) refuses every write too."""
@@ -780,6 +781,8 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         log_entries = HL.read(0, runs / HL.NAME)
         used = _used_today(log_entries, now)
         to_review, questions, failed = [], [], []
+        import owner_classes as OC
+        self_on = OC.self_on()
         for p in props:
             g = group_in(ctx, p["issue"])
             ok, why = verify(p, ctx)
@@ -790,6 +793,10 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 if not p2: rec["dropped"].append({"issue": p["issue"], "action": "UNSURE", "why": why}); continue
                 p, (verdict, why) = p2, permit(p2, g, ctx)
             if verdict == "drop": rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": why}); continue
+            if self_on and verdict == "question":                             # #5656: the switch on: a proven close is the agents', anything doubtful stays open
+                if not OC.proven(p, target_group(p, ctx)): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "doubtful: stays open, he is not asked"}); continue
+                verdict = "apply"
+            if self_on and g in OC.OWNER_GROUPS and p["action"] in CLOSING: p["self_decided"] = True
             b = memory_block(p, ctx, st, log_entries)
             if b: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": b}); continue
             p["group"] = g; p["fp"] = ctx["fp_of"](p["issue"])
@@ -800,7 +807,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             c = capped(p, g, used, CAPS["total"] // 2 if lad.get("cap_halved") else None)
             if c: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "listed only: " + c}); continue
             count_use(used, p, g); to_review.append(p)
-        import groom_review as GR, owner_classes as OC, groom_apply as GA
+        import groom_review as GR, groom_apply as GA
         if check:                                                          # no reviewer session: what would go to it is counted, nothing is recorded
             rec["shadow"] = len(to_review) + len(questions); rec["line"] = rec["line"] or f"check: {len(to_review) + len(questions)} proposal(s) would go to the reviewer (no model session started)"
             return rec
@@ -827,6 +834,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 if p["action"] in ("REWRITE", "REPAIR", "SPLIT"): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": f"loops gate failed, so the text change waits: {e!r}"[:160]}); continue      # fail closed: no text change when a check cannot run
             if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
             if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
+            if p.get("self_decided") and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue      # #5656: two undos of his hold these closes too
             if p["action"] in CLOSING and m == "on" and not check and (st.get("checked_closes") or 0) < CHECKED_MIN:      # #4715: the 30-checked-closes gate
                 st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1
                 if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
@@ -1012,7 +1020,9 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None, failed_alarm=Non
         st = _read(runs / STATE, {})
         last = st.get("last_finished") or st.get("since")
         if not st.get("since"): st["since"] = now; _write(runs / STATE, st)
-        if last and now - last > IDLE_ALARM_S and day(st.get("idle_alarmed", 0)) != day(now):
+        wait = _waiting(_read(runs / "governor.json", {}), now)          # #5617: a wait on purpose is not a stopped job; the 26 h count starts over when it ends
+        if wait: st["waited_at"] = now; _write(runs / STATE, st)
+        elif last and now - max(last, st.get("waited_at") or 0) > IDLE_ALARM_S and day(st.get("idle_alarmed", 0)) != day(now):
             st["idle_alarmed"] = now; _write(runs / STATE, st)
             _alarm("groom-idle", f"HYGIENE: no finished groom run for {int((now - last) / 3600)} h (D7: the job stopped). Owner: orchestrator. Action: read .runs/groom_runs.jsonl and the watchdog log.")
         import groom_events as GE

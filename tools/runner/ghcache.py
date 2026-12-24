@@ -90,27 +90,82 @@ def wait_s(text, default=60):
 _TICK = globals().get("_TICK") or threading.local()
 def tick_cap(): return getattr(_TICK, "cap", None)
 
-# #5068: what a watchdog step waited for. step() sets _TICK.waits = {"s": longest finished call, "what": its label, "live": {thread id: (label, start)}}; a timed call (a subprocess, an HTTP request)
-# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself.
+# #5068: what a watchdog step waited for. step() sets _TICK.waits = new_waits(); a timed call (a subprocess, an HTTP request, a lock wait)
+# runs inside `with waiting(label):`. The step's 'took' / 'abandoned' log line then names the slowest call, or the one it was still waiting for, by itself,
+# and (#5638) the seconds and count of each kind. A thread the step starts and waits for gets the step's counters with carry().
+KINDS = ("gh", "git fetch", "other git", "hc", "http", "lock")
+_WAITS_LOCK = globals().get("_WAITS_LOCK") or threading.Lock()
+
+def new_waits():
+    """s / what = the slowest finished call, live = calls in flight, kinds = {kind: [s, n]} finished, busy/depth/since = wall time inside any counted call (side by side calls once)."""
+    return {"s": 0.0, "what": "", "live": {}, "kinds": {}, "busy": 0.0, "depth": 0, "since": 0.0}
+
+def kind_of(argv, hc=""):
+    """Pure (#5638): the kind of a command, '' = none (it counts as the step's own code). hc = the herdr CLI's path."""
+    argv = [str(x) for x in argv]
+    if not argv: return ""
+    if hc and argv[0] == hc: return "hc"
+    prog = Path(argv[0]).stem.lower()
+    if prog != "git": return prog if prog in ("gh", "hc", "http", "lock") else ""
+    rest = iter(argv[1:])
+    for x in rest:
+        if x in ("-C", "-c", "--git-dir", "--work-tree"): next(rest, None)
+        elif not x.startswith("-"): return "git fetch" if x == "fetch" else "other git"
+    return "other git"
+
 @contextmanager
-def waiting(label):
+def waiting(label, kind=None):
     w = getattr(_TICK, "waits", None)
     if w is None: yield; return
-    me, t0 = threading.get_ident(), time.time()
-    w["live"][me] = (label, t0)
+    kind = kind_of(label.split()) if kind is None else kind
+    me, t0 = object(), time.time()
+    with _WAITS_LOCK:
+        w["live"][me] = (label, t0, kind)
+        if kind:
+            if not w.get("depth"): w["since"] = t0
+            w["depth"] = w.get("depth", 0) + 1
     try: yield
     finally:
-        w["live"].pop(me, None); d = time.time() - t0
-        if d > w["s"]: w["s"], w["what"] = d, label
+        t1 = time.time(); d = t1 - t0
+        with _WAITS_LOCK:
+            w["live"].pop(me, None)
+            if d > w["s"]: w["s"], w["what"] = d, label
+            if kind:
+                k = w.setdefault("kinds", {}).setdefault(kind, [0.0, 0]); k[0] += d; k[1] += 1
+                w["depth"] -= 1
+                if not w["depth"]: w["busy"] = w.get("busy", 0.0) + t1 - w["since"]
 
-def slow_text(w, now=None):
-    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None."""
+def sleep_while(held, every=20):
+    """A lock wait: sleep, then sleep again for as long as held()."""
+    time.sleep(every)
+    while held(): time.sleep(every)
+
+def carry(fn):
+    """#5638: fn for a thread started here: its calls are counted in THIS thread's step."""
+    w = getattr(_TICK, "waits", None)
+    def run(*a, **k):
+        prev = getattr(_TICK, "waits", None); _TICK.waits = w
+        try: return fn(*a, **k)
+        finally: _TICK.waits = prev
+    return run
+
+def slow_text(w, now=None, took=None):
+    """Pure (#5068): -> the words for a step's log line: the call it is still waiting for (an abandoned step), else the slowest finished call. '' when `w` is None.
+    took (the step's seconds) adds (#5638) the seconds and count per kind, calls in flight included, and the rest as own code."""
     if w is None: return ""
     now = time.time() if now is None else now
-    live = sorted(w["live"].values(), key=lambda v: v[1])
-    if live and now - live[0][1] >= w["s"]: return f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
-    if w["s"] > 0: return f"slowest call {w['what']} {w['s']:.0f} s"
-    return "no timed call: the time went in the step's own code or a lock"
+    with _WAITS_LOCK:
+        live = sorted(w["live"].values(), key=lambda v: v[1])
+        kinds = {k: list(v) for k, v in w.get("kinds", {}).items()}
+        busy = w.get("busy", 0.0) + (max(0.0, now - w["since"]) if w.get("depth") else 0.0)
+    if live and now - live[0][1] >= w["s"]: text = f"waiting for {live[0][0]} for {now - live[0][1]:.0f} s"
+    elif w["s"] > 0: text = f"slowest call {w['what']} {w['s']:.0f} s"
+    else: text = "no timed call: the time went in the step's own code or a lock"
+    if took is None: return text
+    for v in live:
+        if v[2]: k = kinds.setdefault(v[2], [0.0, 0]); k[0] += max(0.0, now - v[1]); k[1] += 1
+    parts = ", ".join(f"{k} {kinds.get(k, [0.0, 0])[0]:.1f} s ({kinds.get(k, [0.0, 0])[1]})" for k in KINDS)
+    return f"{text}; time: {parts}, own code {max(0.0, took - busy):.1f} s"
 
 _clock = time.monotonic    # tests swap in a fake clock
 _sleep = lambda s: time.sleep(s)   # #3824: tests swap in a recorder
@@ -1094,6 +1149,24 @@ def snapshot_list(cmd, fetch, now=None):
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got else None
 
+def open_snapshot(now=None):
+    """#5036: the open PRs and open issues of the cache for the watchdog's per-pass snapshot -> {"prs": {repo: [PR]}, "issues": [...], "written": {repo: {PR numbers
+    written since the refresh}}}, or None when stale. A repo whose open PRs are not all cached is left out (unknown is never 'no PR'). The dicts are the caller's own;
+    `comments_cut` marks a PR whose older comments are not cached."""
+    now = time.time() if now is None else now
+    c = _usable(now)
+    if not c: return None
+    dirty = _dirty_since(c["ts"])
+    out = {"prs": {}, "written": {}, "issues": [dict(i) for i in c.get("open") or []]}
+    for repo, pre in [(REPO, ""), *([(GAME, "g:")] if GAME else [])]:
+        sec = _section(c, repo)
+        if sec is None or "prs" not in sec: continue
+        opn = [dict(p) for p in sec["prs"] if p.get("state") == "OPEN"]
+        if not (sec.get("prs_complete") or len(opn) >= sec.get("open_prs", 0)): continue
+        out["prs"][repo] = opn
+        out["written"][repo] = {int(x[len(pre) + 4:]) for x in dirty if x.startswith(pre + "#pr:") and x[len(pre) + 4:].isdigit()}
+    return out
+
 def pr_list_report(t0, t1):
     """#2289: 'pr list calls/h: N (M/min) | by reader: ...' = the real `gh pr list` calls between t0 and t1 (before/after of the shared snapshot), from gh_calls.log."""
     by = {}
@@ -1311,13 +1384,30 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
 
 # #3949: inside a watchdog tick the same read (same argv, same identity) is answered from memory for MEMO_S seconds: the ticks asked the same PR/issue
 # questions again and again, each one a new gh process (about 2,800 in 30 min on a loaded PC). Only successful reads; a write drops the reads it can change (memo_drop_for, #4587); a step that
-# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised.
+# sits on the merge path (or the cache refresh itself) sets _TICK.nomemo and always reads live. Outside a tick (cap unset) nothing is memoised,
+# except inside pass_memo (#5417): one runner pass asked the same PR lists about 195 times in 150 s and its start checks ran out of time.
 MEMO_S = 90
 MEMO_MAX = 5000     # #4587: a pass reads hundreds of items; the old 500 cap wiped the fresh reads of the same pass
 _MEMO, _MEMO_LOCK = {}, threading.Lock()
 
 def memo_clear():
     with _MEMO_LOCK: _MEMO.clear()
+
+@contextmanager
+def pass_memo():
+    """#5417: inside (this thread), one runner pass reads the same thing once, by the tick's memo rules (MEMO_S, writes drop, _TICK.nomemo reads live).
+    Starts empty. Other threads (a run started by the pass) keep reading live."""
+    prev = getattr(_TICK, "memo", False); memo_clear(); _TICK.memo = True
+    try: yield
+    finally: _TICK.memo = prev
+
+@contextmanager
+def pass_thread():
+    """#5504: a helper thread of a runner pass: it reads into the pass's memo (never clears it) and never waits for a rate limit."""
+    prev = getattr(_TICK, "memo", False), getattr(_TICK, "nowait", False)
+    _TICK.memo = _TICK.nowait = True
+    try: yield
+    finally: _TICK.memo, _TICK.nowait = prev
 
 def _memo_item(cmd):
     """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
@@ -1347,12 +1437,21 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
         finally: memo_drop_for(cmd)      # #4587: only what this write can change
-    if not tick_cap() or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
-    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+    if not memo_on() or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    return memoed((tuple(map(str, cmd)), who), lambda: _call(cmd, raw, now, sleep, alt, who), now)
+
+def memo_on():
+    """True inside a watchdog tick or a runner pass (this thread), unless the step reads live (_TICK.nomemo)."""
+    return bool(tick_cap() or getattr(_TICK, "memo", False)) and not getattr(_TICK, "nomemo", False)
+
+def memoed(key, read, now=None):
+    """read() -> (rc, out), answered from the memo for MEMO_S s where memo_on(). key = (argv, identity); also for a non-gh read (#5417: git ls-remote)."""
+    if not memo_on(): return read()
+    t = time.time() if now is None else now
     with _MEMO_LOCK: hit = _MEMO.get(key)
     if hit and t - hit[0] < MEMO_S and t >= hit[0]:
         _tick_count("memo"); return hit[1]
-    res = _call(cmd, raw, now, sleep, alt, who)
+    res = read()
     if res[0] == 0:
         with _MEMO_LOCK:
             if len(_MEMO) > 500:                 # #4587: prune answers too old to use; a full clear only past MEMO_MAX

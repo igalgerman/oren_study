@@ -286,6 +286,19 @@ check("D7: no finished run in 26 h raises one alarm", sum(s == "groom-idle" for 
 G.tick(NOW + 60, r)
 check("D7: once a day", sum(s == "groom-idle" for s, _ in K.ALARMS) == 1)
 check("the step never raises", G.tick("not a time", r) is None)
+# #5617: a wait on purpose (rule 24, _waiting) raises no idle alarm, and the 26 h count starts over when it ends
+K.ALARMS.clear(); tight = {"week_pct": 95.0, "week_projected": 130.0}; calm = {"week_pct": 40.0, "week_projected": 80.0}
+r = K.setup(G, FakeGH([issue(1)]), root=ROOT, propose=lambda t: (False, "claude exit 1: down", 0))
+G._write(Path(r) / G.STATE, {"since": NOW - 90 * 3600, "last_finished": NOW - 80 * 3600})
+idle = lambda: sum(s == "groom-idle" for s, _ in K.ALARMS)
+G.IO["week"] = lambda: tight
+for h in (0, 30, 60): G.tick(NOW + h * 3600, r)
+check("#5617: no idle alarm while the groomer waits on purpose", idle() == 0, K.ALARMS)
+G.IO["week"] = lambda: calm
+G.tick(NOW + 85 * 3600, r)
+check("#5617: the 26 h count starts over when the wait ends", idle() == 0, K.ALARMS)
+G.tick(NOW + 87 * 3600, r)
+check("#5617: with no wait reason, 26 h without a finished run still alarms", idle() == 1, K.ALARMS)
 
 # ---- undo: one issue, one run, one day restore state, body, labels, hold lines and parts exactly ----
 runsu = tempfile.mkdtemp(prefix="groom-runs-")

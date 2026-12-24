@@ -2,7 +2,7 @@
 batch, an open owner question (#193), or one of the other reasons of parked.reason (#282). The watchdog checks every 10 min:
 - no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push; the orchestrator handles it),
   with the missing label; again only after the issue was live in between.
-  #4826: an issue stuck ONLY for a missing ready-for-agent that already has every triage part (auto_ready_ok) gets the label by code,
+  #4826 (never a member of an open batch, #5435): an issue stuck ONLY for a missing ready-for-agent that already has every triage part (auto_ready_ok) gets the label by code,
   one log line, no note (once per issue; a second time it is alarmed as before).
 - an owner question unanswered REPUSH_H -> reminded once through the console notice (#875: no phone push through a PC session any more);
   at AUTO_H: the recommended option is applied when the question says 'skip is safe', else it is listed as 'waiting for owner Nh'.
@@ -67,13 +67,13 @@ def new_alarms(rows, mem):
     mem["alarmed"] = sorted((seen & now_n) | now_n)
     return out
 
-def auto_ready(rows, by_n, mem, gh, log):
+def auto_ready(rows, by_n, mem, gh, log, held=frozenset()):
     """#4826: add ready-for-agent to the mechanical rows (auto_ready_ok, at most once per issue: mem['auto_ready']); -> the rows
-    still to alarm. A failed label write keeps the row (the alarm as today)."""
+    still to alarm. A failed label write keeps the row (the alarm as today). held (#5435): members of an open batch: never labelled."""
     done, out = set(mem.get("auto_ready", [])), []
     for row in rows:
         n = row[0]
-        if n not in done and auto_ready_ok(by_n.get(n) or {}) and gh("issue", "edit", str(n), "--add-label", "ready-for-agent")[0] == 0:
+        if n not in done and n not in held and auto_ready_ok(by_n.get(n) or {}) and gh("issue", "edit", str(n), "--add-label", "ready-for-agent")[0] == 0:
             done.add(n); log(f"stuck: auto-ready #{n} (triage complete, only ready-for-agent was missing; no alarm, #4826)")
         else: out.append(row)
     mem["auto_ready"] = sorted(done)[-500:]
@@ -130,12 +130,12 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     if not st: st.update(_load())
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
-    got, ql = PK.fetch(gh), questions()
+    got, ql = PK.fetch(gh, state="open"), questions()      # #4587: only open issues can be stuck; a closed batch counts like a missing one
     if got is None or ql is None: log("stuck: GitHub unreadable"); return None
     issues, prs = got
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
     rows = stuck(issues, prs, qnums, now)
-    rows = auto_ready(rows, {i["number"]: i for i in issues}, st, gh, log)
+    rows = auto_ready(rows, {i["number"]: i for i in issues}, st, gh, log, PK.BL.open_members(issues))
     al = new_alarms(rows, st)
     by = {n: (n, h, m) for n, h, m in rows}
     if al:
@@ -164,7 +164,7 @@ _st = {}
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
     hours = float(argv[argv.index("--hours") + 1]) if "--hours" in argv else STUCK_H
-    got, ql = PK.fetch(R.gh), open_qs()
+    got, ql = PK.fetch(R.gh, state="open"), open_qs()
     if got is None or ql is None: print("could not read GitHub (gh)"); return 1
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
     rows = stuck(*got, qnums, time.time(), hours)

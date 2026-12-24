@@ -68,4 +68,15 @@ ORD.held = lambda items, *a, **k: {"mk"}
 st3 = {}; CM.push(cards3, {"url": "https://x.test", "push_key": "k"}, st3, "p", NOW)
 assert "mk" not in [q["key"] for q in CM.shown(cards3, st3)]
 assert "mr" in [q["key"] for q in CM.listed_of(cards3, st3)]      # a silent merge-system card is still listed on the console (and in the round)
+
+# #5654: self-managed = no 10-minute push of its own, except a card asked with --urgent; the 30-minute alarm to the agents stays
+import owner_auto
+U = {"key": "u1", "text": "money stops now?", "urgent": True}
+for on, want in ((True, ["u1"]), (False, ["q1", "u1"])):
+    owner_auto.self_managed = lambda home=None, v=on: v
+    st.clear(); sent.clear(); alarms.clear()
+    CP.tick([Q, U], st, NOW, notify, alarm); d = CP.tick([Q, U], st, NOW + 600, notify, alarm)
+    assert sorted(k for _, k in d) == want and len(sent) == len(want), (on, d, sent)
+    CP.tick([Q, U], st, NOW + 1800, notify, alarm)
+    assert sorted(a[1] for a in alarms) == ["q1", "u1"], (on, alarms)
 print("OK")

@@ -4,6 +4,7 @@ on(name) is True unless the state is "off"; log_only(name) is True when the stat
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rundir
 
 FLAGS = {   # name -> default state
     "intake-cap": "log",          # 1D: off | log | on (starts at log: counts, blocks nothing)
@@ -33,8 +34,7 @@ FLAGS = {   # name -> default state
 }
 
 def _runs():
-    import runner as R
-    return R.RUNS
+    return rundir.runs()
 
 def state(name, path=None):
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")

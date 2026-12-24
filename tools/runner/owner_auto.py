@@ -94,6 +94,26 @@ def approve(home=None, gate_open=False):
     if not gate_open: return False
     (_dir(home) / "approved.json").write_text(json.dumps({"digest": list_digest(), "at": __import__("time").time()})); return True
 
+def self_managed(home=None):
+    """#5487: the owner's self-managed rules are on: he ran tools/owner_scripts/5487_self_managed.py (the class list approved AND its mark). A test never reads the real folder."""
+    if home is None and __import__("os").environ.get("OREN_TEST") == "1": return False
+    try: return (Path(home or __import__("playlog").HOME) / "owner_auto" / "self_managed.json").is_file() and approved(home)   # reading creates no folder
+    except Exception: return False
+
+def turned_on_at(home=None):
+    '''#5487: when the switch was turned on (0 = off).'''
+    if not self_managed(home): return 0
+    try: return float(json.loads((Path(home or __import__('playlog').HOME) / 'owner_auto' / 'self_managed.json').read_text(encoding='utf-8'))['at'])
+    except Exception: return 0
+
+def turn_on(home=None):
+    """The owner's script only (running it is his word)."""
+    approve(home, gate_open=True)
+    (_dir(home) / "self_managed.json").write_text(json.dumps({"at": __import__("time").time()}))
+
+def turn_off(home=None):
+    for name in ("self_managed.json", "approved.json"): (_dir(home) / name).unlink(missing_ok=True)
+
 def gate_open():
     try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
@@ -207,16 +227,6 @@ def open_round(cards, now=None, home=None):
     import time
     now = time.time() if now is None else now
     return release(home, cards, now) if approved(home) else []
-
-def digest_tick(send, now=None, home=None):
-    """Watchdog tick: ONCE a day, from the round hour on, send the digest (only while the class list is approved). -> True when sent."""
-    import time
-    now = time.time() if now is None else now
-    if not approved(home) or israel_time.now_il(now).hour < ROUND_HOUR: return False
-    st = _state(home); d = israel_time.day(now)
-    if st.get("digest_day") == d: return False
-    if not send(digest(home, now)): return False
-    st["digest_day"] = d; _save_state(home, st); return True
 
 def main(argv):
     import time

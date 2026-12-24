@@ -19,6 +19,7 @@ Rules (issue #1460 Acceptance):
 - Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl` (`compare` writes one line per compared PR, flagged compare=true).
 Run the tests: python3 tools/runner/test_credit_review.py"""
 import atomic_io as AW
+import model_pins
 import asyncio, json, os, re, shutil, sys, time
 import credit_cap, pace
 from datetime import date
@@ -277,7 +278,7 @@ async def _sdk_query(prompt, options):
     async for m in query(prompt=prompt, options=options): yield m
 
 def read_deny(path):
-    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows C:\\x\\y -> //c/x/y). Covers Grep/Glob too."""
+    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows drive C -> //c/x). Covers Grep/Glob too."""
     s = str(path).replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
     elif not s.startswith("/"): s = Path(path).absolute().as_posix()
@@ -302,9 +303,9 @@ def installed_cli(os_name=None, which=shutil.which, home=None):
 def _options(cwd, model, effort, key, s, env=None, tail=None):
     from claude_agent_sdk import ClaudeAgentOptions
     keep = (lambda line: (tail.append(line[:300]), tail.__delitem__(slice(0, -20)))) if tail is not None else None      # #1952: the CLI's stderr tail, for the error note
-    return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
+    return ClaudeAgentOptions(model=model_pins.model_id(model), effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
                               permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
-                              max_turns=int(s["max_turns"]), env={KEY_ENV: key}, stderr=keep, cli_path=installed_cli())
+                              max_turns=int(s["max_turns"]), env={KEY_ENV: key, **model_pins.env()}, stderr=keep, cli_path=installed_cli())
 
 async def _collect(stream, key=""):
     """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""

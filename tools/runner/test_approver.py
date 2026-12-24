@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import approver as A, runner as R
+import time; time.sleep = lambda s: None   # #5547: no real retry waits (owner_q.gate_read waited 5 + 15 s per unreadable card; importing owner_q here changes what it binds)
 H1, H2 = "a" * 40, "b" * 40
 K, K2 = "0123456789abcdef", "fedcba9876543210"           # one-time codes of two approver runs
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
@@ -29,7 +30,7 @@ for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/mer
 for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
     assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
 # #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
-eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry.json"}]}, lambda n: [])
+eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry/862.json"}]}, lambda n: [])
 assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
 print("ok #5187 registry PR is held without a PR label")
 assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"

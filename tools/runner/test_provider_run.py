@@ -35,7 +35,7 @@ got, r, said, off, tried = go((0, "RESULT: DONE https://g/pull/7"))
 check(got == {"done": "https://g/pull/7"} and P.record(7, r)["implementer"]["provider"] == "codex" and not said and not off, f"Codex did it: {got}")
 for out in ("RESULT: LIMIT x", "RESULT: FAILED the Codex user check fails: codex login", "RESULT: FAILED codex exit 1: overloaded", "Traceback", "RESULT: FAILED Codex reported DONE but changed nothing"):
     got, r, said, off, tried = go((1, out))
-    check(got.get("claude", {}).get("model") == "opus" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
+    check(got.get("claude", {}).get("model") == "sonnet" and tried == ["sol"] and off == [7] and not said, f"{out}: moved to Claude, the hand mark taken off, one Codex try, no alarm: {got}")
     check(P.record(7, r)["implementer"]["provider"] == "claude" and bool(P.view(ON, r, NOW, USE)["move"]) == ("nothing" not in out), f"{out}: the record and the panel line (a task's own failure is no provider block)")
 r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, off, tried = go((1, "RESULT: LIMIT x"), runs=r)
@@ -97,7 +97,7 @@ check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the ex
 # the hooks, on a fake runner
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
-                              lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None,
+                              lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
                               set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n))
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
@@ -109,9 +109,9 @@ f = fake(C); check(X.hook(f, issue, "opus", "medium", False, None) == {} and not
 for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({"pending_answer": lambda n: True}, OPUS), ({"fast_ok": lambda l: True}, OPUS), ({}, ["review", *OPUS]), ({}, ["model:fable"])):
     f = fake(ON, **k); check(X.hook(f, {"number": 9, "labels": lab}, "opus", "medium", False, None) == {}, f"not routed: an open PR, an answer, the fast path, a report, the owner's Fable: {lab}")
 DONE, LIMIT = (0, "RESULT: DONE https://g/pull/7"), (1, "RESULT: LIMIT x")
-f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "opus", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
-f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None)["effort"] == "high", "a stepped-up retry keeps its step up")
-f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
+f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "sonnet", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
+f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None) == {"model": "opus", "effort": "high"} and P.record(9, f.RUNS)["implementer"]["model"] == "opus", "a stepped-up retry keeps its step up, also when a lower model has a high enough grade (#5112)")
+f = fake({**ON, "grades": {**ON["grades"], "need": {**ON["grades"]["need"], "strong": 95}}}); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
 def extra(answer, **k):
     f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
 f, g = extra(DONE); check(g.get("text", "").startswith("WAITING: Codex opened") and not X.extras(f.RUNS) and ("hand",) not in [x[2] for x in f.labels], f"the extra run opened a PR; `hand` stays for codex_auto: {g}")
@@ -171,7 +171,7 @@ for cfg in (C, ON):
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
-# #5113: a pick that run_pass drops frees the extra slot at once (the real run_pass; GitHub, the governor and the start are fakes)
+# #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)
 import json
 REAL.DRY, REAL.CANARY_SLOT, REAL.FACTORY_MAX, REAL.CFG = False, 0, 100, {**REAL.CFG, "role_routing": ON["role_routing"], "providers": ON["providers"]}
 REAL.stats.read_events = lambda *a, **k: []
@@ -180,7 +180,6 @@ REAL.migrate_human = REAL.dedupe_open_prs = lambda: []
 REAL.spawn_lanes = lambda: (0, "")
 REAL.held_refuse = lambda *a, **k: (lambda n: False)
 REAL.pr_waits = lambda n, *a, **k: False
-REAL.refuse_logged = lambda n: False
 REAL.resume_lookup = REAL.find_pr = lambda n, *a, **k: None
 REAL.pending_answer = lambda n: False
 REAL.governor_pass = lambda *a, **k: dict(one_lane)
@@ -193,11 +192,11 @@ X.begin_extra = lambda n, runs=None: (begun.append(n), real_begin(n, runs))[1]
 REAL.gh = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]], "updatedAt": i["createdAt"], "author": {"login": "igalgerman"}} for i in (iss(1), iss(2))])) if a[:2] == ("issue", "list") else (0, "{}")
 for step, over, fresh in (("closed", lambda n: "CLOSED" if n == 2 else "OPEN", lambda n: ""), ("fresh work", lambda n: "OPEN", lambda n: "a cloud session works on it" if n == 2 else "")):
     REAL.RUNS, started[:] = tmp(), []
-    REAL.issue_state_live, REAL.fresh_probe = over, lambda n, now=None: fresh(n)
+    REAL.issue_state_live, REAL.refuse_logged = over, lambda n: bool(fresh(n))
     begun.clear()
     check(REAL.run_pass() == 0 and started == [1], f"{step}: only Claude's pick starts: {started}")
-    check(begun == [2], f"{step}: the pass had picked it for the extra slot: {begun}")
-    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the dropped pick frees the extra slot at once, with no skip: {X.extras(REAL.RUNS)}")
+    check(begun == [], f"#5527 {step}: the live check refuses it before it takes the extra slot: {begun}")
+    check(not X.extras(REAL.RUNS) and not X.skipped(2, REAL.RUNS, _t.time()), f"#5113: {step}: the refused task holds no extra slot and gets no skip: {X.extras(REAL.RUNS)}")
 P.usage_now, X.begin_extra = real_usage, real_begin
 
 print(f"{len(fails)} failed" if fails else "test_provider_run: OK"); sys.exit(bool(fails))

@@ -6,7 +6,7 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 |---|---|
 | each provider now: mode, week percent, state | `python tools/runner/providers.py show` |
 | workers to the router (`--off` = Claude only, `--check` = dry run) | `python tools/owner_scripts/5061_role_routing.py` |
-| the last weekly grade proposal; `--approve` applies it (the owner's OK) | `python tools/runner/providers.py grades` |
+| the last weekly grade proposal; `--approve` applies it (agents decide and report it in one line; CLAUDE.md 'Self-managed') | `python tools/runner/providers.py grades` |
 | prove that Codex runs without a question (one tiny real call) | `python tools/runner/codex_task.py dry --model gpt-6.3-astra` |
 
 ## Codex only adds (#5098)
@@ -18,7 +18,7 @@ Which provider, model and effort does a step: worker, reviewer, tester. Code: `t
 ## The choice
 1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`:
 2. Needed grade = the tier (`tier:small`, `tier:standard`, `tier:strong` = 40, 60, 80; the old labels `model:haiku`, `model:sonnet`, `model:opus` mean the same three) plus the effort (`high` +5, `xhigh` +8).
-3. Of the models that can do the role now: the lowest grade that is enough. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first. All providers are compared only while Claude cannot start; else the Claude lanes and the extra slot each pick from their own models.
+3. Of the models that can do the role now: the lowest grade that is enough. A retry the runner stepped up keeps the runner's own model and effort while Claude may start. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first. All providers are compared only while Claude cannot start; else the Claude lanes and the extra slot each pick from their own models.
 4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
 5. A retry that stepped up the ladder (`models.md`) keeps its higher model and effort as the need.
 
@@ -27,6 +27,12 @@ A limit, error, outage, login problem or timeout blocks the provider for a while
 
 While Claude itself may start nothing (week used, governor stop, cloud paused), the extra slot goes on: one ready task at a time runs on another provider. A failure of the task itself (nothing changed, a refused check) moves only that task and blocks nobody.
 
+## The PC gate and a refused Codex (#5346)
+- A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU and chrome-count causes refuse as before; the refusal names the cause. The claude process count does not refuse a local Codex run (owner 23 Dec, #5399; still one Codex task at a time).
+- One Codex run at a time (its lock, and one extra run at a time).
+- While the gate refuses, no try is made and nothing is blocked; the next pass after it clears tries Codex. A live Claude fix round takes no lane from the extra slot.
+- A refused Codex (gate or block) shows on the board as blocked with its reason; over 30 minutes with ready work: one alarm to the orchestrator.
+
 ## Permissions: no provider may stop on a question
 `permissions` names the unattended setup of each mode; `providers.PERMISSIONS` is what the launchers really pass (a test compares them). A mode that is on without the right setup is not used, with one alarm.
 
@@ -34,12 +40,12 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 |---|---|---|
 | Claude online | `bypassPermissions` in the cloud machine (#778) | `.claude/hooks/guard.py` |
 | Claude local (off) | `auto` | `guard.py` and the auto-mode rules |
-| Codex local | `approval_policy=never`, sandbox `workspace-write`, its own Windows user | the rules file `codex_task.RULES` in that user's `~/.codex/rules`, written again before every run |
+| Codex local | `approval_policy=never`, sandbox `workspace-write`, its own user (Windows or Linux) | the rules file `codex_task.rules()` in that user's `~/.codex/rules`, written again before every run |
 | Codex online (off) | none yet (#5064) | not used |
 
 ## Record and grades
 - `.runs/<n>/record.json`: implementer, `reviewers`, tester (provider, mode, model, effort); earlier implementers in `moves`.
-- Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026).
+- Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026).
 - Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Cost is not in the measure yet. Nothing changes before `--approve`.
 
 ## Add a provider

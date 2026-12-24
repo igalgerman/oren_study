@@ -3,7 +3,7 @@ const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const VP=L.VIEWPORT;const tag=process.argv[2]==='phone'?'p':'d';
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
-(async()=>{const b=await chromium.launch();const ctx=await b.newContext(VP);await ctx.addInitScript(()=>{window.__noFamily=true;try{if(!sessionStorage.__k){localStorage.clear();sessionStorage.__k=1;}}catch(e){};});
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext(VP);await L.fixedClock(ctx);/* #5547 one pinned day: a run that crosses 00:00 must not start a new day on a reload */await ctx.addInitScript(()=>{window.__noFamily=true;try{if(!sessionStorage.__k){localStorage.clear();sessionStorage.__k=1;}}catch(e){};});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/fonts|ERR_|Failed to load/.test(m.text()))errs.push('console: '+m.text());});
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.noDaily=1;O.showMap();});await sleep(400);

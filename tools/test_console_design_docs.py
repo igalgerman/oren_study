@@ -20,6 +20,7 @@ SCREENS = ["ראשי", "מחכה לך", "עבודה", "הסתיימו היום",
 screens_sec = guide.split("## מסכים", 1)[1].split("\n## ", 1)[0]
 for name in SCREENS:
     assert re.search(rf"^- \*\*{name}\*\*.*השאלה:", screens_sec, re.M), "screen without its question: " + name
+assert re.search(r"^- \*\*ראשי\*\*.*היום עד עכשיו", screens_sec, re.M), "home screen lacks the today-so-far block"
 assert "שבעה מסכים" in screens_sec and "7 שורות" in screens_sec and "עוד" in screens_sec
 # project switcher: one row, All + one button per project, kept in the URL, on every screen
 sw = guide.split("## מתג פרויקטים", 1)[1].split("\n## ", 1)[0]

@@ -12,6 +12,8 @@ import idle_kind
 STALE_WAIT_S = 600                # #2977: a run waiting for a fix lane waits this long for an unread lane count, then goes (a broken read never holds a fix for ever)
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
+EXPRESS_LABELS = ("express", "P0", "fast-path")      # #4104: the work that runs above the lane cap (#5177: the panel reads this one copy)
+
 def pr_heads(prs):
     """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named in the body by the runner's one rule, runner.pr_issues, #5244), one helper for startup and watchdog."""
     if prs is None: return None          # #2977: the PR list was not read = unknown (fix_rounds then keeps counting by lock age)
@@ -113,20 +115,13 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, issues=None):
     parked = {i["number"] for i in issues or () if "blocked" in i["labels"]}      # #5145: a parked task runs nothing
     return out | (set(hand_sends(runs, now)) - parked)             # #4124: a message sent by hand to a cloud worker is a fix round in effect: it works until its RESULT
 
-def _nt(): return os.name == "nt"
-
 def run_alive(runs, n):
     """#2977: True while the runner process of issue n is alive: it holds .runs/issue-<n>.lock (first line = its pid) for the whole run, review and fix rounds included.
-    Never raises; on Windows the pid is checked with tasklist through credit_jobs.pid_alive (never os.kill, never the lock age)."""
+    Never raises; the pid is checked with procs.alive (#5318), never the lock age."""
     try:
         pid = int((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[0].strip())
     except (OSError, ValueError): return False
-    if _nt():
-        try: import credit_jobs; return bool(credit_jobs.pid_alive(pid))
-        except Exception: return False
-    try: os.kill(pid, 0); return True
-    except PermissionError: return True
-    except OSError: return False
+    return __import__("procs").alive(pid)
 
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
@@ -168,6 +163,22 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
     if not isinstance(d, dict) or now - float(d.get("at") or 0) > max_age_s: return set()
     out = {a.get("issue") for a in d.get("alarms") or [] if isinstance(a, dict) and a.get("kind") == "stale" and isinstance(a.get("issue"), int)}
     return out | {w["issue"] for w in d.get("workers") or [] if isinstance(w, dict) and w.get("state") in ("gone", "resumed") and isinstance(w.get("issue"), int)}      # #5068: the state itself says it: a resumed worker raises no stale alarm
+
+def owner_running(issues, runs, now, nums):
+    """#4136: the owner's own running work OUTSIDE `nums` (the counted workers), by the workers tile's rule: an open `owner-worker` issue (in-progress or not) unless it is
+    blocked, waiting for the owner, stale or recorded in a state that is no work going on; `owner-now` / hand work counts while `in-progress` and not blocked or waiting."""
+    try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    fresh = isinstance(d, dict) and now - float(d.get("at") or 0) <= STALE_MAX_AGE_S
+    state = {w.get("issue"): w.get("state") for w in (d.get("workers") or [] if fresh else []) if isinstance(w, dict)}
+    stale, out = stale_owner(runs, now), []
+    for i in issues or []:
+        n, lab = i["number"], set(i["labels"])
+        if n in set(nums or []) or lab & {"blocked", "ready-for-human"}: continue
+        if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") == "running"
+        else: run = "in-progress" in lab and bool(lab & ({"owner-now"} | NL.NO_LANE))
+        if run: out.append(n)
+    return sorted(out)
 
 def hand_text(nums):
     """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""
@@ -327,6 +338,16 @@ def factor(gv, n_ready, poller_ok, paused="", blocker="", working=None):
     if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
     return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120] + (f"; runner pass: {blocker}" if blocker else "")      # #4098: the idle alarm names the pass's own blocker
 
+def stale_extra(runs, nums, gv, exempt=0):
+    """#5590: while the usage reading is stale the allowance drops to the floor, and the governor gates only new starts: the runs started before `stale_since`
+    finish. -> len(nums) when every other run fits the `exempt` slots (no over-cap alarm), else 0. A run with no start on record counts as new."""
+    since = (gv or {}).get("stale_since")
+    if not since or not nums: return 0
+    import stats
+    started = {e.get("issue"): e.get("ts") for e in stats.read_events(Path(runs) / "stats.jsonl") if e.get("event") == "start"}
+    new = [n for n in nums if not (started.get(n) is not None and started[n] < since)]
+    return len(nums) if len(new) <= exempt else 0
+
 def check(st, n, m, n_ready, why, now, extra=0):
     """Pure: -> (event or None, state). event = {"kind": over|clear, "text"}. over: N>M at once. #3373: the under-use warning (N<M with ready work) is gone: the ONE idle
     alarm is idle_kind.check (watchdog idle_tick)."""
@@ -371,8 +392,8 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         try: pb = len(JE.incidents_view(runs, now)["open"])
         except Exception: pb = None
         by_n = {i.get("number"): lab(i) for i in issues or []}
-        ex = sum(1 for n in nums or [] if by_n.get(n, set()) & {"express", "P0", "fast-path"}) if known else None       # #4104: how many of the counted workers are express
-        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & ({"owner-worker", "owner-now"} | NL.NO_LANE) and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
+        ex = sum(1 for n in nums or [] if by_n.get(n, set()) & set(EXPRESS_LABELS)) if known else None       # #4104: how many of the counted workers are express
+        ow = len(owner_running(issues, runs, now, nums)) if known else None   # the owner's own running work OUTSIDE `workers`: counted apart, never a cause of "over"
         JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
                          blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
@@ -414,6 +435,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         rd = ready(issues, rsp)
         parts = exempt_split(issues, nums, express_limit, fast_limit); ex = sum(parts.values())      # #3998: every run the runner treats as exempt, with its limit
         import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
+        ex = max(ex, stale_extra(runs, nums, gv, ex))      # #5590: a dead usage reader is its own alarm
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         try: import reason as _rs; bl = _rs.alarm_why(runs, "") if len(nums) < m and rd else ""      # #4098: the saved reason of the last pass that started nothing

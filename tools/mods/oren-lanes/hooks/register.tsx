@@ -3,24 +3,21 @@ import type { Register } from 'claude-code'
 
 import type { OrenLanesData, Row } from '../types/index'
 import {
-  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, GH_CACHE,
+  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, rereadAskedMs, refreshAction, withTimeout, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, checkoutOf, machineOf, watchdogArgv, watchdogMissing, workFolder, awayOf,
 } from './lanes'
-import type { CloudLane, Gov, Issue, Limit, Pr, Win } from './lanes'
+import type { CloudLane, Gov, Issue, Limit, Machine, Pr, Win } from './lanes'
 
 let planTriedAt = 0   // #3256: last plan read attempt (memory only)
 const PANE = 'oren-lanes'
-const HC = 'C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe'
-const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
-const CONFIG = 'C:/work/Oren_study/a/tools/runner/config.toml'
-const CONFIG_LOCAL = CONFIG.replace(/config\.toml$/, 'config.local.toml')   // #1837: the owner's untracked overrides win
-const PY = 'C:\\Users\\97254\\miniforge3\\python.exe'
-const REMOTE = 'C:/work/Oren_study/a/tools/runner/remote.py'
-const OWNER_Q = 'C:/work/Oren_study/a/tools/runner/owner_q.py'
+// #5315: the settings files of the checkout this panel was loaded from (config.local.toml = the owner's untracked overrides, they win, #1837)
+const configs = ($: { plugin: { root: string } }) => ['config.toml', 'config.local.toml'].map(f => `${checkoutOf($.plugin.root)}/tools/runner/${f}`)
+const machine = async ($: { plugin: { root: string }; fs: { read: (p: string) => Promise<unknown> } }): Promise<Machine> => {
+  const [toml, local] = await Promise.all(configs($).map(async p => { try { return (await $.fs.read(p)) as string } catch { return '' } }))
+  return machineOf(toml!, local!, $.plugin.root)
+}
 // $.process.run has no hide-window option: every call goes through pythonw (no console) -> quiet.py (CREATE_NO_WINDOW child)
-const quietRun = ($: { process: { run: (argv: string[], init?: any) => Promise<any> } }, argv: string[], init?: any) =>
-  $.process.run(quietArgv(argv), init)
-// the checkout folder, derived from CONFIG (#792: no repo/folder name hardcoded here)
-const ROOT = new RegExp('^' + CONFIG.replace(/[\\/]+a[\\/]+tools[\\/].*$/i, '').split(/[\\/]+/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+') + '([\\\\/]|$)', 'i')
+const quietRun = ($: { process: { run: (argv: string[], init?: any) => Promise<any> } }, m: Machine, argv: string[], init?: any) =>
+  $.process.run(quietArgv(m, argv), init)
 const DATA = { plugin: 'oren-lanes', key: 'data' } as const
 // an atom, so every refresh REDRAWS the pane (a plain $.state.get in render did not subscribe)
 const dataAtom = atom(DATA, null as OrenLanesData | null, { shape: 'data-3' })
@@ -34,12 +31,13 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'lanes', description: 'Open the Oren lanes pane' })
+    const m = await machine($), RUNS = m.runs, [CONFIG, CONFIG_LOCAL] = configs($), ROOT = workFolder(m.main)
     if (ROOT.test(e.cwd)) void $.ui.open({ id: PANE, title: 'Oren lanes' })
 
     const readText = async (p: string) => { try { return (await $.fs.read(p)) as string } catch { return '' } }
     const json = async <T,>(argv: string[], what: string, errors: string[]): Promise<T | null> => {
       try {
-        const r = await quietRun($, argv, { timeoutMs: 90000 })
+        const r = await quietRun($, m, argv, { timeoutMs: 90000 })
         if (r.exitCode !== 0) throw new Error(trunc(r.stderr.trim() || `exit ${r.exitCode}`, 60))
         return JSON.parse(r.stdout) as T
       } catch (err) { errors.push(`${what} unavailable: ${trunc(String(err), 60)}`); return null }
@@ -54,17 +52,28 @@ export const register: Register = on => {
       busy = true; busySince = nowMs0
       try {
         const errors: string[] = []
+        // #5327: while the factory is on another machine every number here is that machine's (away_view.py fetches it); nothing local is current
+        const away = awayOf(await readText(`${RUNS}/moved_away.json`), await readText(`${RUNS}/away_view/meta.json`), await $.clock.now())
+        if (away?.down) {
+          await update($, dataAtom, () => ({ panel: null, errors: [away.down], updatedAt: away.at, away: away.to }))
+          $.ui.status(away.down)
+          return
+        }
+        if (away) errors.push(`factory on ${away.to}`)
+        const DIR = away ? `${RUNS}/away_view` : RUNS
         let windows: Win[] = []
         try {
-          const r = await quietRun($, [HC, 'ls', '--json'], { timeoutMs: 10000 })
-          if (r.exitCode !== 0) throw new Error(`hc exit ${r.exitCode}`)
-          windows = parseWindows(r.stdout)
-          // guard: the watchdog must always run — start it again if its window is gone
-          // (`hc ls` lists live terminals only)
-          if (!/"name":\s*"watchdog"/.test(r.stdout)) {
-            await quietRun($, [HC, 'run', '--bg', '--no-parent', '--outlive-parent', '--name', 'watchdog',
-              '--cwd', 'C:\\work\\Oren_study\\a', PY, 'tools\\runner\\watchdog.py'], { timeoutMs: 15000 })
-            $.ui.toast('watchdog restarted')
+          if (away) windows = parseWindows(await readText(`${DIR}/windows.json`))
+          else {
+            const r = await quietRun($, m, [m.hc, 'ls', '--json'], { timeoutMs: 10000 })
+            if (r.exitCode !== 0) throw new Error(`hc exit ${r.exitCode}`)
+            windows = parseWindows(r.stdout)
+            // guard: the watchdog must always run — start it again if its window is gone
+            // (`hc ls` lists live terminals only)
+            if (watchdogMissing(r.stdout, await readText(`${RUNS}/moved_away.json`))) {
+              await quietRun($, m, watchdogArgv(m), { timeoutMs: 15000 })
+              $.ui.toast('watchdog restarted')
+            }
           }
         } catch (err) {
           errors.push(`windows unavailable: ${trunc(String(err), 60)}`)
@@ -73,19 +82,24 @@ export const register: Register = on => {
         let closed: Issue[] = []
         let prs: Pr[] = []
         try {   // #329: GitHub only from the shared cache (the watchdog reads it once a minute); no gh call here
-          const gh = fromCache(await readText(GH_CACHE), await $.clock.now())
+          const gh = fromCache(await readText(`${DIR}/gh_cache.json`), await $.clock.now())
           open = gh.issues; closed = gh.closed; prs = gh.prs
         } catch (err) { errors.push(`backlog unavailable: ${trunc(String(err), 60)}`) }
-        const cloud = (await json<CloudLane[]>([PY, REMOTE, 'cloud'], 'cloud lanes', errors)) ?? []   // #136 (remote.py reads through the same cache)
+        const theirs = async <T,>(file: string, what: string): Promise<T | null> => {   // #5327: what the other machine's command said
+          try { return JSON.parse(await readText(`${DIR}/${file}`)) as T } catch { errors.push(`${what} unavailable`); return null }
+        }
+        const cloud = (away ? await theirs<CloudLane[]>('cloud.json', 'cloud lanes')
+          : await json<CloudLane[]>([m.py, `${m.main}/tools/runner/remote.py`, 'cloud'], 'cloud lanes', errors)) ?? []   // #136 (remote.py reads through the same cache)
 
         let questions = 0
-        try {   // #193: open owner questions (the pinned 'Questions for the owner' issue)
-          const r = await quietRun($, [PY, OWNER_Q, 'open'], { timeoutMs: 60000 })
+        if (away) questions = (await theirs<number>('questions.json', 'owner questions')) ?? 0
+        else try {   // #193: open owner questions (the pinned 'Questions for the owner' issue)
+          const r = await quietRun($, m, [m.py, `${m.main}/tools/runner/owner_q.py`, 'open'], { timeoutMs: 60000 })
           if (r.exitCode !== 0) throw new Error(`owner_q exit ${r.exitCode}`)
           questions = r.stdout.split('\n').filter(l => /^[0-9a-f]{12}\s/.test(l)).length
         } catch (err) { errors.push(`owner questions unavailable: ${trunc(String(err), 50)}`) }
         let questionIssue: number | undefined
-        try { questionIssue = JSON.parse(await readText(`${RUNS}/owner_q.json`)).issue || undefined } catch { /* none yet */ }
+        try { questionIssue = JSON.parse(await readText(`${DIR}/owner_q.json`)).issue || undefined } catch { /* none yet */ }
 
         let limits: Limit[] = []
         try {
@@ -101,7 +115,7 @@ export const register: Register = on => {
           const nowMs = await $.clock.now()
           if (planReadDue(last, planTriedAt, nowMs)) {
             planTriedAt = nowMs   // #3256: a failed read waits an hour, not 60 s
-            const r = await quietRun($, ['claude', 'auth', 'status'], { timeoutMs: 30000 })
+            const r = await quietRun($, m, ['claude', 'auth', 'status'], { timeoutMs: 30000 })
             const pj = r.exitCode === 0 ? planJson(r.stdout, await $.clock.now()) : null
             if (pj) await $.fs.write(`${RUNS}/plan.json`, JSON.stringify(pj))
           }
@@ -109,12 +123,13 @@ export const register: Register = on => {
 
         const where: Record<number, string> = {}
         for (const i of open ?? []) {
-          if ((i.labels ?? []).some(l => l.name === 'in-progress')) where[i.number] = (await readText(`${RUNS}/${i.number}/where`)).trim()
+          if ((i.labels ?? []).some(l => l.name === 'in-progress')) where[i.number] = (await readText(`${DIR}/${i.number}/where`)).trim()
         }
         let pc: { text: string; alarm?: boolean } | null = null
-        try { pc = JSON.parse(await readText(`${RUNS}/pc.json`)) } catch { /* #293 not there yet */ }
+        try { pc = JSON.parse(await readText(`${DIR}/pc.json`)) } catch { /* #293 not there yet */ }
         let refusedAt: number | undefined
-        try { refusedAt = JSON.parse(await readText(`${RUNS}/remote_refused.json`)).at } catch { /* no refusal */ }
+        let refusedUntil: number | undefined
+        try { ({ at: refusedAt, until: refusedUntil } = JSON.parse(await readText(`${DIR}/remote_refused.json`))) } catch { /* no refusal */ }
 
         const prev = (await $.state.get(LIVE)).value ?? []
         if (!errors.some(x => x.startsWith('windows'))) {
@@ -129,13 +144,13 @@ export const register: Register = on => {
           errors: [`GitHub slow — showing data from ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(prevData.updatedAt))}`],
         } : {
           panel: panel({
-            now, open: open ?? [], closed, prs, wins: windows, cloud, events: parseEvents(await readText(`${RUNS}/stats.jsonl`)), where,
-            gov: parseGov(await readText(`${RUNS}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, desks: parseGov(await readText(`${RUNS}/desks.json`))?.text ?? '',   // #306
-            canary: [parseGov(await readText(`${RUNS}/progress_alarm.json`))?.text, parseGov(await readText(`${RUNS}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
-            control: parseGov(await readText(`${RUNS}/control_health.json`))?.text ?? '',   // #890
-            cfg: parseConfig(await readText(CONFIG), await readText(CONFIG_LOCAL)),
+            now, open: open ?? [], closed, prs, wins: windows, cloud, events: parseEvents(await readText(`${DIR}/stats.jsonl`)), where,
+            gov: parseGov(await readText(`${DIR}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, refusedUntil, desks: parseGov(await readText(`${DIR}/desks.json`))?.text ?? '',   // #306
+            canary: [parseGov(await readText(`${DIR}/progress_alarm.json`))?.text, parseGov(await readText(`${DIR}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
+            control: parseGov(await readText(`${DIR}/control_health.json`))?.text ?? '',   // #890
+            cfg: parseConfig(await readText(away ? `${DIR}/lanes.toml` : CONFIG!), away ? '' : await readText(CONFIG_LOCAL!)),
           }),
-          errors, updatedAt: now,
+          errors, updatedAt: away ? away.at : now, away: away?.to,
         }
         await update($, dataAtom, () => data)
         if (data.panel) $.ui.status(statusLine(data.panel))
@@ -169,7 +184,7 @@ export const register: Register = on => {
     const color = { red: 'red', amber: 'yellow' } as Record<string, string>
     const row = (r: Row, bold = false) => <Text color={color[r.tone]} dimColor={r.tone === 'dim'} bold={bold}>{trunc(r.text, width)}</Text>
     const head = (s: string) => <Box marginTop={1}><Text bold>{trunc(s, width)}</Text></Box>
-    if (!d?.panel) return <Text dimColor>Loading…</Text>
+    if (!d?.panel) return <Text dimColor>{d?.errors[0] ?? 'Loading…'}</Text>
     const p = d.panel
     return (
       <Box flexDirection="column">
@@ -191,7 +206,7 @@ export const register: Register = on => {
         {p.done.map(r => row(r))}
         <Box marginTop={1}>{row(p.forecast)}</Box>
         <Box marginTop={1}>{row(p.mode)}</Box>
-        <Box><Button key="mode" label={`Mode → ${p.modeNext}`} onPress={async () => { await $.fs.write(`${RUNS}/override.json`, JSON.stringify(modeRecord(p.modeNext, Date.now() / 1000))); void refreshRef() }} /></Box>
+        {d.away ? null : <Box><Button key="mode" label={`Mode → ${p.modeNext}`} onPress={async () => { await $.fs.write(`${(await machine($)).runs}/override.json`, JSON.stringify(modeRecord(p.modeNext, Date.now() / 1000))); void refreshRef() }} /></Box>}
         <Box marginTop={1}><Button key="refresh" label="Refresh" onPress={() => void refreshRef()} /></Box>
         {row({ text: 'updated ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(d.updatedAt)) + ' · every 30 s', tone: 'dim' })}
       </Box>

@@ -2,7 +2,9 @@
 
 By hand: the owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. Automatic starts come only from the provider router, once the owner switches it on (#5061, `providers.md`; `codex_task.py run --standing`, refused while the switch is off).
 
-This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the PC as a separate Windows user, and its PR gets the same review and merge.
+This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the factory's machine as its own separate user, and its PR gets the same review and merge.
+
+On a Linux machine Codex is off (no pick, no usage reading, no alarm) until its settings file is there: see "On Linux" below (#5324).
 
 ## Commands (on the PC, from the main checkout, with the python of `owner_python`)
 | what | command |
@@ -82,6 +84,31 @@ What the hard-stop rules (`HARD_STOPS` in `codex_task.py`) deny (#5087): the del
 
 There the sandbox holds: a run writes only in its own folder, and it has no GitHub login and no `.git`. Its limits, the network too, are under "Limits to know". Test: `test_codex_rules.py`; with `--codex <path>` it runs the same cases through the real `codex execpolicy check` (offline, free).
 
+## On Linux (#5324)
+Same commands, same hand-off, same refusals. Built and tested with fakes only: **no Codex run on a real Linux machine yet**.
+
+| | Windows | Linux |
+|---|---|---|
+| start as the Codex user | stored password, `CreateProcessWithLogonW` | `sudo -n -u <user>`: no password is stored, so no credential |
+| environment | none is passed on | `env -i` plus HOME, USER, LOGNAME, PATH, LANG; sudo itself gets a clean one too |
+| end of a start or a timeout | the job ends | the session is ended; after a run every process of that user |
+| files both ways | folder rights of the setup | a group both users share; the run's files are opened to it before the copy back |
+| Python | its own, named in the settings | the system `python3`; `python` in the settings is optional |
+| hard stops | `HARD_STOPS` | those, plus `LINUX_STOPS`: full paths (`/usr/bin/rm`), `unlink`, `rsync`, `sudo`, `crontab` and the like |
+| sandbox proof in `check` | Codex's own log line | Codex's sandbox command writes in the folder and cannot write outside it |
+
+A link in the repo is not handed to Codex, and a result that would be written over one is refused.
+
+What the owner's setup must provide (not built here; `codex_launch.py check` proves it):
+- A separate user with its own home, in no admin group (`sudo`, `docker`, `adm` ...), and a group it shares with the factory's user.
+- A work folder outside the factory's home, with `ws` in it, both `2770` and of the shared group. The factory's home and private folders closed to others.
+- A sudo rule that lets the factory's user start programs as that user only, with no password.
+- `bubblewrap` installed (Codex's Linux sandbox; Ubuntu 24.04 may also need an AppArmor rule for it), and the Codex program in a place that user can run.
+- For the daily update (#5525): the Codex program's folder writable by the factory's user only (not the work folder, not by the Codex user).
+- `codex.json` in the private home folder: `user`, `codex`, `work`, `deny` (and `python`, `disable` if wanted). This file also turns Codex on for the machine. Then `codex_launch.py login`.
+
+Once `codex.json` is there, `tool_update.py` keeps the Codex user's program up to date (see "Keeping Claude Code and Codex updated").
+
 ## Limits to know
 - The secret check finds known values as written. It cannot see an encoded one: the review of the diff is the guard there.
 - A folder made at the top of `C:\` after the setup is open to the Codex user until the owner command runs again; until then the check refuses every run. Files lying directly in `C:\` are readable by it.
@@ -94,4 +121,4 @@ There the sandbox holds: a run writes only in its own folder, and it has no GitH
 Once, by the owner: a private script (never in this repo) makes the separate Windows user and the settings file in the private home folder, then the Codex login. It has `--check` and `--undo`.
 
 ## Keeping Claude Code and Codex updated (#4144)
-`tools/runner/tool_update.py` runs daily from the watchdog (no model). Per install (owner Claude, owner Codex, the Codex user; the list can be set in `tool_update_installs.json` in the private home) it compares the installed and latest npm version; a newer one is installed only when that tool is not running (a running session is never touched). Running means the tool's own program, or node running its package (#5235): the Codex sandbox service and a mere mention in arguments do not count. The health check runs before and after the install (#4454): already failing = nothing installed, the row names that check; a failed npm install (e.g. a service holds files) = the old version is health-checked and reinstalled only if broken, `TOOL-UPDATE-FAILED` with the npm error code; the new version fails = the previous one is reinstalled and `TOOL-UPDATE-FAILED` names the failing check (no owner command). The Codex user runs the standalone codex.exe named in codex.json and has no Node, so npm cannot update it: its row says "cannot be updated this way" and nothing is installed. `TOOL-BEHIND` when a tool stays behind > 3 days, `TOOL-UPDATE-IDLE` when the check has not run for 2 days. Owner view: `python3 tools/runner/tool_update.py status` (versions, last result, new models when an install sets `models_cmd`). `check` looks only. Cloud sessions use the environment's own image, not this job. Test: `tools/runner/test_tool_update.py`.
+`tools/runner/tool_update.py` runs daily from the watchdog (no model). Per install (owner Claude, owner Codex, the Codex user; the list can be set in `tool_update_installs.json` in the private home) it compares the installed and latest npm version; a newer one is installed (on Linux into the factory user's own `~/.local`, #5515) only when that tool is not running (a running session is never touched). Running means the tool's own program, or node running its package (#5235): the Codex sandbox service and a mere mention in arguments do not count. The health check runs before and after the install (#4454): already failing = nothing installed, the row names that check; a failed npm install (e.g. a service holds files) = the old version is health-checked and reinstalled only if broken, `TOOL-UPDATE-FAILED` with the npm error code; the new version fails = the previous one is reinstalled and `TOOL-UPDATE-FAILED` names the failing check (no owner command). The Codex user runs the standalone program named in codex.json and has no Node, so npm never updates it: the public release program is downloaded next to the old one (`codex-<version>`, `.exe` on Windows), asked for its version as the Codex user, and only then codex.json points at it (backup `codex.json.bak`, the old program stays, older downloads are removed). A failed download, unpacking, saving or version check keeps the old program and the row names that step. On Linux (#5525) this is the only Codex the job updates (the Linux release for x86_64 or arm64), and only once codex.json exists; without it nothing is checked and nothing alarms. `TOOL-BEHIND` when a tool stays behind > 3 days, `TOOL-UPDATE-IDLE` when the check has not run for 2 days. Owner view: `python3 tools/runner/tool_update.py status` (versions, last result, new models when an install sets `models_cmd`). `check` looks only. Cloud sessions use the environment's own image, not this job. Test: `tools/runner/test_tool_update.py`.

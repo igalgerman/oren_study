@@ -71,13 +71,23 @@ def day_key(now):
     import israel_time
     return israel_time.fmt(now)[:10]
 
+def owner_lanes(gv, runs=None, now=None):
+    """#5453: the lane count the owner ordered and this decision `gv` allows (0 = no order): an applied override (fast / save keep the count, lanes N = N)
+    or an active owner boost rule. The request never goes below it."""
+    import gov_rules
+    now = time.time() if now is None else now
+    ov, n = gv.get("override") or {}, int(gv.get("lanes") or 0)
+    want = [int(ov.get("n") or 0)] if ov.get("mode") == "lanes" else [n] if ov.get("mode") in ("fast", "save") else []
+    want += [r["lanes"] for r in gov_rules.active(gov_rules.load(runs or RUNS), now) if r["kind"] == "boost" and r.get("by") == gov_rules.OWNER]
+    return min(n, max(want, default=0))
+
 def apply_cap(gv, runs=None, now=None):
-    """The governor step: lower gv['lanes'] to the fresh request (never raises the count, never touches a stop); the uncapped number stays in gv['gap_uncapped'] for the next check."""
+    """The governor step: lower gv['lanes'] to the fresh request (never raises the count, never touches a stop, never goes below the owner's number); the uncapped number stays in gv['gap_uncapped'] for the next check."""
     try:
         gv = dict(gv); lanes = int(gv.get("lanes") or 0)
         if gv.get("stop"): return gv
         cap = governor_cap(runs, now)
-        if cap is not None: cap = max(cap, FLOOR)       # #3289: a gap-check request never goes below the floor of 1 (0 is only the pace brake or the safety stop, both already in gv)
+        if cap is not None: cap = max(cap, FLOOR, owner_lanes(gv, runs, now))       # #3289: a gap-check request never goes below the floor of 1 (0 is only the pace brake or the safety stop, both already in gv); #5453: nor below an owner order
         gv["gap_uncapped"] = lanes
         if cap is None or cap >= lanes: return gv
         st = load(runs)
@@ -258,12 +268,14 @@ def collect(R, now=None, runs=None):
     running = len(run)
     progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
     import doublework
+    orders = doublework.ready_orders([{**i, "labels": [x["name"] if isinstance(x, dict) else x for x in i.get("labels") or []]} for i in open_])      # #5597
+    labs = {i.get("number"): str(i.get("labels")) for i in open_}
     tasks = {}
     for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started - run):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
-            if doublework.overlap_why(n, body, progress): f["same_file"] = True
+            if doublework.overlap_why(n, body, progress + ([] if "owner-order" in labs.get(n, "") else orders)): f["same_file"] = True
         except Exception: pass
         try:
             if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
@@ -281,7 +293,7 @@ def collect(R, now=None, runs=None):
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), "pass_wait": pass_wait(R, runs, now), **pass_flags(runs, now)}
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far" and not R.override_on(now, gv.get("week_reset")), "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), "pass_wait": pass_wait(R, runs, now), **pass_flags(runs, now)}
     return {"wanted": wanted, "pass_at": float(pass_.get("at") or 0), "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
 
 PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed

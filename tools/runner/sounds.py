@@ -33,8 +33,9 @@ def merged(text):
     body = lines[:head + 1] + new + keep + ([""] if end < len(lines) else []) + lines[end:]
     return "\n".join(body) + "\n"
 
-def apply(path=None):
-    """Write the sound setting into herdr's config. True when the file changed."""
+def apply(path=None, log=print):
+    """Write the sound setting into herdr's config. True when the file changed. #5318: a machine with no desktop plays nothing: not written, one line in the log."""
+    if path is None and __import__("quiet").no_desktop("sounds", log): return False
     path = Path(path) if path else config_path()
     old = path.read_text(encoding="utf-8") if path.exists() else ""
     new = merged(old)

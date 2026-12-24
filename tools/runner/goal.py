@@ -179,7 +179,7 @@ def console_text(st=None): return " | ".join(lines(st))
 
 # ---------- commands (file through tools/file.py: duplicate check, registry, scrub) ----------
 def _file(title, body, labels, dry):
-    cmd = [sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--title", title, "--body", body] + [x for l in labels for x in ("--label", l)] + (["--dry-run"] if dry else [])
+    cmd = [sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--title", title, "--body", body, "--wait"] + [x for l in labels for x in ("--label", l)] + (["--dry-run"] if dry else [])
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", creationflags=_nw())
     return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
 

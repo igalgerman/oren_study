@@ -1,29 +1,26 @@
 """#3954: the data of the redesigned panel, from the local files only (no network, no model, no invented value): the workers now (why more or fewer than suggested),
 the needs-you groups (do now / later), who handles a failing health row, and today hour by hour (the factory journal's 5-minute worker samples and its events).
 board.py puts it in board.json `redesign`; board.js draws it. A value nothing records stays None / '' and the view says so."""
-import json, re, sys, time
+import re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "runner"))
 import no_lane as NL      # #5068: the one place that names the labels `manual` and `hand`
+from board import _blockers, _deploys, _hhmm, _names, _raw      # #5177: one copy of the helpers (board.py imports this module only inside a function: no cycle)
+from lane_count import EXPRESS_LABELS as EXPRESS
 
 SAMPLE_S = 300                 # one journal sample every 5 minutes (#3402)
 SPAN_JOIN_S = 450              # two short samples this close are one stretch
 GAP_MIN = 10                   # this much of an hour with no reading = "not measured" for the hour
-EXPRESS, OWNER = ("express", "P0", "fast-path"), (*sorted(NL.NO_LANE), "owner-worker", "owner-now")      # the owner's own running work: hand / manual and the owner-worker labels
+OWNER = (*sorted(NL.NO_LANE), "owner-worker", "owner-now")      # the owner's own running work: hand / manual and the owner-worker labels
 ITEMS_MAX = 8
 WHY_HE = {"poller": "קריאת GitHub לא התעדכנה", "none ready": "לא הייתה משימה מוכנה", "paused": "הפעלות בענן מושהות", "ci gate": "שער הבדיקות הוריד נתיבים",
           "day limit": "מגבלת היום נוצלה"}   # #4104: "governor" is the fallback when no blocker matched, not a cause: no entry = no recorded reason
 WHY_SHORT = {"poller": "GitHub לא נקרא", "none ready": "אין משימה מוכנה", "paused": "הענן מושהה", "ci gate": "הבדיקות נכשלות", "day limit": "מגבלת היום"}
 
 def _midnight(now): t = time.localtime(now); return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
-def _hhmm(t): return time.strftime("%H:%M", time.localtime(t))
 def _int(x): return x if isinstance(x, int) and not isinstance(x, bool) else None
-def _names(i): return {x["name"] if isinstance(x, dict) else x for x in (i or {}).get("labels") or []}
-def _raw(runs, name):
-    try: d = json.loads((Path(runs) / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
-    except (OSError, ValueError): return {}
 def _scrub(t):
     try:
         import scrub
@@ -48,7 +45,6 @@ def steps(todos, gh, repo_url, now):
     waits = the open issues blocked by the step's issue."""
     if not isinstance(todos, list): return None
     op = {i["number"]: i for i in (gh or {}).get("open") or [] if isinstance(i, dict) and isinstance(i.get("number"), int)}
-    blockers = lambda body: [int(n) for line in str(body or "").splitlines() if line.lstrip(" \t-*>").lower().startswith("blocked by") for n in re.findall(r"#(\d+)", line)]
     do = []
     for t in todos:
         if not isinstance(t, dict): continue
@@ -56,7 +52,7 @@ def steps(todos, gh, repo_url, now):
         url = f"https://github.com/{t['repo']}/issues/{n}" if n and t.get("repo") else ""
         cmd = next((s.split(":", 1)[1].strip() for s in t.get("steps") or [] if str(s).startswith("להריץ:")), "")
         here = not t.get("repo") or not repo_url or str(repo_url).rstrip("/").lower().endswith("/" + str(t["repo"]).lower())      # a step of another repo: its number is not one of this repo's issues (review note)
-        waiting = sorted(k for k, i in op.items() if n and here and n in blockers(i.get("body")))
+        waiting = sorted(k for k, i in op.items() if n and here and n in _blockers(i.get("body")))
         at = t.get("at") if isinstance(t.get("at"), (int, float)) else None
         o = {"tap": t.get("auto") is False, "title": _clean(t.get("title") or "צעד פתוח", 120), "at": at, "url": url, "cmd": cmd[:160], "n": n,
              "waits": f"{_clean(op[waiting[0]].get('title'), 60)} · #{waiting[0]}" + (f", ועוד {len(waiting) - 1}" if len(waiting) > 1 else "") if waiting else ""}
@@ -84,7 +80,7 @@ def short(s):
     return s["w"] is not None and s["a"] is not None and s["w"] < s["a"] and (s["r"] or 0) > 0
 
 def hour_workers(samples, start, end):
-    """One hour from its samples, by minutes (5 per sample). -> {run, high, sug, below_min = short_min, run_min, gap_min, spans, why, short_from/to (first stretch), gap_from/to}.
+    """One hour from its samples, by minutes (5 per sample). -> {run, high, sug, short_min, run_min, gap_min, spans, why, short_from/to (first stretch), gap_from/to}.
     short_min = minutes with fewer workers than allowed while work could start; run_min = the other measured minutes in which a worker ran; gap_min = minutes with no count.
     spans = only the short stretches (never first-to-last short sample); why = the most common real blocker among the short samples ('' = no recorded reason)."""
     known = [s for s in samples if s["w"] is not None]
@@ -109,7 +105,7 @@ def hour_workers(samples, start, end):
     peak = lambda key, ss: max((s[key] for s in ss if s.get(key) is not None), default=None)
     cap = lambda n: min(n * SAMPLE_S // 60, 60)
     (sf, st), (gf, gt) = sp[0] if sp else ("", ""), (gp[0][0], gp[-1][1]) if gp else ("", "")
-    return {"run": run, "high": high, "sug": sug, "below_min": cap(len(miss)), "short_min": cap(len(miss)), "run_min": cap(ran), "gap_min": max(0, int((end - start - covered) // 60)), "why": why, "spans": sp,
+    return {"run": run, "high": high, "sug": sug, "short_min": cap(len(miss)), "run_min": cap(ran), "gap_min": max(0, int((end - start - covered) // 60)), "why": why, "spans": sp,
             "over_min": cap(len(over)), "over_n": max((s["w"] - s["a"] for s in over), default=0), "over_express": peak("ex", over), "over_owner": peak("ow", over),
             "short_from": sf, "short_to": st, "gap_from": gf, "gap_to": gt, "still": bool(miss) and known[-1] is miss[-1]}
 
@@ -155,11 +151,11 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
         w = hour_workers(samples.get(i, []), h0, min(h0 + 3600, now))
         evs = sorted(by_hour.get(i, []), key=lambda x: x["ts"])
         probs, is_now = [], i == 23
-        if w["below_min"]:
+        if w["short_min"]:
             k = max(1, (w["sug"] or 0) - (w["run"] or 0))
-            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['below_min']} דקות", "why": w["why"] or "אין סיבה רשומה",
+            probs.append({"t": "prob", "title": f"{_pl(k, 'חסר עובד אחד', 'עובדים חסרו')}, {w['short_min']} דקות", "why": w["why"] or "אין סיבה רשומה",
                           "from": w["short_from"], "to": w["short_to"], "spans": w["spans"], "open": is_now and w["still"], "missing": k})
-            if h0 >= midnight: below_min += w["below_min"]; below_hours += 1
+            if h0 >= midnight: below_min += w["short_min"]; below_hours += 1
         if w["gap_min"] >= GAP_MIN:
             probs.append({"t": "gap", "title": f"לא נמדד, {w['gap_min']} דקות", "why": w["why"] or "אין דגימות ביומן: המחשב ישן או כבוי, או שהדוגם לא רץ",
                           "from": w["gap_from"], "to": w["gap_to"], "open": is_now and w["run"] is None, "missing": 0})
@@ -168,7 +164,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
                 k = "prob" if e["t"] == "gap" else e["t"]
                 counts[k] += 1
                 if e.get("open"): counts["prob_open"] += 1
-        hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["below_min"] > 0,
+        hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["short_min"] > 0,
                       "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "over_min": w["over_min"], "over_n": w["over_n"], "over_express": w["over_express"], "over_owner": w["over_owner"], "gap_min": w["gap_min"], "events": probs + evs})
     return {"hours": hours[::-1], "below": {"minutes": below_min, "hours": below_hours}, "summary": counts}
 
@@ -178,11 +174,7 @@ def _iso(s):
         return calendar.timegm(time.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S"))
     except ValueError: return None
 
-def _deploy_times(gh):
-    for commits in ((gh or {}).get("deploys") or {}).values():
-        for c in commits or []:
-            x = ((c or {}).get("ctx") or {}).get("deploy") or {}
-            if str(x.get("state") or "").upper() == "SUCCESS" and _iso(x.get("at")) is not None: yield _iso(x["at"])
+def _deploy_times(gh): return (d["ts"] for d in _deploys(gh) if d["ok"])      # #5177: the deploys as board.py reads them (#3725)
 
 # ---------- the workers now ----------
 def workers(events, b, rule_he, now):
@@ -223,7 +215,7 @@ WHO_HE = {"orchestrator": "המנהל", "executor": "המבצע", "inspector": "
 def health_who(b, runs, now):
     """-> {row key: {who, expected}} for the rows that are not ok. who = the fix issue named by the row, else the open incident's handler, else nobody (said so)."""
     out = {}
-    inc = (_raw(runs, "journal_state.json").get("incidents") or {})
+    inc = ((_raw(runs, "journal_state.json") or {}).get("incidents") or {})
     keys = {"main_tests": ("MAIN-RED", "CI-RED"), "deploy": ("DEPLOY",), "game_site": ("SITE", "LIVE", "GAME"), "usage": ("USAGE",), "this_pc": ("PC", "WATCHDOG")}
     for r in b.get("health") or []:
         if not isinstance(r, dict) or r.get("state") == "ok": continue
@@ -238,7 +230,7 @@ def build(runs, b, gh, now, rule, todos=None):
     """b = the board built so far. todos = an override of the to-do snapshot (the preview passes the console rows with issue and steps). Each part fails alone."""
     events = _events(runs, min(_midnight(now), _floor_hour(now) - 23 * 3600), now)
     if todos is None:
-        m = _raw(runs, "inspector_mod.json")
+        m = _raw(runs, "inspector_mod.json") or {}
         todos = (m.get("data") or m).get("todos") if now - (m.get("at") or 0) <= 1200 else None
     def part(fn):
         try: return fn()
@@ -246,7 +238,7 @@ def build(runs, b, gh, now, rule, todos=None):
     held = (lambda r: {k for k, v in r.items() if isinstance(v, dict)} if isinstance(r, dict) else set())((_raw(runs, "owner_waiting.json") or {}).get("rows"))      # a row that is not an object is no wait (same rule as board.waiting_of)     # #3954: a waiting step is listed once, in the Later box (`owner_later`)
     if isinstance(todos, list): todos = [t for t in todos if not (isinstance(t, dict) and t.get("key") in held)]
     st = part(lambda: steps(todos, gh, b.get("repo_url"), now))
-    texts = {k: str((v or {}).get("text") or "") for k, v in (_raw(runs, "owner_q.json").get("texts") or {}).items() if isinstance(v, dict)}
+    texts = {k: str((v or {}).get("text") or "") for k, v in ((_raw(runs, "owner_q.json") or {}).get("texts") or {}).items() if isinstance(v, dict)}
     open_keys = {q.get("key") for q in b.get("owner_qs") or [] if isinstance(q, dict) and q.get("key")}
     def site():   # the live game page (config health_site_url): the live detail links to it
         import runner

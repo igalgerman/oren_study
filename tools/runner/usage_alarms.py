@@ -1,8 +1,9 @@
 """#710 usage alarms: the owner hears early when the week budget is wasted or about to run out, one fix per alarm.
-Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
+Rules (pure, evaluate()): LANES-SHORT (#5529), UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + owner push), each rule at most once per `every_h` hours;
-active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
+active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything.
+#5683: at 95% of the week one NEEDS OWNER message goes to the inspector (time to reset), once per week window."""
 import json, os, time
 from pathlib import Path
 import localcfg   # #1837
@@ -14,8 +15,9 @@ except Exception: _C = {}
 CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.get("usage_underuse_pct", 94)),
        "idle_min": float(_C.get("usage_idle_min", 20)), "stopped_min": float(_C.get("usage_stopped_min", 15)),
        "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
-       "behind_h": float(_C.get("usage_behind_h", 3)), "overuse": float(_C.get("usage_overuse_pct", 100))}
+       "behind_h": float(_C.get("usage_behind_h", 3)), "short_min": float(_C.get("usage_lanes_short_min", 30)), "overuse": float(_C.get("usage_overuse_pct", 100))}
 STATE = "usage_alarms.json"
+RESET_ASK_PCT = 95      # #5683: the owner resets the week by hand; he is told before the weekly stop
 
 def burn_3h(hist, now, w, reset, cfg):
     """Pure: week-% per hour burned over the last behind_h hours (same week only), None when the samples do not cover ~85% of it."""
@@ -57,6 +59,20 @@ def _cloud_estimated():
         import usage_split; return bool(((usage_split.load() or {}).get("coverage") or {}).get("cloud"))
     except Exception: return False
 
+def reset_ask(gv, now, told, cfg=_C):
+    """#5683 pure: -> (message for the inspector or "", told). `told` = this week window had its message; a meter below RESET_ASK_PCT (a reset) arms it again.
+    An unknown meter or a window that already ended changes nothing."""
+    W, reset = gv.get("week_pct"), gv.get("week_reset")
+    if W is None or (reset is not None and reset <= now): return "", told
+    if W < RESET_ASK_PCT: return "", False
+    if told: return "", True
+    return (f"NEEDS OWNER: time to reset. The week usage is at {W:.0f}%; new runs stop at {float(cfg.get('governor_week_stop', 97)):.0f}% "
+            "until the weekly reset. Tell the owner to reset now."), True
+
+def _to_inspector(text):
+    import msg
+    return msg.send("watchdog", "inspector", "ALARM", text)["rc"]
+
 def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=False):
     """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
     live = (ready issues, busy lanes, lanes) read now from GitHub/lanes (#1067): IDLE uses ONLY this, never the governor file (a stuck pass leaves it stale); None = no IDLE."""
@@ -71,7 +87,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     bz = bool(gv.get("budget_zero"))       # #3501: the governor holds the workers on purpose (the week budget would run out): no under-use / stopped / idle / behind alarm
     if bz:
         live = None
-        for k in ("stopped_since", "idle_since", "held_since"): st.pop(k, None)      # the clocks start from zero when the budget 0 ends
+        for k in ("stopped_since", "idle_since", "held_since", "short_since"): st.pop(k, None)      # the clocks start from zero when the budget 0 ends
     if live and live[0] > 0 and live[1] == 0:                    # #1137: nothing runs at all, whatever the lane count says (also 0 lanes)
         st.setdefault("stopped_since", now)
         if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
@@ -98,7 +114,18 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             import ready_hold
             out.append(("IDLE-HELD", f"{live[1]} of {live[2]} lanes busy for {(now - st['held_since']) / 60:.0f} min: {sum(held.values())} ready issue(s) cannot start, "
                                      f"main holder: {ready_hold.main_cause(held)} (not the governor). Fix: none by the governor; answer the owner card / wait for the core limit", True))
-    else: st.pop("held_since", None)
+    elif live is not None: st.pop("held_since", None)       # GitHub unreadable (None): the clock stays
+    a = gv.get("auto") or {}
+    need_l, allowed = a.get("need_lanes"), gv.get("lanes")      # #5529: the governor itself allows fewer lanes than the target needs
+    day = a.get("lanes") if a.get("far_below") else None      # #5486: usage far below today's share: the count must reach the plan, or a later step / cap holds it
+    if day is not None and allowed is not None and day > allowed: need_l = max(need_l or 0, day)
+    if live is not None:                                                               # GitHub unreadable (None): the clock stays
+        if live[0] > 0 and not bz and not gv.get("stop") and need_l is not None and allowed is not None and need_l > allowed:
+            st.setdefault("short_since", now)
+            if now - st["short_since"] >= cfg["short_min"] * 60:
+                out.append(("LANES-SHORT", f"{need_l} lanes are needed to reach the week target and today's share but {allowed} are allowed, for {(now - st['short_since']) / 60:.0f} min "
+                                           f"with {live[0]} issue(s) ready. Fix: read the governor line for the step that holds the count; speed up with governor.py rule boost <N> --for 3h --reason ..", False))
+        else: st.pop("short_since", None)
     if gv.get("stale_since") is not None:
         out.append(("STALE", f"The usage reading is stale since {time.strftime('%H:%M', time.localtime(gv['stale_since']))}; lanes hold, then drop to the floor. "
                              + (f"Cause: {gv['stale_why']}." if gv.get("stale_why") else "Fix: check that the panel is open and writing .runs/usage.json"), False))      # #4171: names the source that stopped and what restarts it
@@ -137,6 +164,22 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
                               "Fix: add ready issues or more parallel lanes" + sp, False))
     return out, st
+
+READER_WAIT_S = 15 * 60      # the same limit as the governor's "the reader stopped": how long the reader gets after a wake, and from when usage_repair owns a silent one
+
+def after_sleep(found, woke, now, cfg=CFG):
+    """#5548 pure: `found` without the alarms that only measure a PC sleep: STALE while the reader has had no time since the wake; BEHIND / PACE while their window still holds sleep."""
+    drop = set()
+    if now - woke < READER_WAIT_S: drop.add("STALE")
+    if now - woke < cfg["behind_h"] * 3600: drop |= {"BEHIND", "PACE"}
+    return [f for f in found if f[0] not in drop]
+
+def reader_stopped(runs, now):
+    """#5548: True when usage.json exists but the reader stopped writing it: usage_repair then asks again and raises the ONE alarm (USAGE-READ-STUCK), so STALE sends none."""
+    import usage_repair
+    try: ra = usage_repair.read_at_of(json.loads((Path(runs) / "usage.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError): return False
+    return ra is not None and now - ra > READER_WAIT_S
 
 def due(found, sent, now, every_h=None):
     """Pure: found [(rule, text, info)] + {rule: last sent} -> ([texts to send now], new sent). At most once per rule per every_h."""
@@ -177,7 +220,7 @@ def _owner_line():
     import ready_hold
     return ready_hold.owner_line_cached()
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None, wake=None):
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None, wake=None, inspector=None):
     """#3311: governor kinds (gov_route.KINDS) go to the governor (wake + `active` in usage_alarms.json, which its usage_alarm hook reads), never to the owner or inspector; an alarm only if still true after 1 h.
     Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
     #1288: frozen time never counts. The STOPPED / IDLE clocks move forward by the frozen seconds since the last tick (the watchdog skips
@@ -198,27 +241,40 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     except Exception: split = ""
     state, last = dict(d.get("state") or {}), d.get("at")
     gap = frozen_s(last, now) if last and now > last else 0
-    for k in ("stopped_since", "idle_since", "held_since"):
+    for k in ("stopped_since", "idle_since", "held_since", "short_since"):
         if gap and state.get(k): state[k] += gap
+    import pc_down
+    woke = pc_down.last_end(pc_down.load(RUNS))      # #5548: no clock starts before the end of a PC sleep
+    for k in ("stopped_since", "idle_since", "factory_since", "held_since", "short_since"):
+        if state.get(k): state[k] = max(state[k], woke)
     if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
         try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
         except OSError as e: log(f"usage alarms not saved: {e!r}")
         return []
     found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split, estimated=_cloud_estimated())
-    texts, sent = due(found, d.get("sent", {}), now)
+    found = after_sleep(found, woke, now)
+    repair = reader_stopped(RUNS, now)
+    texts, sent = due([f for f in found if not (repair and f[0] == "STALE")], d.get("sent", {}), now)
     firing = sorted({r for r, _, info in found if not info})
     resolve_ended(d.get("firing"), firing, now)         # #3401
+    ask, told = reset_ask(gv, now, st.get("reset_told", False))      # #5683
+    if ask:
+        try: rc = (inspector or _to_inspector)(ask)
+        except Exception as e: rc = 1; log(f"usage reset ask failed: {e!r}")
+        told = rc == 0      # not delivered: the next tick asks again
+    st["reset_told"] = told
     try:
         RUNS.mkdir(exist_ok=True)
-        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "firing": firing, "at": now}), encoding="utf-8")
+        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now) + [r for r, _, _ in found if repair and r == "STALE"], "firing": firing, "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
     import gov_route
     try: gov_route.route(found, gov_route.load(RUNS), now, wake or (lambda k, t: log(f"usage warning {k} -> governor")),
                          (lambda r, s, t: alarm(r, s, "ALARM (usage): " + t)) if alarm else (lambda r, s, t: tell("ALARM (usage): " + t)), runs=RUNS)
     except Exception as e: log(f"gov_route failed: {e!r}")
     texts_all = texts; texts = [x for x in texts if not gov_route.is_governor_kind(x.split(":")[0])]
+    notes = {r for r, _, info in found if info}       # #2726: the alarm path gets the same info-only mark evaluate() gave
     for x in texts:
-        if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.startswith("PLAN CHANGED")); continue   # #844: one alarm function
+        if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.split(":")[0] in notes); continue   # #844: one alarm function
         tell("ALARM (usage): " + x)
         try: (send or __import__("owner_push").send)("ALARM (usage): " + x)
         except Exception: pass

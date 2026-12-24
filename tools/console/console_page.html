@@ -48,7 +48,7 @@ textarea,select,input{background:var(--bg);border:1px solid var(--line);border-r
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{min-block-size:44px;background:none;border:0;font-weight:600;color:var(--mute)}.seg button[aria-pressed=true]{background:var(--raise);color:var(--text)}.seg button:focus-visible{outline-offset:-2px}
 #pj .seg{display:flex;overflow-x:auto}#pj .seg button{flex:1 0 auto;padding:0 12px;white-space:nowrap}
 .pill{display:inline-flex;align-items:center;min-block-size:22px;padding-inline:10px;border-radius:11px;font-size:12px;font-weight:600;white-space:nowrap;flex:none;color:var(--mute);background:var(--raise)}
-.pill.st-green{color:var(--done);background:color-mix(in srgb,var(--done) 12%,transparent)}.pill.st-red{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.pill.st-green{color:var(--done);background:color-mix(in srgb,var(--done) 12%,transparent)}.pill.st-blue{color:var(--run);background:color-mix(in srgb,var(--run) 12%,transparent)}.pill.st-amber{color:var(--need);background:color-mix(in srgb,var(--need) 12%,transparent)}.pill.st-red{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
 code{font-family:Consolas,"Cascadia Mono","Courier New",monospace;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;direction:ltr;unicode-bidi:isolate;color:var(--mute);overflow-wrap:anywhere}
 summary{cursor:pointer;list-style:none;min-block-size:44px;align-content:center}summary::-webkit-details-marker{display:none}
 .chev{color:var(--mute);font-size:15px;line-height:1;transition:transform .15s}details[open]>summary .chev{transform:rotate(-90deg)}@media(prefers-reduced-motion:reduce){.chev{transition:none}}
@@ -94,21 +94,41 @@ button.strip,button.daysum,button.golink{display:flex;flex-direction:column;gap:
 .later{border:1px dashed var(--line);border-radius:12px}.later>summary{display:flex;align-items:center;gap:8px;padding:11px 12px;flex-wrap:wrap}.later h3{font-size:14px;font-weight:700;color:var(--mute)}.later .chev{margin-inline-start:auto}
 .later ul{padding:0 12px 6px}.later li{padding:9px 0;border-block-start:1px solid var(--line);display:flex;flex-direction:column;gap:3px;align-items:flex-start}.later .lf{font-size:12px;color:var(--mute);padding:8px 12px 10px;border-block-start:1px solid var(--line)}
 .dash{display:flex;gap:4px}.dash i{flex:1;block-size:4px;border-radius:2px;background:var(--raise)}.dash i.on{background:var(--need)}.nav{display:flex;gap:8px}
-/* work, done today, health (#3410): the shared pieces only; their layout is part 2 of the mockup */
+/* work, done today, health (#3410), in the layout of the approved mockup (#5124) */
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{font-size:11.5px;color:var(--mute);background:var(--raise);border-radius:6px;padding:1px 7px;overflow-wrap:anywhere}.chip.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.hero{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}.hero .slots{display:flex;gap:6px}.hero .t{color:var(--mute)}.hero .pill{margin-inline-start:auto;min-block-size:26px;font-size:13px;border-radius:13px}.sq.lg.miss{background:color-mix(in srgb,var(--bad) 16%,transparent);box-shadow:inset 0 0 0 2.5px var(--bad)}.sq.miss{background:none;box-shadow:inset 0 0 0 2px var(--bad)}
+.why2{font-size:13.5px;color:var(--mute)}.why2 b{color:var(--text);font-weight:600}
+.wrow,#wmiss{display:grid;grid-template-columns:11px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border-radius:10px;padding:4px 11px}.wrow b{font-weight:600}.wrow .more{padding-block-end:6px}#wmiss{grid-template-columns:11px minmax(0,1fr);align-items:start;padding-block:9px;background:color-mix(in srgb,var(--bad) 8%,var(--card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 35%,transparent)}#wmiss .sq{margin-block-start:6px}#wmiss .chips{margin-block-start:4px}
+#app>.wrow+.wrow,#app>.wrow+#wmiss{margin-block-start:-4px}
 .row .row.t{background:none;padding:0;border-radius:0;border-block-start:1px solid var(--line)}.row>.row.t:first-child,#wrows>.row.t:first-child{border-block-start:0}.row.t .more{padding-block-end:8px}.row.t>.more{margin-block-start:0}
-.row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}
-.bar5{display:flex;gap:2px;block-size:44px}.bar5 button{min-inline-size:28px;border:0;border-radius:6px;font-weight:700;color:var(--onbar);padding:0}.bar5 button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
+.row.t summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:7px}.row.t summary .tx{flex:1;min-inline-size:55%}.row.t summary .sm{font-weight:400}.row.trow summary{flex-flow:column nowrap;align-items:stretch;justify-content:center;gap:1px}.row.mrow summary{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 8px;align-items:start}.mrow .ico{color:var(--done)}.mrow summary .sm{grid-column:2}
+.bar5{display:flex;gap:2px;block-size:44px}.bar5 button{min-inline-size:44px;border:0;border-radius:6px;font-weight:700;color:var(--onbar);padding:0}.bar5 button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:1px}
 .k1{--k:var(--run)}.k2{--k:var(--done)}.k3{--k:var(--need)}.k4{--k:var(--bad)}.k5{--k:var(--mute)}.bar5 button{background:var(--k)}.legend [class^=k]:before{content:"";inline-size:11px;block-size:11px;border-radius:3px;background:var(--k)}
-.pvr,.hr{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--line)}.pvr:first-child,.hr:first-child{border-block-start:0}.pvr .sp,.hr .sp{min-inline-size:0;overflow-wrap:anywhere}.pv{display:inline-flex;align-items:center;gap:4px}
+.sp-head,.sp-row,.sp-total{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,34px) 2px repeat(2,34px);gap:2px;align-items:center;padding-block:8px;text-align:center}
+.sp-head{font-size:10px;line-height:1.2;color:var(--mute);align-items:end;border-block-end:1px solid var(--line)}.sp-head>span:first-child,.sp-row .nm,.sp-total>span:first-child{text-align:start}.sp-head .k{display:flex;flex-direction:column;align-items:center;gap:4px}.sp-head .sq{inline-size:9px;block-size:9px;border-radius:2px}.sp-head .grp2{color:var(--done)}
+.sp-row{border-block-end:1px solid var(--line)}.sp-row .nm{font-weight:600;font-size:13.5px;min-inline-size:0;overflow-wrap:anywhere}.sp-row .nm small{font-weight:400;color:var(--mute);font-size:11.5px}.sp-total{font-size:12.5px;color:var(--mute)}
+.sp-row .v{font-weight:600;font-size:13.5px}.sp-row .v.z,.sp-total .v.z{color:var(--mute);font-weight:400}.sp-row .v.work{color:var(--run)}.sp-row .v.blkd{color:var(--bad)}.sp-row .v.dn{color:var(--done)}.sp-row .v.you span{display:inline-block;min-inline-size:22px;border-radius:10px;background:var(--need);color:var(--onneed)}
+.sp-bar{grid-column:1 / -1;block-size:6px}.sp-bar>div{display:flex;gap:1px;block-size:100%}.sp-bar i{display:block;border-radius:2px}
+.pvr,.hr{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--line)}.pvr:first-child,.hr:first-child{border-block-start:0}.pvr .sp,.hr .sp{min-inline-size:0;overflow-wrap:anywhere}#checks{gap:0}#checks .hr{align-items:start}#checks .chips{margin-block-start:4px}.pv{display:inline-flex;align-items:center;gap:4px}
 .c-green{color:var(--done)}.c-red{color:var(--bad)}.c-grey{color:var(--mute)}
 .prog{block-size:10px;border-radius:5px;background:var(--raise);overflow:hidden}.prog i{display:block;block-size:100%;background:var(--done)}
 .upd{border-block-start:1px solid var(--line);padding-block-start:7px}
-.wk{display:flex;flex-direction:column;gap:3px;padding-block-start:8px;border-block-start:1px solid var(--line)}.wk h2{font-size:12.5px;color:var(--mute);font-weight:600}.wk li{font-size:13px}.wk .big.g{color:var(--done)}.wk .big.y{color:var(--need)}.wk .big.r{color:var(--bad)}.wk a{display:inline-flex;align-items:center;min-block-size:44px}
+#wkr>summary{display:flex;align-items:center;justify-content:space-between}.cr{display:flex;flex-direction:column;gap:8px;font-size:12.5px}.cr .need{color:var(--need)}.wk{display:flex;flex-direction:column;gap:3px;padding-block-start:8px;border-block-start:1px solid var(--line)}.wk h2{font-size:12.5px;color:var(--mute);font-weight:600}.wk li{font-size:13px}.wk .big.g{color:var(--done)}.wk .big.y{color:var(--need)}.wk .big.r{color:var(--bad)}.wk a{display:inline-flex;align-items:center;min-block-size:44px}
 /* projects (#3735) */
 button.pjrow{display:flex;flex-direction:column;gap:2px;inline-size:100%;min-block-size:44px;background:none;border:0;border-block-start:1px solid var(--line);padding:9px 0;text-align:start}.age.old{color:var(--need)}#usage .kd .sm bdi{font-weight:600;color:var(--text)}
 /* control (#880) */
 p.grp{font-size:12.5px;color:var(--mute);font-weight:600;padding-block-start:4px}
-/* journal and diary (#3407, #3408, #3736): the shared pieces only; their layout is part 3 of the mockup */
+/* journal and diary (#3407, #3408, #3736), in the layout of the approved mockup (#5125): the day hour by hour, the timeline, the event list */
+#day{display:flex;flex-direction:column;gap:8px}#day .gh h2{font-size:15px;font-weight:700}
+.tl{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}.hrw{border-block-end:1px solid var(--line)}.hrw:last-child{border-block-end:0}
+.hrw>summary{display:grid;grid-template-columns:42px 56px minmax(0,1fr) 10px;gap:8px;align-items:start;padding:10px 10px 10px 8px;border-inline-start:3px solid transparent}.hrw>summary:focus-visible{outline-offset:-2px}.hrw.below>summary{border-inline-start-color:var(--bad);background:color-mix(in srgb,var(--bad) 6%,transparent)}
+.hrw .hh{font-weight:600;font-size:13.5px;display:flex;flex-direction:column;gap:2px}.hrw .hh .sm{font-weight:400;font-size:12px}.nowtag{font-size:10.5px;font-weight:700;color:var(--bg);background:var(--text);border-radius:5px;padding:0 5px;align-self:start}
+.wk2{display:flex;flex-direction:column;gap:4px;padding-block-start:3px}.wk2 .sqs{display:flex;flex-wrap:wrap;gap:3px}.wk2 .cap{font-size:11px;color:var(--mute)}.hrw.below .cap{color:var(--bad);font-weight:600}
+.evs{display:flex;flex-direction:column;gap:7px;min-inline-size:0}.hev{display:grid;grid-template-columns:18px minmax(0,1fr);gap:7px;align-items:start;font-size:13.5px;overflow-wrap:anywhere}.hev .dot{margin-block-start:1px}.hev b{font-weight:600}.hev .chips{margin-block-start:4px}.hev .gaplab{color:var(--mute);font-weight:700}.hev .bad{font-weight:700}
+.det{margin:0 10px 10px;padding:10px;border-radius:10px;background:var(--panel);display:flex;flex-direction:column;gap:10px;font-size:13px;overflow-wrap:anywhere}.det .wd{display:flex;gap:7px;align-items:baseline;color:var(--mute)}.dblk{display:flex;flex-direction:column;gap:6px;padding-block-start:10px;border-block-start:1px solid var(--line)}.dblk .dh{display:flex;align-items:center;gap:7px;font-weight:700}
+.dblk dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px}.dblk dt{color:var(--mute);white-space:nowrap}.dblk li{display:flex;gap:8px;align-items:baseline;justify-content:space-between;padding-block:2px}.dblk li .sm{white-space:nowrap}
+.hrw.quiet>summary{align-items:center;padding-block:7px;color:var(--mute);font-size:12.5px}.quiet .hh{font-weight:500;font-size:12px}.quiet .wk2{padding:0}
+.dot.live{color:var(--done);background:color-mix(in srgb,var(--done) 12%,transparent)}.dot.prob.fixed{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}.dot.gap{color:var(--mute);background:var(--raise)}.chip.ok{color:var(--done);background:color-mix(in srgb,var(--done) 10%,transparent)}
 .tlsec{background:var(--card);border-radius:12px;padding:11px 12px;display:flex;flex-direction:column;gap:8px}.tlsec h2,.fc h2{font-size:14px;font-weight:700}
 .tlsec .chips,.jchips{display:flex;flex-wrap:wrap;gap:6px}.tlsec .chips button,.jchips button{min-block-size:44px;padding:4px 12px;border-radius:22px;border:1px solid var(--line);background:none;font-size:13px;font-weight:600;color:var(--mute)}.tlsec .chips button[aria-pressed=true],.jchips button[aria-pressed=true]{background:var(--raise);color:var(--text);border-color:var(--dim)}
 .tlbox{direction:ltr;margin-inline:-8px}.tlbox svg{display:block;inline-size:100%;block-size:auto;touch-action:manipulation}
@@ -120,7 +140,7 @@ p.grp{font-size:12.5px;color:var(--mute);font-weight:600;padding-block-start:4px
 .jbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;background:var(--raise);border-radius:9px;padding:6px 10px}.jbar button{background:none;border:0;color:var(--run);font-weight:600;min-block-size:44px}
 .hour{font-size:12px;color:var(--mute);font-weight:600;padding-block-start:6px}
 .drange{display:flex;flex-wrap:wrap;gap:6px 14px}.drange label{display:flex;align-items:center;gap:6px;font-size:13px}.drange input{inline-size:auto}
-.row.ev{border-radius:10px;padding:0}.row.ev>summary{display:grid;grid-template-columns:auto 20px minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:8px 10px;font-size:14px}.ev .tm{color:var(--mute);font-size:12.5px;font-weight:400}.ev .sv{font-size:12px;font-weight:600;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}
+.row.ev{border-radius:10px;padding:0}.row.ev>summary{display:grid;grid-template-columns:40px 20px minmax(0,1fr) auto;gap:6px;align-items:start;align-content:center;padding:8px 10px;font-size:14px}.ev.warn>summary .ico,.ev.error>summary .ico,.ev.critical>summary .ico{color:var(--bad)}.ev .tm{color:var(--mute);font-size:12.5px;font-weight:400;padding-block-start:1px}.ev .sv{font-size:12px;font-weight:600;white-space:nowrap}.ev .sv{color:var(--bad)}
 .row.ev>.more{margin:0 10px;padding-block:8px;border-block-start:1px solid var(--line);display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.ev .more button{align-self:flex-start;background:none;border:1px solid var(--line);border-radius:8px;min-block-size:44px;padding:2px 12px;color:var(--run);font-weight:600}
 .fc{border:1px dashed var(--line);background:none}.fc .it{border-block-start:1px solid var(--line);padding-block-start:7px}
 </style>
@@ -174,7 +194,7 @@ function projList(){const s=[],add=x=>{if(x&&!s.includes(x))s.push(x);};
  ((nowD&&nowD.projects)||[]).forEach(add);rows.filter(q=>q.answered_at==null).map(qProj).sort().forEach(add);
  ((journal&&journal.s&&journal.s.events)||[]).map(e=>normP(e.p)).sort().forEach(add);add(projFilter);return s;}
 function setProj(p){projFilter=p;const u=new URL(location.href);if(p)u.searchParams.set('p',p);else u.searchParams.delete('p');history.replaceState(null,'',u.pathname+u.search+u.hash);
- oneKey='';pos=0;showAll=false;workAll=false;todayAll=false;updAll=false;pjAll=false;prAll=false;tpAll=false;tlSel=null;tlFilt=null;jf.follow=null;draw();}
+ oneKey='';pos=0;showAll=false;workAll=false;todayAll=false;dayAll=false;updAll=false;pjAll=false;prAll=false;tpAll=false;tlSel=null;tlFilt=null;jf.follow=null;draw();}
 function drawProj(){const el=$('#pj'),l=projList();
  if(!authed||l.length<2){el.innerHTML='';return;}
  el.innerHTML='<div class="seg" role="group" aria-label="פרויקט">'+[['','הכול']].concat(l.map(x=>[x,x])).map(([k,t])=>'<button type="button" data-p="'+esc(k)+'" aria-pressed="'+(k===projFilter)+'">'+(k?'<bdi>'+esc(t)+'</bdi>':t)+'</button>').join('')+'</div>';
@@ -193,7 +213,7 @@ function tf(k){
 function estNote(){const t=tileOf('workers');return t&&!t.unknown&&/^≈/.test(String(t.value))?(String(t.why||'').match(/\((ספירה[^)]*)\)/)||[])[1]||'ספירה משוערת':'';}
 /* a project with nothing open says so (grey), never an empty screen */
 function projEmpty(){if(!projFilter)return false;const bp=nowD&&nowD.by_project&&nowD.by_project[projFilter];
- return !!bp&&bp.needs_you===0&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0);}      /* #3857 the project's own needs-you count (the tile), not the page-wide openN() */
+ return !!bp&&bp.needs_you===0&&['working','can_start','waits_for_you','blocked','parked','prs'].every(k=>bp[k]===0)&&!nowD.running.some(inP);}      /* #3857 the project's own needs-you count (the tile), not the page-wide openN() */
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -247,12 +267,11 @@ function laterList(app,v){      /* #5123 folded, never counted; every item says 
  const l=(projFilter?v.later.filter(q=>qProj(q)===projFilter):v.later);if(!l.length)return;
  const sec=document.createElement('details');sec.id='laterlist';sec.className='later';sec.open=laterOpen;sec.ontoggle=()=>{laterOpen=sec.open;};
  const on=q=>q.wait?'מחכה ל: '+esc(noNum(q.wait.on)||'לא נרשם')+' · '+esc(noNum(q.wait.when)||'לא ידוע מתי: לא נרשם'):q.later<LATER_OPEN?'דחית אותו · חוזר '+dt(q.later):'דחית אותו · בלי תאריך: חוזר כשתלחץ "החזר"';
- sec.innerHTML='<summary id="laterhead"><h3>אחר כך</h3><span class="n ghost">'+l.length+'</span><span class="sm">לא נספר · עולה לבד כשמגיע הזמן</span><span class="chev" aria-hidden="true">›</span></summary><ul>'
+ sec.innerHTML='<summary id="laterhead"><h3>אחר כך</h3><span class="n ghost">'+l.length+'</span><span class="sm">לא נספר</span><span class="chev" aria-hidden="true">›</span></summary><ul>'
   +l.map(q=>'<li class="lt" data-k="'+esc(q.key)+'"><span class="tx">'+esc(facts(q).title)+'</span><span class="sm">'+on(q)+'</span>'+(q.wait?'':'<button class="link" type="button" data-back="'+esc(dkey(q))+'">החזר</button>')+'</li>').join('')
   +'</ul><div class="lf">כשמה שמחכים לו מגיע, הפריט עולה לבד ונספר.</div>';
  sec.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>later(l.find(q=>dkey(q)===b.dataset.back),true));app.appendChild(sec);}
-/* #5123 the words of the mockup on this page (the chat card keeps its own, console_part.js) */
-const isStep=q=>facts(q).kind.k==='step',kindOf=f=>f.kind.k==='step'?{word:'צעד שלך',ic:'work'}:f.kind.k==='merge'?{word:f.kind.word,ic:'merge'}:f.kind,YOU='למה זה אצלך';
+const isStep=q=>facts(q).kind.k==='step';
 /* pure: the ONE action of a step, from its own steps: a ready command ('להריץ: ...', Latin only) or its first https link; none = null */
 function stepAction(q){
  const st=(q.steps||[]).map(x=>String(x).trim()),cmd=st.map(x=>(/^להריץ:\s*([^\u0590-\u05FF]+)$/.exec(x)||[])[1]).find(Boolean),url=(st.join(' ').match(/https:\/\/[^\s"'<>()\u0590-\u05FF]*[^\s"'<>()\u0590-\u05FF.,;:]/)||[])[0];
@@ -261,12 +280,12 @@ const isChecking=q=>!!(q.todo&&q.tap_at&&q.check&&!q.missing);
 function openCard(q,full){
  const f=facts(q),d=dkey(q),rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  const open=full||!!drafts[d]||!!asks[d],el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=d;el.dataset.kind=f.kind.k;
-  let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+kindOf(f).ic+'"/></svg><span class="kw">'+esc(kindOf(f).word)+'</span><span class="sp"></span><span class="pill">'+(q.todo&&Date.now()-q.asked_at>6048e5?'ישן · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
+  let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(q.todo&&Date.now()-q.asked_at>6048e5?'ישן · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
  const waits=q.todo&&q.why&&q.why.blocks&&q.why.blocks.n?f.blocks:'',act=q.todo?stepAction(q):null;      /* #5123 a step says what waits for it also when folded */
  if(waits)h+='<dl class="facts"><dt>מחכה לזה</dt><dd>'+esc(waits)+'</dd></dl>';
  if(open){
   if(f.asked)h+='<p class="ask">'+esc(f.asked)+'</p>';
-  h+=f.boxes.filter(x=>!(waits&&x.k==='blocks')).map(x=>'<div class="box'+(x.c?' '+x.c:'')+'" data-b="'+x.k+'"><b>'+esc(x.k==='you'?(q.todo||f.card?YOU:YOU+' (לא מאושר אוטומטית)'):x.l)+'</b>'+esc(x.t)+'</div>').join('');
+  h+=f.boxes.filter(x=>!(waits&&x.k==='blocks')).map(x=>'<div class="box'+(x.c?' '+x.c:'')+'" data-b="'+x.k+'"><b>'+esc(x.l)+'</b>'+esc(x.t)+'</div>').join('');
   if(q.todo&&(q.steps||[]).length)h+='<ol class="st2">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';}
  if(q.todo){
   if(q.missing)h+='<p class="err" data-b="missing">'+esc(q.missing)+'</p>';
@@ -365,7 +384,7 @@ const gk=q=>isStep(q)?1:0,GT=[['להחליט','אישורי מיזוג ושאל�
 function drawOne(app,all){
  const i=all.findIndex(q=>dkey(q)===oneKey);
  pos=i>=0?i:Math.min(pos,all.length);oneKey=pos<all.length?dkey(all[pos]):'';
- if(!all.length){app.insertAdjacentHTML('beforeend','<p class="none" id="empty">אין מה לעשות ✓</p>');return;}      /* #3406 an empty list (also an empty project filter) is the normal empty state, never 'done with 0 left' */
+ if(!all.length){if(!todoErr)app.insertAdjacentHTML('beforeend','<p class="none" id="empty">אין מה לעשות ✓</p>');return;}      /* #3406 an empty list (also an empty project filter) is the normal empty state, never 'done with 0 left' */
  if(pos>=all.length){      /* the end of the list with open cards left (skipped): NOT 'all done' */
   app.insertAdjacentHTML('beforeend','<p class="none" id="endlist">הגעת לסוף הרשימה</p><p class="sm" id="left">נשארו '+all.length+' שדילגת עליהם</p><div class="bt"><button class="o main" type="button" id="again">מההתחלה</button></div>');
   app.querySelector('#again').onclick=()=>{pos=0;oneKey=all.length?dkey(all[0]):'';draw();};return;}
@@ -380,14 +399,14 @@ function drawOpen(app,v){
  /* an answer given here: the card says 'התקבל' at once, then the result (merged / refused, step checked) until the page is reloaded */
  rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&recent[dkey(q)]).sort((a,b)=>b.answered_at-a.answered_at).forEach(q=>{const d=document.createElement('section');d.className='row rc';d.dataset.k=q.key;d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div><span class="ans">'+esc(receiptLine(q))+'</span></div>';app.appendChild(d);});
  if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
- if(!v.count&&!projFilter){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
+ if(!v.count&&!projFilter&&!todoErr){      /* #3405 with the steps unread, 'nothing to do' is not known */app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
  const all=openList(v);
- if(projFilter&&!all.length){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');doneBtn();return;}      /* #3734 nothing open for this project */
+ if(projFilter&&!all.length&&!todoErr){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');doneBtn();return;}      /* #3734 nothing open for this project */
  modeSwitch(app);
  if(mode==='one'){drawOne(app,all);doneBtn();return;}
  /* #3954 #5123 two groups, both always shown with their number (together = the headline number); what waits on something is folded under 'אחר כך' and not counted */
  const by=[0,1].map(g=>all.filter(q=>gk(q)===g)),list=showAll?by.flat():by.flat().slice(0,FIRST);
- GT.forEach(([name,note,none],g)=>{app.insertAdjacentHTML('beforeend','<div class="gh grp" data-g="'+g+'"><h3>'+name+'</h3><span class="n">'+by[g].length+'</span><span class="sm">'+(by[g].length?note:none)+'</span></div>');
+ GT.forEach(([name,note,none],g)=>{const unk=g===1&&todoErr;app.insertAdjacentHTML('beforeend','<div class="gh grp" data-g="'+g+'"><h3>'+name+'</h3><span class="n">'+(unk?'?':by[g].length)+'</span><span class="sm">'+(unk?'לא ידוע':by[g].length?note:none)+'</span></div>');
   list.filter(q=>gk(q)===g).forEach(q=>{const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);});});
  if(all.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(all.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
  doneBtn();
@@ -400,7 +419,7 @@ function drawDone(app){
  const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
  if(!list.length){const p=document.createElement('p');p.className='sm';p.textContent='עוד לא נענו שאלות';app.appendChild(p);return;}
  list.forEach(q=>{const d=document.createElement('section');d.className='row';
-  const f=facts(q),ttl=q.merge||q.todo?kindOf(f).word+': '+f.title:short(q.text_he);
+  const f=facts(q),ttl=q.merge||q.todo?f.kind.word+': '+f.title:short(q.text_he);
   d.innerHTML='<p class="tx">'+esc(ttl)+'</p>'+(q.merge||q.todo?'<div><span class="ans">'+esc(receiptLine(q))+'</span></div>':'<div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div>')+'<div class="meta">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(VIA[q.via]||q.via||'לא ידוע')+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+(q.merge&&q.merge.pr?' · <bdi>PR #'+esc(q.merge.pr)+'</bdi>':'')+'</div>';app.appendChild(d);});
 }
 /* #880 the pushed json (project now) feeds the home tiles, the two plain work screens and the control screen; #3403 the tabs 'עכשיו' and 'משימות' are gone: the two work tiles open these lists as plain rows until the work screens replace them */
@@ -435,7 +454,7 @@ async function ctlSend(body){
 const JD_PAGES=6;
 async function loadDiary48(){
  const from=Math.floor(Date.now()/60000)*60-172800,seen=new Set();      /* from is rounded to the minute so the 60 s events cache can answer */
- const conv=x=>({id:x.id,t:x.t,s:x.s,v:x.v,e:x.e,c:x.c,...(x.p?{p:x.p}:{}),...(x.w!=null?{w:x.w}:{}),...(x.i!=null?{k:x.i}:{}),...(x.d?{d:x.d}:{})});
+ const conv=x=>({id:x.id,t:x.t,s:x.s,v:x.v,e:x.e,c:x.c,...(x.p?{p:x.p}:{}),...(x.w!=null?{w:x.w}:{}),...(x.i!=null?{k:x.i}:{}),...(x.d?{d:x.d}:{}),...(x.x?{x:x.x}:{})});
  const pages=async(extra,max)=>{let out=[],cur=null;
   for(let i=0;i<max;i++){
    const sp=new URLSearchParams({limit:'100',from:String(from),...extra});if(cur)sp.set('cursor',cur);
@@ -460,7 +479,8 @@ async function loadJournal(){
   const prev=journal&&journal.s;let evs=dv?dv.evs:(prev?prev.events.filter(e=>!String(e.c).startsWith('add-')):[]),rf=dv?dv.rf:(prev&&prev.store?prev.store.routine_from:null);
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:{...j.store,routine_from:rf},events:[...evs,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[],nd:j.nd||null,pj:j.pj||null}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{evOk:!!dv||!!(prev&&prev.evOk),evAt:dv?Math.floor(Date.now()/1000):prev&&prev.evAt,evTo:dv?null:prev&&prev.evTo,day:j.day||null,week:j.week||null,store:{...j.store,routine_from:rf},events:[...evs,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[],nd:j.nd||null,pj:j.pj||null}};}
+ if(wantEv&&(!dv||!(r&&r.s===200))&&journal)journal.s.evTo=journal.s.evAt;      /* #5356 the events in the page were not refreshed: the hours after the last good read are not known */
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const IL='Asia/Jerusalem',hmS=t=>new Date(t*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:IL}),dtS=t=>new Date(t*1000).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit',timeZone:IL});        /* the journal's times are epoch SECONDS */
@@ -580,11 +600,11 @@ function jListWire(){
  const f=l.querySelector('#jfollowoff');if(f)f.onclick=()=>{jf.follow=null;jUpdate();};
 }
 /* #4395 a redraw keeps the rows the owner opened (the late journal answer or the 30 s refresh used to fold them): read the open rows off the page just before it is replaced */
-function jKeep(){document.querySelectorAll('#jlist details.ev[data-c]').forEach(d=>{if(d.open)jOpen.add(d.dataset.c);else jOpen.delete(d.dataset.c);});}
+function jKeep(){document.querySelectorAll('#day details[data-h]').forEach(d=>{if(d.open!==(d.dataset.d==='1'))hOpen[d.dataset.h]=d.open;else delete hOpen[d.dataset.h];});document.querySelectorAll('#jlist details.ev[data-c]').forEach(d=>{if(d.open)jOpen.add(d.dataset.c);else jOpen.delete(d.dataset.c);});}
 function jUpdate(){const l=document.querySelector('#jlist');if(!l||!journal)return;jKeep();l.innerHTML=jListHtml();jListWire();}      /* only the list is drawn again: the page keeps its place and the search keeps its focus */
 /* #3407 the journal timeline: five bands (workers with the allowed line, can start, blocked, merged, problems) on ONE time axis, left to right; the buckets are the ones of #3402 (day = 96 x 15 min, week = 168 x 1 h),
    a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
-let pvOpen=false,tlR='24',tlSel=null,tlCtx=null,dAt=null;
+let dayAll=false,hOpen={},pvOpen=false,tlR='24',tlSel=null,tlCtx=null,dAt=null;
 const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
 const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה','no start':'יש מקום לעובד ויש משימה מוכנה, אבל שום עבודה לא התחילה','partly idle':'חלק מהנתיבים פנויים','start refused':'בדיקת ההתחלה עצרה את המשימה הבאה','hand workers':'עבודות שהופעלו ביד תופסות את הנתיבים','budget zero':'תקציב השבוע לא מספיק','pc load':'המחשב עמוס, אז אין התחלה מקומית',disk:'נגמר המקום בדיסק','dead sessions':'יש חלונות עבודה תקועים שחוסמים התחלה','pass stale':'סבב ההפעלה לא רץ ב-15 הדקות האחרונות'};      /* 'governor' is the catch-all of lane_count.factor (any other cause lands there): no word for it, the card says the reason is not known */
 const TLN={1:'המחשב כבוי',2:'אין נתונים מהשומר',0:'לא ידוע'},PROJ=[['game','המשחק'],['infra','המערכת']],PNAME=Object.fromEntries(PROJ);      /* the ONE list of project names: the timeline card and the diary row */      /* #3738 the three reasons of a no-data stretch: the PC was off / the PC worked but the watchdog's sampler was silent / nothing recorded says */
@@ -617,16 +637,16 @@ function tlSlots(d,built,r,proj){
 /* pure: the whole no-data stretch around slot i -> {from,to} (the slots next to it with no data too) */
 function tlStretch(sl,i){let a=i,z=i;while(a>0&&sl[a-1].nd)a--;while(z<sl.length-1&&sl[z+1].nd)z++;return {from:sl[a].t0,to:sl[z].t1};}
 /* pure: why no worker works, in words (never a number, never an invented reason) */
-function tlWhy(b){return b[1]===0?'אף עובד לא מותר כרגע':'אף עובד לא עובד: '+(TLW[b[8]]||'הסיבה לא ידועה');}
+function tlWhy(b){return b[1]===0?'לא הומלץ אף עובד':'אף עובד לא רץ: '+(TLW[b[8]]||'הסיבה לא ידועה');}
 /* pure: ONE sentence for a bucket */
 function tlSentence(b){
  const w=b[0],a=b[1];
  if(w==null)return b[8]==='poller'?'קריאת GitHub לא התעדכנה, ולכן לא ידוע כמה עובדים עבדו בזמן הזה':'מספר העובדים לא ידוע בזמן הזה';
  if(w===0)return tlWhy(b);
- if(a==null)return w+' עובדים (כמה מותרים: לא ידוע)';
- if(w>a)return w+' עובדים, יותר מהמותר ('+a+')';
- if(w===a)return a===1?'העובד היחיד המותר עובד':'כל '+a+' העובדים המותרים עובדים';
- const f=a-w;return w+' מתוך '+a+' עובדים: '+(f===1?'מקום אחד פנוי':f+' מקומות פנויים');
+ if(a==null)return w+' עובדים (כמה מומלצים: לא ידוע)';
+ if(w>a)return w+' עובדים, יותר מהמומלץ ('+a+')';
+ if(w===a)return a===1?'העובד היחיד המומלץ רץ':'כל '+a+' העובדים המומלצים רצים';
+ const f=a-w;return w+' מתוך '+a+' עובדים: '+(f===1?'חסר אחד':'חסרים '+f);
 }
 /* pure: ONE sentence for one project's bucket [workers, merged, problem flag] */
 function tlPSentence(v){
@@ -641,7 +661,7 @@ function tlCard(sl,i,r,nd,proj){
    +'<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';}
  const open='<button type="button" class="o" data-diary="'+x.t0+'">פתח ביומן בזמן הזה</button>';
  if(proj){const v=x.pv;return '<b><bdi>'+when+'</bdi></b>'+pn+'<div>'+esc(tlPSentence(v))+'</div><div class="kv"><span>עובדים בפרויקט</span><b>'+(v?v[0]:'לא ידוע')+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+(v?v[1]:'לא ידוע')+'</b><span>תקלות בזמן הזה</span><b>'+(v?(v[2]?'יש':'אין'):'לא ידוע')+'</b></div><div class="sm">משימה שהפרויקט שלה לא ידוע לא נספרת</div>'+open;}
- return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
+ return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div>'+(b[0]>0&&b[1]>b[0]?'<div class="sm" id="tlwhy">למה: '+(TLW[b[8]]||'הסיבה לא ידועה')+'</div>':'')+'<div class="kv"><span>עובדים מתוך מומלצים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>מחכות למשימה אחרת</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
   +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'')+open;
 }
 /* #3734 the timeline of one project: only what its own events say (merges, problems) in the same buckets; the worker bands are not split by project, so they say 'unknown', and a stretch the events do not reach (they cover 48 hours) is 'no data' */
@@ -661,7 +681,7 @@ function tlHtml(d,built){
  const si=sl.findIndex(x=>x.t0===tlSel),sel=si<0?N-1:si;      /* the tapped time stays; not in this range (or none yet): the newest */
  const wM=Math.max(1,...sl.map(x=>P?(x.pv?x.pv[0]:0):Math.max(x.b[0]||0,x.b[1]||0))),cM=Math.max(1,...sl.map(x=>x.b[2]||0)),kM=Math.max(1,...sl.map(x=>x.b[3]||0));
  let g='<defs><pattern id="tlh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern><pattern id="tlh2" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern><pattern id="tlh3" width="5" height="5" patternUnits="userSpaceOnUse"><circle class="hat" cx="2" cy="2" r="1"/></pattern></defs>';
- (P?[['עובדים',20],['מוזגו',50],['בעיות',76]]:[['עובדים',20],['אפשר להתחיל',50],['חסומות',80],['מוזגו',108],['בעיות',134]]).forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
+ (P?[['עובדים',20],['מוזגו',50],['בעיות',76]]:[['עובדים',20],['אפשר להתחיל',50],['מחכות למשימה',80],['מוזגו',108],['בעיות',134]]).forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
  for(let i=0;i<N;){      /* a no-data stretch with ONE reason is ONE hatched block over the bands, with its reason in words when it is wide enough; the three reasons have three patterns (the legend names them) */
   if(!sl[i].nd){i++;continue;}let z=i;while(z+1<N&&sl[z+1].nd&&sl[z+1].nc===sl[i].nc)z++;
   const w=(z-i+1)*sw,nm=TLN[sl[i].nc];
@@ -685,8 +705,8 @@ function tlHtml(d,built){
  g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="'+H+'" rx="2"/>';
  sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="'+H+'"/>';});
  tlCtx={sl,nd,p:tlP};
- const lg=P?'<span><i style="background:var(--run)"></i>עובדים</span><span><i style="background:var(--done)"></i>מוזגו</span><span><i style="background:var(--bad)"></i>בעיות</span>':'<span><i style="background:var(--run)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--done)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span>';
- return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 '+VH+'" role="img" tabindex="0" aria-label="ציר זמן: '+(P?'עובדים, מוזגו ובעיות של הפרויקט':'עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות')+'. נגיעה ברגע פותחת את היומן בזמן הזה">'+g+'</svg></div><p class="sm lg">'+lg+'<span><i class="hx"></i>אין נתונים: המחשב כבוי</span><span><i class="hx h2"></i>אין נתונים: אין נתונים מהשומר</span><span><i class="hx h0"></i>אין נתונים: לא ידוע</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,nd,tlP)+'</div></section>';
+ const lg=P?'<span><i style="background:var(--run)"></i>עובדים</span><span><i style="background:var(--done)"></i>מוזגו</span><span><i style="background:var(--bad)"></i>בעיות</span>':'<span><i style="background:var(--run)"></i>עובדים (קו מקווקו: כמה מומלץ)</span><span><i style="background:var(--done)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>מחכות למשימה אחרת · בעיות · אין עובדים</span>';
+ return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 '+VH+'" role="img" tabindex="0" aria-label="ציר זמן: '+(P?'עובדים, מוזגו ובעיות של הפרויקט':'עובדים, אפשר להתחיל, מחכות למשימה אחרת, מוזגו ובעיות')+'. נגיעה ברגע פותחת את היומן בזמן הזה">'+g+'</svg></div><p class="sm lg">'+lg+'<span><i class="hx"></i>אין נתונים: המחשב כבוי</span><span><i class="hx h2"></i>אין נתונים: אין נתונים מהשומר</span><span><i class="hx h0"></i>אין נתונים: לא ידוע</span></p><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,nd,tlP)+'</div></section>';
 }
 /* a hover or the arrow keys only move the outline and the card (no redraw: the page keeps its place); a tap, Enter or the card's button opens the diary at that time */
 function tlPick(t0){
@@ -710,6 +730,78 @@ function tlWire(app){
   if(e.key==='Enter'||e.key===' '){e.preventDefault();if(tlCtx)tlOpenDiary(tlSel!=null&&tlCtx.sl.some(x=>x.t0===tlSel)?tlSel:tlCtx.sl[tlCtx.sl.length-1].t0);return;}
   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();if(!tlCtx)return;const sl=tlCtx.sl,i=sl.findIndex(x=>x.t0===tlSel),j=Math.min(sl.length-1,Math.max(0,(i<0?sl.length-1:i)+(e.key==='ArrowLeft'?-1:1)));tlPick(sl[j].t0);});
 }
+/* #5125 the day, hour by hour (the approved mockup): one row per clock hour of the last 24 h, newest on top. Workers against recommended come from the 15-minute buckets the timeline draws, the rest from the events of the list below:
+   nothing new is asked for. An hour shows its WORST quarter (most workers missing; a tie: the newest); a quarter with no count, and an hour whose routine events were not read, say so and never read as a quiet hour. */
+const HGL={done:'✓',live:'↑',prob:'!',ans:'↩',wait:'?',gap:'–'},HOWN={owner:'אתה',watchdog:'השומר',inspector:'המפקח',executor:'המבצע',orchestrator:'המתזמר'};
+const hrHM=h=>'<bdi>'+hmS(h*3600)+'</bdi>',durN=s=>{const m=Math.round(s/60),h=Math.floor(m/60),x=m%60,H=h===1?'שעה':h===2?'שעתיים':h+' שעות';return !h?m+' דקות':x?H+' ו-'+x+' דקות':H;};
+const spans=l=>{const o=[];l.forEach(x=>{const z=o[o.length-1];if(z&&z[1]===x.t0)z[1]=x.t1;else o.push([x.t0,x.t1]);});return o.map(([a,b])=>'<bdi>'+hmS(a)+'–'+hmS(b)+'</bdi>').join(', ');};
+const NOPUSH='עוד לא הגיעה מדידה מהמחשב',uniq=l=>[...new Set(l)],secs=l=>l.reduce((a,x)=>a+x.t1-x.t0,0);
+/* pure: the journal state + now (s) + one project or not -> the hours, newest first: {h, sl (its quarters), w, a (its worst quarter), low / gap (quarters below / not counted), why, ev (its events), rt (its routine events were read), stale (after the last good read of the events), pw (one project: the most workers it had)} */
+function dayHours(d,built,now,proj){
+ const sl=(tlSlots(d,built,'24',proj&&d.pj&&d.pj[projFilter]?projFilter:'')||[]).filter(x=>x.t1-x.t0>=60),byH=new Map(),nowH=Math.floor(now/3600),rf=!d.evOk?Infinity:d.store&&d.store.routine_from||0,evs=d.events.filter(e=>e.e!=='sample'&&inE(e)&&e.t<=now);
+ const first=sl.length?Math.floor(sl[0].t0/3600):nowH-23,last=Math.max(nowH,sl.length?Math.floor(sl[sl.length-1].t0/3600):0);      /* up to now: the hours after the last push have a row too, and it says why they are empty */
+ for(let h=last;h>=first;h--){const stale=!!d.evTo&&(h+1)*3600>d.evTo;byH.set(h,{h,sl:[],ev:[],stale,rt:h*3600>=rf&&!stale});}
+ sl.forEach(x=>byH.get(Math.floor(x.t0/3600)).sl.push(x));
+ evs.forEach(e=>{const o=byH.get(Math.floor(e.t/3600));if(o)o.ev.push(e);});
+ return [...byH.values()].map(o=>{
+  const end=(o.h+1)*3600,z=o.sl[o.sl.length-1],tail=o.h<nowH&&z&&end-z.t1>=60?{t0:z.t1,t1:end}:null;      /* #5579 the last push is inside this past hour: the rest of it is not measured */
+  const known=o.sl.filter(x=>x.b[0]!=null),gap=o.sl.filter(x=>x.b[0]==null),miss=tail?[...gap,tail]:gap,low=proj?[]:known.filter(x=>x.b[1]!=null&&x.b[0]<x.b[1]);
+  const m=known.reduce((z,x)=>!z||(x.b[1]==null?-99:x.b[1]-x.b[0])>=(z.b[1]==null?-99:z.b[1]-z.b[0])?x:z,null);
+  const pv=proj?o.sl.filter(x=>x.pv).map(x=>x.pv[0]):[];
+  return {...o,pw:pv.length?Math.max(...pv):null,ppart:!!tail||pv.length<o.sl.length,w:m?m.b[0]:null,a:m?m.b[1]:null,low,gap:miss,tail:!!tail,why:uniq(low.map(x=>TLW[x.b[8]]||'הסיבה לא רשומה')),gwhy:o.sl.length?uniq([...gap.map(x=>x.nd?TLN[x.nc]:TLW[x.b[8]]||'הסיבה לא רשומה'),...(tail?[NOPUSH]:[])]):[NOPUSH],merged:o.rt?null:o.sl.reduce((a,x)=>a+((proj?x.pv&&x.pv[1]:x.b[4])||0),0)};});
+}
+/* the lines of an hour: [kind, one line, its details, solved] */
+function hourLines(o,all){
+ const L=[],dl=l=>'<dl>'+l.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')+'</dl>',at=e=>'<bdi>'+hmS(e.t)+'</bdi>';
+ if(o.low.length){const n=Math.max(...o.low.map(x=>x.b[1]-x.b[0])),t='כ-'+durN(secs(o.low));
+  L.push(['prob','<span class="bad">'+missN(n)+', '+t+'.</span> '+esc(o.why.join(' · '))+'.',dl([['מה קרה',missN(n)+' מהמומלץ, '+t+'.'],['למה',esc(o.why.join(' · '))],['מתי',spans(o.low)],['מי מטפל',NOREC]]),0,'פחות עובדים מהמומלץ']);}
+ if(o.gap.length||!o.sl.length)L.push(['gap','<span class="gaplab">לא נמדד'+(o.gap.length?', '+durN(secs(o.gap)):'')+'.</span> '+esc(o.gwhy.join(' · '))+'.',dl([['למה',esc(o.gwhy.join(' · '))],...(o.gap.length?[['מתי',spans(o.gap)]]:[]),['מה זה אומר','לא ידוע כמה עובדים רצו בזמן הזה.']]),0,'לא נמדד']);
+ /* a problem is one line however many events it has, in the hours dayHtml chose for it (o.inc); when it started and ended is read from the whole list */
+ const cat=o.ev.map(e=>({e,I:evInfo(e)})).sort((a,b)=>b.e.t-a.e.t),pr=[],when=t=>dayIL(t)===dayIL(o.h*3600)?hmS(t):dtS(t);
+ o.inc.forEach(c=>{const l=all.get(c),end=l.filter(x=>x.e==='incident_resolved').pop(),who=HOWN[l.map(x=>dv(x,'owner')).filter(Boolean).pop()]||NOREC,rs=/\breason=(.+?)(?: (?:kind|owner|rule|source)=|$)/.exec(l.map(x=>x.d||'').find(x=>/\breason=/.test(x))||''),open=l.find(x=>x.e==='incident_open');
+  pr.push(['prob',(open?'נפתחה בעיה שדורשת טיפול':evInfo(l[0]).tx)+chips([(end?'טיפל: ':'מטפל: ')+who,(end?'מ-':'מאז ')+when(l[0].t),end?'+נפתרה ב-'+when(end.t):'!לא נרשם שנפתרה']),
+   dl([['מה נרשם',rs?'<bdi>'+esc(rs[1])+'</bdi>':NOREC],[end?'מי טיפל':'מי מטפל',who],['מתי',(end?'מ-':'מאז ')+'<bdi>'+when(l[0].t)+'</bdi>'+(end?' עד <bdi>'+when(end.t)+'</bdi>':'')]]),end?1:0,end?'בעיה שנפתרה':'בעיה']);});
+ cat.filter(({e,I})=>e.e.indexOf('incident_')!==0&&(I.cat==='prob'||I.cat==='restart'&&isBad(e.v))).forEach(({e,I})=>pr.push(['prob',I.tx,dl([['מה קרה',I.tx],['חומרה',esc(SEVW[e.v]||e.v)],['מתי',at(e)]]),1,'בעיה']));
+ L.push(...pr.slice(0,3));if(pr.length>3)L.push(['prob','ועוד '+(pr.length-3)+' בעיות','<p class="sm">כולן ברשימת האירועים למטה</p>',1,'עוד בעיות']);
+ const live=cat.filter(({e})=>e.e.indexOf('deploy')===0);if(live.length)L.push(['live',live[0].I.tx+(live.length>1?' <span class="sm">('+live.length+' פעמים)</span>':''),'<ul>'+live.map(({e,I})=>'<li><span>'+I.tx+'</span><span class="sm">'+at(e)+'</span></li>').join('')+'</ul>',0,'עדכון עלה לאוויר']);
+ const cnt1=(k,one,many,h)=>{const l=cat.filter(({e})=>e.e===k);if(l.length)L.push([k==='owner_answer'?'ans':'wait',l.length===1?one:l.length+' '+many,'<ul>'+l.map(({e})=>'<li><span>'+one+'</span><span class="sm">'+at(e)+'</span></li>').join('')+'</ul>',0,h]);};
+ cnt1('owner_answer','ענית על שאלה','תשובות שלך','ענית');cnt1('owner_question','נשאלה שאלה חדשה','שאלות חדשות נשאלו','שאלות');
+ const ms=new Set(),mg=cat.filter(({e})=>(e.e==='work_merged'||e.e==='pr_merged')&&(e.k==null||!ms.has(String(e.k))&&ms.add(String(e.k)))).map(x=>x.e);
+ const nm=e=>{const i=jItems&&jItems.list.find(x=>String(x.n)===String(e.k)),t=i&&i.f!=='missing'&&i.t||cut(e.x,/^מוזג וחי באתר: (.+)$/);return /^משימה #\d+$/.test(t)?'משימה בלי שם':noNum(t)||'משימה בלי שם';};
+ if(mg.length){const n=Math.max(mg.length,o.merged||0),shown=Math.min(2,mg.length);L.push(['done','<b>'+(n===1?'הסתיימה:':n+' הסתיימו:')+'</b> '+mg.slice(0,2).map(e=>'<bdi>'+esc(nm(e))+'</bdi>').join(' · ')+(n>shown?' · <span class="sm">ועוד '+(n-shown===1?'אחת':n-shown)+'</span>':''),'<ul>'+mg.map(e=>'<li><span><bdi>'+esc(nm(e))+'</bdi></span><span class="sm">'+(e.k!=null?num(e.k)+' · ':'')+at(e)+'</span></li>').join('')+(n>mg.length?'<li><span>השמות של השאר לא נטענו</span></li>':'')+'</ul>',0,'הסתיימו']);}
+ else if(o.merged)L.push(['done','<b>'+(o.merged===1?'הסתיימה משימה אחת':o.merged+' הסתיימו')+'</b> <span class="sm">(השמות לא נטענו)</span>','<p class="sm">'+(o.stale?'האירועים של השעה הזאת לא נטענו':'רשימת האירועים שלמטה מתחילה אחרי השעה הזאת')+'</p>',0,'הסתיימו']);
+ return L;
+}
+const sqsH=(w,a)=>{const n=Math.max(w||0,a||0);return w==null||!n||n>8?'':'<div class="sqs" aria-hidden="true">'+Array.from({length:n},(_,i)=>'<i class="sq '+(i<w?'run':'miss')+'"></i>').join('')+'</div>';};
+const ranN=n=>n===0?'אף עובד לא רץ':n===1?'עובד אחד רץ':n+' עובדים רצו';
+const hWords=o=>o.w==null?'לא ידוע כמה עובדים רצו בשעה הזאת.':(o.gap.length?'בחלק שנמדד: ':'')+(o.low.length?ranN(o.w)+' '+sugN(o.a)+', ברגע שבו חסרו הכי הרבה.':o.a==null?ranN(o.w)+'. כמה מומלצים: לא ידוע.':o.w>o.a?ranN(o.w)+', יותר מהמומלץ ('+o.a+').':o.w===0?'לא הומלץ אף עובד, ואף אחד לא רץ.':ranN(o.w)+', כמו המומלץ.');
+const pWords=o=>o.pw==null?'לא ידוע כמה עובדים רצו בפרויקט בשעה הזאת.':(o.ppart?'בחלק שנמדד: ':'')+(o.pw?'בשיא: ':'')+ranN(o.pw)+' בפרויקט.';
+function dayHtml(d){
+ const now=Math.floor(Date.now()/1000),built=journal.built!=null?journal.built:Math.floor(journal.at/1000),P=!!projFilter,hs=dayHours(d,built,now,P),nowH=Math.floor(now/3600),td=dayIL(now),yd=o=>dayIL(o.h*3600)!==td;
+ const all=new Map();d.events.slice().sort((a,b)=>a.t-b.t).forEach(e=>{if(e.e.indexOf('incident_')===0){if(!all.has(e.c))all.set(e.c,[]);all.get(e.c).push(e);}});
+ /* #5356 a problem: the hour it started and the hour it was solved; one still open that started before these hours shows in the hour of now. Open ones first, so they are not cut */
+ const inDay=new Map(hs.map(o=>[o.h,o])),ended=l=>l.filter(x=>x.e==='incident_resolved').pop();hs.forEach(o=>{o.inc=[];});
+ [...all].filter(([,l])=>l.some(inE)).sort(([,a],[,b])=>!!ended(a)-!!ended(b)||b[b.length-1].t-a[a.length-1].t).forEach(([c,l])=>{const end=ended(l),first=inDay.get(Math.floor(l[0].t/3600));
+  new Set([first,end?inDay.get(Math.floor(end.t/3600)):!first&&inDay.get(nowH)]).forEach(o=>{if(o)o.inc.push(c);});});
+ /* quiet = nothing to say: it folds with its equal neighbours. An hour that was not measured at all folds with the hours of the same reason */
+ const unm=o=>o.w==null&&(!P||o.gap.length>0||!o.sl.length);      /* not measured, as a quiet row says it */
+ const rows=hs.map(o=>{const L=hourLines(o,all),none=o.w==null,only=!L.some(x=>x[0]!=='gap');return {o,L,k:o.h===nowH||!only||!P&&!none&&o.gap.length||o.tail&&!none?'':[P?o.pw+'/'+o.ppart:none?o.gwhy.join():o.w+'/'+o.a,unm(o),o.rt,o.stale,yd(o)].join('|')};}),out=[];
+ rows.forEach(x=>{const z=out[out.length-1];if(z&&x.k&&z.k===x.k)z.q.push(x.o);else out.push({...x,q:[x.o]});});
+ const row=x=>{const o=x.o,y=yd(o)?'<span class="sm">אתמול</span>':'';
+  if(x.k){const a=x.q[x.q.length-1],n=x.q.length,none=o.w==null,miss=unm(o),to=(o.h+1)*3600,rng=n===1?'':', מ-'+hrHM(a.h)+' עד <bdi>'+hmS(to)+'</bdi>',N=n===1?'שעה':n===2?'שעתיים':n+' שעות';
+   const lab=miss?N+(n===1?' לא נמדדה':' לא נמדדו'):o.stale?N+': האירועים לא נטענו':!o.rt?N+' בלי בעיות':P?N+' בלי אירועים בפרויקט':N+(n===1?' שקטה':' שקטות'),w=miss?esc(o.gwhy.join(' · '))+'.':P?pWords(o):hWords(o);
+   return '<details class="hrw quiet" data-h="q'+a.h+'" data-d="0"'+(hOpen['q'+a.h]?' open':'')+'><summary><span class="hh">'+hrHM(a.h)+y+'</span><div class="wk2">'+(P?'':none?'<i class="sq gap"></i>':sqsH(o.w,o.a))+'</div><span><b>'+lab+'</b>'+rng+'. '+w+'</span><span class="chev" aria-hidden="true">›</span></summary><div class="det"><div>'+(o.rt?'לא נרשמו בזמן הזה משימה שהסתיימה, בעיה, שאלה או תשובה.':o.stale?'האירועים של הזמן הזה לא נטענו, אז לא ידוע מה קרה.':'לא נרשמה בעיה. האירועים הרגילים של הזמן הזה לא נטענו, אז לא ידוע מה עוד קרה.')+'</div></div></details>';}
+  const isNow=o.h===nowH,k=String(o.h),op=hOpen[k]===undefined?isNow:hOpen[k],L=x.L;
+  return '<details class="hrw'+(o.low.length?' below':'')+'" data-h="'+k+'" data-d="'+(isNow?1:0)+'"'+(op?' open':'')+'><summary><span class="hh">'+hrHM(o.h)+(isNow?'<span class="nowtag">עכשיו</span>':y)+'</span><div class="wk2">'+(P?'<span class="cap">'+(o.pw==null?'לא ידוע':runN('',o.pw))+'</span>':o.w==null?'<div class="sqs" aria-hidden="true"><i class="sq gap"></i></div><span class="cap">לא נמדד</span>':sqsH(o.w,o.a)+'<span class="cap">'+(o.a==null?o.w+', מומלץ לא ידוע':o.w+' מתוך '+o.a)+'</span>')+'</div><div class="evs">'
+   +(L.length?L.map(l=>'<div class="hev"><span class="dot '+l[0]+(l[3]?' fixed':'')+'" aria-hidden="true">'+HGL[l[0]]+'</span><div>'+l[1]+'</div></div>').join(''):'<span class="sm">'+(o.rt?'עוד לא קרה משהו בשעה הזאת':'')+'</span>')+(o.rt?'':'<span class="sm">האירועים הרגילים לא נטענו לשעה הזאת</span>')+'</div><span class="chev" aria-hidden="true">›</span></summary><div class="det">'
+   +'<div class="wd"><i class="sq '+((P?o.pw:o.w)==null?'gap':'run')+'"></i><span>'+(P?pWords(o):hWords(o))+'</span></div>'+L.map(l=>'<div class="dblk"><div class="dh"><span class="dot '+l[0]+(l[3]?' fixed':'')+'" aria-hidden="true">'+HGL[l[0]]+'</span><span>'+l[4]+'</span></div>'+l[2]+'</div>').join('')+'</div></details>';};
+ const w=nowD&&!nowOld()&&workersNow(),f=w?w.sug-w.run:0,th=hs.filter(o=>!yd(o)),low=th.filter(o=>o.low.length),none=!th.some(o=>o.w!=null),gs=th.reduce((a,o)=>a+(o.sl.length?secs(o.gap):o.h<nowH?3600:0),0);      /* a whole hour after the last push counts as not measured, and (#5579) so does the rest of the hour of the push */
+ const line=P?'<b>כמה עובדים מומלצים לפרויקט אחד: לא ידוע.</b> כאן רק האירועים של הפרויקט.':(w?'<b>עכשיו '+(w.run===0?'אף עובד לא רץ':w.run===1&&!w.est?'רץ אחד':'רצים '+w.est+w.run)+', '+sugN(w.sug)+'.</b> '+(f>0?missN(f)+': '+esc(w.short||NOWHY)+'. ':''):'<b>לא ידוע כמה עובדים רצים עכשיו.</b> ')
+  +(!Array.isArray(d.day)||!d.day.length?'אין נתוני עובדים לפי שעה: המחשב לא שלח אותם.':low.length?'היום מתחת למומלץ: כ-'+durN(low.reduce((a,o)=>a+secs(o.low),0))+', ב'+(low.length===1?'שעה אחת':'-'+low.length+' שעות שונות')+'.':none?'היום עוד לא נמדד: '+esc(uniq(th.flatMap(o=>o.gwhy)).join(' · '))+'.':'היום לא נמדד זמן מתחת למומלץ.')+(gs&&!none?' לא נמדד: '+durN(gs)+'.':'');
+ const vis=dayAll?out:out.slice(0,6);
+ return '<section id="day"><div class="gh"><h2>היום, שעה אחר שעה</h2><span class="sm">החדש למעלה · לחיצה על שורה פותחת פרטים</span></div><p class="why2" id="dayline">'+line+'</p>'+sumChips()
+  +(P?'':'<div class="legend"><span><i class="sq run"></i>עובד רץ</span><span><i class="sq miss"></i>עובד חסר מהמומלץ</span><span><i class="sq gap"></i>לא נמדד</span></div>')+'<div class="tl">'+vis.map(row).join('')+'</div>'+(out.length>vis.length?'<button type="button" class="more" id="dayall">עוד '+(out.length-vis.length)+' שורות, עד אתמול</button>':'')+'</section>';
+}
 function drawJournal(app){
  const d=journal&&journal.s;
  jItems=d&&d.items||null;
@@ -719,13 +811,13 @@ function drawJournal(app){
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+=staleP(journal.at);
+ h+=dayHtml(d);
  h+=tlHtml(projFilter&&!(d.pj&&d.pj[projFilter])?tlProj(d,journal.built!=null?journal.built:Math.floor(journal.at/1000)):d,journal.built!=null?journal.built:Math.floor(journal.at/1000));
- h+=dbtn;      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
+ h+=dbtn;      /* #5125 the day hour by hour, then the timeline (#3407), the event list and the forecast */
  const st=d.store;
- h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
- if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
+ h+='<p class="sm"><span id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</span>'+(st.routine_from?' · <span id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</span>':'')+'</p>';
  const L=d.lanes,lv=k=>{const x=L[k];return x.v==null?'לא ידוע':x.v+(x.state==='stale'?' (ישן)':'');};
- h+='<p class="sm" id="jlanes">מבוקש <bdi>'+lv('requested')+'</bdi> · מותר <bdi>'+lv('cap')+'</bdi> · בפועל <bdi>'+lv('actual')+'</bdi> · עובדים: '+(d.workers.state==='ok'?d.workers.n:d.workers.state==='stale'?d.workers.n+' (ישן)':'לא ידוע')+' · תקלות פתוחות: '+d.incidents_open+'</p>';
+ h+='<p class="sm" id="jlanes">מבוקש <bdi>'+lv('requested')+'</bdi> · מומלץ <bdi>'+lv('cap')+'</bdi> · בפועל <bdi>'+lv('actual')+'</bdi> · עובדים: '+(d.workers.state==='ok'?d.workers.n:d.workers.state==='stale'?d.workers.n+' (ישן)':'לא ידוע')+' · תקלות פתוחות: '+d.incidents_open+'</p>';
  h+='<div id="jfilters"><div class="jchips" role="group" aria-label="סינון אירועים">'+J_CHIPS.map(([k,t])=>'<button type="button" data-c="'+k+'" aria-pressed="'+(jf.cat===k)+'">'+t+'</button>').join('')+'</div>'
   +'<input id="jq" type="search" enterkeyhint="search" autocomplete="off" placeholder="חיפוש לפי מספר משימה או מילה" aria-label="חיפוש לפי מספר משימה או מילה" value="'+esc(jf.q)+'"></div>';
  h+='<div id="jlist">'+jListHtml()+'</div>';
@@ -733,7 +825,7 @@ function drawJournal(app){
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
  h+=f.windows.map(w=>'<p class="ln">'+(w.what==='retro'?'סיכום לילי: '+(w.at?hmS(w.at):'<span class="old">לא ידוע</span>'):w.what==='mode'?'מצב <bdi>'+esc(w.name||'')+'</bdi>'+(w.until?' עד '+hmS(w.until):''):'⏸ מושהה')+'</p>').join('');
- h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רץ',ready:'מוכן',waiting:'מחכה למשימה אחרת',blocked:'תקוע',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
+ h+=f.items.filter(i=>!projFilter||normP(i.j)===projFilter).map(i=>'<div class="it"><div class="ln"><bdi>#'+i.n+'</bdi> '+esc(i.t)+' · <span class="sm">'+esc(i.p)+' · '+({running:'רצה',ready:'אפשר להתחיל',waiting:'מחכה למשימה אחרת',blocked:'מחכה למשימה אחרת',needs_you:'מחכה לך'}[i.st]||esc(i.st))+'</span></div>'
    +(i.blockers.length?'<div class="sm">חסום על ידי '+i.blockers.map(b=>'<bdi>#'+b+'</bdi>').join(', ')+'</div>':'')
    +'<div class="sm">'+(i.eta?(i.in24?'צפי: ':'מעבר ל-24 שעות: ')+hmS(i.eta.lo)+(i.eta.hi-i.eta.lo>=900?' – '+hmS(i.eta.hi):''):'צפי: <span class="old">לא ידוע</span>'+(i.why?' ('+esc(i.why)+')':''))+'</div></div>').join('');
  if(f.more)h+='<p class="sm">ועוד '+f.more+'</p>';
@@ -741,6 +833,7 @@ function drawJournal(app){
  h+='</section>';
  app.insertAdjacentHTML('beforeend',h);
  tlWire(app);
+ const da=app.querySelector('#dayall');if(da)da.onclick=()=>{dayAll=true;draw();};
  app.querySelectorAll('#jfilters .jchips button').forEach(b=>{b.onclick=()=>{jf.cat=b.dataset.c;app.querySelectorAll('#jfilters .jchips button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));jUpdate();};});
  const q=app.querySelector('#jq');if(q)q.oninput=()=>{jf.q=q.value;jUpdate();};
  jListWire();
@@ -816,35 +909,67 @@ function drawDiary(app){
    An issue number is only ever inside a row's details, never in a sentence. */
 const tileOf=k=>((nowD&&nowD.tiles)||[]).find(x=>x.key===k),NOD='<p class="sm">עוד אין נתונים</p>',OLD=()=>nowD&&nowOld()?staleP(nowD.at):'';
 const noNum=t=>String(t||'').replace(/#\d+\s*/g,'').trim(),num=n=>'<bdi>#'+n+'</bdi>';
-const WP=[['working','בעבודה','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','חסומות','k4'],['parked','בצד','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
+const WP=[['working','רצות','k1'],['can_start','אפשר להתחיל','k2'],['waits_for_you','מחכות לך','k3'],['blocked','מחכות למשימה אחרת','k4'],['parked','אחר כך','k5']],WS={can_start:'ready',waits_for_you:'needs_you',parked:'waiting'};
 const rowH=(c,sum,more)=>'<details class="row t '+c+'"><summary>'+sum+'</summary><div class="more sm">'+more+'</div></details>';
+/* #5278 a row that only waits uses no worker: it is listed apart, under the panel's heading, never among the working ones */
+const busyRows=()=>nowD.running.filter(x=>inP(x)&&!x.waits),idleRows=()=>nowD.running.filter(x=>inP(x)&&x.waits),idleHead=n=>'<p class="sm widleh"><b>ממתינות, בלי עובד ('+n+')</b></p>';
 function workRows(k){      /* the rows of one part: plain title, its own reason; the number and the priority only in the details */
- const d=nowD,l=k==='working'?d.running.filter(inP).map(x=>({n:x.n,t:x.t,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
- return l.map(x=>({t:noNum(x.t),w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
+ const d=nowD,l=k==='working'?[...busyRows(),...idleRows()].map(x=>({n:x.n,t:x.t,idle:x.waits,w:x.step+(x.min!=null?' · '+x.min+' דק׳':'')})):k==='blocked'?d.blocked.filter(inP):d.tasks.filter(x=>x.s===WS[k]&&inP(x));
+ return l.map(x=>({idle:!!x.idle,t:noNum(x.t),w:noNum(x.w),m:'משימה '+num(x.n)+(x.p&&x.p!=='-'?' · '+esc(x.p):'')+(x.w&&noNum(x.w)!==x.w?' · '+esc(x.w):'')}));
 }
 /* #3734 the work breakdown of one project: its numbers come from the snapshot's per-project counts, its reasons from its own rows */
 function projWork(d){const w=d.work;if(!projFilter||!w)return w;const bp=d.by_project&&d.by_project[projFilter];if(!bp)return null;
- const parts={};let tot=0;for(const [k] of WP){const n=bp[k];parts[k]={n:n,reasons:[]};tot+=n||0;}return {total:tot,parts};}
+ const parts={};let tot=0;for(const [k] of WP){let n=bp[k];if(k==='working'&&n!=null)n+=idleRows().length;/* the part counts tasks, the waiting ones too */parts[k]={n:n,reasons:[]};tot+=n||0;}return {total:tot,parts};}
 const rsnOf=rs=>{const m=new Map();rs.forEach(r=>m.set(r.w,(m.get(r.w)||0)+1));return [...m].map(([w,n])=>({w,n}));};
 /* #5061 the provider of a step and the provider rows: the same words and numbers as the panel (providers.view()); an unknown week says so, never 0; no record = nothing is shown */
 const PVM={local:'מקומי',online:'ענן','local/online':'מקומי+ענן','online/local':'ענן+מקומי'},PVS={working:['עובד','green'],'no new tasks':['בלי משימות חדשות','grey'],blocked:['חסום','red'],off:['כבוי','grey']};
 const pvWho=w=>w&&w.p?'<span class="sm pv"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><bdi>'+esc((PVN[w.p]||w.p)+' '+w.d+' '+w.e)+'</bdi></span>':'';
 function provRows(){const p=nowD&&nowD.providers;if(!p||!p.length)return '';
  return '<div class="provs" id="provs">'+p.map(r=>{const [w,c]=PVS[r.state]||[r.state,'grey'];return '<div class="pvr" data-k="'+esc(r.name)+'"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><span class="sp"><b>'+esc(PVN[r.name]||r.name)+'</b> <span class="sm">'+(PVM[r.mode]||esc(r.mode))+' · '+(r.week==null?'שבוע לא ידוע':'שבוע <bdi>'+r.week+'%</bdi>')+'</span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</div>';}
-function workHead(){const t=tf('workers');return !nowD?SCREENS.work:t&&!t.unknown?t.value+' עובדים':'מספר העובדים לא ידוע';}
+/* #5124 the workers tile in the mockup's words: how many run of how many are recommended (the governor's allowed number), why not more (or why more), why that number. All of it is cut from the tile's own text; what it does not hold is 'לא רשום'. One project has no recommended number: null */
+function workersNow(){const t=tileOf('workers'),m=t&&!t.unknown&&!projFilter?/^(≈?)(\d+) מתוך (\d+)(?: ועוד (\d+))?/.exec(String(t.value)):null;if(!m)return null;
+ const y=String(t.why||''),no=cut(y,/\)\.\s*(.+)$/)||cut(y,/מותרים\.\s*(.+)$/);
+ return {est:m[1],run:+m[2],sug:+m[3],extra:+(m[4]||0),short:no.replace(/^(למה )?אין עוד: /,'').replace(/\.$/,''),rule:cut(y,/מותרים[^(]*\(([^()]*)\)/)};}
+const runN=(e,n)=>n===0?'אף עובד':n===1&&!e?'עובד אחד':e+n+' עובדים',sugN=n=>n===0?'לא מומלץ אף עובד':n===1?'מתוך מומלץ אחד':'מתוך '+n+' מומלצים',NOREC='לא רשום',NOWHY='הסיבה לא רשומה';
+const chips=l=>'<div class="chips">'+l.map(x=>x[0]==='!'||x[0]==='+'?'<span class="chip '+(x[0]==='!'?'bad':'ok')+'">'+esc(x.slice(1))+'</span>':'<span class="chip">'+esc(x)+'</span>').join(' ')+'</div>';
+function workHead(){const t=tf('workers'),w=nowD&&workersNow();return !nowD?SCREENS.work:w?runN(w.est,w.run)+', '+(w.run===0&&w.sug===0?'כמו המומלץ':sugN(w.sug)):t&&!t.unknown?(String(t.value)==='1'?'עובד אחד':t.value+' עובדים'):'מספר העובדים לא ידוע';}
+function heroHtml(w){
+ const f=w.sug-w.run,sq=Math.max(w.run,w.sug);
+ return '<div class="hero">'+(sq&&sq<=6?'<div class="slots" aria-hidden="true">'+Array.from({length:sq},(_,i)=>'<i class="sq lg '+(i<w.run?'run':'miss')+'"></i>').join('')+'</div>':'')
+  +'<span class="t">'+(w.run===0?'אף עובד לא רץ':w.run===1&&!w.est?'רץ אחד':w.est+w.run+' רצים')+', '+sugN(w.sug)+(w.extra?' ועוד '+w.extra+' מחוץ לנתיבים':'')+'</span>'
+  +'<span class="pill st-'+(f>0?'red">'+missN(f):f<0?'amber">'+(f===-1?'עובד אחד':-f+' עובדים')+' מעל המומלץ':'blue">כמו המומלץ')+'</span></div>'
+  +'<p class="why2" id="wwhy">'+(w.sug===0&&w.run===0?'':'<b>'+(f<0?'למה יותר:</b> '+NOWHY:'למה לא יותר:</b> '+esc(w.short||NOWHY))+'. ')+'<b>'+(w.sug===0?'למה לא מומלץ אף עובד':w.sug===1?'למה מומלץ אחד':'למה '+w.sug+' מומלצים')+':</b> '+esc(w.rule||NOWHY)+'.</p>';}
+const missN=n=>n===1?'חסר עובד אחד':'חסרים '+n+' עובדים';
+function missHtml(w){const f=w.sug-w.run;if(f<=0)return '';const at=cut(w.short,/:? מאז ((?:\d\d\.\d\d )?\d\d:\d\d)$/);      /* who handles a missing worker is not in the pushed data: said, not guessed */
+ return '<div id="wmiss"><i class="sq miss"></i><div><b class="bad">'+missN(f)+'.</b> '+esc((at?w.short.replace(/:? מאז [\d.: ]+$/,''):w.short)||NOWHY)+'. '+chips(['מטפל: '+NOREC,at?'מאז '+at:'מאז: '+NOREC])+'</div></div>';}
+const runRow=(c,ic)=>x=>rowH(c,'<svg class="ico" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+pvWho(x.who)+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n));
+/* #5333 the mockup's status table per sub-project (the panel's rows and numbers). The whole factory only: with one project chosen it is not shown; no data = no table, never zeros */
+function areaHtml(){const a=!projFilter&&nowD.areas;if(!a||!a.rows.length)return '';
+ const K=['open','working','waits','blocked','done_24h','done_7d'],C=['','work','you','blkd','dn','dn'],max=Math.max(1,...a.rows.map(r=>r.open));
+ const cells=r=>K.map((k,i)=>(i===4?'<span></span>':'')+'<span class="v '+(r[k]?C[i]:'z')+'">'+(i===2&&r[k]?'<span>'+r[k]+'</span>':r[k])+'</span>').join('');
+ const seg=(n,c)=>n?'<i style="flex:'+n+';background:var('+c+')"></i>':'';
+ const row=r=>{const m=/^(.*?)\s*\((.+)\)$/.exec(r.name),rest=Math.max(0,r.open-r.working-r.waits-r.blocked);
+  return '<div class="sp-row"><span class="nm">'+esc(m?m[1]:r.name)+(m?' <small>'+esc(m[2])+'</small>':'')+'</span>'+cells(r)+'<div class="sp-bar" aria-hidden="true"><div style="inline-size:'+Math.round(r.open/max*100)+'%">'+seg(r.working,'--run')+seg(r.waits,'--need')+seg(r.blocked,'--bad')+seg(rest,'--dim')+'</div></div></div>';};
+ const total=Object.fromEntries(K.map(k=>[k,a.rows.reduce((t,r)=>t+r[k],0)]));
+ const th=(t,sq,cl)=>'<span class="k'+(cl?' '+cl:'')+'">'+(sq?'<i class="sq" style="background:var('+sq+')"></i>':cl?'<b>✓</b>':'')+t+'</span>';
+ return '<section class="row" id="areas"><b>מצב לפי תת-פרויקט</b><div><div class="sp-head"><span>תת-פרויקט</span><span>פתוחות</span>'+th('רצות','--run')+th('מחכות לך','--need')+th('מחכות למשימה','--bad')+'<span></span>'+th('היום','','grp2')+th('7 ימים','','grp2')+'</div>'+a.rows.map(row).join('')+'<div class="sp-total"><span>סך הכול</span>'+cells(total)+'</div></div>'
+  +'<p class="sm">אורך הפס: כמה משימות פתוחות. האפור: שאר הפתוחות.</p>'+(a.partial?'<p class="sm">ספירת 7 הימים חלקית</p>':'')+'</section>';}
 function drawWork(app){
  const d=nowD;if(!d){app.insertAdjacentHTML('beforeend',NOD);return;}
  if(projEmpty()){app.insertAdjacentHTML('beforeend','<p class="sm" id="pempty">אין כלום פתוח</p>');return;}      /* #3734 */
- const t=tileOf('workers'),why=t&&!projFilter?(t.unknown?t.why:cut(t.why,/\)\.\s*(.+)$/)):'',w=projWork(d);
- const est=estNote();
- let h=OLD()+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')+(why?'<p class="sm" id="wwhy">'+esc(why)+'</p>':'')+'<section class="row">'+(d.running.filter(inP).length?d.running.filter(inP).map(x=>rowH('wrow','<svg class="ico" aria-hidden="true"><use href="#i-work"/></svg><span class="tx">'+esc(noNum(x.t))+'</span>'+(x.min!=null?'<span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+pvWho(x.who)+'<span class="pill">'+esc(x.step)+'</span>','משימה '+num(x.n))).join(''):'<p class="sm">אין עובדים עכשיו</p>')+provRows()+'</section>';
+ const t=tileOf('workers'),wn=workersNow(),w=projWork(d),est=estNote(),run=busyRows();
+ let h=OLD()+(wn?heroHtml(wn):t&&t.unknown&&!projFilter?'<p class="why2" id="wwhy">'+esc(t.why)+'</p>':'')+(est?'<p class="sm" id="west">'+esc(est)+'</p>':'')
+  +(run.length?run.map(x=>'<div class="wrow"><i class="sq run"></i><details><summary><span><b class="tx">'+esc(noNum(x.t))+'</b>'+(x.min!=null?' <span class="sm"><bdi>'+x.min+'</bdi> דק׳</span>':'')+'</span> '+pvWho(x.who)+'</summary><div class="more sm">משימה '+num(x.n)+'</div></details><span class="pill st-blue">'+esc(x.step)+'</span></div>').join(''):'<p class="sm">אין עובדים עכשיו</p>')
+  +(wn?missHtml(wn):'')+(idleRows().length?'<section class="row" id="widle">'+idleHead(idleRows().length)+idleRows().map(runRow('iwrow','play')).join('')+'</section>':'')+(provRows()?'<section class="row" id="provsec">'+provRows()+'</section>':'');
  if(!w)h+='<p class="sm">אין פירוט על שאר המשימות</p>';
  else{
   const sel=workK&&w.parts[workK]?workK:(WP.find(([k])=>k!=='working'&&w.parts[k].n>0)||WP[1])[0],rs=workRows(sel),P=projFilter?{n:w.parts[sel].n,reasons:rsnOf(rs)}:w.parts[sel],nm=WP.find(x=>x[0]===sel)[1],shown=workAll?rs:rs.slice(0,FIRST);
-  h+='<section class="row"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
-   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><p id="wreason"><b>'+nm+' ('+cnt(P.n)+')</b> · '+(P.reasons.length?P.reasons.map(r=>esc(noNum(r.w))+(P.reasons.length>1?' ('+r.n+')':'')).join(' · '):'אין משימות כאן')+'</p><div id="wrows">'
-   +shown.map(r=>rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
+  const known=P.reasons.reduce((a,r)=>a+r.n,0),rc=P.reasons.map(r=>noNum(r.w)+(P.reasons.length>1||known<P.n?' '+r.n:'')).concat(P.n>known?['לא פורט כאן '+(P.n-known)]:[]);      /* #5124 the push carries at most 3 reasons of a part: the rest is counted, so the chips add up to the part */
+  h+='<section class="row" id="worksec"><b>כל המשימות הפתוחות ('+cnt(w.total)+')</b><div class="bar5">'+WP.map(([k,n,c])=>'<button type="button" class="'+c+'" data-k="'+k+'" style="flex:'+(w.parts[k].n||0)+' 1 0" aria-pressed="'+(k===sel)+'" aria-label="'+n+' '+cnt(w.parts[k].n)+'">'+cnt(w.parts[k].n)+'</button>').join('')+'</div>'
+   +'<div class="legend">'+WP.map(([k,n,c])=>'<span class="'+c+'">'+n+'</span>').join('')+'</div><div id="wreason"><p><b>'+nm+' ('+cnt(P.n)+')</b></p> '+(rc.length?chips(rc):'<p class="sm">'+(P.n===0?'אין משימות כאן':NOWHY)+'</p>')+'</div><div id="wrows">'
+   +shown.map((r,i)=>(r.idle&&!(i&&shown[i-1].idle)?idleHead(rs.filter(x=>x.idle).length):'')+rowH('trow','<span class="tx">'+esc(r.t)+'</span><span class="sm">'+esc(r.w)+'</span>',r.m)).join('')+(!workAll&&rs.length>FIRST?'<button type="button" class="more" id="wmore">עוד '+(rs.length-FIRST)+'</button>':'')+(P.n>rs.length?'<p class="sm">ועוד '+(P.n-rs.length)+' שלא מוצגות</p>':'')+'</div></section>';
  }
+ h+=areaHtml();
  app.insertAdjacentHTML('beforeend',h);
  app.querySelectorAll('.bar5 button').forEach(b=>b.onclick=()=>{workK=b.dataset.k;workAll=false;draw();});
  const m=app.querySelector('#wmore');if(m)m.onclick=()=>{workAll=true;draw();};
@@ -868,17 +993,32 @@ function healthHead(){
  const fo=h.filter(r=>r.state==='failing'&&/^בשבילך:/.test(r.text)).length,no=h.filter(r=>r.state==='failing'&&/^לא בשבילך:/.test(r.text)).length,who=!b?'':fo?(fo===b?', בשבילך':', '+fo+' מהן בשבילך'):no===b?', לא בשבילך':'';      /* #5061 a problem says whom it is for (the row's own prefix) */
  return b?(b===1?'בעיה אחת':b+' בעיות')+who:u?'אין בעיות, '+(u===1?'בדיקה אחת':u+' בדיקות')+' בלי נתון':'הכול תקין';
 }
+/* #5124 who handles a row that is not ok, read from the row's own sentence (board.py _health): his PC = he does; a fix task = that task, and when it is closed to work or missing nobody does; the watchdog when the sentence names it. Anything else is not recorded: said, never guessed */
+function handler(t){t=String(t||'');
+ if(/^בשבילך:/.test(t))return 'מטפל: אתה';
+ if(/אין משימת תיקון פתוחה/.test(t))return '!אף אחד לא מטפל: אין משימת תיקון';
+ const st=cut(t,/משימת תיקון (?:#\d+ )?\(([^)]+)\)/);
+ if(st&&st!=='מצב לא ידוע')return st==='רצה'?'מטפל: משימת תיקון, רצה':'!אף אחד לא מטפל כרגע: משימת התיקון '+st;
+ return /השומר של המחשב הזה אחראי|השומר ינסה שוב/.test(t)?'מטפל: השומר של המחשב':'מטפל: '+NOREC;}
+/* the API credit in the mockup's words, one text for the health and the projects screens; an estimate, not the provider's balance */
+function creditHtml(c,age){
+ const ok=c&&isNum(c.left)&&isNum(c.per_day)&&isNum(c.need_per_day),end=ok&&dm(c.ends);
+ return '<section class="row" id="credit"><div class="hd"><span>קרדיט API</span><span class="sp"></span>'+(ok?'<b>'+Math.round(c.left)+' דולר</b>':'')+'</div>'+(age||'')+(!ok?'<p class="sm">אין נתונים</p>':'<div class="cr"><p>ב-24 השעות האחרונות הוצאו '+c.per_day.toFixed(2)+' דולר. '+(end?'הקרדיט מתחדש ב-'+end+'.':'מועד החידוש לא רשום.')+'</p>'
+  +(isNum(c.runs_out_days)?'<p class="need">כדי שיספיק עד החידוש אפשר להוציא עד '+c.need_per_day.toFixed(2)+' דולר ליום. בקצב של היום הוא ייגמר בעוד כ-'+c.runs_out_days.toFixed(1)+' ימים. זו הערכה.</p>'
+   :'<p class="sm">אפשר להוציא עד '+c.need_per_day.toFixed(2)+' דולר ליום עד החידוש.'+(isNum(c.unused)?' בקצב של היום יישארו כ-'+Math.round(c.unused)+' דולר לא מנוצלים.':'')+' זו הערכה.</p>')
+  +'<p class="sm">הקצב: '+esc(PACE_HE[c.status]||c.status)+'</p></div>')+'</section>';}
 const nInP=n=>!projFilter||normP(n.project)===projFilter;
 function drawHealth(app){
  const d=nowD,h=d&&d.health&&d.health.filter(inH),t=tileOf('week'),al=!projFilter&&d&&d.agent_alarms,wv=t&&!t.unknown&&Number.isFinite(+t.value)?+t.value:null;
  let o=OLD();
  if(!d)o+=NOD;
  else if(!h)o+='<p class="sm">אין נתוני בדיקות</p>';
- else o+='<section class="row">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><br><span class="sm">'+esc(noNum(r.text))+' · מאז <bdi>'+esc(r.since_local)+'</bdi></span></span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
- if(d)o+='<section class="row"><div class="kd"><b>תקציב שבועי</b><span class="sp"></span><span class="sm">'+(wv==null?'אין נתון':'<bdi>'+wv+'%</bdi>')+'</span></div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div>'+(provRows()?'<details id="provb"'+(pvOpen?' open':'')+'><summary class="sm">לפי ספק</summary>'+provRows()+'</details>':'')+'</section>';
+ else o+='<section class="row" id="checks">'+h.map(r=>{const [w,c,ic]=HS[r.state]||HS.unknown;return '<div class="hr" data-k="'+esc(r.key)+'"><svg class="ico c-'+c+'" aria-hidden="true"><use href="#i-'+ic+'"/></svg><span class="sp"><b>'+esc(r.label)+'</b><div class="sm">'+esc(noNum(r.text))+(r.state==='ok'&&r.since_local?' · תקין מאז <bdi>'+esc(r.since_local)+'</bdi>':'')+'</div>'+(r.state==='ok'?'':chips([handler(r.text),r.since_local?'מאז '+r.since_local:'מאז: '+NOREC]))+'</span><span class="pill st-'+c+'">'+w+'</span></div>';}).join('')+'</section>';
+ if(d)o+='<section class="row" id="week"><div class="hd"><span>תקציב שבועי</span><span class="sp"></span>'+(wv==null?'<span class="sm">אין נתון</span>':'<b><bdi>'+wv+'%</bdi></b>')+'</div>'+(wv==null?'':'<div class="prog" id="wkbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+wv+'"><i style="width:'+Math.min(100,wv)+'%"></i></div>')+'<div class="sm">'+esc(t&&!t.unknown?[cut(t.why,/^(מעל הקצב|בקצב|הקצב לא ידוע)/),cut(t.why,/\((.+)\)/)].filter(Boolean).join(' · '):t?t.why:'')+'</div>'+(provRows()?'<details id="provb"'+(pvOpen?' open':'')+'><summary class="sm">לפי ספק</summary>'+provRows()+'</details>':'')+'</section>';
+ if(d)o+=creditHtml(d.credit);
  if(al>0)o+='<section class="row" id="agal"><b>לא בשבילך</b><div class="sm">'+(al===1?'התראה אחת של סוכנים':al+' התראות של סוכנים')+'. הסוכנים מטפלים.</div></section>';
- o+='<section class="row"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
- o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary>הדוח השבועי</summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
+ o+='<section class="row" id="upd"><b>עדכונים</b>'+((updAll?notices.filter(nInP):notices.filter(nInP).slice(0,FIRST)).map(n=>'<div class="upd"><p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+'</div></div>').join('')||'<p class="sm">אין עדכונים</p>')+(!updAll&&notices.filter(nInP).length>FIRST?'<button type="button" class="more" id="umore">עוד '+(notices.filter(nInP).length-FIRST)+'</button>':'')+'</section>';
+ o+=weekly&&weekly.s?'<details class="row" id="wkr"'+(wkOpen?' open':'')+'><summary><span>הדוח השבועי</span><span class="chev" aria-hidden="true">›</span></summary>'+weekHtml()+'</details>':'<section class="row" id="wkr0">הדוח השבועי: <span class="sm">עוד אין דוח שבועי</span></section>';
  app.insertAdjacentHTML('beforeend',o);
  const m=app.querySelector('#umore');if(m)m.onclick=()=>{updAll=true;draw();};
  const w=app.querySelector('#wkr');if(w)w.ontoggle=()=>{wkOpen=w.open;};
@@ -901,7 +1041,7 @@ function drawProjects(app){
  if(!bp||!names.length)h+='<p class="sm">אין נתונים</p>';
  else{h+=sh(names,pjAll).map(n=>{const x=bp[n]||{},tot=P.every(k=>isNum(x[k]))?P.reduce((a,k)=>a+x[k],0):null,st=!isNum(x.blocked)?['grey','לא ידוע','q']:x.blocked>0?['red','תקוע','warn']:['green','לא תקוע','check'];
    return '<button type="button" class="pjrow" data-p="'+esc(n)+'"><span class="kd"><svg class="ico c-'+st[0]+'" aria-hidden="true"><use href="#i-'+st[2]+'"/></svg><b><bdi>'+esc(n)+'</bdi></b><span class="sp"></span><span class="pill st-'+st[0]+'">'+st[1]+'</span></span>'
-    +'<span class="sm">'+(tot==null?'מספר המשימות לא ידוע':plr(tot,'משימה אחת','משימות'))+' · '+(isNum(x.prs)?plr(x.prs,'בקשה אחת','בקשות'):'מספר הבקשות לא ידוע')+(isNum(x.blocked)&&x.blocked>0?' · '+plr(x.blocked,'חסומה אחת','חסומות'):'')+'</span></button>';}).join('');
+    +'<span class="sm">'+(tot==null?'מספר המשימות לא ידוע':plr(tot,'משימה אחת','משימות'))+' · '+(isNum(x.prs)?plr(x.prs,'בקשה אחת','בקשות'):'מספר הבקשות לא ידוע')+(isNum(x.blocked)&&x.blocked>0?' · '+plr(x.blocked,'אחת מחכה למשימה אחרת','מחכות למשימה אחרת'):'')+'</span></button>';}).join('');
   if(!pjAll&&names.length>MAXR)h+='<button type="button" class="more" id="pjmore">עוד '+(names.length-MAXR)+'</button>';}
  h+='</section>';
  /* the open PRs: the title, the panel's one-word why; the number only in the details */
@@ -920,19 +1060,13 @@ function drawProjects(app){
  else h+=[['5 שעות',u.five_h,u.five_h_reset],['שבוע',u.week,resetHe(u.week_reset)]].map(([n,v,r])=>'<div class="kd"><span>'+n+'</span><span class="sp"></span><span class="sm">'+(isNum(v)?'<bdi>'+v+'%</bdi>':'אין נתון')+(r?' · האיפוס <bdi>'+esc(r)+'</bdi>':'')+'</span></div>'
    +(isNum(v)?'<div class="prog" role="progressbar" aria-label="'+n+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+v+'"><i style="width:'+Math.min(100,Math.max(0,v))+'%"></i></div>':'')).join('');
  h+='</section>';
- /* the API credit: the panel's pace line and the line under it (an estimate, not the provider's balance) */
- const c=d.credit,ok=c&&isNum(c.left)&&isNum(c.per_day)&&isNum(c.need_per_day);
- h+='<section class="row" id="credit">'+secHead('קרדיט API',snap);
- if(!ok)h+='<p class="sm">אין נתונים</p>';
- else h+='<p class="ln">נשארו $'+Math.round(c.left)+'. הוצאו $'+c.per_day.toFixed(2)+' ב-24 שעות, צריך $'+c.need_per_day.toFixed(2)+' ליום: <b>'+esc(PACE_HE[c.status]||c.status)+'</b></p>'
-   +(isNum(c.runs_out_days)?'<p class="sm">בקצב הזה הקרדיט נגמר בעוד כ-'+c.runs_out_days.toFixed(1)+' ימים, לפני '+dm(c.ends)+', הערכה</p>':isNum(c.unused)?'<p class="sm">בקצב הזה יישארו כ-$'+Math.round(c.unused)+' לא מנוצלים בסיום ב-'+dm(c.ends)+', הערכה</p>':'');
- h+='</section>';
+ h+=creditHtml(d.credit,'<div class="sm age">'+snap+'</div>');
  /* the owner's topic rows (title, status; 'דורש אותך' when it needs him, 'ישן' when its feed is old) */
  const tp=d.topics;
  h+='<section class="row" id="topics">'+secHead('נושאים',snap);
  if(tp==null)h+='<p class="sm">אין נתונים</p>';
  else if(!tp.length)h+='<p class="sm">אין נושאים</p>';
- else{h+=sh(tp,tpAll).map(x=>'<div class="hr tprow"><span class="sp"><b>'+latin(x.title)+'</b><br><span class="sm">'+latin(x.status)+'</span></span>'+(x.needs_owner?'<span class="pill">דורש אותך</span>':x.stale?'<span class="pill st-grey">ישן</span>':'')+'</div>').join('');
+ else{h+=sh(tp,tpAll).map(x=>'<div class="hr tprow"><span class="sp"><b>'+latin(x.title)+'</b><br><span class="sm">'+latin(x.status)+'</span></span>'+(x.needs_owner?'<span class="pill st-amber">דורש אותך</span>':x.stale?'<span class="pill st-grey">ישן</span>':'')+'</div>').join('');
   if(!tpAll&&tp.length>MAXR)h+='<button type="button" class="more" id="tpmore">עוד '+(tp.length-MAXR)+'</button>';}
  h+='</section>';
  app.insertAdjacentHTML('beforeend',h);
@@ -945,10 +1079,10 @@ function weekHtml(){
  const sec=(t,h)=>'<section class="wk"><h2>'+t+'</h2>'+h+'</section>';
  const reds=(l,st)=>l.length?'<ul>'+l.map(r=>'<li><bdi>'+esc(r.id)+'</bdi> '+esc(r.label)+(st&&r.state?' · <span class="sm">'+esc(r.state)+'</span>':'')+'</li>').join('')+'</ul>':'';
  const sy=w.system,gm=w.game,fx=w.fixed||{items:[],count:0};
- return '<p class="sm">שבוע <bdi>'+esc(w.week)+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>'
+ return '<p class="sm">שבוע <bdi>'+esc(String(w.week).replace(/^(\d{4})-W0?(\d+)$/,(_,y,n)=>n+' של '+y))+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>'
   +sec('בריאות המערכת',sy?'<p class="big '+col(sy.overall)+'">'+esc(sy.word)+'</p>'+(sy.counts?'<p class="sm">'+esc(sy.counts)+'</p>':'')+reds(sy.reds,1)+(sy.more?'<p class="sm">ועוד '+sy.more+'</p>':''):'<p class="sm">אין נתונים</p>')
   +sec('בריאות המשחק',gm?'<p class="big '+col(gm.overall)+'">'+esc(gm.word)+'</p>'+reds(gm.reds,0)+(gm.yellow?'<p class="sm">'+gm.yellow+' לתשומת לב</p>':''):'<p class="sm">אין נתונים</p>')
-  +sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a></p>').join('')||'<p class="sm">אין קישור</p>')
+  +sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+' ↗</a></p>').join('')||'<p class="sm">אין קישור</p>')
   +sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
 }
 /* #3403 routes: the address keeps the screen. '#/<screen>' = one screen, '#<card id>' = one exact card (#3035), no fragment = the home. A tile opens a screen with a new history entry, so the phone's back returns to the home. */
@@ -974,7 +1108,7 @@ function tileView(k,t){
  if(!t||t.unknown||t.value==null){const at=t?t.at:since;return {cls:'grey',ic:'q',word:'לא ידוע',num:'?',sub:at?'אין נתונים מאז '+hmS(at):'אין נתונים עדיין',why:t?t.why:'עוד אין נתונים מהמחשב',at:null};}
  const v=t.value,w=t.why||'',o={cls:'green',ic:'check',word:'',num:String(v),sub:'',why:w,at:t.at};
  if(k==='needs_you'){const old=cut(w,/הוותיק מחכה ([^;]+)/);Object.assign(o,v>0?{cls:'amber',ic:'bell',word:'מחכה',sub:needSplit(v)||(old?'הוותיק: '+old:'ממתין')}:{word:'הכול בסדר',sub:'אין מה לעשות'});}
- else if(k==='workers'){const n=parseInt(v,10)||0;Object.assign(o,{cls:n>0?'blue':'green',ic:'work',word:n>0?'רצים':'פנוי',sub:cut(w,/\)\.\s*(.+)$/)});const m=/^(≈?)(\d+) מתוך (\d+)$/.exec(String(v));if(m){o.num=m[1]+m[2]+'/'+m[3];if(+m[3]<=4&&+m[2]<=4)o.sq=Array.from({length:Math.max(+m[2],+m[3])},(_,i)=>'<i class="sq lg'+(i<+m[2]?' run':'')+'"></i>').join('');}}      /* #5123 as the panel: 2/3, a full square = runs, a hollow one = a free place */
+ else if(k==='workers'){const n=parseInt(v,10)||0;Object.assign(o,{cls:n>0?'blue':'green',ic:'work',word:n>0?'רצים':'פנוי',sub:cut(w,/\)\.\s*(.+)$/)});const m=/^(≈?)(\d+) מתוך (\d+)(?: ועוד (\d+) .*)?$/.exec(String(v));if(m){o.num=m[1]+m[2]+'/'+m[3]+(m[4]?'+'+m[4]:'');if(+m[3]<=4&&+m[2]<=4)o.sq=Array.from({length:Math.max(+m[2],+m[3])},(_,i)=>'<i class="sq lg'+(i<+m[2]?' run':'')+'"></i>').join('');}}      /* #5123 as the panel: 2/3, a full square = runs, a hollow one = a free place */
  else if(k==='can_start')Object.assign(o,{ic:'play',word:'מוכנות',sub:cut(w,/;\s*(.+)$/)});
  else if(k==='done_today')Object.assign(o,{word:'הסתיימו',sub:cut(w,/אתמול (\d+)/)?'אתמול: '+cut(w,/אתמול (\d+)/):''});
  else if(k==='health'){
@@ -1009,14 +1143,18 @@ function stripHtml(){
   +(day?'<div class="bars" aria-hidden="true">'+bars+'</div><span class="ticks" aria-hidden="true">'+tk+'<span class="nowt" style="grid-column:21 / span 4">עכשיו</span></span><span class="legend"><span><i class="sq run"></i>עבדו</span><span><i class="sq"></i>אף עובד</span><span><i class="sq gap"></i>לא נמדד</span></span>'+(bars.includes('class="off')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';
 }
 /* #5123 'today so far': only what the home already holds (the tiles, the cards, the open problems of the journal row); a number that is not known is left out, never 0; a real 0 is left out too, except 'done' */
+function sumChips(){      /* a real 0 has no line (done says 0); an unknown number is '?', never left out like a 0 (rule 5) */
+ const td=dayIL(Date.now()/1000),is=ms=>ms!=null&&dayIL(ms/1000)===td,mine=q=>!projFilter||qProj(q)===projFilter,t=tf('done_today'),out=[];let known=false;
+ const add=(c,g,n,one,many)=>{if(n!=null)known=true;if(n!==0||c==='done')out.push('<span class="sumc"><span class="dot '+c+'" aria-hidden="true">'+g+'</span><b>'+(n==null?'?':n)+'</b>'+(n===1?one:many)+'</span>');};
+ add('done','✓',t&&!t.unknown&&t.value!=null&&!nowOld()?t.value:null,'משימה הסתיימה','משימות הסתיימו');
+ const inc=journal&&!projFilter&&Date.now()-journal.at<=18e5?journal.s.incidents_open:null;add('prob','!',Number.isInteger(inc)?inc:null,'בעיה פתוחה','בעיות פתוחות');
+ const read=!loadErr&&!todoErr;
+ add('ans','↩',read?rows.filter(q=>is(q.answered_at)&&['console','chat','chat-card','owner'].includes(q.via)&&mine(q)).length:null,'תשובה שלך','תשובות שלך');
+ add('wait','?',read?openList(sorted(rows,Date.now())).filter(q=>is(q.asked_at)).length:null,'נוספה היום ומחכה לך','נוספו היום ומחכות לך');
+  return known?'<span class="sum">'+out.join('')+'</span>':'<span class="sm">אין נתונים</span>';
+}
 function daySum(){
- const td=dayIL(Date.now()/1000),is=ms=>ms!=null&&dayIL(ms/1000)===td,mine=q=>!projFilter||qProj(q)===projFilter,t=tf('done_today'),out=[];
- const add=(c,g,n,one,many)=>(n||c==='done')&&out.push('<span class="sumc"><span class="dot '+c+'" aria-hidden="true">'+g+'</span><b>'+n+'</b>'+(n===1?one:many)+'</span>');
- if(t&&!t.unknown&&t.value!=null&&!nowOld())add('done','✓',t.value,'משימה הסתיימה','משימות הסתיימו');
- const inc=journal&&!projFilter&&Date.now()-journal.at<=18e5?journal.s.incidents_open:null;if(Number.isInteger(inc))add('prob','!',inc,'בעיה פתוחה','בעיות פתוחות');
- if(!loadErr&&!todoErr){add('ans','↩',rows.filter(q=>is(q.answered_at)&&['console','chat','chat-card','owner'].includes(q.via)&&mine(q)).length,'תשובה שלך','תשובות שלך');
-  add('wait','?',openList(sorted(rows,Date.now())).filter(q=>is(q.asked_at)).length,'נוספה היום ומחכה לך','נוספו היום ומחכות לך');}
- return '<button class="daysum" type="button" data-go="journal"><span class="hd"><span>היום עד עכשיו</span><span class="sp"></span><span class="sm">הכול ביומן</span><svg class="ico fw" aria-hidden="true"><use href="#i-back"/></svg></span>'+(out.length?'<span class="sum">'+out.join('')+'</span>':'<span class="sm">אין נתונים</span>')+'</button>';
+ return '<button class="daysum" type="button" data-go="journal"><span class="hd"><span>היום עד עכשיו</span><span class="sp"></span><span class="sm">הכול ביומן</span><svg class="ico fw" aria-hidden="true"><use href="#i-back"/></svg></span>'+sumChips()+'</button>';
 }
 function drawHome(app){
  app.insertAdjacentHTML('beforeend',OLD());
@@ -1036,7 +1174,7 @@ function draw(){
  const tl=k=>tf(k),fine=()=>{const h=tl('health');return !!h&&!h.unknown&&h.value==='תקין';};      /* 'הכול בסדר' only when nothing waits AND the health tile is known and fine: an unknown or red health never reads as fine */
  const head=n=>n===0?(sc==='home'&&!fine()?'שום דבר לא מחכה לך':'הכול בסדר'):n===1?'דבר אחד מחכה לך':n+' דברים מחכים לך';
  let n=sc==='open'&&projFilter?openList(v).length:v.count;if(sc==='home'){const t=tl('needs_you');if(t&&!t.unknown&&Number.isInteger(t.value))n=t.value;}      /* the home headline is the tile's number (one snapshot); without it, the console's own open count */
- $('#h').textContent=sc==='home'||sc==='open'?head(n):sc==='card'?'מחכה לך':sc==='work'?workHead():sc==='today'?todayHead():sc==='health'?healthHead():SCREENS[sc];
+ $('#h').textContent=sc==='open'&&todoErr&&!n?SCREENS.open:sc==='home'||sc==='open'?head(n):sc==='card'?'מחכה לך':sc==='work'?workHead():sc==='today'?todayHead():sc==='health'?healthHead():SCREENS[sc];
  $('#gear').hidden=sc!=='home';drawProj();
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);

@@ -25,25 +25,29 @@ def _log(runs, msg):
     except OSError: pass
 
 def _read_within(stream, secs):
-    """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
+    """#2719: stream.read() in a daemon thread, None if it does not finish in `secs` (an open pipe that never closes)."""
     import threading
     box = []
     def run():
         try: box.append(stream.read() or "")
         except (OSError, ValueError): box.append("")
     th = threading.Thread(target=run, daemon=True); th.start(); th.join(secs)
-    return box[0] if box else ""
+    return box[0] if box else None
 
 def piped_text(stream=None):
     """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
     stream = sys.stdin if stream is None else stream
+    ready = False
     try:
         if stream is None or stream.isatty(): return ""
         try:
             import select
             if not select.select([stream], [], [], 0.2)[0]: return ""
+            ready = True
         except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: select cannot poll it
-        return _read_within(stream, 0.5)
+        text = _read_within(stream, 0.5)
+        if text is None: return "(piped text not fully read)" if ready else ""   # #2723: data was waiting: save refuses it, never drops it
+        return text
     except (OSError, ValueError): return ""
 
 OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
@@ -355,15 +359,18 @@ NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard r
 # context falls back under, e.g. after a compaction) to update its progress file. #4964 (owner 20 Dec): then, once the file is saved AFTER the notice, the worker's turn
 # has ended and the owner is quiet, the tab is restarted fresh from the file (d["restart"]); no save within OWNER_TASK_RESAVE_S = the notice is sent again.
 # #5015: a failed restart is final for the tab (one alarm to the orchestrator, no more notices); a worker that said RESULT: DONE gets no notice.
+# #5200: the failed record holds the reason; a record without one (a bare time) was made by the full-path argv bug and is tried again.
 OWNER_TASK_TOKENS = 120000
 OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
 OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
                      "When the file is saved and your turn ends you are restarted fresh in this tab and resume from it (#4964): save it only when none of your background agents or shells are still running.")
 OWNER_TASK_RESAVE_S, OWNER_TASK_IDLE_S = 1200, 60
-def owner_task_progress(issue): return f"C:/work/Oren_study/reports/owner-task-{issue}-progress.md"      # the file of PR 4831 (owner_task.py first message)
+def owner_task_progress(issue):
+    """The file of PR 4831: the one owner_task.py names in the worker's first message."""
+    import owner_task; return owner_task.progress_path(issue)
 
 def said_done(path):
-    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; the tab closes after 30 quiet minutes)."""
+    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; close_finished closes the tab, #5200)."""
     for o in reversed(_tail(path)):
         if o.get("type") != "assistant" or o.get("isSidechain"): continue
         c = (o.get("message") or {}).get("content")
@@ -371,6 +378,12 @@ def said_done(path):
         if not any(texts): continue
         return any(l.strip().startswith("RESULT: DONE") for t in texts for l in t.splitlines())
     return False
+
+def owner_window(path, now, back_s):
+    """#5200: what close_finished needs from a worker's transcript: {owner_s: seconds since the owner's newest message (inf: none within back_s), done: said RESULT: DONE}. None = no transcript."""
+    if not path: return None
+    oa = owner_last(path, now - back_s)
+    return {"owner_s": now - oa if oa is not None else float("inf"), "done": said_done(path)}
 
 def owner_task_tabs(ts):
     """#4839 pure: live herdr terminals -> {name: address} of the owner-task-<issue> workers."""
@@ -389,7 +402,7 @@ def owner_task_tick(d):
     failed = st.get("_ot_failed") if isinstance(st.get("_ot_failed"), dict) else {}
     keep, sent, kfail = {}, [], {}
     for name, addr in sorted((d.get("tabs") or {}).items()):
-        if name in failed: kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
+        if isinstance(failed.get(name), str): kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
         tp = d["find"](name)
         tokens = context_tokens(tp) if tp else None
         if tokens is None or tokens < thr: continue      # under the line (or unreadable): the episode is over, re-armed
@@ -409,7 +422,7 @@ def owner_task_tick(d):
                     keep[name] = d["now"]      # restarted: the next try waits for a save after this time
                     if ok: sent.append(name)
                     else:      # #5015: a failed restart is recorded once: no more notices for this tab, ONE alarm to the orchestrator (never the owner)
-                        del keep[name]; kfail[name] = d["now"]
+                        del keep[name]; kfail[name] = str(why)
                         try: d.get("alarm") and d["alarm"](f"owner-task tab {name} (#{issue}): the fresh restart at ~{int(tokens / 1000)}k failed ({why}); no more progress-file notices for it. "
                                                            f"Restart it by hand from {owner_task_progress(issue)} if the work goes on.")
                         except Exception as e: d["log"](f"handoff: alarm for {name} failed ({e!r})")
@@ -479,6 +492,11 @@ def _watch(d, ctx):
     except (OSError, ValueError): cur = {}
     cur["_watch"], cur["_ctx"], cur["_ctx_limit"] = w, out, thr         # keep what _tick wrote (_auto, _req, role times)
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
+
+
+def typed_to(role, addr):
+    """#5286: the inspector is sent to by name, so the line goes to its queue (inspector_queue.hold), never typed by window address."""
+    return "inspector" if role == "inspector" else addr
 
 def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
@@ -588,7 +606,7 @@ def _tick(d):
         due = pending or hard or (overdue and stt.get("state") in ("done", "idle")) or (never_on and role in never_roles and w.get("kind") == "over" and now - w.get("since", now) >= never_after and stt.get("state") == "working")
         if talking and due and role not in hold_st and d.get("send") and stt.get("state") in ("working", "done", "idle"):      # #5063: it saves now, the owner is told, the restart waits
             ask = d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)
-            try: d["send"](addr, ask + OWNER_WAITS.format(n=f"{hold_min:g}"))
+            try: d["send"](typed_to(role, addr), ask + OWNER_WAITS.format(n=f"{hold_min:g}"))
             except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
             else:
                 hold_st[role] = now; hard_dirty = True
@@ -601,7 +619,7 @@ def _tick(d):
             nv = nev_st.get(role)
             if skip and not nv: pass      # #4810: fresh handoff: no HANDOFF NOW; a busy role is never restarted mid-turn on it, the restart waits for idle (or the hard size, below)
             elif not nv and d.get("send"):
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); nev_st[role] = {"sent_at": now}; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, over the limit and never idle: sent HANDOFF NOW once")
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait; nsent = nv.get("sent_at")
@@ -624,14 +642,14 @@ def _tick(d):
             mem["_why"][role] = key
             if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
         if why and not hard and tokens is not None and tokens >= rthr and d.get("send") and stt.get("state") in ("working", "done", "idle") and role not in notice_st and role not in hold_st and not skip:      # #4810: no notice turn while the handoff is fresh (idle = restarted at once; busy = waits)
-            try: d["send"](addr, NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
+            try: d["send"](typed_to(role, addr), NOTICE.format(n=int(tokens / 1000))); notice_st[role] = now; hard_dirty = True      # #2098: ONE notice line per episode between the limit and the hard cap
             except Exception as e: d["log"](f"handoff: notice to {role} failed ({e!r})")
             else: d["log"](f"handoff: {role} at {int(tokens / 1000)}k: sent the context notice once")
         if hard and why:
             # #1383: a hard-size role that stays busy gets ONE HANDOFF NOW (it saves while the turn runs, nothing is killed before the save) and is refreshed at the next turn end
             # only a running turn ('working'): 'blocked' = an open menu/permission dialog and an unknown state could take the text + Enter as an answer (review of #1383)
             if stt.get("state") == "working" and not talking and not ep.get("sent_at") and d.get("send"):      # #4810: over the hard size and busy: the old ask, fresh handoff or not
-                try: d["send"](addr, d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
+                try: d["send"](typed_to(role, addr), d["handoff_now"](role) if d.get("handoff_now") else HANDOFF_NOW.format(role=role)); ep["sent_at"] = now; hard_dirty = True
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k over the hard size and busy: sent HANDOFF NOW once")
             # one alarm if it still cannot be refreshed after the time from config: names the role and the reason

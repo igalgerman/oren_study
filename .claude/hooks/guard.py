@@ -10,7 +10,8 @@ substitution or subshell, an inline script (python -c, node -e, a heredoc), a `g
 #1860 lane A (owner order, read-only): on UserPromptSubmit a task with the lane A mark (tools/runner/owner_order.LANE_A_MARK)
 marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
-read from the task and kept with the mark. The mark lives in a temp folder per session id."""
+read from the task and kept with the mark. The mark lives in a temp folder per session id.
+#5345: the inspector's main session may not wait on slow work: filing and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
 import json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -254,6 +255,124 @@ def lane_a(d):
     if not oo.hook_refuses(tool, d.get("tool_input") or {}, own): return ""
     return f"{tool} writes, and an owner order in lane A is read-only. Only read, and report with `{oo.rest_comment(own)}`"
 
+# ---------- #5345: the inspector stays free to talk ----------
+QUICK_MS = 15000          # the longest a foreground command of the inspector may wait
+FILING = re.compile(r"\bfile\.py['\"]?\s+(?:issue|pr|question)\b|\bgh\s+(?:issue|pr)\s+create\b")
+
+LOOKUPS = 2               # #5398: gh / owner_q.py look-ups the inspector's main session makes itself per message to it (docs/agents/free-to-talk.md)
+TELLS = ("ask", "replace", "answered")          # owner_q.py: asking the owner and recording his answer are never held
+
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([A-Za-z_]\w*)\1")
+
+def _no_heredocs(cmd):
+    """The command without heredoc bodies (they are text, not commands). A heredoc with no end line is left as it is."""
+    lines, out, i = cmd.split("\n"), [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        for m in HEREDOC.finditer(lines[i]):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
+            if end is None: break
+            i = end
+        i += 1
+    return "\n".join(out)
+
+def _scan(cmd):
+    """-> (the command with its shell comments cut, the `$(...)` / backtick bodies found inside double quotes; unquoted ones are seen as words anyway)."""
+    out, subs, q, i, n = [], [], "", 0, len(cmd)
+    while i < n:
+        c, j = cmd[i], i + 1
+        if c == "\\" and q != "'": j = i + 2
+        elif q == '"' and cmd.startswith("$(", i):
+            depth, j = 1, i + 2
+            while j < n and depth: depth += {"(": 1, ")": -1}.get(cmd[j], 0); j += 1
+            subs.append(cmd[i + 2:j - 1])
+        elif q == '"' and c == "`" and cmd.find("`", j) > 0:
+            j = cmd.find("`", j) + 1; subs.append(cmd[i + 1:j - 1])
+        elif c == q: q = ""
+        elif not q and c in "'\"": q = c
+        elif not q and c == "#" and (not i or cmd[i - 1] in " \t\n;|&("):
+            end = cmd.find("\n", i); i = n if end < 0 else end
+            continue
+        out.append(cmd[i:j]); i = j
+    return "".join(out), subs
+
+def _reply(rest):
+    """`gh ... comment` or a comment posted over `gh api`: the words after `gh`."""
+    while rest and (rest[0] in ("-R", "--repo") or rest[0].startswith("--repo=")): rest = rest[1 if "=" in rest[0] else 2:]
+    if rest[:1] in (["issue"], ["pr"]): return rest[1:2] == ["comment"]
+    return rest[:1] == ["api"] and any(re.search(r"/comments(/\d+/replies)?$", a) for a in rest) and any("body=" in a for a in rest)
+
+def _lookups(cmd, depth=0):
+    """How many gh / owner_q.py look-ups this command makes. A reply (a comment) and asking the owner are not look-ups; words inside quotes are not commands
+    (but a `$(...)` in double quotes and a `bash -c` script are)."""
+    if depth > 4: return 0
+    text, subs = _scan(_no_heredocs(cmd))
+    try:
+        lex = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True; lex.commenters = ""
+        parts = [[]]
+        for t in lex:
+            if t and all(c in "();<>|&" for c in t): parts.append([])
+            else: parts[-1].append(t)
+    except ValueError: parts = list(segments(text))
+    n = sum(_lookups(s, depth + 1) for s in subs)
+    for tok in parts:
+        for i, t in enumerate(tok):
+            b, rest = base(t), tok[i + 1:]
+            if b == "gh": n += not _reply(rest)
+            elif b == "owner_q.py": n += (rest[2:] if rest[:1] == ["--repo"] else rest)[:1] not in [[v] for v in TELLS]
+            elif b in SHELLS:
+                k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-z]*c", a)), None)
+                if k is not None and rest[k + 1:]: n += _lookups(rest[k + 1], depth + 1)
+            elif ASSIGN.fullmatch(t) or b in WRAPPERS or INTERP.fullmatch(b) or re.fullmatch(r"-.*|\d+[smh]?|\$|then|do|if|elif|while|until|\{|!", t): continue
+            break
+    return n
+
+def _role(d, ask_gate):
+    """The session's role, remembered per session and transcript (reading a long transcript on every command is slow). An unknown role is not kept: a title may come later."""
+    session, tp = d.get("session_id"), str(d.get("transcript_path") or "")
+    f = MARKS / (_mark(session).name + ".role")
+    try:
+        role, path = f.read_text(encoding="utf-8").split("\n", 1)
+        if session and path == tp: return role
+    except (OSError, ValueError): pass
+    role = ask_gate.role_of(d)
+    if session and tp and role and role != "other":
+        try: MARKS.mkdir(parents=True, exist_ok=True); f.write_text(f"{role}\n{tp}", encoding="utf-8")
+        except OSError: pass
+    return role
+
+def _turn(session):
+    return MARKS / (_mark(session).name + ".lookups")
+
+def inspector_slow(d):
+    """The reason to send this inspector call to the background ('' = let it run). Not a final refusal. Inside a sub-agent (agent_id) and for every other role nothing is held; errors fail open."""
+    if d.get("hook_event_name") == "UserPromptSubmit":          # #5398: a message to the session starts its count again
+        try: _turn(d.get("session_id")).unlink()
+        except OSError: pass
+        return ""
+    if d.get("hook_event_name") != "PreToolUse" or d.get("agent_id"): return ""
+    tool, inp = d.get("tool_name") or "", d.get("tool_input") or {}
+    n = 0
+    if inp.get("run_in_background") is True: return ""
+    if tool in ("Agent", "Task"): why = "a sub-agent in the foreground holds the chat"
+    elif tool not in ("Bash", "PowerShell"): return ""
+    elif FILING.search(inp.get("command") or ""): why = "filing is slow (a timeout would leave it half done)"
+    elif not isinstance(inp.get("timeout"), (int, float)) or inp["timeout"] > QUICK_MS:
+        why = f"a foreground command may wait {QUICK_MS // 1000} s at most (a short look-up: add timeout={QUICK_MS})"
+    else:
+        why, n = "", _lookups(inp.get("command") or "")
+        if not n: return ""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import ask_gate
+        if _role(d, ask_gate) != "inspector": return ""
+        if n:
+            f = _turn(d.get("session_id"))
+            done = int(f.read_text(encoding="utf-8")) if f.exists() else 0
+            if done >= LOOKUPS: return f"{done} gh / owner_q.py look-ups since the last message to you ({LOOKUPS} at most); a chain of short ones keeps the chat busy too"
+            MARKS.mkdir(parents=True, exist_ok=True); f.write_text(str(done + n), encoding="utf-8")
+    except Exception: return ""
+    return why
+
 FINAL = ("This block is final (#4493): do not look for another way (a wrapper, alias, variable, script, other flag or tool). "
          "Stop this step, post `RESULT: STUCK <why>` (or a `QUESTION:`) on the issue and carry on with other work.")
 
@@ -268,6 +387,11 @@ def main():
     why = check(cmd)
     if why:
         print(f"BLOCKED by the guard (#800): {why}. Ask the orchestrator/owner instead (FLOW.md: never merge, never force, never push to main). {FINAL}", file=sys.stderr)
+        return 2
+    why = inspector_slow(d)
+    if why:
+        print(f"HELD so the inspector stays free to talk (#5345): {why}. Not a refusal: make the same call with run_in_background: true "
+              "(or give the work to a background sub-agent), say so in one line and keep answering.", file=sys.stderr)
         return 2
     return 0
 

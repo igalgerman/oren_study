@@ -29,6 +29,9 @@ MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
+AREA_KEYS = ("open", "working", "waits", "blocked", "done_24h", "done_7d")      # #5333 the six numbers of a status-table row (the panel's columns)
+AREA_WORDS = {"panel": "הלוח הזה (herdr)", "factory": "המפעל (הרצה ומיזוג)", "none": "בלי תג"}      # the panel's row names (board.js AREA_WORDS; a test keeps them equal)
+MAX_AREAS = 12
 MAX_PRS, MAX_TOPICS = 10, 8           # #3735 the Projects screen: the open PRs and the owner's topic rows (cut after the task lists when the push is too big)
 PACE_KEYS = ("status", "left", "per_day", "need_per_day", "days", "ends", "unused", "runs_out_days")
 BD_HEALTH_SHOWN = ("main_tests", "deploy", "this_pc", "game_site", "usage")      # board.HEALTH_SHOWN (a test keeps them equal): the five rows the owner sees listed
@@ -80,7 +83,7 @@ def build_due(st, now):
 def by_project_of(names, parts, b, cn):
     """#3734 the numbers of each project, counted BEFORE any list is cut, so they add up to the numbers of 'all': working / can start / waits for you / blocked / parked
     (work parts, `by_project`), open PRs, merged today and the inspector's open cards (`needs_you`, the tile's own source: the work part `waits_for_you` counts issues, the tile counts cards). An unknown total (a stale lane line, no GitHub read) is unknown (None) for every project, never 0."""
-    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm) for nm in names}
+    run = {nm: sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm and not r.get("waits")) for nm in names}      # #5278 a row that only waits uses no worker
     done, nq = b.get("done_by_project") or {}, b.get("owner_q_by_project") or {}
     prs = b.get("prs")
     out = {}
@@ -110,6 +113,11 @@ def plain_health(text):
     for pat, to in HEALTH_PLAIN: text = re.sub(pat, to, text)
     return text
 
+def area_table(a, scrub):
+    """#5333 the snapshot's `areas` -> the status table: per row the name and the six numbers (no task lists, sub rows or goals). None = unknown, never zeros."""
+    if not isinstance(a, dict) or not a.get("rows"): return None
+    return {"rows": [{"name": CS.cut(scrub(AREA_WORDS.get(r["key"]) or r["name"]), 40), **{k: r[k] for k in AREA_KEYS}} for r in a["rows"][:MAX_AREAS]], "partial": bool(a.get("partial"))}
+
 def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, prov=None, rec=None):
     """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
@@ -121,7 +129,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     running = [{"n": r["n"], "t": t(r), "step": CS.cut(("שלך · " if r.get("own") else "") + scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
                 "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
                 "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None,
-                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None)} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+                "project": CS.cut(str(r.get("project") or ""), 60), "who": who_of(rec(r["n"]) if rec else None), "waits": bool(r.get("waits"))} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    running.sort(key=lambda x: x["waits"])      # #5278 the cuts below drop waiting rows before working ones
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
@@ -153,6 +162,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
          "providers": provider_rows(prov) or None,      # #5061 one row per enabled provider (the panel's rows)
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS], "projects": names, "by_project": by_project,
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None,
+         "areas": area_table(b.get("areas"), scrub),
          "prs": prs, "open_prs": op if isinstance(op, int) and not isinstance(op, bool) else None, "gh_at": b.get("gh_at"), "usage": usage, "credit": credit, "topics": topics}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         for k in ("tasks", "blocked", "running", "prs", "topics"):
@@ -161,6 +171,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
             if work and any(v["reasons"] for v in work["parts"].values()):
                 for v in work["parts"].values():
                     if v["reasons"]: v["reasons"].pop(); break
+            elif s["areas"]: s["areas"] = None      # #5333 last resort: the whole table goes (a cut row would make its total wrong)
             else: break
     return {"project": PROJECT, "repo": repo, "state": s}
 

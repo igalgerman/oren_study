@@ -1,13 +1,38 @@
 """Freeze (#139): `tools/freeze.cmd` = `runner.py --freeze`. Stops new work, brings every running local run to a safe point,
 saves where each issue is, and says "safe to restart". `runner.py --unfreeze` removes the flag (watchdog and runner start work again).
 .runs/frozen     flag: runner passes and the watchdog start nothing new while it exists
+.runs/moved_away.json  #5326: the factory is on another machine (tools/move/switch.py): no start point of this one starts anything until `switch.py back`
 .runs/freeze.json  issue -> {step, branch, pr, window, remote, state: pushed|open}"""
 import json, re, time
+import atomic_io
 from pathlib import Path
 
 WIN = re.compile(r"^(issue-(\d+)(-fix|-resolve\d+)?|review-(\d+)(-2)?)$")
 
-def is_frozen(runs): return (Path(runs) / "frozen").exists()
+def is_frozen(runs): return (Path(runs) / "frozen").exists() or bool(moved(runs))
+
+MOVED = "moved_away.json"
+
+def moved_mark(runs):
+    """#5326: {to: machine name, phase: 'leaving' (the other side was not started yet) | 'away'}, or {} = the factory is here. A mark that cannot be read counts as away."""
+    p = Path(runs) / MOVED
+    try: d = json.loads(p.read_text(encoding="utf-8")); return d if isinstance(d, dict) and d.get("to") else {"to": "another machine", "phase": "away"}
+    except FileNotFoundError: return {}
+    except (OSError, ValueError): return {"to": "another machine", "phase": "away"}
+
+def moved(runs): return moved_mark(runs).get("to", "")
+
+def set_moved(runs, to, phase="away"):
+    Path(runs).mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(Path(runs) / MOVED, json.dumps({"to": to, "phase": phase, "at": int(time.time())}), retries=3)
+
+def clear_moved(runs): (Path(runs) / MOVED).unlink(missing_ok=True)
+
+def why_off(runs):
+    """'' = work may start here, else the line to print."""
+    to = moved(runs)
+    if to: return f"the factory is on {to}: nothing starts here (python3 tools/move/switch.py back brings it back)"
+    return "frozen: nothing new starts (tools/runner/runner.py --unfreeze to continue)" if is_frozen(runs) else ""
 
 SPANS = "freeze_spans.json"
 

@@ -1,5 +1,9 @@
 # Owner-only areas and the auto-merge rule (#2644)
 
+**Self-managed (owner, 23 Dec 2026, CLAUDE.md) wins over everything below.** He is asked only about money or paid limits, logins / keys / secrets, the kid's privacy, deletes that cannot be undone,
+settings and permissions. Merges of reviewed and tested changes, and wording of instruction files (independent Opus review, backup), are the agents'. The lists below describe what the merge code
+does TODAY: it still cards more (CLAUDE.md, rule files, loosened gates, stable release, hardware). #5487 changes the code; until then report a gate's refusal, never work round it.
+
 Owner decision, 6 Dec 2026 (confirmed in one question, answer: yes).
 
 ## The rule
@@ -27,7 +31,9 @@ Approver carry (#4806): if the approver APPROVEs head H and a later head only me
 Tests: `test_approver.py`, `test_approver_kinds.py`, `test_owner_four_kinds.py`, `test_comment_only.py`.
 The sections below are older. Where they call a merge-system file "the owner's", this section wins.
 
-## The owner-only areas (these stay owner cards)
+## What the code cards
+This list is the code with the self-managed switch off. With it on (`owner-asks.md`) the Opus approver also decides a wording change of CLAUDE.md / FLOW.md or a script that makes one, and a file delete that git restores.
+
 1. CLAUDE.md, settings, permissions, hooks, who counts as the owner (trust.py, ghauth.py) and the agent-power gates (the rest of the merge system goes to the approver since #4806, see above)
 2. secrets (keys, logins, tokens)
 3. money and paid limits
@@ -67,13 +73,13 @@ override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TE
   A delete, rename, new file, no patch = the owner.
 - Never narrowed (still the owner): `trust.py`, `ghauth.py`, `runner.py` (the gate itself), `config.toml`, `guards.py`, `CLAUDE.md`, hooks, settings, `merge_rules.py`, `tester.py`, workflows (`workflow_sensitive`), and a PR that also touches one of them.
 - The approver's rule (`KIND_RULES["approval-tightening"]`): approve ONLY if every gate still holds in every case; unsure = REJECT = the owner's card as before.
-- The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (an agent never edits CLAUDE.md). The code rule applies when this PR merges; the wording follows when the owner runs the script (to-do card: `python3 tools/owner_run.py`, done check: `grep -c '#3596' CLAUDE.md` is 1).
+- The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (wording: see 'Self-managed' above). The code rule applies when this PR merges; the wording follows when the owner runs the script (to-do card: `python3 tools/owner_run.py`, done check: `grep -c '#3596' CLAUDE.md` is 1).
 
 ## Fewer merge-OK asks (#3596)
 - Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
 - A yes carries to a new head when main was merged in and the PR's OWN diff is the same (`mechsync.pr_diff_unchanged`; main may change other lines, even of the same files), also when a worker or resolver session
   made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted; one try per head). The way from the asked head must be clean merges of main only (`only_clean_merges`: every first-parent commit is a
-  two-parent merge whose tree is exactly git's own merge, second parent already in main): a plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
+  two-parent merge whose tree is git's own merge, second parent already in main, or what `mechsync.sync` adds, #5149: a difference or conflict only in the built files and `budget.txt`, or a one-parent rebuild commit of those files only): any other plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
   or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
 - The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR and a table id, one digit per row: 1 approve, 2 not now; `owner_cards.py answer <table id> "1,2,1" --quote "..."` records each row, only while the list still has the id he saw, through the inspector's chat path). Test: `test_owner_table.py`.
 
@@ -114,14 +120,14 @@ only the merge-OK card of the exact head opens it. A Tier R PR whose issue also 
 no-card rule either: an answer to a different question is never the merge approval, only the merge-OK card of this head is.
 
 ## The owner's merge OK: four kinds only (#3295)
-Owner decision, 10 Dec 2026 ("yes, reduce the approval"). The owner's merge OK (the card) stays ONLY for: money or paid limits, secrets / keys / logins, irreversible deletes, and the merge system itself
+Owner decision, 10 Dec 2026 ("yes, reduce the approval"). In the code, the owner's merge OK (the card) stays only for: money or paid limits, secrets / keys / logins, irreversible deletes, and the merge system itself
 (the approval rules, the merge gate, the approver, `.claude/hooks`, `.claude/settings` / permissions, `merge_rules.py` / `tester.py`, CLAUDE.md and the workflows that touch secrets, permissions or the merge gate), so agents cannot loosen their own checks.
 Also still his: the label `keep-owner` (his own mark) and a file list nobody can read (nothing can be judged).
 Everything else goes to the separate Opus approver (#1607) on the exact head, with ONE notice after the merge that he can override (an override is a new issue; the weekly round lists it):
 `privacy` (kid-privacy-named files: playlog, scrub, ...), `working-rules` (FLOW.md), `stable-release`, `hardware`, `outward-sends`, `cutover` (the three-repos tools), and every owner-script change the plain kind 3 floor does not clear.
 Code: `approver.moved_kinds` (by path), `approver.approver_kinds` / `approver_first`, `approver.KIND_RULES` (the approver's rule per kind, REJECT when unsure), `runner.tier_r_path` (these paths still carry the Tier R label so the approver machinery handles them).
 Open merge cards of these kinds are retired by `merge_ok.retire_stale(rerouted=merge_ok.approver_working)` (the watchdog's `owner_q.retire_merge_ok`) once the approver works on the head; a REJECT or an approver that never started
-keeps / posts the one owner card as before. Unchanged: the rules about what agents may do themselves (external posts, owner-run scripts: `script_gate.py`, CLAUDE.md owner-load). Any CLAUDE.md line goes to the owner as a ready script.
+keeps / posts the one owner card as before. Unchanged: the rules about what agents may do themselves (external posts, owner-run scripts: `script_gate.py`, CLAUDE.md owner-load). CLAUDE.md wording: 'Self-managed' above.
 Test: `tools/runner/test_owner_four_kinds.py` (a test per kept kind and per removed kind, the notice, the re-route).
 
 ## Tier R exception (#1945)
