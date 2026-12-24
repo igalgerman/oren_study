@@ -8,7 +8,8 @@ if not sys.platform.startswith("linux"):
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS / "runner"))
-import localcfg
+import localcfg, israel_time
+ISRAEL = f"+{israel_time.offset_hours():02d}00"
 
 SCRIPT = TOOLS / "setup" / "setup.sh"
 CONFIG = localcfg.CONFIG
@@ -37,9 +38,10 @@ FAKES = {
     "python3": r'''case "$1" in --version) echo "Python 3.12.4" ;;
       -B) case "$3" in *claude_agent_sdk*) [ ! -e "$FAKE/no-sdk" ] || [ -e "$FAKE/sdk-installed" ] ;; *) [ ! -e "$FAKE/no-psutil" ] || [ -e "$FAKE/psutil-installed" ] ;; esac ;;
       -m) case "$3" in --version) [ ! -e "$FAKE/no-pip" ] || [ -e "$FAKE/pip-installed" ] ;; install) : > "$FAKE/sdk-installed" ;; esac ;;
-      */claude_user.py) exec "$REAL_PYTHON" "$@" ;;
+      */claude_user.py|*/israel_time.py) exec "$REAL_PYTHON" "$@" ;;
       */recover.py|*/beatcheck.py) u="$HOME/.config/systemd/user"; mkdir -p "$u"; n=${1##*/}; : > "$u/factory-${n%.py}.timer" ;; esac''',
     "openssl": "exit 0", "hc": "exit 0",
+    "date": 'cat "$FAKE/zone"',      # `date +%z` of the machine
 }
 
 class Machine:
@@ -49,6 +51,7 @@ class Machine:
         self.home, self.bin, self.fake = self.top / "home", self.top / "bin", self.top / "fake"
         for d in (self.home, self.bin, self.fake): d.mkdir()
         shutil.copy(CONFIG, self.fake / "config.toml")
+        self.zone(ISRAEL)
         for t in REAL: (self.bin / t).symlink_to(shutil.which(t))
         for name, body in FAKES.items():
             if name not in without: self.add(name, body)
@@ -57,6 +60,9 @@ class Machine:
         self.logins = [self.home / ".config" / "gh" / "hosts.yml", self.home / ".claude" / ".credentials.json"]
         for f in self.logins: f.parent.mkdir(parents=True); f.write_text(SECRET, encoding="utf-8")
         self.local = self.root / "a" / "tools" / "runner" / "config.local.toml"
+
+    def zone(self, offset):
+        (self.fake / "zone").write_text(offset + "\n", encoding="utf-8")
 
     def add(self, name, body):
         p = self.bin / name
@@ -91,6 +97,13 @@ def states(out):
 def owner_part(out):
     assert "Only the owner can do:" in out, out
     return out.split("Only the owner can do:")[1]
+
+# #5688: a machine whose local time is not Israel time is MISSING, with the command that sets it
+m = Machine(); m.zone("+0000")
+out = m.run("--check", code=1)
+assert re.search(r"(?m)^MISSING local time is not Israel time.*timedatectl set-timezone Asia/Jerusalem", out), out
+m.zone(ISRAEL)
+assert re.search(r"(?m)^OK +local time is Israel time", m.run("--check", code=1))
 
 # an unknown flag: exit 2, nothing run
 m = Machine()
@@ -147,7 +160,7 @@ assert "gh auth login" in own and "claude" in own, own
 assert not [c for c in m.calls() if c.startswith(("gh ", "claude "))], m.calls()      # run, they write into the home folder
 
 # no factory process, no service
-assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c and not c.endswith("--install --write-only"))], m.calls()
+assert not [c for c in m.calls() if c.split()[0] in ("systemctl", "service", "nohup", "crontab", "tmux", "setsid") or (c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c and "israel_time.py" not in c and not c.endswith("--install --write-only"))], m.calls()
 assert not [c for c in m.calls() if c.startswith("hc ")], m.calls()
 
 # a failed clone: MISSING, and no settings file in an empty folder
@@ -208,7 +221,7 @@ settings.write_text("{}"); m.run(code=1); assert settings.read_text() == "{}"
 # autostart: both unit files, written only
 units = m.home / ".config" / "systemd" / "user"
 assert (units / "factory-recover.timer").exists() and (units / "factory-beatcheck.timer").exists()
-assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c)
+assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswith("python3 ") and ".py" in c and "claude_user.py" not in c and "israel_time.py" not in c)
 
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
 NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
