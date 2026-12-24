@@ -22,7 +22,8 @@ def unknown_flags(cmd):
     while i < len(cmd) and cmd[i].startswith("-"):       # options end at the program
         if cmd[i] not in KNOWN: bad.append(cmd[i])
         i += 2 if KNOWN.get(cmd[i]) else 1
-    assert cmd[i] == "claude" and cmd[i + 1:-1][::2] in ([], ["--model"], ["--model", "--effort"]), (bad, cmd[i:])
+    assert cmd[i] == "claude" and cmd[i + 1:-1][::2] in (["--model", "--effort", "--disallowedTools", "--settings"], ["--model", "--effort", "--settings"],
+                                                         ["--model", "--settings"]), (bad, cmd[i:])      # #5717: the lean flags, --settings last
     return bad
 for sid in ("", "spc1"):
     c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
@@ -369,7 +370,7 @@ print("ok 4910")
 assert O.KEEP_S == 1800
 _old = {"name": "owner-task-9201", "state": "live", "labels": ["role=owner-worker", "herdr.space=spc9"], "foreground": {"argv": ["claude", "--model", "opus", "--effort", "xhigh", "Owner task: x (issue #9201; ..."]}}
 _rc = O.resume_cmd("hc", 9201, _old, ".")
-assert _rc and unknown_flags(_rc[:_rc.index("claude")] + ["claude", "x"]) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
+assert _rc and unknown_flags(_rc) == [] and _rc[_rc.index("--name") + 1] == "owner-task-9201" and "herdr.space=spc9" in _rc, _rc
 _i = _rc.index("claude"); assert _rc[_i:_i + 5] == ["claude", "--model", "opus", "--effort", "xhigh"], _rc
 assert "(issue #9201; branch lane/9201;" in _rc[-1] and "resume of issue #9201" in _rc[-1] and "read it first" in _rc[-1] and O.progress_path(9201) in _rc[-1], _rc[-1]
 import usage_entities as _UE; assert _UE.OWNER_TASK_RE.match(_rc[-1]).group(1) == "9201", "the fresh worker keeps its own usage entity"
