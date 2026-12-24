@@ -1732,6 +1732,12 @@ def new_week(prev_week_reset, usage_week_reset, now):
     if prev_week_reset is None: return False
     return prev_week_reset <= now or (usage_week_reset is not None and usage_week_reset > prev_week_reset + 86400)
 
+def no_reading(gv, g):
+    """Pure (#5498): a decision made without a usage reading: marked (the pace never brakes it) and, unless the week gate stops it, never under the floor (a held 0 is lifted)."""
+    gv = week_gate({**gv, "no_reading": True}, g)
+    if not gv["stop"]: gv["lanes"] = max(gv["lanes"], g["floor"])
+    return gv
+
 def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, busy=0, ready=None, prev_week_reset=None):
     """Pure (#239, #705): usage.json dict (or None) + samples + now -> {lanes, stop, pct, projected, reset, week_pct, week_reset, need, n_hi, mode, why}.
     #705 lane_plan: lanes follow the remaining week budget evenly (W, hours to the reset, busy lanes `busy`, ready issues `ready`), bounded by the
@@ -1761,7 +1767,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
         gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "stale_why": stale_why(usage, now, g), "why": "stale reading: hold" if holding else "stale reading: floor"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
@@ -1770,7 +1776,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
         gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
     pct = reset = None; h5 = None
     if mode == "5h+week":
@@ -2359,7 +2365,9 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
     except Exception: return gv
 
 def pace_step(gv, now):
-    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
+    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop.
+    #5498: with automatic lanes a decision made without a usage reading (`no_reading`) is never braked."""
+    if gv.get("no_reading") and auto_on(): return gv
     try:
         import pace
         return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))

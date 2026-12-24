@@ -358,10 +358,14 @@ def _gov_file():
     try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def gov_stale(gv, now, startable=0):
-    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
+ZERO_RECHECK_S = 180      # #5498: a 0 with a newer usage reading than the decision is recomputed after this
+
+def gov_stale(gv, now, startable=0, read_at=None):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed.
+    #5498: or a 0 (lanes or stop) with a usage reading (`read_at`) newer than the decision, at most every ZERO_RECHECK_S."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        if read_at and (gv.get("stop") or (gv.get("lanes") or 0) <= 0) and read_at > float(gv["at"]) and now - float(gv["at"]) >= ZERO_RECHECK_S: return True
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
@@ -370,9 +374,29 @@ def refresh_governor(issues, now=None):
     """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
     meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
     now = time.time() if now is None else now
-    if not gov_stale(_gov_file(), now, R.ready_count(issues)): return None
+    try: read_at = R._ts(json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8")).get("at"))
+    except (OSError, ValueError, AttributeError): read_at = None
+    if not gov_stale(_gov_file(), now, R.ready_count(issues), read_at): return None
     busy = [i["number"] for i in R.lane_issues(issues) if "in-progress" in i["labels"]]      # #910
     return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues), waiting=R.waiting_count(issues))
+
+ZERO_ALARM_S = 300      # #5498: with the watchdog's loop this stays inside the 10 min of the issue
+
+def zero_lanes_tick(issues, now=None):
+    """#5498: 0 lanes while work is ready for ZERO_ALARM_S (PC-off time not counted) -> one alarm to the orchestrator that names the reason."""
+    now = time.time() if now is None else now
+    gv, p = _gov_file(), R.RUNS / "zero_lanes.json"
+    zero = bool(gv) and R.LOCAL_LANES == 0 and (gv.get("stop") or (gv.get("lanes") or 0) <= 0)
+    ready = R.ready_count(issues) if zero else 0
+    if not ready:
+        p.unlink(missing_ok=True); return
+    try: since = float(json.loads(p.read_text(encoding="utf-8"))["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        since = now; p.write_text(json.dumps({"since": now}), encoding="utf-8")
+    age = PD.up_age(since, now, PD.load())
+    if age < ZERO_ALARM_S: return
+    why = (R.zero_note(gv, now) or {}).get("text", "")
+    alarm("ZERO-LANES", "lanes", f"ALARM: 0 lanes for {age / 60:.0f} min with {ready} ready task(s). Reason: {why}. Rule: {gv.get('rule') or gv.get('why') or '?'}")
 
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
@@ -466,6 +490,7 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
+    zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
         w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
