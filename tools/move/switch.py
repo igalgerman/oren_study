@@ -127,7 +127,8 @@ class Machine:
 
     def cli(self, script, *args):
         """-> what one of the runner's read-only commands printed, or None."""
-        rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
+        try: rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
+        except subprocess.TimeoutExpired: return None      # #5749: one slow read must not fail the whole `view`
         return out if rc == 0 else None
 
     def mirror(self):
@@ -369,12 +370,17 @@ def serve(request, cfg, side):
     except Exception as e: return {"failed": f"{me}: {r['op']}: {e!r}"[:300]}
 
 def _call(argv, request, timeout=CALL_S):
-    """Run the settings' command with the request on its stdin -> its answer, or None."""
+    """Run the settings' command with the request on its stdin -> its answer, or None (stderr then says why, #5749)."""
     import term_adapter, testguard, utf8run
     testguard.run("switch " + str(argv[0]))
+    def none(why): print(f"switch: {request.get('op')}: {why}", file=sys.stderr, flush=True)
     try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired): return None
-    return term_adapter.parse_json(p.stdout) if p.returncode == 0 else None
+    except subprocess.TimeoutExpired: return none(f"no answer in {timeout} s")
+    except OSError as e: return none(f"cannot start: {e}")
+    if p.returncode: return none(f"exit {p.returncode}: {((p.stderr or '').strip().splitlines() or [''])[-1][:200]}")
+    answer = term_adapter.parse_json(p.stdout)
+    if not isinstance(answer, dict) or not {"ok", "failed"} & set(answer): return none("the answer is not readable")
+    return answer
 
 class Remote:
     def __init__(self, name, me, argv, call=_call): self.name, self.me, self.argv, self.call = name, me, argv, call

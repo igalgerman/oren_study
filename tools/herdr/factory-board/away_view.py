@@ -2,7 +2,7 @@
 """#5327: the PC window after the factory moved away (tools/move/switch.py). Reads the other machine's board and panel data over the same `switch` link
 (op `view`, read only) and puts it where this machine's screens read it. It starts no factory work, and it ends by itself after `switch.py back`.
 #5510: each round also types here the messages from that machine (tools/move/window.py).
-  .runs/board.json, .runs/panel/board.json   the board view (main.js): the other machine's board; `link_down` = its name while it does not answer
+  .runs/board.json, .runs/panel/board.json   the board view (main.js): the other machine's board; `link_down` = its name while it does not answer and its data is old
   .runs/away_view/                           the oren-lanes pane: the other machine's files, and meta.json {to, ok, at = time of that data}
 Started by `switch.py to` and, after a restart of this machine, by the heartbeat check (beatcheck.py). By hand: python3 tools/herdr/factory-board/away_view.py --loop"""
 import json, sys, time
@@ -18,6 +18,7 @@ LOCK = "away_view"       # .runs/away_view.lock: one loop (switch.op_running lea
 EVERY_S = 60             # the other machine writes its board once a minute; the pane there reads at the same rate
 PULL_S = 150             # one answer of the other machine: it asks GitHub and its terminal tool (30 + 30 + 60 s at most)
 TAIL = 3000              # lines of stats.jsonl that travel
+GAP_S = 300              # #5749: a missed fetch marks the link down only when the last data is older than this
 
 def _call(argv, request):
     import switch as S
@@ -36,13 +37,15 @@ def _board(runs, b):
 
 def _meta(runs, to, ok, at): _write(runs / VIEW / "meta.json", json.dumps({"to": to, "ok": ok, "at": at}))
 
-def _down(runs, to):
-    """The last data of that machine stays, with its own time, marked. Data of this machine from before the move is dropped: it is not the factory's now."""
+def _down(runs, to, now):
+    """A short gap (the last data is at most GAP_S old): nothing is written, the screens keep that data and show its age. Older: it stays with its own
+    time, marked. Data of this machine from before the move is dropped: it is not the factory's now."""
     old = _read(runs / "board.json")
     if not isinstance(old, dict) or old.get("from_machine") != to: old = {"at": 0, "from_machine": to}
+    if old.get("at") and now - old["at"] <= GAP_S: return
     _board(runs, {**old, "link_down": to}); _meta(runs, to, False, old.get("at") or 0)
 
-def pull(runs, cfg, call=_call):
+def pull(runs, cfg, call=_call, clock=time.time):
     """One round -> 'off' (the factory is here: nothing written) | 'ok' | 'down'."""
     runs = Path(runs); to = F.moved(runs)
     if not to: return "off"
@@ -53,9 +56,9 @@ def pull(runs, cfg, call=_call):
         if not argv: raise S.Unreachable(f"no `switch` command under [machines.{to}]")
         got = S.Remote(to, me, argv, call).do("view")
     except S.Failed as e:
-        print(f"away_view: {e}", file=sys.stderr)
+        print(f"away_view: {time.strftime('%H:%M:%S')} {e}", file=sys.stderr, flush=True)
         if not F.moved(runs): return "off"
-        _down(runs, to); return "down"
+        _down(runs, to, clock()); return "down"
     if not F.moved(runs): return "off"      # `back` ran while we waited
     files, view = got.get("files") or {}, runs / VIEW
     for p in [*view.glob("*.json*"), *view.glob("*.toml"), *view.glob("*/where")]:
