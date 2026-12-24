@@ -283,4 +283,15 @@ for rel in words: put(lap.home / rel, "left over", 9000)
 put(pc.home / words[0], "as on the PC", 2000); assert w.to("laptop") == 0, w.text()
 assert (lap.home / words[0]).read_text() == "as on the PC", "an older word of the running machine beats a newer leftover"
 assert not (lap.home / words[1]).exists(), "a rule that is off where the factory ran is off where it goes"
+# ---- 14. #5585: the owner_apply approval goes with the factory, from and to where owner_apply.py keeps it (the data folder, not .runs)
+import owner_apply as A
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+allow = {"kinds": {"k": ["1_a.py"]}}
+assert A.approve(allow, home=pc.home, gate_open=True)
+put(pc.home / "owner_apply/changed.json", '{"at": 7}')
+assert w.to("server") == 0, w.text()
+assert A.approved(allow, home=srv.home) and A.last_notice(srv.home / "owner_apply/changed.json") == 7
+(srv.home / "owner_apply/approved.json").unlink()      # the machine that ran decides: no approval there, none left here (#5551)
+assert w.back() == 0, w.text()
+assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_apply/approved.json").exists()
 print("test_switch: all ok")
