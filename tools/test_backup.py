@@ -194,7 +194,7 @@ for n, (name, kind) in enumerate({"runs/../../x": tarfile.REGTYPE, f"runs/{TMP.a
 assert not there.exists() and not (TMP / "evil").exists()
 
 # 6c. #5493: the scan is fast enough for a daily run and leaves out the same files: it says what the full scrub over the whole text says
-import random, time, scrub
+import random, scrub
 NAMES = [KID, KID_HEB, "Dummy Two", "Al"]
 def slow(text):
     t = backup._less_project(re.sub(r'\\+[nrtbf/]', " ", backup.plain(text)).replace('\\"', '"'), NAMES, backup.PROJECT)
@@ -208,13 +208,17 @@ for n in range(6000):
     assert backup.names_child(text, NAMES) is want, (ascii(text), want)
 assert 500 < hits < 5500, hits
 big = ("2026-12-23 lane 3: started a worker, checks green \u05d1\u05d3\u05d9\u05e7\u05d4 \"state\": \"ok\"\\n next\n" * 40000)
-def took(f):                                             # the best of 3: other test files run beside this one, so one sample is noise
-    best = float("inf")
-    for _ in range(3): a = time.perf_counter(); f(); best = min(best, time.perf_counter() - a)
-    return best
-for text in (big, big + f"one line about {KID}\n"):        # a name far into a long file must not bring the slow pass back
-    old, new = took(lambda: slow(text)), took(lambda: backup.names_child(text, NAMES))
-    assert new < 0.5 * old, f"the name check takes {new:.2f} s, the full scrub over the whole text {old:.2f} s"
+def scrubbed(text):
+    """names_child(text) -> (its answer, every text it gave to a slow name pattern). Counts text, not seconds: a busy runner cannot break it (#5550)."""
+    seen = []; real = scrub.scrub, backup._less_project
+    scrub.scrub = lambda t, *a: (seen.append(t), real[0](t, *a))[1]
+    backup._less_project = lambda t, *a: (seen.append(t), real[1](t, *a))[1]
+    try: return backup.names_child(text, NAMES), seen
+    finally: scrub.scrub, backup._less_project = real
+line = f"one line about {KID}"
+for text, want in ((big, False), (big + line + "\n", True)):        # a name far into a long file must not bring the slow pass back
+    got, seen = scrubbed(text)
+    assert got is want and seen and max(map(len, seen)) <= len(line), f"the slow name patterns got {max(map(len, seen), default=0)} of {len(text)} characters"
 
 # 7. settings that cannot work: one line, no archive
 bare = Machine("bare"); bare.refused("make", bare.dir / "x", says="run `new-key`"); bare.ok("new-key", bare.key)
