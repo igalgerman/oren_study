@@ -239,12 +239,13 @@ assert r.pr_where(5, f) == (5, "lane/5", G)
 cm = lambda body, who: {"body": body, "createdAt": "2026-11-28T12:00:00Z", "author": {"login": who}}
 f = Fake((f"pr view 5 --repo {G}", {"comments": [cm("VERDICT: PASS", "mallory"), cm("VERDICT: FIX x", "igalgerman")]}))
 st = r.review_status(5, f, repo=G)
-assert st["line"] == "VERDICT: FIX x" and f"--repo {G}" in f.calls[0], st                 # the stranger's PASS is ignored; the GAME repo was read
+of_game = lambda c: f"--repo {G}" in c or f"repos/{G}/" in c or ("api graphql" in c and f"o={G.split('/')[0]} -f r={G.split('/')[1]} " in c)   # #5758: the PR itself may be read by GraphQL
+assert st["line"] == "VERDICT: FIX x" and f.calls and all(map(of_game, f.calls)), (st, f.calls)   # the stranger's PASS is ignored; only the GAME repo was read
 f = Fake((f"pr view 5 --repo {G}", {"comments": [cm("VERDICT: PASS", "mallory")]}))
 assert r.review_status(5, f, repo=G)["state"] == "working"
 repos.set_pr_repo(G)
 f = Fake(("pr view 5", {"comments": []}))
-r.review_status(5, f); assert f"--repo {G}" in f.calls[0]; repos.set_pr_repo(None)    # default = the lane's PR repo
+r.review_status(5, f); assert f.calls and all(map(of_game, f.calls)), f.calls; repos.set_pr_repo(None)    # default = the lane's PR repo
 
 # ---- deploy readers read GAME (INFRA in one-repo mode)
 repos.ROUTE_GAME = False

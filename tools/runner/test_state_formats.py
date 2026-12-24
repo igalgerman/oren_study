@@ -247,6 +247,7 @@ STATE_FILES = {
     "journal_state.json": _journal_state,
     "journal_view.json": call("journal_view", "_load", RUNS),
     "lanes.json": _lanes,
+    "lean_start.json": lambda: (m("lean_start").unused("inbox", runs=RUNS, now=1700000100), m("lean_start").report_tick(lambda *a: (0, ""), now=1700000100, runs=RUNS, root=RUNS)),      # #5717
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "login_days.json": _login_days,
     "login_revoked.json": _login,
@@ -414,7 +415,7 @@ OTHER["dot_exec_alarm.json"] = "#3352: {refusal kind: epoch of its last inspecto
 OTHER["dot_ops.jsonl"] = APPEND_LOG
 OTHER["doublework.jsonl"] = APPEND_LOG
 OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
-OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more (the hold itself reads the body and GitHub live)"
+OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more and the governor's status line counts them as startable until the next pass writes it (#5758; a start itself reads the body and GitHub live)"
 OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read with a {} default; a missing or bad file means the 48 h trial starts again from the next tick"
 OTHER["eta.jsonl"] = APPEND_LOG
 OTHER["ev_cache.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
