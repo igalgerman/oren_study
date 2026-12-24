@@ -4,6 +4,7 @@ The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, rea
 the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import no_lane as NL
+import trust
 import json, os
 from pathlib import Path
 import idle_kind
@@ -66,6 +67,7 @@ def sweep_hand_sends(runs, now, comments_of):
         try:
             cs = comments_of(n)
             if cs is None: continue
+            cs = trust.only(cs)                                                        # #5924: the repo is public
             since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
                 (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
@@ -84,6 +86,7 @@ def sweep_fix_locks(runs, now, comments_of):
                 if d.get("started") is not True: continue
                 cs = comments_of(n)
                 if cs is None: continue
+                cs = trust.only(cs)                                                    # #5924
                 since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
                     f.unlink(missing_ok=True); gone.add(n)
