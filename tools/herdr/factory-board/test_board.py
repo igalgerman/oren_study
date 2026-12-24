@@ -1540,6 +1540,11 @@ class Snapshot3397(unittest.TestCase):
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
         self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertNotIn("slack", fn.lower())   # the orchestrator path only; no Slack copy (#5270)
 
+    def test_5435_a_member_of_a_blocked_batch_waits_with_it(self):
+        for labels, body in ((["blocked"], ""), ([], "Blocked by: #6\n")):
+            ops = [{"number": 20, "title": "Batch: x", "labels": labels, "body": body + "- [ ] #9"}, {"number": 6, "title": "t", "labels": [], "body": ""}]
+            self.assertEqual(B._batch_of(ops), {9: 20}, (labels, body))
+
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
         gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
