@@ -190,6 +190,13 @@ test('#296 header: P counts, 5h projected vs goal, week vs even pace; starts lin
   expect(statusLine(p)).toBe('lanes 0/6 · PRs need review 0 · 5h 15% → ~90% · week 41% (even 50%)')
 })
 
+test('#5596 the panel shows the cloud pause until the runner\'s own end time, 1 h for an older record', () => {
+  const at = NOW / 1000 - 600
+  expect(panel(base({ refusedAt: at })).starts.text).toMatch('cloud starts paused')
+  expect(panel(base({ refusedAt: at, refusedUntil: at + 180 })).starts.text).not.toMatch('paused')
+  expect(panel(base({ refusedAt: at, refusedUntil: at + 1200 })).starts.text).toMatch('cloud starts paused')
+})
+
 test('#296 forecast from the net close rate', () => {
   const h = 3600e3
   expect(eta(3, [NOW - h, NOW - 2 * h, NOW - 3 * h], [], NOW)).toBe(NOW + 6 * h)   // 3 closed in 6 h = 0.5/h
