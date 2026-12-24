@@ -18,7 +18,7 @@ def pj(head=H, verdict=True, armed=True, labels=(), draft=False, checks=None):
     cs = [{"body": "ok\nTEST: T0\nVERDICT: PASS", "createdAt": iso(10), "author": {"login": "igalgerman"}}] if verdict else []
     return {"number": 7, "state": "OPEN", "isDraft": draft, "labels": [{"name": l} for l in labels], "headRefOid": head, "headRefName": "lane/5", "body": "Fixes #5",
             "mergeable": "MERGEABLE", "commits": [{"committedDate": iso(1)}], "comments": cs, "files": [{"path": "tools/x.py"}],
-            "statusCheckRollup": ok_check if checks is None else checks, "autoMergeRequest": {"enabledAt": iso(2)} if armed else None}
+            "statusCheckRollup": ok_check if checks is None else checks, "autoMergeRequest": {"enabledAt": iso(2), "enabledBy": {"login": "app/oren-study-bot", "is_bot": True}} if armed else None}
 
 calls, PR, FAIL = [], {}, [False]
 def fake_gh(*a, **k):
@@ -204,6 +204,14 @@ import owner_q as _OQ
 _again, _OQ.gate_no_owner_ok = _OQ.gate_no_owner_ok, lambda *a: "error"
 R.GATE = lambda n: "closed"; PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "CLOSED" in text, text
 _OQ.gate_no_owner_ok = _again
+# two issues, one gate unreadable and one closed: the closed one counts, in any order
+for shut in (5, 6):
+    R.GATE = lambda n, shut=shut: "closed" if n == shut else "error"
+    PR.clear(); PR.update({**pj(), "body": "Fixes #5\nFixes #6"}); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "CLOSED" in text, (shut, text)
+R.GATE = lambda n: "none"
+# armed by hand (the owner login, nobody named): the runner's guard judged nothing, so the sweep stays strict; every spelling of the bot counts
+for who, keep in (({"login": "igalgerman"}, False), ({"login": "app/other-bot"}, False), (None, False), ({"login": "oren-study-bot"}, True), ({"login": "oren-study-bot[bot]"}, True)):
+    PR.clear(); PR.update({**pj(), "autoMergeRequest": {"enabledAt": iso(2), "enabledBy": who}}); calls.clear(); rc, text = out(["--sweep"]); assert bool(disarms()) != keep, (who, text)
 # a commit newer than the arming (the head moved), even with a PASS: disarmed, for the Opus rule and for the gate; a commit list that may be cut too
 for g, word in (("none", "Opus"), ("error", "Opus")):
     R.GATE = lambda n, g=g: g
@@ -219,6 +227,10 @@ def writing_gh(*a, **k):
     return fake_gh(*a, **k)
 R.gh = writing_gh; PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); R.gh = fake_gh; assert log_file.exists() and not disarms(), text
 log_file.unlink()
+# where the log exists (the PC), an unreadable gate disarms as before, also with an Opus PASS in the log
+review_log.record(7, H, "claude-opus", "medium", "review", "pass"); assert R.REVIEW_OK(7, H); R.GATE = lambda n: "error"
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "cannot read the owner gate" in text, text
+R.GATE = lambda n: "none"; log_file.unlink()
 # where the log exists (the PC), a head without an Opus review is still disarmed
 review_log.record(7, H, "claude-sonnet", "medium", "review", "pass")
 PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "Opus" in text, text

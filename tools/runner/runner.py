@@ -599,11 +599,10 @@ def pr_issues(body):
     return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_status(body, check, pr=None, head=None):
-    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). (n, status) of the first owner-gated issue of the PR whose gate is not none/open, else None."""
-    for n in pr_issues(body):
-        st = check(n) if pr is None else check(n, pr, head)     # #3520: the approver gate needs the PR and head
-        if st not in ("none", "open"): return n, st
-    return None
+    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). (n, status) of the first owner-gated issue of the PR whose gate is not none/open (#5314: a closed one before an unreadable one), else None."""
+    read = lambda n: (n, check(n) if pr is None else check(n, pr, head))     # #3520: the approver gate needs the PR and head
+    bad = [r for r in map(read, pr_issues(body)) if r[1] not in ("none", "open")]
+    return next((r for r in bad if r[1] == "closed"), bad[0] if bad else None)
 
 def gate_message(n, st):
     """The refusal text for gate_status: a CLOSED gate, or an unreadable one (#636: #557 was merged while the owner's #64 question was unanswered)."""
