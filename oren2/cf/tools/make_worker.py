@@ -489,8 +489,9 @@ function pl(i){const x=D[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURICo
  if(u.pathname!=='/api/tts')return J({error:'not found'},404);
  return clip(req,env,u,adm);}
 /* one clip: a stored one is open to everyone. A new one costs voice characters: without the key all callers together get TTS_OPEN_DAY characters a day
-   (the game's own new sentences fit in it), so nobody can use up the month's voice from outside; after that 429, the game's backup voice speaks */
-const TTS_OPEN_DAY=25000;
+   (the game's own new sentences fit in it), so nobody can use up the month's voice from outside; after that 429, the game's backup voice speaks.
+   A clip counts as TTS_OPEN_MIN characters at least: 1,000 clips a day at most, a fifth of dayBudget, so very short ones cannot use up the day's clips either */
+const TTS_OPEN_DAY=25000,TTS_OPEN_MIN=25;
 async function clip(req,env,u,adm){
  const text=(u.searchParams.get('t')||'').slice(0,400).trim(),voice=u.searchParams.get('v')||GAME_VOICE,rate=Math.min(1.3,Math.max(.7,+u.searchParams.get('r')||GAME_RATE));
  if(!text||!VOICES.test(voice))return new Response('{"error":"bad request"}',{status:400,headers:JH});
@@ -498,7 +499,7 @@ async function clip(req,env,u,adm){
  const hit=await kvGet(env,key,'arrayBuffer');if(hit)return new Response(hit,{headers:AH});
  if(req.headers.get('x-cache-only'))return new Response('{"ok":false,"why":"not made yet"}',{status:404,headers:JH});/* "download all voices" never creates new sentences */
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
- if(!adm){const a=await ttsAdd(env,'ttsopen:'+new Date().toISOString().slice(0,10),text.length,TTS_OPEN_DAY);if(a==='cap')return overBudget();if(a!=='ok')return synthFail({length:0,status:503,why:'counter'});}
+ if(!adm){const a=await ttsAdd(env,'ttsopen:'+new Date().toISOString().slice(0,10),Math.max(TTS_OPEN_MIN,text.length),TTS_OPEN_DAY);if(a==='cap')return overBudget();if(a!=='ok')return synthFail({length:0,status:503,why:'counter'});}
  const bin=await synth(env,voice,rate,text);if(!bin.length)return synthFail(bin);
  await kvPut(env,key,bin);
  await dayPut(env,du+1);

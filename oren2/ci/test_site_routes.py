@@ -83,6 +83,8 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
   ok('the key itself is never sent out', !cfl.some(x => JSON.stringify(x).includes(key))); }
 
 // 5. new clips with no key: a daily allowance for all callers together; then 429 for a new one, stored ones go on, the key is not limited
+{ const src = fs.readFileSync(WORKER, 'utf8'), num = k => +new RegExp(k + '=(\\d+)').exec(src)[1], per = num('TTS_OPEN_MIN'), row = () => +db.prepare('SELECT v FROM meta WHERE k=?').get('ttsopen:' + today).v;
+  ok('the clips of the allowance stay well below the clips of a day', num('TTS_OPEN_DAY') / per <= 5000 / 4, per); const a = row(); await f('/api/tts?t=' + T('דג')); ok('a very short clip counts as the minimum', row() === a + per, row() - a); }
 { const D = 'ttsopen:' + today, LIM = +/const TTS_OPEN_DAY=(\d+)/.exec(fs.readFileSync(WORKER, 'utf8'))[1]; ok('the allowance of a whole month stays below the monthly cap', LIM * 31 < 950000, LIM);
   db.prepare('UPDATE meta SET v=? WHERE k=?').run(String(LIM - 3), D); const n = google.length;
   ok('allowance used up: 429, Google not called', (await f('/api/tts?t=' + T('עוד משפט'))).status === 429 && google.length === n);
@@ -91,7 +93,11 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
 // 6. the family save: an upload cannot raise the restore stamp
 const FAM = 'a0'.repeat(16), O = { origin: S }, put = (id, o, h = O) => f('/api/save/' + id, { method: 'PUT', headers: h, body: JSON.stringify(o) }), fam = () => JSON.parse(db.prepare('SELECT data FROM famsave WHERE id=?').get(FAM).data);
 await put(FAM, { v: 4, gems: 1, ft: { gems: 1 } }); await put(FAM, { v: 4, gems: 2, rst: 9e15, ft: { gems: 2 } });
-ok('a stamp from an upload is dropped, the save itself is stored', fam().gems === 2 && !fam().rst, JSON.stringify(fam()));
+ok('an upload with a higher stamp is refused, nothing changes', fam().gems === 1 && !fam().rst, JSON.stringify(fam()));
+{ const own = await (await post('/api/savehist/restore', { save: { v: 4, gems: 9, rst: 9e15, ft: { gems: 1 } } }, O)).json();
+  ok('a device that replaced its save uses the restore route: stored, the server picks the stamp', fam().gems === 9 && fam().rst === own.rst && own.rst <= Date.now(), JSON.stringify(own));
+  ok('a device that has not taken it yet cannot write over it; one that has saves on', (await put(FAM, { v: 4, gems: 1, ft: { gems: 5 } })).status === 409 && (await put(FAM, { v: 4, gems: 10, rst: own.rst, ft: { gems: 5 } })).status === 200 && fam().gems === 10);
+  db.prepare('UPDATE famsave SET data=? WHERE id=?').run('{"v":4,"gems":1,"ft":{"gems":1}}', FAM); db.prepare('DELETE FROM saves WHERE id=?').run(FAM); }
 ok('an honest device can still save', (await put(FAM, { v: 4, gems: 3, ft: { gems: 3 } })).status === 200 && fam().gems === 3);
 
 // 7. test saves: small, few, one day, no history; the family's rows stay
