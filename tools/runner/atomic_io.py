@@ -7,6 +7,16 @@ from pathlib import Path
 
 SWEEP_AGE = 3600
 _swept = set()
+# #3613: how long os.replace waits out a Windows lock on the target (another writer, antivirus, sync): 10 tries, 0.2-1 s apart, about 7 s.
+REPLACE_WAITS = (0.2, 0.4, 0.8) + (1.0,) * 6
+TRIES = len(REPLACE_WAITS) + 1
+
+def _replace_retry(tmp, dst, waits=REPLACE_WAITS, sleep=None):
+    """os.replace (through Path.replace), retried on PermissionError once per wait; the last error is raised."""
+    for w in waits:
+        try: return Path(tmp).replace(dst)
+        except PermissionError: (sleep or time.sleep)(w)
+    Path(tmp).replace(dst)
 
 def tmp_name(path):
     path = Path(path)
@@ -31,19 +41,16 @@ def sweep(path, max_age=SWEEP_AGE, now=None, prefix=None, suffix=".tmp"):
     except OSError: pass
     return n
 
-def write_text(path, text, retries=0, newline=None, tmp=None, wait=0.2):
-    """Atomic text write (utf-8). `retries`: extra os.replace tries on PermissionError (Windows reader holds the file, #726)."""
+def write_text(path, text, retries=None, newline=None, tmp=None, wait=0.2):
+    """Atomic text write (utf-8). os.replace is retried on PermissionError (Windows lock, #726 #3613): by default REPLACE_WAITS;
+    `retries`: instead that many extra tries, `wait` seconds apart."""
     path = Path(path)
     key = (str(path.parent), path.name)
     if key not in _swept: _swept.add(key); sweep(path)
     tmp = Path(tmp) if tmp else tmp_name(path)
     try:
         tmp.write_text(text, encoding="utf-8", **({"newline": newline} if newline else {}))
-        for i in range(retries + 1):
-            try: tmp.replace(path); return
-            except PermissionError:
-                if i == retries: raise
-                time.sleep(wait)
+        _replace_retry(tmp, path, REPLACE_WAITS if retries is None else (wait,) * retries)
     except BaseException:
         try: tmp.unlink()
         except OSError: pass
@@ -53,9 +60,9 @@ def replace_failed(tmp):
     try: os.unlink(tmp)
     except OSError: pass
 
-def replace(tmp, dst):
-    """For writers that build the temp file themselves: os.replace, removing the temp file if it fails."""
-    try: os.replace(tmp, dst)
+def replace(tmp, dst, sleep=None):
+    """For writers that build the temp file themselves: the same retried os.replace, removing the temp file if it fails."""
+    try: _replace_retry(tmp, dst, sleep=sleep)
     except BaseException:
         try: os.unlink(tmp)
         except OSError: pass
