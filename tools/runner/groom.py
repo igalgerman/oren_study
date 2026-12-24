@@ -174,7 +174,7 @@ def importance(level, n_helps):
 
 # ---------- the world, from the shared cache and the world map ----------
 def world(now, cache=None):
-    """-> ctx: {now, issues {n: issue open+closed}, open [n], merged {pr: pr}, prs_open {issue: [pr]}, fp fn, blockers {n: [open blockers]}, running set, runs, next_up, events}."""
+    """-> ctx: {now, issues {n: issue open+closed}, open [n], merged {pr: pr}, prs_open {issue: [pr]}, prs_named {issue: {(repo kind, pr)}}, fp fn, blockers {n: [open blockers]}, running set, runs, next_up, events}."""
     import world_map as WM, skeptic
     c = cache if cache is not None else (_io("cache") or (lambda: __import__("ghcache").load() or {}))()
     c = c or {}
@@ -189,6 +189,10 @@ def world(now, cache=None):
     for _, p in prs:
         k = WM._pr_issue(p)
         if k and p.get("state") == "OPEN": prs_open.setdefault(k, []).append(p.get("number"))
+    prs_named = {}      # #5704: {issue: {(repo kind, PR)}}: the open PRs there were at proposal time (groom_apply.new_pr compares them with the live ones)
+    for kind, p in prs:
+        if p.get("state") == "OPEN":
+            for k in pr_names(p): prs_named.setdefault(k, set()).add((kind, p.get("number")))
     st = {n: ("open" if i["state"] == "OPEN" else "closed") for n, i in issues.items()}
     ob = {i["number"]: [b for b in WM.blockers(i.get("body")) if st.get(b) == "open"] for i in opn}
     wm = (_io("world") or (lambda: _read(_runs() / "world_map.json", {})))() or {}
@@ -200,7 +204,7 @@ def world(now, cache=None):
     for _, p in prs:
         k = WM._pr_issue(p); fl = [f.get("path") for f in p.get("files") or [] if isinstance(f, dict) and f.get("path")]
         if k and fl and (p.get("number") or 0) > (pr_files.get(k) or {}).get("pr", 0): pr_files[k] = {"pr": p.get("number"), "files": fl}
-    return {"now": now, "issues": issues, "open": sorted(i["number"] for i in opn), "merged": merged, "prs_open": prs_open, "fp": w["fingerprint"],
+    return {"now": now, "issues": issues, "open": sorted(i["number"] for i in opn), "merged": merged, "prs_open": prs_open, "prs_named": prs_named, "fp": w["fingerprint"],
             "blockers": ob, "running": running, "runs": runs, "pr_files": pr_files, "next_up": list((wm.get("flow") or {}).get("next_up") or []), "map": wm,
             "events": (_io("events") or _events)()}
 
@@ -212,6 +216,11 @@ def _events():
 def group_in(ctx, n):
     i = ctx["issues"].get(n)
     return group_of(i, ctx["issues"], running=n in ctx["running"]) if i else "protected"
+
+def pr_names(pr):
+    """#5704: every issue an open PR belongs to (its Fixes / Refs lines, full refs too, the branch, GitHub's own closing references): a batch PR names several."""
+    import runner as R, world_map as WM
+    return {n for n in (*R.pr_issues(pr.get("body")), WM._pr_issue(pr), *(c.get("number") for c in pr.get("closingIssuesReferences") or [] if isinstance(c, dict))) if n}
 
 # ---------- the proof rules, by script, first (fix e) ----------
 def _fixes(p):

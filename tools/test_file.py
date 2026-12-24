@@ -221,3 +221,27 @@ for ex in ("needs-triage", "manual", "hand", "later", "P0"):
     rc, msg = _run("--body", "no list", "--label", ex); assert rc != 2 or "Acceptance" not in msg, (ex, rc, msg)
 rc, msg = _run("--body", "x\n\n## Acceptance\n- a thing"); assert not (rc == 2 and "Acceptance" in msg), (rc, msg)
 print("ok: #3845 filer defaults")
+
+# #5704: one warning line names the near-same tasks, open and closed, also a closed one older than the 300 the cache keeps; a match only in that index never refuses
+GC.RUNS = Path(tempfile.mkdtemp()); GC.CACHE = GC.RUNS / "gh_cache.json"
+_old = "Daily upkeep closes protected tasks with no undo"
+GC.CACHE.write_text(json.dumps({"ts": _t.time(), "open_complete": True, "closed_total": 900, "open": [{"number": 2000, "title": "Daily upkeep closes protected tasks without undo", "labels": []}],
+    "closed": [{"number": 1000 + k, "title": f"thing {k} of another kind", "state": "CLOSED"} for k in range(GC.CLOSED_KEEP)]}), encoding="utf-8")
+GC.closed_index_path().write_text(json.dumps({"items": {"12": _old, "13": "Nothing alike here"}}), encoding="utf-8")
+_body = "One sentence that says what is wrong and why it matters to the whole factory, in more than a few plain words so the text is not tiny.\n\nIf never done: finished work is built again.\nFiles: tools/file.py\n" + ACC + "\n- y"
+def _file(title, mode, *extra):
+    os.environ["HYGIENE_INTAKE_RULES"] = mode; calls = []
+    import jobq; (jobq._dir(None) / "filed.json").unlink(missing_ok=True)          # each case is the first filing of its title
+    F.gh = lambda args, **kw: (calls.append(list(args)), subprocess.CompletedProcess(args, 0, json.dumps({"number": 3000, "html_url": "https://x/issues/3000"}), ""))[1]
+    err, out = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out): rc = F.main(["issue", "--title", title, "--body", _body, "--path", "tools/file.py", *extra])
+    return rc, [l for l in err.getvalue().splitlines() if l.startswith("warning: similar")], [c for c in calls if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+for _mode in ("off", "log", "on"):
+    rc, warn, posts = _file(_old, _mode, "--wait")                           # the SAME title as the old closed one
+    assert rc == 0 and len(posts) == 1, (_mode, rc, posts)
+    assert len(warn) == 1 and "#12 (closed)" in warn[0] and "#2000 (open)" in warn[0] and "#13" not in warn[0], (_mode, warn)
+    rc, warn, posts = _file("Paint the garden fence in blue", _mode, "--wait"); assert rc == 0 and not warn and posts, (_mode, warn)
+rc, warn, posts = _file(_old, "log", "--dry-run"); assert rc == 0 and len(warn) == 1 and not posts, (rc, warn)
+rc, warn, posts = _file("Daily upkeep closes protected tasks without undo", "log", "--wait"); assert rc == 2 and not posts, "the same title in the cache list is refused as before"
+os.environ.pop("HYGIENE_INTAKE_RULES")
+print("ok: #5704 similar tasks warning")
