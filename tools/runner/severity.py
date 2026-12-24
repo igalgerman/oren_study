@@ -19,6 +19,7 @@ FOLLOWUP_LIMIT = 20                       # open follow-up issues; above it leve
 FOLLOWUP_LABEL = "followup"
 FOLLOWUP_TITLE = "Follow-up from PR #"    # the old one-issue-per-PR title: still recognised, never filed again (#4312)
 FOLLOWUP_ROLL = "Follow-up ("             # #4312: ONE rolling issue per area: "Follow-up (runner): rolling list of leftover findings"
+FOLLOWUP_BODY_MAX = 65000                  # #5340: GitHub refuses a body over 65536 characters: a fuller rolling issue gets a successor
 FOLLOWUP_DAYS = 7                         # a finding this old that was never started is dropped by the daily cleanup
 FP_TOKEN = re.compile(r"\bfp:([0-9a-f]{8})\b")
 

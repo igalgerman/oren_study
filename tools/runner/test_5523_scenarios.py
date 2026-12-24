@@ -5,7 +5,7 @@ Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all,
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -224,16 +224,31 @@ def hand_starts():
 
 def slow_checks():
     """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""
-    import runner_spent
     for n in steady(): WORLD.finish(n)
-    runner_spent.START_CHECK_S = 0                             # the time limit of the start checks is used up before the first pick is read
+    R.FILL_CHECK_S = 0                                         # the time limit of the start checks is used up before the first pick is read
     R.cache_fresh = lambda n: False                            # and the cache does not clear the unread ones
-    W._idle.clear()
+    (R.RUNS / "idle_alarm.json").unlink(missing_ok=True)      # a fresh idle clock (#5527: it is on disk)
     minutes(12)                                                # 10 min after the first idle tick
     assert not WORLD.workers(), WORLD.workers()
     d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
     assert d.get("code") == "TIME-LIMIT", d
     assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def waiting_task():
+    """#5329 (22 Dec, task 5254): a waiting task whose head, checks and comments keep changing is entered at most twice an hour; a changed verdict enters it at once."""
+    steady()
+    n, entered, info = 706, [], {"pr": 7, "verdict": "VERDICT: PASS", "ci_red": []}
+    def locked(issue, where): entered.append(CLOCK[0]); return "WAITING: x"
+    R.process_locked, R.MERGE_OK = locked, lambda *a: "closed"
+    R.resume_lookup = lambda k: dict(info) if k == n else None
+    issue = {"number": n, "labels": ["pack"], "title": "t", "body": ""}
+    for m in range(60):
+        tick()
+        info.update(sha=f"{m // 7:040x}", ci_open=m % 4, talk=[m // 5])
+        R.process_one(issue, "remote")
+    assert len(entered) == 2, entered
+    info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
+    working("one waiting task does not stop the others")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

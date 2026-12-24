@@ -453,11 +453,14 @@ def note_all_refused(issues, now=None):
         import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
     except Exception as e: log(f"all-refused note failed: {e!r}")
 
+PASS_LOCK_GRACE_S = 60      # #5527: a run-pass window just started has not taken pass.lock yet
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
-        mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
+        mark_pass_live(time.time())                              # #1808: a live window = the last start worked
+        if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
@@ -1334,7 +1337,6 @@ def pick_alarms(al, sent, fin, finish, now):
         new.append(t)
     return new, sent, fin
 
-_idle = {}
 _ghstale = {}
 def woke_at():
     """#5548: the end of the last PC sleep (0 = none). No idle clock starts before it: a slept hour is not an idle hour."""
@@ -1382,7 +1384,12 @@ def idle_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
+        cause = __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now))
+        cause = "; ".join(x for x in (__import__("pass_times").stuck_step(R.RUNS), cause) if x)      # #5527: a slow or killed pass is named
+        f = R.RUNS / "idle_alarm.json"; st = read_state(f, {})      # #5527: the clock is on disk: a reload or restart does not start it again
+        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
+        try: f.write_text(json.dumps(st), encoding="utf-8")
+        except OSError as e: log(f"idle clock not saved: {e!r}")
         if msg:
             alarm("STARVE", "lanes", msg)
     except Exception as e: log(f"idle tick failed: {e!r}")
@@ -1940,10 +1947,11 @@ def conflicts_tick(ts):
         for p in prs or []:                                  # older comments are read only when they alone can say whether a conflicting PR passed
             if conflicts.is_dirty(p) and not p.get("isDraft") and p.get("autoMergeRequest") is None and not conflicts.last_verdict(p): _fill_comments(p, rp)
         return prs
+    is_pr = conflicts.pr_numbers(R.gh, R.RUNS / "pr_numbers.json")
     def find(n):
         cached = _pass_snap()
         prs = {rp: _pass_prs(rp) for rp in repos.both(remote.REPO)} if cached else {}
-        if not prs or None in prs.values(): return remote.pr_where(n, run=R.run)
+        if not prs or None in prs.values(): return (None, None, None) if is_pr(n) else remote.pr_where(n, run=R.run)     # #5196: a mentioned PR number is no issue: no lookup
         issue = next((i for i in cached["issues"] if i["number"] == n), {})
         hit = R.bulk_find_pr(n, prs, issue.get("comments"), list(prs))
         return (hit[0]["number"], hit[0].get("headRefName"), hit[1]) if hit else (None, None, None)
@@ -2628,9 +2636,14 @@ def _kill_pid(pid):
 
 def pass_lock_tick(now=None, kill=None, say=None):
     """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
-    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
-    now, limit = now or time.time(), float(R.CFG.get("pass_lock_max_min", 10))
-    lk = R.FileLock("pass")
+    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. #5527: the same for its housekeeping (house.lock). No Claude session needed.
+    -> 'ok' | 'ended' | 'cleared'."""
+    got = [_end_hung_pass(name, now or time.time(), kill, say) for name in ("pass", "house")]
+    return next((d for d in ("ended", "cleared") if d in got), "ok")
+
+def _end_hung_pass(name, now, kill, say):
+    limit = float(R.CFG.get("pass_lock_max_min", 10))
+    lk = R.FileLock(name)
     def look(): info = lk.info(); return info, pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, limit)
     if look()[1] == "ok": return "ok"
     try:
@@ -2642,8 +2655,8 @@ def pass_lock_tick(now=None, kill=None, say=None):
                 except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
             if lk.info() == info: lk.path.unlink(missing_ok=True)      # not the lock of a new pass that already took over
     except R.Blocked: return "ok"
-    if d == "clear": log("pass lock held by a dead process: removed"); return "cleared"
-    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    if d == "clear": log(f"{name} lock held by a dead process: removed"); return "cleared"
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held {name}.lock {int((now - info[2]) / 60)} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
     log(msg); (say or alarm)("PASS-LOCK", "", msg)
     return "ended"
 
