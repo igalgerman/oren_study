@@ -492,6 +492,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
+    if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
