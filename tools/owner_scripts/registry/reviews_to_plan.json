@@ -1,8 +1,9 @@
 {
  "id": "reviews_to_plan",
  "file": "reviews_to_plan.py",
- "status": "pending",
+ "status": "retired",
  "kind": "owner-only",
  "reason": "settings",
- "added": "2026-12-09T22:00:00Z"
+ "added": "2026-12-09T22:00:00Z",
+ "note": "retired (#5667): [credit_review] is already enabled = false, nothing to switch; the file stays"
 }

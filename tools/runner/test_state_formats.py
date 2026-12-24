@@ -433,6 +433,7 @@ OTHER["gate_refused_hash.json"] = "#4119: {script file: sha256 its refusal mark 
 OTHER["gate_unreadable.json"] = "#4974: {pr: {count, until, alarmed}}, read with a {} default (a broken or non-dict file counts as no back-off); a missing or bad file means an unreadable gate retries every pass as before"
 OTHER["gh_app_token.lock"] = LOCK_BEAT
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
+OTHER["gh_closed.json"] = "#5704: {items: {issue number: title}, cursor, done_at, error}: every closed task, read with an empty default; a missing or bad file is filled again one page per refresh (until then the filing warning names fewer closed tasks)"
 OTHER["gov_route.json"] = GOV_ROUTE
 OTHER["groom_events.json"] = "#4345: {last, true, pauses, counts seen}, read with a {} default; a missing or bad file means each trigger may fire once more"
 OTHER["groom_health.json"] = "#5068 (b): {groomer: {first, tries, alarmed}} the open failed/missed groomer episodes (groom_health.py), read with a {} default; a missing or bad file means no episode is open (at worst one more re-run and one more alarm)"
