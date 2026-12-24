@@ -26,6 +26,19 @@ assert P.kind(issues[2], bm) == "batch" and P.kind(I(60, ["manual"]), bm) == "ma
 assert P.kind(issues[5], bm) is None                     # its batch #200 is closed: no longer safe
 assert P.kind(I(71, ["ready-for-agent"]), bm) is None
 
+# --- #5435: a member of an OPEN batch that is blocked (label or open blocker) reads as `batch #N`; closed batch: as before ---
+_held = [I(500, ["blocked", "P2"], title="Batch: h (#501)"), I(501, ["P2"]),
+         I(502, ["P2"], title="Batch: w (#503)", body="Blocked by: #506"), I(503, ["P2"]),
+         I(504, ["P2"], st="CLOSED", title="Batch: c (#505)"), I(505, ["P2"]), I(506, ["P2"])]
+_r = dict(P.reasons(_held, [], set(), now))
+assert _r[501] == "batch #500" and _r[503] == "batch #502" and _r[505] is None, _r
+assert P.kind(_held[1], P.batch_map(_held)) == "batch"
+# an OPEN batch keeps its member even when a newer closed batch lists it too: no orphan, no ready-for-agent back
+_two = [I(510, ["blocked"], title="Batch: a (#511)"), I(511, ["P2"]), I(512, ["P2"], st="CLOSED", title="Batch: b (#511)")]
+assert P.batch_map(_two)[511]["number"] == 510 and P.orphans(_two, P.batch_map(_two)) == []
+# a closed batch still hands its member back
+assert P.orphans(_held, P.batch_map(_held)) == [(505, 504)]
+
 # --- orphans: batch closed, member still open without ready-for-agent -> gets it back ---
 assert P.orphans(issues, bm) == [(50, 200)], P.orphans(issues, bm)     # #51 already has ready-for-agent
 
