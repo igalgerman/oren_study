@@ -1446,6 +1446,15 @@ ok('#3734 a project that has something open does not show the empty line', (awai
         await mp.reload(); await mp.waitForSelector('#day'); await late(6 * 3600, 9); const l2 = await T1(mp.locator('#dayline'));
         ok('#5125 last push 06:00, opened 09:00: today was measured in part, and the whole hours after the push are counted as not measured', /היום לא נמדד זמן מתחת למומלץ\. לא נמדד: (שעתיים|3 שעות)/.test(l2), l2); }
       const R = async h => { const l = mp.locator('.hrw[data-h="' + (H0 - h) + '"], .hrw[data-h="q' + (H0 - h) + '"]'); return (await l.count()) ? T1(l.locator('summary')) : 'folded into another row'; };      // an hour's own row, quiet or not
+      // #5579 the last push is inside an hour that has passed: the rest of that hour is not measured, the row says how long and the summary counts it
+      { const pd = Array.from({ length: 96 }, () => 1);
+        for (const [name, url, x] of [['', '', {}], ['one project: ', '?p=game', { pj: { game: { day: pd, week: [] } } }]]) {
+          await jo({ ...J5, ...x, day: Array.from({ length: 96 }, () => OK), nd: null, __diary: [] });
+          if (url) { await mp.goto(BASE + '/console' + url + '#/journal'); await mp.waitForSelector('#day'); await mp.waitForFunction(() => !/טוען/.test(document.querySelector('#app').innerText)); }
+          await mp.evaluate(h => { journal.built = (h - 3) * 3600 + 20 * 60; journal.at = journal.built * 1000; dayAll = true; hOpen = {}; draw(); }, H0);
+          const t = await R(3), ln = await T1(mp.locator('#dayline'));
+          ok('#5579 ' + name + 'the hour of the last push says the rest of it was not measured, and why', /לא נמדד, 40 דקות\. עוד לא הגיעה מדידה מהמחשב\./.test(t), t);
+          if (!url) ok('#5579 the day summary counts the rest of that hour with the hours after it', ln.includes('לא נמדד: שעתיים ו-40 דקות.'), ln); } }
       // #5356 a problem that is still open, or was solved today, is in the day view even when its first event is in another hour or older than 24 hours; a finished deploy is green
       { const X = [...EV, ...[ev(T(26, 5), 'incident_open', { c: 'inc-open', v: 'warn', d: 'kind=sos' }), ev(T(30, 5), 'incident_open', { c: 'inc-old', v: 'warn', d: 'kind=sos' }), ev(T(5, 20), 'incident_resolved', { c: 'inc-old', d: 'kind=sos' }),
           ev(T(1, 20), 'deploy')].map((e, i) => ({ ...e, id: 'm5356-' + i }))];
