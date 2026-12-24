@@ -41,7 +41,7 @@ INBOX_PROMPT += FREE_RULE
 INSPECTOR_PROMPT += FREE_RULE
 # #5286: only the inspector talks to the owner. Agent lines never enter its chat: it reads them from a queue (inspector_queue.py).
 INSPECTOR_PROMPT += (" Messages from other roles and the watchdog are NOT typed into this chat (#5286): start `python tools/runner/inspector_queue.py wait` in the background (run_in_background) "
-                     "at once, and again each time it returns. Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
+                     "at once, and again each time it returns (with `--ack N` as its output says, or the same lines come again; not after it says it stopped). Tell the owner only results and things that need him, short, in your own words; for anything else write him nothing.")
 ONLY_INSPECTOR_ASKS = (" Only the inspector asks the owner (#5286): never ask him in your own chat or by popup; send it: python tools/runner/msg.py send inspector ASK with a text that starts NEEDS OWNER. "
                        "When he writes to you, answer him.")
 ORCH_PROMPT += ONLY_INSPECTOR_ASKS
