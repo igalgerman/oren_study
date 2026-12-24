@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Owner script (#5520): give the "factory machine is silent" alarm its own clock outside every machine. Agents never run it (it sets secrets).
-It makes one free Cloudflare Worker, sw-factory-clock (tools/console/clock_worker.js), with a cron trigger every 5 minutes that calls the console route
+It makes one free Cloudflare Worker, factory-clock (tools/console/clock_worker.js), with a cron trigger every 5 minutes that calls the console route
 /api/console/pc-watch: when the factory pushed nothing for 30 min the owner gets one phone notification, and one more when it is back. The key between them
 is random, made here, set as a secret on both sides and never printed. Backup first: the variable NAMES before the change, outside the repo.
   --check = dry run: only reads (the Pages project names, the Workers list), changes NOTHING and prints what it would do.
@@ -15,8 +15,10 @@ sys.path.insert(0, str(HERE)); import _py   # #2431: the python path to print
 _spec = importlib.util.spec_from_file_location("owner2091", HERE / "2091_dot_read_key.py")
 K = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(K)     # the same Cloudflare helpers (token, names_of, redeploy)
 
-PROJECT = "sw-factory"
-WORKER = "sw-factory-clock"
+_spec = importlib.util.spec_from_file_location("owner3730", HERE / "3730_console_project.py")
+S = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(S)
+PROJECT = S.NAME      # the console's own Pages project, named in the one script that made it
+WORKER = "factory-clock"
 NAME = "CONSOLE_CLOCK_KEY"
 CRON = "*/5 * * * *"
 ME = "tools/owner_scripts/5520_cloud_clock.py"
