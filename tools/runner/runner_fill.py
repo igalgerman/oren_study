@@ -94,7 +94,7 @@ def fill_pass(issues, gv, safe, after=None):
         canary = [i["number"] for i in issues if R.CANARY_SLOT > 0 and "canary" in i["labels"]]
         first = canary + list(getattr(safe, "first", ()))
         holds = lambda n: not R.tester_waits(n)      # a tester wait holds no lane
-        late = lambda: PL.age() >= FILL_CHECK_S
+        late = lambda: PL.age() >= R.FILL_CHECK_S
         with R.lookups_once():
             running, picked, left = fill_lanes(pick, check, start, holds, first, late)
             for n in left:      # not checked: the next pass checks them first (save_unread)
