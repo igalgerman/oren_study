@@ -3,6 +3,7 @@ open list (its live reads made `governor.py status` take 106-200 s while GitHub 
 import os, sys, json, time, tempfile
 from pathlib import Path
 _T = tempfile.TemporaryDirectory(); os.environ["RUNNER_RUNS"] = _T.name
+os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R, ready_hold as RH, ghcache, gh_http, due
 
@@ -16,7 +17,7 @@ assert due.due_of(f"Due: {when}")[1] > time.time()
 def it(n, body="", *labels): return {"number": n, "title": f"t{n}", "body": body, "labels": [{"name": l} for l in ("ready-for-agent", "pack", *labels)]}
 for n, up in ((30, 29), (31, 28)):      # two tasks wait for the owner's merge-OK, stacked on 29 (still open) and on 28 (closed)
     (R.RUNS / str(n)).mkdir(); (R.RUNS / str(n) / "merge_ok_hold").write_text(json.dumps({"pr": 900 + n, "sha": "a" * 40}), encoding="utf-8")
-R.stacked_on = lambda n: {30: [29], 31: [28]}.get(n, [])
+    (R.RUNS / str(n) / "stacked_on").write_text(json.dumps({str(up): {"pr": 900 + up, "sha": "b" * 40}}), encoding="utf-8")
 cache = {"prs": [], "open": [it(1), it(2, f"Due: {when}"), it(3, f"Due: {when}"), it(29, "", "in-progress"), it(30, "", "in-progress"), it(31, "", "in-progress"),
                              it(4, "Blocked by: #30"), it(5, "Blocked by: #31")]}
 (R.RUNS / "due_skip.json").write_text(json.dumps({"2": f"waits for its live check: PR merged, Due: {when} (#5455)"}), encoding="utf-8")
