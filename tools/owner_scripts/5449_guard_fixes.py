@@ -394,7 +394,7 @@ SINCE = (rows(SHELL_WORDS, STEPS) + rows(WRAPPED, NOT_WRAPPED) + rows(INLINE, NO
             "python3 -c \"import os;os.remove('.claude/settings.json')\"", "python3 -c \"import shutil;shutil.rmtree('/tmp/claude-lane-a')\"", "node -e \"require('fs').writeFileSync('.claude/settings.json','{}')\"",
             "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','/dev/null'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','--no-verify','origin','lane/1'])\"",
             "python3 -c \"import subprocess;subprocess.run(['git','push','origin','+lane/1'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','origin','lane/1','-f'])\"", "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('.claude/settings.json')\np.write_text('{}')\nEOF",
-            "python3 -c \"open('.claude/hooks/guard.py','w').write('')\""]
+            "python3 -c \"open('.claude/hooks/guard.py','w').write('')\"", "echo $(python3 -c \"import os;os.remove('.claude/settings.json')\")", "python3 -c \"import os;os.remove ('.claude/settings.json')\""]
          + [c.replace("~", cut) for cut in ("\\\n", "`\n") for c in ("git push origin ~main", "git push origin lane/1 ~--force", "gh pr ~merge 5")])
 
 def load(path):
@@ -431,7 +431,7 @@ A refusal by the guard stays final: changing the guard is never a way round a bl
 _IMPORT = "import json, os, re, shlex, subprocess, sys, tempfile\nfrom pathlib import Path\n"
 _MERGE = 'INLINE_BAD = [(re.compile(r"\\bpr\\W+merge\\b"), "gh pr merge"),\n'
 _FORCE = '              (re.compile(r"\\bpush\\b[^\\n]{0,80}?(?:--force|--mirror|\\s-f\\b)"), "forced or mass push")]\n'
-_WRITES = r'''WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\(|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
+_WRITES = r'''WRITES = r"(?<!stdout)\.write|write_text|write_bytes|writeFile|appendFile|unlink|\.remove\b|\bremove\s*[(;]|\brename|os\.replace|rmtree|rmSync|truncate|,\s*['\"][rwax]?b?[wax+]b?\+?['\"]"          # #5449: how an inline script writes or deletes a file
 '''
 _INLINE = _FORCE[:-2] + r""",
               # #5449: the same steps the guard refuses as typed, inside an inline script
