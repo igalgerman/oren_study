@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "server_tab")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -407,6 +407,17 @@ def red_main_same_file():
     WORLD.finish(other)      # one lane is free; the task on the same file still runs
     minutes(3)
     assert 799 in WORLD.workers() and n in WORLD.workers(), f"the red-main fix waits: {WORLD.workers()}"
+
+
+def waiting_same_file():
+    """#5670 (24 Dec): 1 lane coded of 7-9 while ready tasks waited for the files of finished runs that only waited for review / merge."""
+    n, other = steady()[:2]
+    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
+    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0"], "body": body}
+    WORLD.finish(other); minutes(3)
+    assert 799 not in WORLD.workers(), f"a coding run keeps its files: {WORLD.workers()}"
+    R.mark_pass(n, kick=lambda: None); minutes(3)
+    assert 799 in WORLD.workers(), f"the waiting run still holds its file: {WORLD.workers()}"
 
 
 def server_tab():
