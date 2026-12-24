@@ -28,7 +28,8 @@ def go(co, bak, **k):
 def state(co): return git(co, "for-each-ref"), git(co / ".." / "hub.git", "for-each-ref"), git(co, "status", "--porcelain"), git(co, "worktree", "list")
 
 # before the owner ran it: the real files are the input. After (already on main): they already hold the fixes, and only that state is checked.
-status, new = m.plan(real)
+later = "def script_names(" in real[m.GUARD]   # #5633 is built on these fixes: the guard then holds a newer form of them
+status, new = ("done", None) if later else m.plan(real)
 assert status in ("change", "done"), ("the real guard: the script applies, or it is already in", status)
 if status == "change":
     co = fake(real); before = state(co)
@@ -56,8 +57,9 @@ if status == "change":
     patched = new
 else: patched = real
 # f. already on main: nothing to do
-assert m.plan(patched)[0] == "done"
-co = fake(patched); before = state(co); rc, opened, out = go(co, tmp / "f"); assert rc == 0 and not opened and state(co) == before, out
+if not later:
+    assert m.plan(patched)[0] == "done"
+    co = fake(patched); before = state(co); rc, opened, out = go(co, tmp / "f"); assert rc == 0 and not opened and state(co) == before, out
 # g. an unknown flag: exit 2
 assert subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True).returncode == 2
 # h. the patched guard passes the whole guard test: every old row, the five false stops and the two holes of the PR 5400 review

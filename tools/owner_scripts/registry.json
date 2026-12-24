@@ -631,6 +631,15 @@
    "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
   },
   {
+   "id": "5633",
+   "file": "5633_guard_edit_scripts.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T11:00:00Z",
+   "note": "#5633: the command guard lets a source-editing script with a path variable and its own functions pass when it only quotes merge words; run after the #5449 PR is merged, via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
    "id": "5514",
    "file": "5514_claude_user.py",
    "status": "standing",
