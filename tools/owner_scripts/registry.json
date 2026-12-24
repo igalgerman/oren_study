@@ -321,11 +321,11 @@
   {
    "id": "2885",
    "file": "2885_wake_rule_text.py",
-   "status": "pending",
+   "status": "done",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-07T23:05:00Z",
-   "note": "ready: #3538 is closed and #3691 made its text fit the FLOW.md size cap"
+   "note": "done: its wording is committed in FLOW.md (PR #5536); its own check says already done"
   },
   {
    "id": "2886",
@@ -629,6 +629,15 @@
    "reason": "settings",
    "added": "2026-12-23T14:30:00Z",
    "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
+   "id": "5514",
+   "file": "5514_claude_user.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T02:30:00Z",
+   "note": "standing tool for a server move: gives the other machine this one's Claude permission mode and rules, phone push and user instructions (backup, --check, --undo); not run by agents"
   }
  ]
 }

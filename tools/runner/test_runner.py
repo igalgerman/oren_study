@@ -15,6 +15,7 @@ _sp.Popen = _NoPregenPopen
 import sys; sys.argv.append("--dry-run")
 import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r; r.CFG["auto_lanes"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
+import owner_q; owner_q.GATE_BACKOFF = ()   # #5547: no real retry waits in the test (they made the CI job slow)
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
@@ -1110,9 +1111,11 @@ assert "#64" in r.gate_refusal("Refs #64", _gs.get) and "CLOSED" in r.gate_refus
 assert r.gate_refusal("Fixes #65\nFixes #66", _gs.get) == "" and r.gate_refusal("no refs", _gs.get) == ""
 assert r.gate_refusal("Fixes #67", _gs.get), "unreadable gate: refuse"
 assert "#64" in r.gate_refusal("Fixes #66\nFixes #64", _gs.get), "a batch PR: one closed member gate refuses"
-_g0 = r.GATE
+import owner_q as _OQ
+_g0, _n0 = r.GATE, _OQ.gate_no_owner_ok
 try:
     r.GATE = _gs.get
+    _OQ.gate_no_owner_ok = lambda n, pr, head: _gs.get(n)      # #5428: the second read of a closed gate
     for _bad in ('{"isDraft":false,"labels":[{"name":"owner-merge"}],"body":"Fixes #66"}',      # fake: owner-merge label -> no merge
                  '{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Fixes #66"}',          # fake: blocked label -> no merge
                  '{"isDraft":false,"labels":[],"body":"Refs #64"}'):                            # fake: gate CLOSED -> no merge
@@ -1120,7 +1123,7 @@ try:
         assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c), (_bad, _res)
     _res, _c = _ci_int('{"isDraft":false,"labels":[],"body":"Fixes #65"}')                    # gate OPEN -> merges
     assert _res[0] == 0, _res
-finally: r.GATE = _g0
+finally: r.GATE, _OQ.gate_no_owner_ok = _g0, _n0
 # only the runner merges: no session prompt lets a Claude merge, and local agents may not run `gh pr merge`
 _ps = [r.remote_worker_prompt(64, "pack"), r.worker_prompt(64, "pack"), r.remote_review_prompt(64, 557), r.review_prompt(64, 557),
        r.remote_fix_prompt(64, "FIX x"), r.ci_fix_prompt(64, []), r.resolve_prompt(64, []), r.remote_resolve_prompt(64, []),
@@ -1144,10 +1147,11 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
-    _M.R.gh, _g1, _G1 = g, _M.R.gh, _M.R.GATE
+    _M.R.gh, _g1, _G1, _N1 = g, _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok
     _M.R.GATE = lambda n: gate
+    _OQ.gate_no_owner_ok = lambda n, pr, head: gate
     try: rc = _M.main(["557"])
-    finally: _M.R.gh, _M.R.GATE = _g1, _G1
+    finally: _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
@@ -3291,9 +3295,9 @@ def _pass2185(step):
     r.governor_pass = lambda *a, **k: {"lanes": 2, "stop": False, "why": "ok"}; r.core_limit_pass = lambda *a, **k: None
     r.remote_busy = lambda b: 0; r.notify_pass = lambda *a, **k: None; r.tell_orchestrator = lambda t: None; r.spawn_lanes = lambda: (0, "")
     r.gate = lambda i: (i, []); r.drop_over = lambda c, state=None: c; r.dedupe_open_prs = lambda: []
-    r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not (refuse and refuse(i["number"]))]
+    r.pass_now = lambda issues, gv=None, refuse=None, **k: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not (refuse and refuse(i["number"]))]
     r.resume_lookup = _refuse if step == "resume" else (lambda n: None)
-    if step == "start-checks": r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not refuse(i["number"])]
+    if step == "start-checks": r.pass_now = lambda issues, gv=None, refuse=None, **k: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not refuse(i["number"])]
     if step == "start-checks": r.held_refuse = lambda *a, **k: (lambda n: False); r.refuse_logged = _refuse
     if step == "open-pr": r.open_pr_resumes = lambda c, lookup, gate=None: [x for x in c if x["number"] != 7002] or _refuse()
     r.start_chosen = lambda chosen, wmap, **k: [(c["number"], started.append(c["number"]) or "started") for c in chosen]

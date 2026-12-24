@@ -4,7 +4,7 @@ Pure classifier check(): every open issue gets exactly ONE state class (the coun
   blocker-closed    'Blocked by' names an issue known closed            blocker-missing  names a number that is no open issue, no open PR and no closed issue AFTER a live read (an unconfirmed number is only listed)
   cycle             Blocked-by cycle (also an issue that blocks itself)
   dead-root         a blocker with nothing above it that nobody owns: no running/ready state, no owner card, no open PR, no written reason, no future date (COUNTED only: the 'held' / 'chain' rules of stuck_ladder alarm it)
-  ready-unpickable  `ready-for-agent` together with blocked / later / manual / hand (no lane takes it), or with no lane label or no model label (the runner would start it as `core` on its default model: the labels
+  ready-unpickable  `ready-for-agent` together with blocked / later / manual / hand (no lane takes it) or a list mark (rolling-list; not-a-task on a list title), or with no lane label or no model label (the runner would start it as `core` on its default model: the labels
                     the filing rule would have given are missing). The acceptance gate, an untrusted author and the day cap are not looked at here (runner.gate / trust / run_cap alarm them)
   batch-orphan      a member whose batch is no longer open, or an open batch that lists a closed member     batch-duplicate  a member listed by two open batches
   manual-no-card, later-old   label_rules.findings (area c; COUNTED only: the 'labels' rule of stuck_ladder alarms them)
@@ -123,6 +123,8 @@ def check(open_issues, closed=(), cards=None, open_prs=(), now=None, complete=Tr
         if cls[n] == "blocked" and "blocked" in L[n] and "ready-for-agent" not in L[n] and not edges[n] and not BH.has_reason(by[n]) and not by[n].get("comments_cut") and not any(n in edges[m] for m in by):
             add("blocked-bare", n, "the `blocked` label alone: no live blocker, no written reason, nothing waits on it")      # review of 5089: the tree called it clean
         l, i = L[n], by[n]
+        mark_on = sorted(l & {NL.LIST, NL.NOT_TASK} if NL.NOT_TASK_TITLE.match(_title(i)) else l & {NL.LIST})      # a promoted list that kept its mark
+        if "ready-for-agent" in l and mark_on: add("ready-unpickable", n, f"ready-for-agent together with the list mark {', '.join(mark_on)}: it counts as no task")
         if "ready-for-agent" in l and cls[n] not in ("system", "running"):
             hold = sorted(l & {"blocked", "later", NL.OWNER_STEP, NL.HAND})
             if hold: add("ready-unpickable", n, f"ready-for-agent together with {', '.join(hold)}: no lane starts it")
@@ -268,9 +270,15 @@ def unmarked(open_issues):
     """The open issues that are not a task and do not carry `not-a-task` yet."""
     return sorted(i["number"] for i in open_issues or [] if not NL.is_task(i) and NL.NOT_TASK not in BH.names(i))
 
+def _still_no_task(n, gh, repo):
+    """The issue read live: the cached list may be older than a promotion (ready-for-agent), and a mark would hide that task. An unreadable answer marks nothing."""
+    rc, out = gh("api", f"repos/{repo}/issues/{n}")
+    try: return rc == 0 and not NL.is_task(json.loads(out))
+    except (ValueError, AttributeError): return False
+
 def mark(open_issues, gh, repo, limit=MARKS_MAX, log=lambda t: None):
     """gh(*args) -> (rc, out). Adds the label by REST (GitHub creates a missing label). -> the numbers marked."""
-    done = [n for n in unmarked(open_issues)[:limit] if gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={NL.NOT_TASK}")[0] == 0]
+    done = [n for n in unmarked(open_issues)[:limit] if _still_no_task(n, gh, repo) and gh("api", "-X", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={NL.NOT_TASK}")[0] == 0]
     if done: log(f"tree: marked {NL.NOT_TASK}: " + ", ".join(f"#{n}" for n in done))
     return done
 

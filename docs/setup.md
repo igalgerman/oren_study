@@ -18,6 +18,7 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 
 - Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
 - Add `--write-only` to write the files without switching them on; run `--install` again to switch on.
+- The units' PATH is the installing shell's, with the user's `~/.local/bin` (and `~/bin`) in front and the folder of `hc` at the end, so a short ssh PATH works (#5515).
 - `--remove` (on both) switches the timer off and deletes the files; what is already running goes on. It leaves `loginctl enable-linger` on (it lets the timers run with nobody logged in).
 
 ## New Linux factory machine (#5320)
@@ -25,11 +26,13 @@ The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `too
 From a checkout:
 
     bash tools/setup/setup.sh --check     # dry run: changes nothing
-    bash tools/setup/setup.sh --install   # also installs what apt / npm can give
+    bash tools/setup/setup.sh --install   # also installs what apt / npm can give (Claude Code into the user's ~/.local, no root)
 
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
+- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` and `opencode` have no launcher yet: a `SKIP` line says whether the program is there.
 - Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` (the game and data repos next to it) with the git e-mail and, when the machine has none, a git user name, and writes its `tools/runner/config.local.toml` once (never overwritten). The owner's override keys are in it, commented out.
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
+- Names as MISSING until present (names only, no private text): the permission mode and rules, the phone-push setting, the user-level `CLAUDE.md` and the first-start dialogs (login, folder trust, remote control). The owner brings the first three over with `python3 tools/owner_scripts/5514_claude_user.py` on the old machine (backup, `--check`, `--undo`); `switch.py to NAME --check` names the same points.
 - Writes the autostart timers (`factory-recover`, `factory-beatcheck`) but does not switch them on: the first move here does, or `tools/recover.sh --install`.
 - Names every private file that a tool may need and is missing or empty (names only). Play-log files are not asked for: they stay on the PC.
 - Prints OK / FIXED / MISSING per step and ends with what only the owner can do (logins, key files). Starts no factory process and switches on no service.
