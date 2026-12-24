@@ -124,18 +124,19 @@ for group in P.GROUPS:
 # 3. runner pass, single run, poller, watchdog and recover on a machine that does not hold the control block (the other one has it / the record is not readable)
 def started(calls):      # by the file name of each word: the repo's own folder may have such a name in its path
     return [x for x in calls if x.split()[0] in ("gh", "TICK") or any(Path(w).name.startswith(("runner.py", "run-pass", "claude")) for w in x.split())]
-for record, say in (({"groups": ALL}, "pc"), (None, "record")):
-    for prog, args in (("runner", ()), ("runner", ("42",)), ("runner", ("--lanes",)), ("runner", ("7", "--resolve-pr")), ("watchdog", ("--once",)), ("recover", ("--open",)), ("recover", ("refresh", "inbox"))):
-        out, calls, runs = start(prog, *args, c=cfg("server"), record=record)
-        assert not started(calls), (prog, args, record, calls)
-        if prog != "watchdog": assert say in out, (prog, args, out[-500:])
-    out, calls, runs = start("recover", c=cfg("server"), record=record)
-    assert not [x for x in started(calls) if "watchdog.py" not in x] and any("watchdog.py" in x for x in calls), ("recover starts only the watchdog, which carries the messages", calls)
+cases = [(prog, args, say, cfg("server"), record) for record, say in (({"groups": ALL}, "pc"), (None, "record")) for prog, args in
+         (("runner", ()), ("runner", ("42",)), ("runner", ("--lanes",)), ("runner", ("7", "--resolve-pr")), ("watchdog", ("--once",)), ("recover", ("--open",)), ("recover", ("refresh", "inbox")), ("recover", ()))]
 # the same starts by the holder do reach GitHub, the terminal tool or the tick, also after a move to the third machine
 moved = moved_vps = {**ALL, "control": "vps"}
-for c, record in ((cfg("pc"), {"groups": ALL}), (cfg("vps", moved, names), {"groups": moved})):
-    for prog, args in (("runner", ()), ("watchdog", ("--once",)), ("recover", ())):
-        assert started(start(prog, *args, c=c, record=record)[1]), (prog, c["this_machine"])
+cases += [(prog, args, "", c, record) for c, record in ((cfg("pc"), {"groups": ALL}), (cfg("vps", moved, names), {"groups": moved})) for prog, args in (("runner", ()), ("watchdog", ("--once",)), ("recover", ()))]
+from concurrent.futures import ThreadPoolExecutor
+with ThreadPoolExecutor(4) as pool: results = list(pool.map(lambda k: start(k[0], *k[1], c=k[3], record=k[4]), cases))
+for (prog, args, say, c, record), (out, calls, runs) in zip(cases, results):
+    if not say: assert started(calls), (prog, c["this_machine"])
+    elif (prog, args) == ("recover", ()): assert not started(calls) and any("watchdog.py" in x for x in calls), ("recover starts only the watchdog, which carries the messages", calls)
+    else:
+        assert not started(calls), (prog, args, record, calls)
+        if prog != "watchdog": assert say in out, (prog, args, out[-500:])
 
 # in this process: the machine `me` with a shared record, or without a connection to it
 import freeze, recover as RC, runner as R, watchdog as W, owner_task as OT, handoff as H, codex_task as CT, beatcheck as BC, providers as PV, alerts, msg
@@ -189,7 +190,7 @@ assert beat(orch_away=True) == ["start"] and beat() == ["start", "comment"]
 
 # 3. a merge: every way to it refuses on a machine that does not hold the control block, before anything of the PR is read or changed; the holder goes on
 import merge as M
-asked = []; gh = lambda *a, **k: asked.append(a) or (1, "no answer")
+asked = []; gh = lambda *a, **k: asked.append(a) or (1, "no answer"); R.remote._sleep = lambda s: None
 real_run, R.run, R.gh = R.run, (lambda *a, **k: asked.append(a) or (1, "no answer")), gh
 def integrate():
     try: R.ci_integrate(5, Path("."), lambda *a: None)
