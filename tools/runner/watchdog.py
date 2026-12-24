@@ -570,7 +570,7 @@ def check_intake(ts):
               f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
-    args = ["--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
+    args = ["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
@@ -1336,6 +1336,21 @@ def pick_alarms(al, sent, fin, finish, now):
 
 _idle = {}
 _ghstale = {}
+def woke_at():
+    """#5548: the end of the last PC sleep (0 = none). No idle clock starts before it: a slept hour is not an idle hour."""
+    return PD.last_end(PD.load(R.RUNS))
+
+def with_hand(live, now=None):
+    """#5548: a live idle tuple (ready, busy, lanes, ...) with the hand-started runs added to busy: they fill the cap, so the idle alarms must see them (the lane line does not). Never raises."""
+    if not live: return live
+    try:
+        import ghcache, lane_count
+        issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in (ghcache.load() or {}).get("open") or []]
+        n = len(lane_count.hand_started(issues, lane_count.stale_owner(R.RUNS, time.time() if now is None else now)))
+    except Exception as e:
+        log(f"hand runs unreadable: {e!r}"); return live
+    return (live[0], live[1] + n, *live[2:])
+
 def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
     try:
@@ -1360,14 +1375,14 @@ def idle_tick(now=None):
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
-        d = live_idle_data()
+        d = with_hand(live_idle_data(), now)
         if not d: return
         ready, busy, _ = d
         busy = max(busy, len(__import__("lane_count").started_recent(R.RUNS, now)))      # #3626: a run that just started counts as working (its start event), before the lock / label show it
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=__import__("lane_count").full_at(R.RUNS))
+        msg = idle_kind.check(_idle, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
         if msg:
             alarm("STARVE", "lanes", msg)
     except Exception as e: log(f"idle tick failed: {e!r}")
@@ -2882,7 +2897,7 @@ def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
-    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_full())
+    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=with_hand(live_idle_full()))
 
 _orun = {"last": 0.0}
 def owner_run_tick():
@@ -2977,7 +2992,7 @@ def ci_gate_tick():
     except Exception as e: log(f"over-allowed check failed: {e!r}")
     running, allowed = __import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0, _open_issues())["n"], int(gv.get("lanes") or 0)   # #2614
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
-    _cig["idle"] = (_cig["idle"] or now) if far else None
+    _cig["idle"] = max(_cig["idle"] or now, woke_at()) if far else None      # #5548
     for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now, GL.obeyed(ov, gv=gv)):
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
@@ -3007,7 +3022,8 @@ def use_it_tick():
         R.spawn_out([])
     is_new, st = use_it.new_read(read_at, st, now)       # a new usage read: act at once (the tick runs every 60 s, so within 2 min)
     _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG, new_read=is_new)
-    _useit["st"] = use_it.idle_tick(now, gv, live, read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
+    if _useit["st"].get("idle0_since"): _useit["st"]["idle0_since"] = max(_useit["st"]["idle0_since"], woke_at())      # #5548
+    _useit["st"] = use_it.idle_tick(now, gv, with_hand(live, now), read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
 
 _tgwatch = {"last": 0.0}
 def ticket_groom_tick():
