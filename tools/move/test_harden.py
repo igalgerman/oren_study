@@ -18,7 +18,8 @@ ROOT_FP = "SHA256:" + base64.b64encode(hashlib.sha256(ROOT_BLOB).digest()).decod
 
 class Server:
     """A fresh Debian-like server: password logins on, no firewall, one key for the user `factory` and one for root."""
-    def __init__(self, keys=KEY, root_keys=ROOT_KEY, push=True, remote=True):
+    def __init__(self, keys=KEY, root_keys=ROOT_KEY, push=True, remote=True, admins=None):
+        self.admins = []
         self.root = Path(tempfile.mkdtemp(prefix="server-"))
         self.pkgs, self.groups, self.rules, self.active, self.default, self.changes = set(), {"factory"}, [], False, "allow", []
         self.broken = set()      # commands that fail
@@ -28,6 +29,8 @@ class Server:
         if root_keys is not None: self.put("root/.ssh/authorized_keys", root_keys + "\n")
         self.put("home/factory/.claude/settings.json", '{"agentPushNotifEnabled": true}' if push else "{}")
         self.put("home/factory/.claude.json", '{"remoteDialogSeen": true}' if remote else "{}")
+        for name, k in (admins or {}).items(): self.admin(name, k)
+    def admin(self, name, keys): self.admins.append(name); self.put(f"home/{name}/.ssh/authorized_keys", keys + "\n")
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
     def files(self): return {str(p.relative_to(self.root)): p.read_text(encoding="utf-8") for p in self.root.rglob("*") if p.is_file()}
@@ -35,6 +38,8 @@ class Server:
         line = " ".join(argv)
         if any(line.startswith(b) for b in self.broken): return 1, "failed"
         if argv[:2] == ["getent", "passwd"]: return 0, f"{argv[2]}:x:1000:1000::{'/root' if argv[2] == 'root' else '/home/' + argv[2]}:/bin/bash\n"
+        if argv[:2] == ["getent", "group"]:
+            return (0, f"sudo:x:27:{','.join(self.admins)}\n") if argv[2] == "sudo" else (2, "")
         if argv[0] == "dpkg-query": return (0, "install ok installed") if argv[-1] in self.pkgs else (1, "no packages found")
         if line == "apt-get update": self.updated = True; return 0, ""
         if argv[:3] == ["apt-get", "install", "-y"]: self.pkgs.add(argv[3]); self.changes.append(line); return 0, ""
@@ -302,4 +307,40 @@ assert H.send(tries[0], cfg=server_cfg, runs=runs, phone=no, card=no) is False a
 # moved back to the PC: the stored line counts again
 freeze.set_moved(runs, "pc")
 assert H.send("w", cfg=server_cfg, runs=runs, phone=no, card=no) is True
+
+# ---------- #5652: the admin (sudo) user's login is expected ----------
+def key(blob): return (f"ssh-ed25519 {base64.b64encode(blob).decode()} x", "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("="))
+ADMIN_KEY, ADMIN_FP = key(b"the key the admin has")
+NEW_KEY, NEW_FP = key(b"a key nobody knows")
+def alarms(s, *logins):
+    """The watch over these (user, fingerprint) logins -> the users it alarmed."""
+    expected = s.root / "etc/factory-harden/expected_logins"; t = expected.stat().st_mtime
+    lines = "".join(accepted(t + 1 + n, user=u, ip=f"203.0.113.{n}", fp=fp) for n, (u, fp) in enumerate(logins))
+    told = []
+    assert H.watch(run=lambda a: (0, lines), send=lambda x: told.append(x) or True, expected=expected,
+                   state=Path(tempfile.mkdtemp()) / "w.json", now=t + 100) == 0
+    return [x.split("expect: user ")[1].split()[0] for x in told]
+
+# first run: the admin user's key is expected; another key of theirs, or an unknown user, is not
+s = Server(admins={"adam": ADMIN_KEY}); s.harden()
+assert alarms(s, ("adam", ADMIN_FP)) == []
+assert alarms(s, ("adam", NEW_FP), ("eve", ADMIN_FP)) == ["adam", "eve"]
+assert s.harden().strip() == "nothing to change"
+
+# a server hardened before #5652: running again adds the admin user with a key already on the list, never an unknown one
+s = Server(); s.harden()
+s.admin("adam", ROOT_KEY + "\n" + NEW_KEY)
+before = s.files()["etc/factory-harden/expected_logins"]
+assert "WOULD expected logins" in drift(s) and "NOTE unexpected SSH key in authorized_keys of adam" in drift(s)
+assert s.files()["etc/factory-harden/expected_logins"] == before
+out = s.harden()
+assert s.files()["etc/factory-harden/expected_logins"] == before + f"adam {ROOT_FP}\n", out
+assert f"NOTE unexpected SSH key in authorized_keys of adam: {NEW_FP}" in out and "UNDO: sudo sed -i '3,$d'" in out, out
+assert alarms(s, ("adam", ROOT_FP)) == [] and alarms(s, ("adam", NEW_FP)) == ["adam"]
+assert "nothing to change" in s.harden()
+
+# a group member with no account does not stop the run
+s = Server(); s.admins = ["gone"]; base = s.run
+s.run = lambda a: (2, "") if a == ["getent", "passwd", "gone"] else base(a)
+s.harden()
 print("ok")
