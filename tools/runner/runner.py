@@ -39,6 +39,7 @@ import term_adapter                                  # #4647: the terminal seam 
 from runner_rungs import *   # #4912 move 1 (#5050): lane_a_cli .. docs_only, review_plan
 from runner_skills import *      # #5233: the cloud skill check
 from runner_due import *     # #5455: a merged task waits for its `Due:` time
+from runner_after import *   # #5562: the after-merge step of a PR merged outside a run
 from runner_grace import *   # #4870: log_fix_first, _skills_evidence, token_grace
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
@@ -2603,7 +2604,7 @@ def pr_live_check(n):
         return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, MAIN_CHECKOUT, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
     except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
 
-def reopened_at(n, min_closed=3600):
+def reopened_at(n, min_closed=3600, strict=False):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
     a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
     #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
@@ -2612,7 +2613,7 @@ def reopened_at(n, min_closed=3600):
         items = []
         for page in range(1, 51):
             rc, out = gh("api", f"repos/{REPO}/issues/{n}/timeline?per_page=100&page={page}")
-            if rc: return ""
+            if rc: raise ValueError("timeline unreadable")
             got = json.loads(out); items += got
             if len(got) < 100: break
         closed, merge_close, live, last = None, False, False, ""
@@ -2622,7 +2623,9 @@ def reopened_at(n, min_closed=3600):
             elif e.get("event") == "commented" and LIVE_RE.search(e.get("body") or ""): live = True
             elif e.get("event") == "reopened" and closed and (iso_ts(t) - iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
         return last
-    except Exception: return ""
+    except Exception:
+        if strict: raise      # #5562: 'unknown' is not 'never reopened'
+        return ""
 
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
 
@@ -2705,6 +2708,7 @@ def finish_issue(n, text, live=None):
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; cs = trust.only(d.get("comments", [])); comments = [c.get("body", "") for c in cs]
     except (ValueError, KeyError, TypeError): return False
     closed = issue_closed_live(n, str(d.get("state", "")).upper() == "CLOSED")   # #4416 fresh; #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
+    after_ran(n)                                           # #5562: the step of every PR merged until now ran
     if "main-red" in labels: return False                  # #4037: only main_red.py closes it, when main is green
     again = "" if "canary" in labels else reopened_at(n)   # #4254: the canary reopens itself by design, no CAUSES gate; #4037: reopened once = closes again only with a fresh CAUSES line
     if (OWNER_REPORTED in labels or again) and not has_causes_line([c.get("body", "") for c in cs if not again or (c.get("createdAt") or "") > again]):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
