@@ -134,10 +134,12 @@ def _parked_fn(R):
     return f if S is not None else (lambda n: False)
 
 def _same_file_fn(issues):
-    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs)."""
+    """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs).
+    #5597: or, for a task that is no owner order, a ready owner order names it (the order goes first)."""
     import doublework
     others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
-    return (lambda i: bool(others and doublework.overlap_why(i["number"], i.get("body") or "", others)))
+    orders = doublework.ready_orders(issues)
+    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""

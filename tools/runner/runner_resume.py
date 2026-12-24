@@ -80,7 +80,7 @@ def pr_resume_info(pj):
 def auto_resume(issues, lookup, set_labels, comment, tell):
     """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
     -> unblock and store the step (lookup(n) -> pr_resume_info or None). Max AUTO_RESUMES per issue, then it stays with the
-    orchestrator (told once). Updates the labels in `issues` so select() can start them in this pass. -> [(n, step)]."""
+    orchestrator (told once). #5459: at review / merge a task with an open 'Blocked by' (open_uncovered_blockers) is left alone unless its PR is red. Updates the labels in `issues` so select() can start them in this pass. -> [(n, step)]."""
     R = _R()
     out = []
     for i in issues:
@@ -93,8 +93,10 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = R.resume_of(info)
         if not step: continue
+        if step in ("review", "merge") and not R.fix_due(info) and R.open_uncovered_blockers(n, i.get("body")): continue   # #5459: it still waits for an open task: stays blocked, nothing counted (#3492: a red PR still gets its run)
         if R.stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
+        if R.starts.stays_parked(n, step, info.get("sha", "")): continue   # #5575: parked once (its fix was refused), or confirmed by the orchestrator
         if R.starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
         if step == "fix" and R.run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
         k = R._count(n, "resumes")

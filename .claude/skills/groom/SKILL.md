@@ -16,7 +16,7 @@ Owner decisions of 16 Dec 2026 (they win over design v2, `reports/task-hygiene-d
 - When a task is opened (`intake`) and before a worker starts (`prestart`, the next-up window): at least 30 min apart, at most 12 a day.
 - At night, 02:00 Israel time: the tasks whose facts changed (rule 25: a script with no AI tokens watches for changes) plus what the event triggers queued (a trigger only queues a task for that night).
 - Every Saturday night a full pass over all tasks (rule 26). In every stage (intake, prestart, nightly, weekly) tasks 3 or more deep in a blocked chain wait (rule 36), except P1, protected and owner tasks; the weekly pass flags a first task that blocks many others.
-- Skipped when the week budget is tight or the day's token ceiling (4 M) is reached (rule 24). No finished run in 26 h = one alarm (D7).
+- Skipped when the week budget is tight or the day's token ceiling (4 M) is reached (rule 24). No finished run in 26 h = one alarm (D7), none while runs wait on purpose (the 26 h then start over).
 
 ## The rules it closes by
 1 already done in the code; 2 duplicate; 3 the thing it is about was removed or replaced; 4 cosmetic only (need N3); 5 the problem did not happen in 30 days; 6 low priority and nobody started it in 2 weeks; 7 recovers by itself, only with a quoted retry or self-heal from the code (fix c); 8 a newer owner decision made it pointless; 16 an old investigation whose problem is gone in today's data. Rule 13 sets a nice-but-not-now idea aside on the `someday` shelf (agents do not go over it; the owner removes the label to bring it back). Rule 19 folds a small leftover into a task on the same subject. Rule 17 marks importance (High / Medium / Low; a task that helps 10 others moves up). Rule 23: closing a task releases the tasks that waited on it.
@@ -25,7 +25,7 @@ Owner decisions of 16 Dec 2026 (they win over design v2, `reports/task-hygiene-d
 
 ## Who may be touched
 - Running tasks (D6): never. Money, privacy, secrets, the kid's safety (D5): looked at, never closed.
-- The owner's tasks and game tasks (D4): a close is a question to him, at most 1 a day and 5 a week, the costliest first; no answer = keep; never asked twice. A rewrite or split of his task keeps his words in full under "Owner's words" (fix d: the whole parent chain is walked to find his tasks).
+- The owner's tasks and game tasks (D4): with the self-managed switch off (`docs/agents/owner-asks.md`) a close is a question to him, at most 1 a day and 5 a week, the costliest first; no answer = keep; never asked twice. With it on he is asked nothing: a proven done or duplicate close (rule 1 or 2) that passed both keys applies (listed in the daily summary with its undo), everything else doubtful stays open. A rewrite or split of his task keeps his words in full under "Owner's words" (fix d: the whole parent chain is walked to find his tasks).
 - Game tasks (rule 18): rules 1-3 apply, rules 4, 5 and 6 do not; only the owner decides a drop.
 - A task the owner kept or reopened is not suggested again unless it changes (rule 22).
 

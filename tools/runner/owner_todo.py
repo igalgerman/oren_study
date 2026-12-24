@@ -192,7 +192,7 @@ def run_check(check, repo, ctx):
             return bool(want) and want in text
         if name == "local-config":  # #1837: the owner's overrides moved out of the tracked config.toml; git unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
+            with CM.R.ghcache.waiting("git status"): p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
         if name == "drive-connected":  # #5321: `drive.py connect` turned the daily upload on; a restore's login does not count
@@ -207,7 +207,7 @@ def run_check(check, repo, ctx):
             except (OSError, ValueError): return None
         if name == "origin":        # the PC checkout's origin is the repo named <arg> (the remote switch ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git remote"): p = subprocess.run(["git", "-C", str(ctx.main), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             return None if p.returncode else re.split(r"[/:]", p.stdout.strip().rstrip("/").removesuffix(".git"))[-1] == arg
         if name == "repo-frozen":   # the repo <arg> of the same account is archived AND private AND Actions off (#4258); unreadable = stays open
             rp = f"repos/{repo.split('/')[0]}/{arg}"
@@ -243,7 +243,7 @@ def run_check(check, repo, ctx):
             return all(has2(n) for n in (("owner_channel",) if name == "slack-owner-channel" else ("dot_channel", "dot_from_channel")))
         if name == "restarted-after-main":  # #1881: the watchdog's lock was taken after the PC checkout's main commit (the restart script ran); unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
+            with CM.R.ghcache.waiting("git log"): p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
             try: since = float((ctx.main / "tools" / "runner" / ".runs" / "watchdog.lock").read_text(encoding="utf-8").split("\n")[2])
             except (OSError, IndexError, ValueError): return None
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
@@ -479,9 +479,11 @@ def expand_steps(steps):
     out = []
     for x in steps:
         if str(x).startswith("ONE_COMMAND:"):
-            import owner_run as OR; x = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(x.split(":", 1)[1])
+            import owner_run as OR; x = OR.paste_step(x.split(":", 1)[1])
         elif "{{" in str(x):
             import owner_run as OR; x = x.replace("{{PYTHON}}", OR._py.python()).replace("{{MAIN}}", OR._py.main_checkout())
+        if "owner_run.py" in str(x):
+            import owner_run as OR; x = OR.written_step(x)
         out.append(x)
     return out
 
@@ -612,21 +614,23 @@ def _open_of(items, now):
     return [{"key": i["key"], "kind": i.get("kind") or "step", "auto": bool(i.get("check")) and not no_check(i.get("check")), "title": i.get("title_he") or "", "at": i["created_at"] / 1000 if isinstance(i.get("created_at"), (int, float)) and i["created_at"] > 0 else None,
              **{k: v for k, v in (("issue", i.get("issue")), ("repo", i.get("repo")), ("steps", i.get("steps_he"))) if v}} for i in items]   # #3954: the panel's "do now" card
 
-def daily_text(items, now):
-    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
-    old = [i for i in items if i.get("status") == "open" and now * 1000 - (i.get("created_at") or 0) > DAY * 1000]
+def daily_text(items, now, min_age=DAY):
+    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over `min_age` s (#5654: 0 = every open item)."""
+    old = [i for i in items if i.get("status") == "open" and (not min_age or now * 1000 - (i.get("created_at") or 0) > min_age * 1000)]
     if not old: return ""
     per = {}
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
 
-def weekly_text(items, notices, unseen=""):
+def weekly_text(items, notices, unseen="", merge="", questions=0):
     """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
     lines = ["📋 סיכום שבועי"]
     if unseen: lines += [unseen]
     if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
     keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
     if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
+    if questions: lines += [f"שאלות פתוחות אצלך: {questions}"]      # #5654: the open question cards (question_items)
+    if merge: lines += [merge]      # #5654: the open merge cards (merge_ok_list_text)
     return "\n".join(lines) if len(lines) > 1 else ""
 
 def israel_now(now):
@@ -643,6 +647,26 @@ def merge_ok_items(project=None):
                 for q in OQ.open_list() or [] if (merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text")))
                 and not (merge_ok.mark_of(q.get("text")) and "%d:%s" % merge_ok.mark_of(q.get("text")) in dec)]
     except Exception: return []
+
+def question_items(now):
+    """#5654: self-managed = an open question card that was not asked --urgent has no push of its own, so the daily round counts it. -> to-do-like rows over every console repo.
+    Posted cards plus queued ones; a held card counts while today's round is not opened yet (it leaves in this round), after that it is tomorrow's. Reads only: the owner_q state belongs to the owner_q steps."""
+    out = {}
+    try:
+        import owner_q as OQ, owner_auto, merge_ok, israel_time, qwin as QW
+        opened = owner_auto._state(OQ.AUTO_HOME).get("round_day") == israel_time.day(now)
+        for project, repo in OQ.console_projects().items():
+            with OQ.in_repo(repo):
+                qs = list(OQ.open_list() or [])
+                qs += [{"key": OQ.key_of(p["window"], p["question"]), "text": p["question"], "window": p["window"], **OQ.meta_of(OQ.key_of(p["window"], p["question"]))}
+                       for p in OQ._state().get("pending", []) if not (opened and p.get("held_until_round"))]
+                bad = CM.unlisted(qs)
+            for q in qs:
+                text, k = q.get("text") or "", q.get("key")
+                if k in bad or q.get("urgent") or OQ.is_test_key(k) or QW.is_note(q) or merge_ok.is_merge_ok(text) or merge_ok.mark_of(text): continue   # merge cards: merge_ok_items
+                out[k] = {"status": "open", "kind": "question", "key": k, "project": project, "created_at": 0}
+    except Exception as e: log(f"question count failed: {type(e).__name__}: {e}")
+    return list(out.values())
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
@@ -688,8 +712,17 @@ def merge_ok_cards_now():
         return merge_ok_cards([q for q in OQ.open_list() or [] if q.get("key") not in skip], CM.declined_set(CM._load()))   # #3954: a waiting card is not asked for now; #4083: nor a declined head
     except Exception: return []
 
+def _round_hour_managed():
+    """#5487: the hour of the one daily round while the owner's self-managed rules are on, else None."""
+    try:
+        import owner_auto
+        return owner_auto.ROUND_HOUR if owner_auto.self_managed() else None
+    except Exception: return None
+
 def merge_ok_batch(now, send, st):
-    """At each fixed hour send ONE list of every open merge-ok card; the slot is recorded in `st` (sent or nothing open). -> True when sent."""
+    """At each fixed hour send ONE list of every open merge-ok card; the slot is recorded in `st` (sent or nothing open). -> True when sent.
+    #5487 self-managed: no list of its own (the cards are in the one daily reminder)."""
+    if _round_hour_managed() is not None: return False
     sid = merge_ok_due(israel_now(now), merge_ok_slots(CM.R.CFG), st.get("merge_ok_slot", ""))
     if not sid: return False
     t = merge_ok_list_text(merge_ok_cards_now())
@@ -825,29 +858,44 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
-        if new and "seen" in st: send(f"➕ מחכה לך ({len(act)})")
+        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
+        if new and "seen" in st:
+            import owner_count
+            for i in new:
+                if i.get("kind") == "step": owner_count.note("step", i["key"], now)
+            if rh is None: send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]
         st["open"], st["open_at"] = _open_of(act, now), now                  # #3726: the same list, for the needs-you tile; #4992: only what he can act on now (act, #3954), as the board counts: a step that waits on other work is not "needs you"
-        if now - st.get("daily", 0) >= DAY:
-            t = daily_text(act + [m for m in merge_ok_items() if m.get("key") not in waits], now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
-            if t: send(t); st["daily"] = now
+        w = israel_now(now)
+        week = w.strftime("%G-%V")
+        weekly_due = w.weekday() == 6 and w.hour >= (20 if rh is None else rh) and st.get("weekly") != week
+        today = w.strftime("%Y-%m-%d")
+        if rh is None: daily_due = now - st.get("daily", 0) >= DAY
+        else: daily_due = w.hour >= rh and st.get("daily_day") != today and not weekly_due      # on Sunday the weekly text IS the round
+        told = act      # #5654: self-managed = the round carries every open step made before today's round hour; a later one waits for the next round
+        if rh is not None:
+            cut = now - (w.hour - rh) * 3600 - w.minute * 60 - w.second
+            told = [i for i in act if (i.get("created_at") or 0) <= cut * 1000]
+        asked = [q for q in question_items(now) if q["key"] not in waits] if rh is not None and (daily_due or weekly_due) else []      # #5654
+        if daily_due:
+            t = daily_text(told + asked + [m for m in merge_ok_items() if m.get("key") not in waits], now, DAY if rh is None else 0)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
+            if t: send(t); st["daily"], st["daily_day"] = now, today
         merge_ok_batch(now, send, st)                                  # #2469
         try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
         except Exception as e: log(f"notice seed failed: {type(e).__name__}: {e}"); failed = True
-        w = israel_now(now)
-        week = w.strftime("%G-%V")
-        if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
+        if weekly_due:
             if notices is None:
                 code, d = CM.http("GET", _u(c, "/api/console/notices"), c.get("read_key") or "")
                 notices = [n for n in d.get("notices", []) if n.get("at", 0) / 1000 > now - 7 * DAY] if code == 200 else []
             if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
                 try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
                 except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
-            t = weekly_text(act, notices, unseen)
+            t = weekly_text(told, notices, unseen, "" if rh is None else merge_ok_list_text(merge_ok_cards_now()), len(asked))
             if t: send(t)
-            st["weekly"] = week
+            if rh is None: st["weekly"] = week
+            elif t: st["weekly"], st["daily"], st["daily_day"] = week, now, today      # #5654: nothing sent = the day is not done
         gone = set(_st().get("dropped", []))
         st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)

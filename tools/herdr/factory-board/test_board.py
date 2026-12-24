@@ -1456,6 +1456,42 @@ class Snapshot3397(unittest.TestCase):
         self.assertNotIn(3, w["no_card"])
         self.assertIn("#6", {x["n"]: x["why"] for x in w["parts"]["blocked"]["items"]}[3])
 
+    def blocked_task(self, extra_labels=("blocked",)):
+        """#5458: #10 has a PR held for a merge OK, no card, and is 'Blocked by' the open #3 (the 23 Dec case)."""
+        d = self.fixture(extra=[self.issue(10, list(extra_labels), "Blocked by: #3")]); self.held_owner(d, [10]); self.cards(d, [])
+        return d
+
+    def part_of_10(self, w):
+        return next((k, x["why"]) for k, p in w["parts"].items() for x in p["items"] if x["n"] == 10)
+
+    def test_5458_an_open_blocker_hides_the_missing_card(self):
+        for labels in (("blocked",), ("in-progress",)):
+            w = B.build(self.blocked_task(labels), NOW)["work"]
+            k, why = self.part_of_10(w)
+            self.assertEqual(k, "blocked"); self.assertIn("#3", why); self.assertNotIn(10, w["no_card"])
+            self.assertEqual(w["total"], sum(x["n"] for x in w["parts"].values()))
+
+    def test_5458_a_blocker_the_runner_does_not_hold_on_does_not_hide_the_missing_card(self):
+        for name, body in (("merge_ok_hold", {"pr": 8, "sha": "abc"}), ("stacked_on", {"3": {"pr": 8, "sha": "abc"}})):
+            d = self.blocked_task(); n = "3" if name == "merge_ok_hold" else "10"
+            (d / n).mkdir(exist_ok=True); (d / n / name).write_text(json.dumps(body), encoding="utf-8")
+            self.assertIn(10, B.build(d, NOW)["work"]["no_card"], name)
+
+    def test_5458_a_model_hold_or_a_chained_waiting_blocker_still_holds(self):
+        """runner.owner_waiting / _unchained: the Opus approver's wait is not the owner's, and a waiting blocker stacked on an open issue is not stacked on."""
+        d = self.blocked_task(); (d / "3").mkdir(exist_ok=True)
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc", "model": True}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+        (d / "3" / "merge_ok_hold").write_text(json.dumps({"pr": 8, "sha": "abc"}), encoding="utf-8")
+        (d / "3" / "stacked_on").write_text(json.dumps({"4": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
+        self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
+
+    def test_5458_no_open_blocker_or_ready_for_human_stays_in_the_no_card_list(self):
+        d = self.fixture(extra=[self.issue(10, ["blocked"], "Blocked by: #999"), self.issue(11, ["ready-for-human"], "Blocked by: #3")])
+        self.held_owner(d, [10]); self.cards(d, [])
+        w = B.build(d, NOW)["work"]
+        for n in (10, 11, 6): self.assertIn(n, w["no_card"])
+
     def test_4672_an_issue_with_its_approver_mid_retry_is_no_no_card_gap(self):
         d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
@@ -1503,6 +1539,11 @@ class Snapshot3397(unittest.TestCase):
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
         fn = src.split("def names_alarm_send")[1].split("def board_tick")[0]
         self.assertIn('fast_bg("nocard_fix", lambda: nocard_send(text))', fn); self.assertNotIn("slack", fn.lower())   # the orchestrator path only; no Slack copy (#5270)
+
+    def test_5435_a_member_of_a_blocked_batch_waits_with_it(self):
+        for labels, body in ((["blocked"], ""), ([], "Blocked by: #6\n")):
+            ops = [{"number": 20, "title": "Batch: x", "labels": labels, "body": body + "- [ ] #9"}, {"number": 6, "title": "t", "labels": [], "body": ""}]
+            self.assertEqual(B._batch_of(ops), {9: 20}, (labels, body))
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
@@ -2002,11 +2043,12 @@ class Redesign3954(unittest.TestCase):
         import board_day as D
         smp = lambda w, a, r, why="": {"ts": NOW, "w": w, "a": a, "r": r, "why": why}
         h = D.hour_workers([smp(1, 3, 5, "ci gate")] * 2 + [smp(3, 3, 5)] * 10, NOW - 3600, NOW)
-        self.assertEqual([h[k] for k in ("run", "sug", "below_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertEqual([h[k] for k in ("run", "sug", "short_min", "gap_min")], [1, 3, 10, 0]); self.assertTrue(h["why"])
+        self.assertNotIn("below_min", h, "#4136: one key for the short minutes")
         none = D.hour_workers([], NOW - 3600, NOW)
         self.assertEqual((none["run"], none["sug"], none["gap_min"]), (None, None, 60))
         idle = D.hour_workers([smp(0, 3, 0)] * 12, NOW - 3600, NOW)
-        self.assertEqual(idle["below_min"], 0, "nothing to start is not a shortfall")
+        self.assertEqual(idle["short_min"], 0, "nothing to start is not a shortfall")
 
     def test_workers_say_why_more_or_fewer(self):
         import board_day as D
@@ -2090,6 +2132,7 @@ class Redesign3954(unittest.TestCase):
         w = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": run}, "rule", NOW)
         self.assertEqual((w["over"], w["over_express"], w["over_owner"]), (1, 1, 1), "2 express but 1 over: the cause is capped at 1")
         self.assertIn("עבודה דחופה אחת", w["why_over"]); self.assertIn("בנוסף עבודה אחת שלך, מחוץ לספירה", w["why_over"])
+        self.assertIn("היא לא נספרת", w["why_over"]); self.assertNotIn("הן לא נספרות", w["why_over"])
         o = D.workers([], {"counts": {"working": 3, "allowed": 2, "can_start": 1}, "running": [{"labels": ["manual"]}]}, "rule", NOW)
         self.assertEqual(o["over_express"], 0); self.assertTrue(o["why_over"].startswith("הסיבה לא רשומה")); self.assertIn("שלך", o["why_over"])
 
@@ -2195,5 +2238,89 @@ class Provider5061(unittest.TestCase):
     def test_later_is_unknown_when_the_tick_list_is_old(self):
         d = mk({"owner_todo.json": {"later": [{"title": "x", "on": "y", "when": "z"}], "later_at": NOW - 5000}})
         self.assertIsNone(B.build(d, NOW)["owner_later"])
+
+import server_status as SS
+
+class FakeProbe(SS.Probe):
+    def __init__(self, down=(), mem=(4 * SS.GB, 8 * SS.GB)): self.down, self._mem = set(down), mem
+    def uptime(self): return 3 * 86400 + 4 * 3600
+    def load(self): return (0.5, 0.4, 0.3)
+    def cores(self): return 4
+    def mem(self): return self._mem
+    def disk(self): return (100 * SS.GB, 200 * SS.GB)
+    def run(self, argv):
+        if "list-timers" in argv: return 0, json.dumps([{"unit": "factory-beatcheck.timer", "last": (NOW - 60) * 1000000}])
+        if "is-enabled" in argv: return 0, "enabled\n"
+        if "is-active" in argv: return 0, "inactive\n" if argv[-1] in self.down else "active\n"
+        return 0, "[]"
+
+class ServerSection(unittest.TestCase):
+    """#5665: the SERVER section: every entry has a heartbeat; what is down keeps the last time it was seen."""
+    def runs(self):
+        d = mk({"backup_drive.json": {"checked_at": NOW - 100, "connected_at": NOW - 100, "error": ""}, "harden_watch.json": {"fails": 0}, "pass.json": {}})
+        for n in ("watchdog.beat", "jobq.beat"): (d / n).write_text(str(NOW - 5), encoding="utf-8")
+        for n in ("harden_watch.json", "pass.json"): os.utime(d / n, (NOW - 5, NOW - 5))
+        return d
+    WINDOWS = [{"name": n, "state": "live", "status": "working"} for n in ("orchestrator", "inbox", "inspector", "executor", "owner-task-7")]
+    WORKERS = [{"issue": 7, "title": "Owner task: the thing", "where": "local", "state": "running"}, {"issue": 8, "title": "old", "state": "closed"}]
+    def rows(self, snap): return {r["key"]: r for r in snap["rows"]}
+    def test_all_well_every_entry_has_a_fresh_heartbeat(self):
+        snap = SS.snapshot(self.runs(), NOW, self.WINDOWS, None, self.WORKERS, FakeProbe())
+        for r in snap["rows"] + snap["tasks"]:
+            self.assertFalse(r["bad"], r); self.assertLessEqual(NOW - r["at"], r["max_s"], r)
+        self.assertEqual([(t["n"], t["title"], t["where"]) for t in snap["tasks"]], [(7, "the thing", "local")], "only the running ones")
+    def test_what_is_down_is_bad_and_keeps_when_it_was_last_seen(self):
+        d = self.runs(); first = SS.snapshot(d, NOW, self.WINDOWS, None, self.WORKERS, FakeProbe())
+        later = SS.snapshot(d, NOW + 600, [], first, self.WORKERS, FakeProbe(down=["cron"], mem=(0, 8 * SS.GB)))
+        r = self.rows(later)
+        for key in ("svc-cron", "role-orchestrator"): self.assertEqual((r[key]["bad"], r[key]["at"]), (True, NOW), key)
+        self.assertTrue(r["mem"]["bad"]); self.assertFalse(r["svc-ssh"]["bad"])
+        self.assertEqual((later["tasks"][0]["bad"], later["tasks"][0]["at"]), (True, NOW))
+        self.assertGreater(NOW + 600 - r["watchdog"]["at"], r["watchdog"]["max_s"], "an old beat turns red by its age")
+    def test_login_watch_fails_means_the_log_was_not_read(self):
+        d = self.runs(); (d / "harden_watch.json").write_text(json.dumps({"fails": 3}), encoding="utf-8")
+        r = self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["logins"]
+        self.assertEqual((r["value"], r["bad"]), ("יומן הכניסות לא נקרא", True))
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, FakeProbe()))["logins"]
+        self.assertEqual((r["value"], r["bad"]), ("פועלת", False))
+    def test_play_data_timers_are_system_units_and_the_weekly_one_may_be_a_week_old(self):
+        class Split(FakeProbe):
+            def run(self, argv):
+                if "list-timers" not in argv or "--user" in argv: return super().run(argv)
+                return 0, json.dumps([{"unit": f"play-data-{j}.timer", "last": (NOW - 6 * 86400) * 1000000} for j in ("health", "weekly")])
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, Split()))
+        self.assertIn("beatcheck", r); self.assertFalse(r["beatcheck"]["bad"])
+        age = lambda k: NOW - r[f"play-data-{k}.timer"]["at"]
+        self.assertGreater(age("health"), r["play-data-health.timer"]["max_s"])
+        self.assertLessEqual(age("weekly"), r["play-data-weekly.timer"]["max_s"])
+        self.assertGreater(r["play-data-weekly.timer"]["max_s"], 7 * 86400)
+    def test_a_window_list_that_is_empty_is_never_green(self):
+        r = self.rows(SS.snapshot(self.runs(), NOW, [], None, None, FakeProbe()))["hc"]
+        self.assertTrue(r["bad"]); self.assertNotIn("0", r["value"])
+    def test_owner_tasks_are_the_ones_working_now_lists(self):
+        workers = [{"issue": 7, "state": "finished", "still_on": True}, {"issue": 8, "state": "finished"}, {"issue": 9, "state": "parked"},
+                   {"issue": 10, "state": "waiting"}]
+        snap = SS.snapshot(self.runs(), NOW, self.WINDOWS, None, workers, FakeProbe())
+        self.assertEqual([(t["n"], t["value"]) for t in snap["tasks"]], [(7, "רץ"), (10, "מחכה לתשובה שלך")])
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"issue": 7, "state": "finished"}]}})
+        rows = B.build(d, NOW, windows=self.WINDOWS)["owner_workers"]["rows"]
+        self.assertTrue(rows[0].get("still_on"), "board.py marks the worker with a live tab")
+    def test_nothing_readable_never_crashes(self):
+        class Dead(FakeProbe):
+            def run(self, argv): return 1, ""
+            def uptime(self): raise OSError("x")
+        snap = SS.snapshot(mk({}), NOW, None, None, None, Dead())
+        r = self.rows(snap)
+        for key in ("up", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+    def test_only_a_server_writes_the_section(self):
+        d = mk({}); B.write(d, d / "board.json", NOW)
+        self.assertNotIn("server", json.loads((d / "board.json").read_text(encoding="utf-8")), "a runs folder with no settings next to it")
+        root = Path(tempfile.mkdtemp()); (root / ".runs").mkdir(); (root / "config.toml").write_text('this_machine = "pc"\n', encoding="utf-8")
+        self.assertFalse(SS.enabled(root / ".runs"))
+        (root / "config.local.toml").write_text('this_machine = "server"\n', encoding="utf-8")
+        self.assertEqual(SS.enabled(root / ".runs"), sys.platform.startswith("linux"))
+        with mock.patch.object(SS, "enabled", return_value=True), mock.patch.object(SS, "Probe", FakeProbe):
+            B.write(d, d / "board.json", NOW)
+        self.assertIn("up", [r["key"] for r in json.loads((d / "board.json").read_text(encoding="utf-8"))["server"]["rows"]])
 
 if __name__ == "__main__": unittest.main()

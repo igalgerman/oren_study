@@ -101,6 +101,7 @@ def snapshot(now=None):
 
 def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=None, dropped=None, free=None, step="", refused=None):
     """the runner pass: ready count + why nothing started -> .runs/pass.json (board.py puts it in board.json). #2747: + the reason code and the issues it names. Never raises.
+    #5486: a pass that started work but left `free` lanes keeps code / issues / step (idle_cause stays empty: it did start).
     #5056: refused = {issue: rule} when every pick was refused; refused_since = the first pass of that unbroken run (kept from the last pass.json), else None."""
     try:
         p = Path(runs) / "pass.json"
@@ -111,8 +112,8 @@ def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=N
             except (OSError, ValueError, AttributeError): old = None
             since = old if isinstance(old, (int, float)) and old <= now else int(now)
         AW.write_text(p, json.dumps({"at": int(time.time() if now is None else now), "ready": int(ready), "idle_cause": "" if started else _text(why, 120),
-                                  "code": "" if started else _text(code, 20), "issues": [] if started else [int(n) for n in list(issues)[:20]],
-                                  "picked": [int(n) for n in picked or []], "dropped": {str(n): _text(w, 80) for n, w in (dropped or {}).items()}, "free": free, "step": "" if started else _text(step, 200),
+                                  "code": "" if started and not free else _text(code, 20), "issues": [] if started and not free else [int(n) for n in list(issues)[:20]],
+                                  "picked": [int(n) for n in picked or []], "dropped": {str(n): _text(w, 80) for n, w in (dropped or {}).items()}, "free": free, "step": "" if started and not free else _text(step, 200),
                                   "refused": {str(n): _text(w, 120) for n, w in (refused or {}).items()} if since else {}, "refused_since": since}))     # #3643: what the pass picked, dropped (reason), free slots; #4098: the named step that emptied the picks, for the alarms)
     except Exception: pass
 

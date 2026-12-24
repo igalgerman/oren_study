@@ -474,3 +474,20 @@ _transcript(owner_ago_s=3600); _restart_and_tick(60)
 assert [c[:2] for c in _hc if c[0] in ("kill", "rm")] == [("kill", "owner-task-9003"), ("rm", "owner-task-9003")], _hc
 W.time = _real_time
 print("ok 5200 watchdog close")
+
+# #5660: a server without the herdr app: `start --where local` skips the tab naming and ends as started, with its `started` log line
+import runner as R, fast_path as F, recover
+srv, said, app_calls = tempfile.mkdtemp(prefix="srv-test-"), io.StringIO(), []
+def srv_run(cmd, **k):
+    if cmd[0] == R.HERDR_APP: app_calls.append(cmd); raise FileNotFoundError(cmd[0])
+    return 0, "https://github.com/o/r/issues/9100"
+saved = (R.run, R.gh, R.hc, R.HERDR_APP, R.label_pick, F._owner_id, O.RUNS)
+R.run, R.gh, R.HERDR_APP = srv_run, lambda *a, **k: (0, ""), os.path.join(srv, "herdr-app")
+R.hc = lambda *a, **k: (0, "owner-task-9100" if a[0] == "ls" else "")
+R.label_pick, F._owner_id, O.RUNS = lambda n: ("sonnet", "medium"), lambda: OWN, O.Path(srv)
+with contextlib.redirect_stdout(said): rc = O.main(["start", "--where", "local", "--quote", "do the server task", "do the server task"])
+rows = O.parse_log((O.Path(srv) / O.LOG).read_text(encoding="utf-8"))
+R.run, R.gh, R.hc, R.HERDR_APP, R.label_pick, F._owner_id, O.RUNS = saved
+assert rc == 0 and "started without a Herdr tab: hc attach owner-task-9100" in said.getvalue(), (rc, said.getvalue())
+assert [r["outcome"] for r in rows] == ["started"] and not app_calls[1:], (rows, app_calls)      # the one call: the space lookup
+print("ok 5660")

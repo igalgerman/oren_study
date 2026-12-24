@@ -122,7 +122,8 @@ for group in P.GROUPS:
         assert [n for n in names if state(group, cfg(n, groups, names), r) == "away"] == [n for n in names if n != holder]
 
 # 3. runner pass, single run, poller, watchdog and recover on a machine that does not hold the control block (the other one has it / the record is not readable)
-def started(calls): return [x for x in calls if x.split()[0] in ("gh", "claude", "TICK") or any(w in x for w in ("runner.py", "run-pass", "claude"))]
+def started(calls):      # by the file name of each word: the repo's own folder may have such a name in its path
+    return [x for x in calls if x.split()[0] in ("gh", "TICK") or any(Path(w).name.startswith(("runner.py", "run-pass", "claude")) for w in x.split())]
 for record, say in (({"groups": ALL}, "pc"), (None, "record")):
     for prog, args in (("runner", ()), ("runner", ("42",)), ("runner", ("--lanes",)), ("runner", ("7", "--resolve-pr")), ("watchdog", ("--once",)), ("recover", ("--open",)), ("recover", ("refresh", "inbox"))):
         out, calls, runs = start(prog, *args, c=cfg("server"), record=record)
@@ -131,7 +132,7 @@ for record, say in (({"groups": ALL}, "pc"), (None, "record")):
     out, calls, runs = start("recover", c=cfg("server"), record=record)
     assert not [x for x in started(calls) if "watchdog.py" not in x] and any("watchdog.py" in x for x in calls), ("recover starts only the watchdog, which carries the messages", calls)
 # the same starts by the holder do reach GitHub, the terminal tool or the tick, also after a move to the third machine
-moved = {**ALL, "control": "vps"}
+moved = moved_vps = {**ALL, "control": "vps"}
 for c, record in ((cfg("pc"), {"groups": ALL}), (cfg("vps", moved, names), {"groups": moved})):
     for prog, args in (("runner", ()), ("watchdog", ("--once",)), ("recover", ())):
         assert started(start(prog, *args, c=c, record=record)[1]), (prog, c["this_machine"])
@@ -186,6 +187,26 @@ def beat(**kw):
 BC.PD.load = lambda *a: []; BC.PD.up_age = lambda t, now, g: now - t
 assert beat(orch_away=True) == ["start"] and beat() == ["start", "comment"]
 
+# 3. a merge: every way to it refuses on a machine that does not hold the control block, before anything of the PR is read or changed; the holder goes on
+import merge as M
+asked = []; gh = lambda *a, **k: asked.append(a) or (1, "no answer")
+real_run, R.run, R.gh = R.run, (lambda *a, **k: asked.append(a) or (1, "no answer")), gh
+def integrate():
+    try: R.ci_integrate(5, Path("."), lambda *a: None)
+    except R.GateUnreadable as e: return str(e)
+    return ""
+for kw, word in ((dict(me="server"), "pc"), (dict(me="server", down=True), "record"), (dict(me="server", groups=server_cfg, record=ALL), "record"),
+                 (dict(me="pc", groups=moved_vps, names=names), "vps"), (dict(me="server", groups=moved_vps, names=names), "vps")):
+    on(**kw); asked.clear(); why = R.merge_block("7")
+    assert word in why and R.unreadable_gate(why), ("refused as a wait, never BLOCKED", kw, why)
+    for direct in (False, True):
+        rc, line = M.merge_pr("7", gh=gh, direct=direct, sha="a" * 40); assert rc == 1 and word in line, (kw, line)
+    assert word in integrate() and not asked, (kw, asked)
+for kw in (dict(me="pc"), dict(me="vps", groups=moved_vps, names=names)):
+    on(**kw); asked.clear(); M.merge_pr("7", gh=gh, sha="a" * 40)
+    assert asked and P.REFUSED not in R.merge_block("7") + integrate(), kw
+R.run = real_run
+
 # 5. no context restart is decided for a session whose log is on the other machine
 decided = []; H.tick = lambda d: decided.append(sorted(d["live"])); H.owner_task_tick = lambda d: decided.append(sorted(d["tabs"]))
 both = [{"name": "inbox", "state": "live", "address": "a", "labels": {"role": "inbox"}}, {"name": "owner-task-9", "state": "live", "address": "b", "status": "idle"}]
@@ -200,8 +221,8 @@ assert "refused" in out.getvalue() and "server" in out.getvalue()
 # Codex: neither a run nor the router's pick on a machine that does not hold it
 away = {**ALL, "codex": "server"}; codex = {"providers": {"codex": {"enabled": True}}}
 on("pc", away); assert "server" in PV.gated(codex, R.RUNS)["codex"] and PV.refusal(codex, {}, "codex", 0, R.RUNS) == ""
-import codex_launch as L; L.load_settings = lambda s: {}; L.one_at_a_time = lambda s: contextlib.nullcontext(); CT.run_task = lambda *a, **k: ran.append("codex") or 0
-env = types.SimpleNamespace(system=None, said=[]); env.say = env.said.append
+import codex_launch as L; L.load_settings = lambda *a: {}; L.one_at_a_time = lambda s: contextlib.nullcontext(); CT.run_task = lambda *a, **k: ran.append("codex") or 0
+env = types.SimpleNamespace(system=types.SimpleNamespace(linux=True), said=[]); env.say = env.said.append
 assert CT.main(["run", "5", "--model", "m", "--effort", "low"], env=env) == 1 and "server" in env.said[-1] and not ran
 on("server", away); assert CT.main(["run", "5", "--model", "m", "--effort", "low"], env=env) == 0 and ran == ["codex"]
 

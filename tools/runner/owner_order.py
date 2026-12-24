@@ -6,7 +6,8 @@ Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA a
      The normal Opus review and tester stay; no merge without them.
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
-Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
+Past the ETA given to the owner (#5597, late_tick): the orchestrator is told and the owner gets one short note, once per order.
+Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Only the late note goes to the owner (never a question)."""
 import no_lane as NL
 import calendar, json, re, time
 
@@ -207,6 +208,30 @@ def save_state(st, path):
     try: open(path, "w", encoding="utf-8", newline="\n").write(json.dumps(st))
     except OSError: pass
 
+# ---------- #5597: past the ETA given to the owner ----------
+def late(cache, etas, now):
+    """[(issue, state)] of the open orders past their ETA. etas = eta.read_log() lines; the FIRST ETA logged for an issue is the one given
+    (a later re-estimate does not move the promise). No normal wait excuses it: only a closed issue (or a tracker) is not late."""
+    first = {}
+    for e in sorted(etas, key=lambda e: e.get("at", 0)): first.setdefault(e.get("issue"), e.get("eta"))
+    return [(i["number"], _state(cache, i, now, ALARM_S)[0]) for i in sorted(_open(cache), key=lambda i: i["number"])
+            if not is_tracker(i) and first.get(i["number"]) and first[i["number"]] < now]
+
+def late_tick(cache, etas, now, st, tell_orchestrator, tell_owner):
+    """One batched line each, once per order: to the orchestrator, and a short Hebrew note to the owner (the sends raise when they fail: retried
+    next tick, each on its own). Returns the numbers newly told to anyone; `st` is changed in place."""
+    sent, out, items = st.setdefault("late", {}), set(), late(cache, etas, now)
+    texts = {"orchestrator": (tell_orchestrator, lambda new: "OWNER ORDERS past the ETA given to the owner: " + ", ".join(f"#{n} {w}" for n, w in new)
+                                                             + ". Unblock each now and put it first."),
+             "owner": (tell_owner, lambda new: "באיחור לעומת הזמן שנמסר לך: " + ", ".join(f"#{n}" for n, _ in new) + ". המתזמן קיבל התראה לטפל בזה.")}
+    for who, (send, text) in texts.items():
+        new = [(n, w) for n, w in items if who not in sent.get(str(n), [])]
+        if not new: continue
+        try: send(text(new))
+        except Exception: continue
+        for n, _ in new: sent.setdefault(str(n), []).append(who); out.add(n)
+    return sorted(out)
+
 # ---------- #3237: the real state of an open order ----------
 def _blockers(body):
     out = []
@@ -240,13 +265,14 @@ def _head(byn, i):
         if not nxt: return i
         seen.add(nxt[0]); i = byn[nxt[0]]
 
-def _state(cache, i, now, after_s, allowed=None):
+def _state(cache, i, now, after_s, allowed=None, asked=None):
     """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
     if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
+    if asked and any(p.get("state") == "OPEN" and asked(p.get("number"), p.get("headRefOid")) for p in prs): return "owner card", True      # #5369: its merge-OK card is asked for this head
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
     if ch:
@@ -263,12 +289,13 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S, allowed=None):
-    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before."""
+def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before.
+    #5369: asked(pr, head) = True when a merge-OK card was asked for that PR head (merge_ok.recorded): a normal wait."""
     out = {}
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
-        w, quiet = _state(cache, i, now, after_s, allowed)
+        w, quiet = _state(cache, i, now, after_s, allowed, asked)
         if not quiet: out[i["number"]] = w
     return out
 

@@ -8,6 +8,7 @@ The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a He
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
 import atomic_io as AW
+import model_pins
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -15,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE, DECISIONS, BRIEF = "gov_agent.json", "gov_decisions.jsonl", "gov_brief.txt"
 DEFAULTS = {"enabled": True, "model": "opus", "effort": "medium", "every_h": 6.0, "min_gap_min": 60.0, "max_per_day": 8, "week_ending_h": 36.0,
-            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "off_alarm_h": 24.0, "timeout_s": 600, "max_actions": 4}
+            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "off_alarm_h": 24.0, "off_alarm_end_h": 3.0, "end_window_h": 72.0, "timeout_s": 600, "max_actions": 4}
 STRONG = ("opus", "fable")                      # quality first: never a weaker model than Opus, never less than medium
 EFFORTS = ("medium", "high", "xhigh", "max")
 METRICS = ("week_pct", "week_projected", "credit_share", "lanes")
@@ -177,11 +178,14 @@ def off_since(mem, s):
     if not off or week is None or week >= float(s.get("target") or 0): return None
     return mem.get("off_since") or s["now"]
 
-def off_alarm(mem, now, c):
-    """#3994 pure: the alarm text (once per off_alarm_h) when the workers have been off longer than off_alarm_h, else ''. It goes to the orchestrator, who tunes the dials."""
-    since, h = mem.get("off_since"), float(c["off_alarm_h"])
-    if not since or now - since <= h * 3600 or now - (mem.get("off_alarmed") or 0) < h * 3600: return ""
-    return (f"Workers have been off for more than a day ({(now - since) / 3600:.0f} h) while week budget remains. Fix (orchestrator, now, no owner): read python3 tools/runner/governor.py status, "
+def off_alarm(mem, now, c, reset=None):
+    """#3994 pure: the alarm text (once per off_alarm_h) when the workers have been off longer than off_alarm_h, else ''. It goes to the orchestrator, who tunes the dials.
+    #5529: in the last end_window_h before the weekly `reset` a day is too long: off_alarm_end_h is enough (still at most one per off_alarm_h)."""
+    since, every = mem.get("off_since"), float(c["off_alarm_h"])
+    late = bool(reset) and 0 < reset - now <= float(c["end_window_h"]) * 3600
+    h = float(c["off_alarm_end_h"]) if late else every
+    if not since or now - since <= h * 3600 or now - (mem.get("off_alarmed") or 0) < every * 3600: return ""
+    return (f"Workers have been off for more than {'a day' if h >= 24 else f'{h:g} h'}{' and the week is ending' if late else ''} ({(now - since) / 3600:.0f} h) while week budget remains. Fix (orchestrator, now, no owner): read python3 tools/runner/governor.py status, "
             "then lower the pacing dials inside their written ranges, e.g. python3 tools/runner/governor.py param set off_share <0.03-0.50> --for <h up to 48> --reason \"..\" first, then "
             "param set on_share <0.05-0.70> (the stop always stays below the start). Never the week stop, the owner's share, the end-of-week target or paid spend (no dial exists). See ORCHESTRATOR.md 'Budget pacing'.")
 
@@ -337,8 +341,8 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
 # ---------- the run ----------
 def command(c):
     import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--output-format", "json"]
+    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
+            "--strict-mcp-config", "--output-format", "json"])
 
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
@@ -428,7 +432,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
         mem["off_since"] = since
         if since is None: mem.pop("off_alarmed", None)
         _write(runs / STATE, json.dumps(mem))
-    text = off_alarm(mem, now, c)
+    text = off_alarm(mem, now, c, s["reset"])
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
     silent_alarm()
@@ -469,9 +473,9 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
         run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = model_pins.pin([TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
-           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
+           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))])
     rc = run_cmd(cmd)[0]
     return (True, "the governor is open in the Herdr tab `governor`") if rc == 0 else (False, f"could not open the tab (hc run rc={rc}); is one already open?")
 

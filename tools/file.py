@@ -12,6 +12,8 @@ import creator   # #4315: the creator:<name> tag on every issue
 import mission   # #3957: the project and sub-project tag lists
 import utf8run   # #1111: one UTF-8 helper
 
+QUEUED_POST_S = 60   # #5309: the time limit of one gh call of the write queue: one hung post must not stop the queue until the 15 min hung-step exit
+
 def gh(args, **kw):
     """Every gh call goes through the privacy scrub (#783)."""
     cmd, inp = scrub.scrub_cmd(["gh", *args])[0], kw.pop("input", None)
@@ -293,7 +295,7 @@ def main(argv=None):
                 pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
         except Exception: pass
         near = overlap_note(pl["repo"], o.title, o.body, items=items)
-        if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (two on one file never run at once)", file=sys.stderr)
+        if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
         if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): return 0

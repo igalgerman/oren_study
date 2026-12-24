@@ -546,7 +546,7 @@
   "issue": 3361,
   "title_he": "לכבות שני תוספים לא בשימוש בסשן המפקח (פחות כלים בכל התחלה)",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3317",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3317 --yes",
    "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
   ],
   "check": "script-done:3317_inspector_slim.py",
@@ -558,10 +558,11 @@
   "issue": 3691,
   "title_he": "מוכן להרצה: להכניס לקובצי ההוראות את הכלל מתי מעירים סוכן",
   "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2885",
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2885 --yes",
    "בדיקה: בסוף כתוב ALL PASSED; ללחוץ עשיתי"
   ],
   "check": "script-done:2885_wake_rule_text.py",
   "kind": "step"
- }
+ },
+ {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"}
 ]
