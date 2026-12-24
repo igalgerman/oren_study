@@ -2,7 +2,7 @@
 merged. None of these is a failure of the task. runner.py re-exports every name here (`from runner_ci import *`); names the tests patch on runner are read through _R() at call
 time (test_runner_split.py checks it). Tests: test_runner.py, test_fix_pr_binding.py, test_head_moved.py, test_5523_scenarios.py (queued_ci)."""
 import json, sys
-import ghcache, pr_rest, precheck, remote
+import pr_rest, precheck
 
 def _R(): return sys.modules["runner"]
 
@@ -88,18 +88,18 @@ def parse_checks(out, repo):
 
 def read_refused(rc, out):
     """Pure (#5829): did GitHub (or our budget guard) refuse this read for now: budget guard, rate limit, timeout, outage? Any other failure (404, no access) is real."""
-    return bool(rc) and (rc == 124 or "budget guard" in (out or "") or ghcache.rate_limited(out) or bool(_R()._GATEWAY_RE.search(out or "")))
+    return bool(rc) and (rc == 124 or "budget guard" in (out or "") or _R().ghcache.rate_limited(out) or bool(_R()._GATEWAY_RE.search(out or "")))
 
 def pr_branch(pr, fallback=None):
     """#4033: the head branch of PR `pr`, read by the PR number (never by the issue number: a second PR of the issue must not change it). Unreadable -> fallback.
     #5829: a refused read is tried remote.RETRIES times, then remote.ReadRefused (transient: the run is retried next pass)."""
-    for left in reversed(range(remote.RETRIES)):
+    for left in reversed(range(_R().remote.RETRIES)):
         try: rc, out = _R().gh("api", f"repos/{_R().cur_repo()}/pulls/{pr}", "--jq", ".head.ref")
         except (ValueError, TypeError, AttributeError): return fallback
         if not rc and (out or "").strip(): return out.strip()
         if not read_refused(rc, out): return fallback
-        if left: remote._sleep(remote.retry_in(out))
-    raise remote.ReadRefused(f"GitHub read refused: head branch of PR #{pr}: {out.strip()[:200]}")
+        if left: _R().remote._sleep(_R().remote.retry_in(out))
+    raise _R().remote.ReadRefused(f"GitHub read refused: head branch of PR #{pr}: {out.strip()[:200]}")
 
 def run_branch(n, pr):
     """#4033: the head branch of THIS run's PR for every fix / resolve round (review FIX, red CI, conflict): read by PR number; unreadable = blocked, never the issue-number lookup.
