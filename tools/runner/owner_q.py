@@ -493,7 +493,7 @@ def state_alarm(msg):
     try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
-LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: 5 tries, 0.2-1 s apart
+LOCK_TRIES = 5                          # #3613: a transient Windows lock (two writers, antivirus, sync) on the state file: a load makes 5 tries, 0.2-1 s apart (a save: atomic_io.replace)
 def _retry_sleep(secs): time.sleep(secs)    # tests swap this
 
 def _retry_perm(fn):
@@ -538,9 +538,9 @@ def _save(s):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
-        try: _retry_perm(lambda: os.replace(tmp, path))                      # #3613: same retry; the old file stays whole while it fails
+        try: AW.replace(tmp, path, sleep=_retry_sleep)                       # #3613: retried (atomic_io.REPLACE_WAITS); the old file stays whole while it fails
         except PermissionError as e:
-            state_alarm(f"owner_q state file {path.name} could not be saved after {LOCK_TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
+            state_alarm(f"owner_q state file {path.name} could not be saved after {AW.TRIES} tries ({type(e).__name__}); the old file is untouched. Saves are failing until the lock goes.")
             raise
     finally:
         with contextlib.suppress(OSError): tmp.unlink()
