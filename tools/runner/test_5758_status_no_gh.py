@@ -42,14 +42,15 @@ def pr(num, n): return {"number": num, "state": "OPEN", "headRefName": f"lane/{n
 R.pr_resume_info = lambda p: {"pr": p["number"], "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": p["headRefOid"], "review": "", "test": "TEST: PASS"}      # only the merge is left
 for n, up_pr in ((6, 929), (7, 950)):      # 6: its parent's PR 929 is still open; 7: its parent's PR 950 is no longer open, the parent task is
     (R.RUNS / str(n)).mkdir(); (R.RUNS / str(n) / "stacked_on").write_text(json.dumps({"29": {"pr": up_pr, "sha": "b" * 40}}), encoding="utf-8")
+(R.RUNS / "10").mkdir(); (R.RUNS / "10" / "stacked_on").write_text(json.dumps({"29": {"pr": 929, "sha": "b" * 40, "free": {"910": "c" * 40}}}), encoding="utf-8")      # 10: #5425: rebuilt from main, the merge guard released this head
 for n in (8, 9): (R.RUNS / str(n)).mkdir(); (R.RUNS / str(n) / "model_starts.json").write_text(json.dumps({"count": 1, "ext_on": True, "ceiling_warned": True}), encoding="utf-8")
 R.run_cap.token_block = lambda n, d=None, runs=None: "token ceiling reached" if n in (8, 9) else ""
-c2 = {"open": [it(6), it(7), it(8), it(9), it(29, "", "in-progress")], "prs": [pr(906, 6), pr(907, 7), pr(929, 29), pr(908, 8)]}
+c2 = {"open": [it(6), it(7), it(8), it(9), it(10), it(29, "", "in-progress")], "prs": [pr(906, 6), pr(907, 7), pr(929, 29), pr(908, 8), pr(910, 10)]}
 asked.clear(); RH.owner_line_cached(cache=c2)
 assert not asked, asked
 assert got.get("stacked") == [6], got
 assert got.get("run_cap") == [9], got                   # 8 is over the ceiling too, but its PR is open: that never stops its run
-assert got["startable"] == [7, 8], got
+assert got["startable"] == [7, 8, 10], got
 assert R.cached_prs() is None and not R._STACK_CACHE, "a status answer must not be kept for the pass"
 R.run_cap.refused(9, []); assert asked, "outside the status line the run cap asks GitHub"
 print("ok #5758 #5857 status line without GitHub")
