@@ -20,7 +20,7 @@ Every comment or issue posted to the issue tracker during triage **must** start 
 
 ## Reference docs
 
-An agent brief is a comment that holds the behaviour wanted, the acceptance points and what is out of scope. The `.out-of-scope/` knowledge base holds one file per rejected request, saying what was asked and why it was rejected.
+An agent brief is a comment that holds the behaviour wanted, the acceptance points and what is out of scope. The `.out-of-scope/` knowledge base holds one file per rejected concept (repeat requests are added to the same file), saying what was asked and why it was rejected.
 
 ## Roles
 

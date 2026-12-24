@@ -16,13 +16,13 @@ When exploring the codebase, read `GLOSSARY.md` (if it exists) so test names and
 
 Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "user can checkout with valid cart" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.
 
-Mock only at system boundaries (network, clock, randomness, third-party services), never your own modules.
+Mock only at system boundaries (network, clock, randomness, third-party services, sometimes the database or file system), never your own modules.
 
 ## Seams: where tests go
 
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
 
-**Test only at pre-agreed seams.** Before writing any test, write down the seams under test. With a person in the chat, confirm them with the user; unattended, take them from the issue's Acceptance and name them in the PR. No test is written at any other seam. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
+**Test only at pre-agreed seams.** Before writing any test, write down the seams under test. With a person in the chat, confirm them with the user; unattended, take them from the issue's Acceptance and name them in the PR. No test is written at a seam that is neither confirmed nor taken from the Acceptance. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
 
 With a person in the chat, ask: "What's the public interface, and which seams should we test?" Give each seam (proposed in the chat, or named in the PR) a one-line note on what it catches and what it misses.
 
