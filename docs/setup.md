@@ -28,6 +28,7 @@ From a checkout:
     bash tools/setup/setup.sh --install   # also installs what apt / npm can give
 
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
+- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` and `opencode` have no launcher yet: a `SKIP` line says whether the program is there.
 - Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` (the game and data repos next to it) with the git e-mail and, when the machine has none, a git user name, and writes its `tools/runner/config.local.toml` once (never overwritten). The owner's override keys are in it, commented out.
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
 - Writes the autostart timers (`factory-recover`, `factory-beatcheck`) but does not switch them on: the first move here does, or `tools/recover.sh --install`.
