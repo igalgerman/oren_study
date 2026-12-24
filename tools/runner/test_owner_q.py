@@ -1352,6 +1352,17 @@ try:
     OQ._save({"issue": 99, "posted": []})
     Path.read_text = _real_read; Path.read_bytes = _real_rb
     assert OQ.STATE.read_bytes() == _good3613 and [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: a file that stays unreadable is never overwritten, nothing copied aside"
+    # a later lock in the same process (the watchdog runs for days): a good read in between, so it alarms again, never a silent skip
+    assert OQ._state()["issue"] == 7
+    _a3613.clear(); rt, left = _lock_reads(99); Path.read_text = rt
+    OQ._save({"issue": 99, "posted": []})
+    assert len(_a3613) == 1, f"#3613: a second lock after a good read raises its own alarm: {_a3613}"
+    # the load runs out of tries, then the lock ends before the save: the state of the failed load is never saved over the real file
+    rt, left = _lock_reads(99); Path.read_text = rt
+    s = OQ._state(); s.setdefault("pending_answers", []).append({"text": "late"})
+    Path.read_text = _real_read; Path.read_bytes = _real_rb
+    OQ._save(s)
+    assert OQ.STATE.read_bytes() == _good3613, "#3613: a state from a failed load is never saved, even after the lock ends"
 finally: Path.read_text = _real_read; Path.read_bytes = _real_rb
 # save: os.replace locked, released within the retries -> saved atomically, temp file gone
 _real_replace = OQ.os.replace; _calls = [0]

@@ -93,6 +93,10 @@ def files_of(text):
 
 SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
 
+def red_p0(labels):
+    """#5576: the fix of a red main = labels P0 AND main-red (names or REST label dicts). It skips the same-file wait."""
+    return {"P0", "main-red"} <= {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
+
 def overlap_why(n, body, others, what="is in progress and"):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
     `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line)."""

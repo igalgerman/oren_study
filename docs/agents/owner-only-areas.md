@@ -31,7 +31,9 @@ Approver carry (#4806): if the approver APPROVEs head H and a later head only me
 Tests: `test_approver.py`, `test_approver_kinds.py`, `test_owner_four_kinds.py`, `test_comment_only.py`.
 The sections below are older. Where they call a merge-system file "the owner's", this section wins.
 
-## What the code still cards (until #5487)
+## What the code cards
+This list is the code with the self-managed switch off. With it on (`owner-asks.md`) the Opus approver also decides a wording change of CLAUDE.md / FLOW.md or a script that makes one, and a file delete that git restores.
+
 1. CLAUDE.md, settings, permissions, hooks, who counts as the owner (trust.py, ghauth.py) and the agent-power gates (the rest of the merge system goes to the approver since #4806, see above)
 2. secrets (keys, logins, tokens)
 3. money and paid limits
