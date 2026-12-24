@@ -168,6 +168,18 @@ def files_warning(title, body, labels=(), project_kind="infra"):
     if churn.paths_in(f"{title}\n{body}") - set(churn.BUILT) or any(churn.FILES_ANY.match(l) for l in str(body or "").split("\n")): return ""
     return FILES_WARN
 
+SIMILAR_SHOWN = 8
+def similar_warning(repo, title, items):
+    """#5704: '' or ONE line naming the tasks whose title is the same or 0.8 similar: open and closed, also the closed ones older than the cache's last 300
+    (ghcache.closed_index; none in a cloud session). Only a warning, whatever the intake-rules mode: a match found only in that index never refuses."""
+    import ghcache, task_hygiene as TH
+    have = {i["number"] for i in items}
+    near = TH.similar(title, [*items, *(i for i in (ghcache.closed_index() if repo == ghcache.REPO else []) if i["number"] not in have)])
+    if not near: return ""
+    name = lambda i: f"{'#' if isinstance(i['number'], int) else 'queued '}{i['number']} ({str(i['state']).lower()})"
+    more = len(near) - SIMILAR_SHOWN
+    return "warning: similar tasks exist: " + ", ".join(name(i) for i in near[:SIMILAR_SHOWN]) + (f" and {more} more" if more > 0 else "") + "; if one is the same work, comment there or reopen it"
+
 def stage1(o, pl, items):
     """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
     try:
@@ -264,6 +276,9 @@ def main(argv=None):
             done = value_gate_step(o, pl, items)                 # #5716: a factory task an agent opens shows its value, else parked or dropped
             if done is not None: return done
         if o.kind == "issue" and not d:
+            try: w = similar_warning(pl["repo"], o.title, items)      # #5704: a failure never stops a filing
+            except Exception: w = ""
+            if w: print(w, file=sys.stderr)
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
             if why: print(why, file=sys.stderr); return 2
