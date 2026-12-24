@@ -5782,15 +5782,15 @@ def refuse_safe(step, refuse, fresh=None, local=None, seconds=None):
             return True
     return f
 
-def resume_info(n, pj):
+def resume_info(n, pj, issue_comments=None):
     """#264: resume_lookup's answer from issue n's PR json (number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup), or None.
-    #4172: the watchdog's orphan check passes the PR from the loop's one open-PR snapshot (no find_pr + pr view per issue)."""
+    #4172: the watchdog's orphan check passes the PR (no find_pr per issue); #4587: and ALL the issue's comments when it holds them (no `gh issue view`)."""
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
     if pj.get("state", "OPEN") != "OPEN": return None
     info = pr_resume_info(pj)
     m = re.fullmatch(r"lane/(\d+)", pj.get("headRefName") or "")
-    info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane this PR is (None: a claude/* branch, unknown)
-    rc, out = gh("issue", "view", str(n), "--json", "comments")
+    info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane PR this is (None: a claude/* branch, unknown)
+    rc, out = gh("issue", "view", str(n), "--json", "comments") if issue_comments is None else (0, json.dumps({"comments": issue_comments}))
     try: cs = json.loads(out).get("comments", []) if rc == 0 else []
     except ValueError: cs = []
     info["batch"] = any(re.search(r"\bIn batch #\d+", c.get("body") or "") for c in cs)
