@@ -37,3 +37,16 @@ S.poller_tick(T0, io2, f2); S.tick(T0, io2, f2); assert io2.killed == [77] and i
 f3 = Path(tempfile.mkdtemp()) / "sos.json"; io3 = IO(3); io3.code = 50
 assert S.poller_tick(T0, io3, f3) == [] and not f3.exists() and not io3.asked
 print("ok: once per poller, never one on the new code")
+
+# three retired pollers still run: the working one is not asked (its replacement would find no window name), also after the same start error twice; asked once one of them ended
+f4 = Path(tempfile.mkdtemp()) / "sos.json"; io4 = IO(3); io4.retired = 3
+io4.starts = [{"ok": False, "err": "boom", "at": T0 - 60}, {"ok": False, "err": "boom", "at": T0 - 30}]
+assert S.poller_tick(T0, io4, f4) == [] and S.poller_tick(T0 + 130, io4, f4) == [] and io4.asked == [] and io4.killed == []
+assert sum("keeps taking picks" in l for l in io4.logs) == 1, io4.logs
+io4.retired = 2
+assert S.poller_tick(T0 + 260, io4, f4) == ["poller_restart_requested"] and io4.asked == [77]
+# the real count: retired pollers that are alive, from their state files
+r2 = Path(tempfile.mkdtemp())
+for p in (91001, 91002, 91003, 91004): lanes.write_state(r2, p, {p}, T0, T0, retired=True)
+assert S.World(0, 0, r2, lambda p: p != 91004, None, None).retired == 3
+print("ok: never asked while 3 retired pollers still run")

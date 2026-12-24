@@ -138,13 +138,20 @@ def _cause(io, st, now, acts, why):
     except Exception: pass
     return "lane_freed" if "lane runs" in why else "no_ready_work"
 
+RETIRED_MAX = 3      # #5758: with this many retired pollers still running their old runs, the working one is not asked to go: its replacement finds no free window name
+                     # (runner.POLLER_NAMES has 5) and nothing starts (24 Dec: 10 min, 8 picks waiting), and each poller holds 250-770 MB
+
 def poller_step(now, io, st):
     """A poller older than the code on disk: a busy one is asked to exit when its lanes finish, an idle one is killed; once per process. st is changed. -> what was done."""
     acts = []                                          # #2759: what the watchdog did itself, recorded once the incident (if any) is known
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
         errs = err_streak(io.starts, now)             # #2753: old code + the same start error twice: no waiting for a gap, ask again now
-        if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
+        if busy and getattr(io, "retired", 0) >= RETIRED_MAX:      # asked on a later check, when an old one has ended
+            if st.get("restart_held") != pid:
+                st["restart_held"] = pid
+                io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk, but {io.retired} retired pollers still run; it keeps taking picks and is asked to exit when fewer than {RETIRED_MAX} are left (#5758)")
+        elif busy:                                    # live lane threads: never kill them; the poller exits by itself once they finish
             if st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")):
                 if errs:
                     st["err_restart_at"] = io.starts[-1].get("at")
@@ -165,8 +172,8 @@ def poller_tick(now, io, state_file):
     """#5758: poller_step alone, run before any GitHub read. 24 Dec: the read was refused, so a poller on old code started new work on Sonnet after the merge that asked for Opus."""
     try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
-    acts = poller_step(now, io, st)
-    if not acts: return acts
+    was = dict(st); acts = poller_step(now, io, st)
+    if st == was: return acts
     try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
     for a in acts: _journal(io, "incident_action", "sos", a, now)
@@ -315,7 +322,7 @@ class World:
         self.lanes, self.ready, self.starts, self.poller, self.code = lanes, ready, starts(runs), poller_info(runs, alive), code_mtime()
         self.send, self.log, self.kill = send, log, kill
         self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)
-        self.runs = runs
+        self.runs, self.retired = runs, __import__("lanes").retired_count(runs, alive)
         self.drain = drain_holder(runs, alive, time.time())      # #2878
         try: import diskwatch; self.disk = diskwatch.stop_evidence(runs)      # #3038
         except Exception: self.disk = None
