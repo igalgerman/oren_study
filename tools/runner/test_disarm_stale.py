@@ -193,8 +193,32 @@ for p, gate in ((pj(head=H2, verdict=False), "none"), (pj(labels=("owner-merge",
     R.GATE = lambda n, g=gate: g
     PR.clear(); PR.update(p); calls.clear(); out(["--sweep"]); assert disarms(), (p["labels"], gate)
 R.GATE = lambda n: "none"
-# only the sweep is lenient: the merge guard itself still refuses a head with no logged Opus review
+# the next rule there: the owner gate cannot be read from Actions; that says nothing about a plain PR armed for this head, but a Tier R PR stays strict
+R.GATE = lambda n: "error"
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert not disarms(), ("an unreadable gate is no refusal", text)
+_mok, R.MERGE_OK = R.MERGE_OK, lambda *a: "error"
+PR.clear(); PR.update(pj(labels=("owner-merge",))); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "cannot read the owner gate of PR" in text, text
+R.MERGE_OK = _mok
+# a gate that was read as closed is a refusal, also when a second read would fail (#5428 reads it again elsewhere)
+import owner_q as _OQ
+_again, _OQ.gate_no_owner_ok = _OQ.gate_no_owner_ok, lambda *a: "error"
+R.GATE = lambda n: "closed"; PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "CLOSED" in text, text
+_OQ.gate_no_owner_ok = _again
+# a commit newer than the arming (the head moved), even with a PASS: disarmed, for the Opus rule and for the gate; a commit list that may be cut too
+for g, word in (("none", "Opus"), ("error", "Opus")):
+    R.GATE = lambda n, g=g: g
+    for commits in ([{"committedDate": iso(1)}, {"committedDate": iso(3)}], [{"committedDate": iso(1)}] * 100, []):
+        PR.clear(); PR.update({**pj(), "commits": commits}); calls.clear(); rc, text = out(["--sweep"]); assert disarms(), (g, len(commits), text)
+R.GATE = lambda n: "none"
+# only the sweep is lenient: a merge (the guard itself, and merge.py <n>) still refuses a head with no logged Opus review
 assert "Opus" in R.merge_block(7, sha=H)
+PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["7"]); assert rc == 1 and "Opus" in text and not [a for a in calls if "--squash" in a], (text, calls)
+# the log is looked for once, before the reads: a row written during the sweep does not make it strict half-way
+def writing_gh(*a, **k):
+    if a[:2] == ("pr", "view"): review_log.record(7, H, "claude-sonnet", "medium", "review", "pass")
+    return fake_gh(*a, **k)
+R.gh = writing_gh; PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); R.gh = fake_gh; assert log_file.exists() and not disarms(), text
+log_file.unlink()
 # where the log exists (the PC), a head without an Opus review is still disarmed
 review_log.record(7, H, "claude-sonnet", "medium", "review", "pass")
 PR.clear(); PR.update(pj()); calls.clear(); rc, text = out(["--sweep"]); assert disarms() and "Opus" in text, text
