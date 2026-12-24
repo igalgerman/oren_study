@@ -7,9 +7,13 @@ the ready-work / 5h limit or the owner's own cap. Parameters: PARAMS below, each
 Authors: `owner` (an exact owner quote) beats `governor` (the agent). A governor rule or parameter ends at the weekly reset at the latest.
 When the owner removes a governor rule or parameter, the agent cannot set that kind again until its old end (veto).
 Pure functions; file IO only in load()/save()."""
+from __future__ import annotations
 import atomic_io as AW
 import json, os, time
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import GovernorRule, GovernorRules, GovernorState
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -32,24 +36,24 @@ PARAMS = {
     "orch_notes_minutes": (30.0, 90.0, "non-urgent notes to the orchestrator are batched this long: fewer wake-ups of a long session (config)"),
 }
 
-def load(runs=None):
+def load(runs=None) -> GovernorRules:
     try: d = json.loads((Path(runs or RUNS) / NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     d = d if isinstance(d, dict) else {}
-    return {"rules": [r for r in d.get("rules") or [] if isinstance(r, dict)], "params": dict(d.get("params") or {}),
+    return {"rules": [r for r in d.get("rules") or [] if isinstance(r, dict)], "params": dict(d.get("params") or {}),      # type: ignore[misc]
             "vetoes": dict(d.get("vetoes") or {}), "next": int(d.get("next") or 1)}
 
-def save(st, runs=None):
+def save(st: GovernorRules, runs=None) -> None:
     p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True)
     AW.write_text(p / NAME, json.dumps(st))
 
-def prune(st, now):
+def prune(st: GovernorRules, now) -> GovernorRules:
     """pure: drop what has ended."""
     return {**st, "rules": [r for r in st["rules"] if r.get("end", 0) + (PAUSE_GRACE_S if r.get("kind") == "pause" else 0) > now],
             "params": {k: v for k, v in st["params"].items() if k in PARAMS and v.get("end", 0) > now},
             "vetoes": {k: v for k, v in st["vetoes"].items() if v > now}}
 
-def active(st, now):
+def active(st: GovernorRules, now) -> list[GovernorRule]:
     return [r for r in st["rules"] if r.get("kind") in KINDS and r.get("start", 0) <= now < r.get("end", 0)]
 
 def _end(now, hours, by, week_reset):
@@ -137,7 +141,7 @@ def shares(on, off, now=None, runs=None, st=None):
         return (a, b) if b < a else (on, off)
     except Exception: return on, off
 
-def apply(gv, st, now, floor=1, ceiling=24):
+def apply(gv: GovernorState, st: GovernorRules, now, floor=1, ceiling=24) -> GovernorState:
     """pure: the governor decision after every other step -> with the active rules obeyed. gv["gov_rules"] says which rules bind."""
     rs = active(st, now)
     if not rs or gv.get("stop"): return gv
@@ -166,21 +170,21 @@ def apply(gv, st, now, floor=1, ceiling=24):
     why = "; ".join(f"rule {r['id']} ({r['by']}: {r['kind']} {r['lanes']}, {r['reason']})" for r in used)
     return {**gv, "lanes": n, "rule": "governor rule", "gov_rules": why, "why": f"{why}: {before} -> {n} lanes; {gv.get('why', '')}"}
 
-def lines(st, now, fmt):
+def lines(st: GovernorRules, now, fmt) -> list[str]:
     """pure: the status lines of every active rule and parameter. fmt(epoch) -> Israel time text."""
     st = prune(st, now)
     out = [f"  rule {r['id']}: {r['kind']} {r['lanes']} lanes, {fmt(r['start'])} to {fmt(r['end'])}, by {r['by']}: {r['reason']}" for r in active(st, now)]
     out += [f"  param {k} = {v['value']:g} until {fmt(v['end'])}, by {v['by']}: {v['reason']}" for k, v in sorted(st["params"].items())]
     return out
 
-def pause_line(st, now, fmt):
+def pause_line(st: GovernorRules, now, fmt) -> str | None:
     """#4607 pure: the one startup-state line of an active pause (its end time), else None."""
     ps = [r for r in active(st, now) if r["kind"] == "pause"]
     if not ps: return None
     p = max(ps, key=lambda r: r["end"])
     return f"lane pause: 0 lanes until {fmt(p['end'])} ({p['reason']})"
 
-def overrun(gv, st, now):
+def overrun(gv: GovernorState, st: GovernorRules, now) -> str | None:
     """#4607 pure: alarm text when a pause is past its end (within the grace hour) and the governor still allows 0 lanes, else None."""
     if gv.get("stop"): return None
     for r in st["rules"]:

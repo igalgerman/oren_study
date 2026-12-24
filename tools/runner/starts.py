@@ -13,9 +13,13 @@ A park the orchestrator confirmed (`python3 tools/runner/starts.py confirm <n>`)
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
+from __future__ import annotations
 import json, os, re, sys, time
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import GovernorState
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
@@ -26,7 +30,7 @@ STEP_MAX = 2               # #5279: starts of one PR step on one head
 HEAD_OF = None             # runner.py sets it: head_of(n, what) -> the head sha of the PR the step works on ('' = unknown: no brake)
 ON_STEP = None             # runner.py sets it: on_step(n, step, head, first) blocks the task; first = tell the orchestrator (once per step and head)
 
-def limit():
+def limit() -> int:
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
     base = base_limit()
     if base <= 0: return base
@@ -40,7 +44,7 @@ def base_limit():
     try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
     except (TypeError, ValueError): return DEFAULT_LIMIT
 
-def governor(runs=None):
+def governor(runs=None) -> GovernorState:
     """The last governor decision (governor.json) when it is under 3 h old, else {}."""
     try:
         g = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))

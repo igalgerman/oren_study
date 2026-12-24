@@ -8,8 +8,12 @@ It writes .runs/lanes.json {pid, issues, at} and exits after IDLE_S with nothing
 The watchdog, observer and recover still see one `run-<n>` per lane: virtual(runs) lists them (no address) while the
 poller is alive (or the issue is still queued). The #364 safety net cannot kill a virtual run: it asks with stop(runs, n);
 the lane's wait loop sees stopped() and ends the run."""
+from __future__ import annotations
 import json, os, threading, time
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import Pick
 
 IDLE_S = 300
 STEP_S = 10
@@ -21,12 +25,12 @@ MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a
 def _q(runs): return Path(runs) / "lanes"
 def _state(runs): return Path(runs) / "lanes.json"
 
-def queue(runs, issue):
+def queue(runs, issue: Pick) -> None:
     """Hand one cloud pick to the poller."""
     d = _q(runs); d.mkdir(parents=True, exist_ok=True)
     (d / f"{issue['number']}.json").write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
 
-def queued(runs):
+def queued(runs) -> list[Pick]:
     """-> [issue dict] waiting to be picked up, oldest number first."""
     out = []
     for p in sorted(_q(runs).glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else 0):
@@ -86,7 +90,7 @@ def is_queued(runs, n):
     """#2878: the pick is handed to the poller but no lane runs it yet: it waits, it holds no lane."""
     return (_q(runs) / f"{n}.json").exists()
 
-def held(runs, alive):
+def held(runs, alive) -> set[int]:
     """Issues the poller runs now (its pid alive) plus the queued ones."""
     out = {int(i["number"]) for i in queued(runs) if str(i.get("number", "")).isdigit()}
     return out | running_of(runs, alive)
