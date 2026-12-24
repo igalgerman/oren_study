@@ -126,9 +126,23 @@ def h_week_ending(s, mem, c):
     if s["reset"] and 0 < s["reset"] - s["now"] <= float(c["week_ending_h"]) * 3600:
         return str(int(s["reset"])), f"the week ends in {(s['reset'] - s['now']) / 3600:.0f} h: use what is left, no stall and no burst"
 
+ALARM_QUIET_S = 24 * 3600                       # #5700: PACE, IDLE and STOPPED go off and on: an alarm is new only when it was not active this long
+PACE_ALARMS = ("PACE", "PROJECTION")            # #5700: while an owner rule overrides the pace, the agent cannot act on these
+
+def overridden(s):
+    """pure: the alarms an owner rule already overrides (an owner rule in force, or the owner's lane override the governor obeys)."""
+    import gov_rules
+    owner = any(r.get("by") == gov_rules.OWNER for r in gov_rules.active(s["rules"], s["now"]))
+    return PACE_ALARMS if owner or ((s.get("gv") or {}).get("override") or {}).get("mode") in ("lanes", "save") else ()
+
+def new_alarms(s, mem):
+    """pure: the alarms worth a look: not overridden and not active in the last 24 h (mem alarm_last = {alarm: when last seen active})."""
+    last, skip = mem.get("alarm_last") or {}, overridden(s)
+    return [a for a in s["alarms"] if a not in skip and s["now"] - last.get(a, 0) >= ALARM_QUIET_S]
+
 def h_usage_alarm(s, mem, c):
-    new = [a for a in s["alarms"] if a not in (mem.get("alarms") or [])]
-    if new: return ",".join(new), "new usage alarm: " + ", ".join(new)
+    new = new_alarms(s, mem)
+    if new: return f"{','.join(new)}@{int(s['now'])}", "new usage alarm: " + ", ".join(new)      # the time: the same alarm after a quiet day is a new occurrence
 
 def h_forecast_change(s, mem, c):
     v, was = s.get("view"), _num(mem.get("forecast"))
@@ -199,7 +213,9 @@ def may_run(mem, now, c):
 def remember(mem, s, hits, now):
     """pure: what the next hooks compare with."""
     seen = dict(mem.get("seen") or {}); seen.update({n: k for n, k, _ in hits})
-    return {**mem, "seen": seen, "alarms": s["alarms"], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
+    last = {a: t for a, t in (mem.get("alarm_last") or {}).items() if now - t < ALARM_QUIET_S}
+    last.update({a: now for a in [*s["alarms"], *(mem.get("woke_for") or [])] if a not in overridden(s)})      # woke_for: off again before the run read the page, still handled
+    return {**mem, "seen": seen, "alarm_last": last, "woke_for": [], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
             "forecast": s["view"]["recent"] if s.get("view") else mem.get("forecast"),
             "zero_since": (mem.get("zero_since") or now) if (s["gv"] or {}).get("budget_zero") else None, "runs": [t for t in mem.get("runs") or [] if now - t < 86400] + [now]}
 
@@ -436,9 +452,13 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
     silent_alarm()
+    last = mem.get("alarm_last") or {}       # #5700: every tick keeps the 24 h clock of a known alarm running (an unknown one waits for a run: the brakes must not swallow it)
+    still = {a: now for a in s["alarms"] if now - last.get(a, 0) < ALARM_QUIET_S}
+    if still: mem["alarm_last"] = {**last, **still}; _write(runs / STATE, json.dumps(mem))
     if may_run(mem, now, c): return []
     hits = fired(s, mem, c)
     if not hits: return []
+    mem["woke_for"] = new_alarms(s, mem)
     mem["running_since"] = mem["last_start"] = now; _write(runs / STATE, json.dumps(mem))
     why = "; ".join(r for _, _, r in hits)
     log(f"governor agent starts: {why}")

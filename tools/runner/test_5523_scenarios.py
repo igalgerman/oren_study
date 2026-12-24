@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "canary_old_failures")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -459,6 +459,31 @@ def canary_old_failures():
     assert C._open(gh, {}, CLOCK[0], "test", lambda m: None), "the new run opens"
     minutes(5); assert 799 in WORLD.workers(), f"the new canary run is still refused: {WORLD.workers()}"
     assert not alarm_keys(), alarm_keys()
+
+def cut_prompt():
+    """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
+    import remote
+    prompt, sent = R.remote_worker_prompt(701, "pack"), []
+    remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")
+    remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
+    task = next(c for c in sent if "run" in c)[-1]
+    assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
+
+def flicker_alarm():
+    """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
+    import gov_agent as A
+    woken = []
+    def spawn(why):      # the real run, with a fake model, in this process
+        woken.append(why)
+        A.run(why, R.RUNS, R.CFG, CLOCK[0], asker=lambda t, c: (True, '{"actions": [], "expect": {}}'), tell=lambda t: None)
+    A._spawn = spawn
+    W.importlib.reload = lambda m: m      # the step reloads gov_agent, which would drop the fake model
+    steady()
+    for hour in range(12):
+        CLOCK[0] += 3600; WORLD.usage()
+        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
+        W.gov_agent_tick()
+    assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
 
 globals()[sys.argv[1]]()
