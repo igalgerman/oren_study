@@ -25,8 +25,9 @@ def followup_write(pr, lines, *args, body):
 
 def followup_create(write, title, area, lines):
     """A new rolling follow-up issue for `area`, holding `lines`; `write` is the caller's body-file writer."""
-    R = _R(); sev = R.severity; own = R.creator.label("followup")
+    R = _R(); sev = R.severity
     R.gh("label", "create", sev.FOLLOWUP_LABEL, "--color", "ededed", "--force")
+    own = R.creator.label("followup")
     R.gh("label", "create", own, "--color", "ededed", "--force")
     lane = "core" if area == "game" else "pack"      # #3988: filed already triaged (lane, model, effort, ready-for-agent): no needs-triage, no owner intake window
     write("issue", "create", "--title", title, "--label", ",".join([sev.FOLLOWUP_LABEL, "P3", lane, "model:sonnet", "effort:medium", "ready-for-agent", own]),
