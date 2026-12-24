@@ -1010,7 +1010,7 @@ def journal_merges_tick():
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
-    login_watch.tick()
+    login_watch.tick(log=log)
 
 def alive_tick():
     """#5336: ask each server of [alive.machines] (PC settings) if it reports and its logins work; ONE alarm per change. No machine = nothing."""

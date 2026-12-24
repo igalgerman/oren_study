@@ -18,11 +18,25 @@ The PC is only the window: its herdr app has the server as a machine, so the own
 ## Notes that name the kid (#5604)
 A copied file that names the kid stays on its machine. Exception, the owner's decision of 24 Dec (copies to his own server and into his encrypted backup only): the exact files of `NAME_OK` in `tools/backup/backup.py` (one list; `tools/move/switch.py` and the backup use it) skip that one check. The secret, path, not-text and play-data checks still apply to them. A new entry needs his word. The backup has the entry `executor_queue` also without a line in `backup.toml`.
 
+## Who updates what (#5715)
+| What | Server (the factory) | PC (the factory moved away) |
+|---|---|---|
+| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: one `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
+| Claude Code | `tool_update.py` daily, from the watchdog. Role sessions always run, so the new version is installed beside the old one (`~/.local/share/factory-claude/<version>`) and only `~/.local/bin/claude` moves; running sessions keep the old files, the next start takes the new | `tool_update.py` daily, from `away_care.py`; skipped while Claude Code runs |
+| Codex | `tool_update.py` (only the Codex user's program) | `tool_update.py`; skipped while it runs |
+| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
+| git, gh and other system packages | unattended-upgrades (Ubuntu) | the owner's Windows, not the factory |
+
+`hc update` has not been tried with running terminals, so it is never run while one runs. The latest herdr-core version is read from the releases of `herdrdev/herdr-core` (not tried live; if unreadable, `TOOL-UNREADABLE` after 3 days).
+
+On the PC the beatcheck timer (every 5 min) starts `away_care.py`; no watchdog, runner, model or staying loop. Each check is one child process: hidden, below-normal priority, never two at once, a hard limit (code 3 min, tools 30 min) that also ends its child processes. Log with run time and CPU seconds: `.runs/away_care.log`; by hand: `python3 tools/runner/away_care.py measure`. Tool status: `python3 tools/runner/tool_update.py status` on each machine.
+
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
 
 | Needs the PC | While it is off |
 |---|---|
+| The PC's own code and tool updates (above) | they wait and run when the PC is back |
 | The window: herdr, board, lanes pane | nothing to look at from the PC; the phone (Claude app remote control, push, Slack) still works |
 | A message from a server role to a PC session | waits on the server, delivered when the PC is back |
 | Jobs that read the play log | nothing changes: they run on the server, by their own timers (below) |
@@ -54,7 +68,7 @@ When the factory is back on the PC, its watchdog runs the jobs there as before; 
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
 - **Running two machines side by side** (#5323, #5325): not built.
-- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). `switch.py back` updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
+- **The PC's installed board view is not updated** while away (the checkout is, above). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.
