@@ -100,7 +100,7 @@ Only what needs the owner: money, a login, a key file, root on the server, a set
 
 The factory does the rest itself and is not asked of the owner:
 - After step 3: adds the ssh name `factory` (the address, user `factory`) to the PC's `~/.ssh/config`.
-- After step 5: `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
+- After step 5: `ssh root@SERVER timedatectl set-timezone Asia/Jerusalem` (Israel time, else `setup.sh` says MISSING), `ssh factory gh auth setup-git`, `ssh factory gh repo clone <owner/repo> factory/a`, `ssh factory bash factory/a/tools/setup/setup.sh --check`, then `ssh factory bash factory/a/tools/setup/setup.sh --install`.
 - After step 6: `ssh factory "chmod 600 ~/.oren/app.pem"`, `scp ~/.oren/backup.pub factory:~/.oren/`, `ssh factory python3 factory/a/tools/setup/server_backup.py`.
 - After step 9: `ssh factory bash factory/a/tools/setup/setup.sh --check` (nothing `MISSING`, nothing left that only the owner can do).
 - Before step 11: `python tools/move/switch.py to server --check` (`ready; nothing was changed`).
