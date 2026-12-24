@@ -219,6 +219,10 @@ const INIT = () => {
     { const c = await p.evaluate(() => { const b = document.createElement('button'); b.className = 'bigbtn vmiss'; b.innerHTML = '<small style="color:#fff">x</small>'; document.body.append(b);
         const s = getComputedStyle(b), v = { color: s.color, sub: getComputedStyle(b.firstChild).color, bg: s.backgroundColor }; b.remove(); return v; });
       ok('#5414 a lit button has dark text on the pale yellow', c.color === 'rgb(35, 48, 59)' && c.sub === c.color && c.bg === 'rgb(255, 243, 176)', JSON.stringify(c)); }
+    // #5414 a lit outlined heading keeps its white fill (dark fill on the dark outline is an unreadable blob)
+    { const c = await p.evaluate(() => { const d = document.createElement('div'); d.className = 'whead'; d.innerHTML = '<h1 class="vmiss">x</h1>'; document.body.append(d);
+        const s = getComputedStyle(d.firstChild), v = { color: s.color, stroke: s.webkitTextStrokeColor }; d.remove(); return v; });
+      ok('#5414 a lit outlined heading stays white inside its dark outline', c.color === 'rgb(255, 255, 255)' && c.stroke === 'rgb(35, 48, 59)', JSON.stringify(c)); }
     // #635 the log says why the server had no audio (status + its reason); a missing line counts one failed try and one retry;
     //      the same line said again by itself within a minute makes no request (it lights up at once); a 🔊 tap tries again;
     //      a timeout is not retried
