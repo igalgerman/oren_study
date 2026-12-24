@@ -163,11 +163,13 @@ def apply_shift(shift, model, effort, lane):
     if shift != 1 or lane != "core": return model, effort
     return next_rung(model, effort)
 
-def smart_start(model, now=None, until=None):
+def smart_start(model, now=None, until=None, log=None):
     """#5758 (owner 24 Dec 2026): until config `smart_until` (ISO time) a worker starts at least on Opus: it wins over a model:sonnet label and the label lint. Never lowers;
     past the time, "" or an unreadable value = unchanged, so it ends by itself."""
     end = _R()._ts(_R().CFG.get("smart_until") if until is None else until)
-    return "opus" if end and (_R().time.time() if now is None else now) < end and model in ("haiku", "sonnet") else model
+    if not end or (_R().time.time() if now is None else now) >= end or model not in ("haiku", "sonnet"): return model
+    if log: _R().log_to(log, f"[runner] worker {model} -> opus until {_R().CFG.get('smart_until')} (smart_until, #5758)")
+    return "opus"
 
 def read_block_kind(n):
     """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
