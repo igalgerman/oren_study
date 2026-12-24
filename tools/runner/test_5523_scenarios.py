@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "park_loop")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -338,6 +338,23 @@ def groom_comment():
     subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, "HTTP/2.0 200 OK\n\n" + said + "\n", "")   # GitHub (the --jq output)
     R.gh, R.run = REAL_GH, REAL_RUN
     assert __import__("findwork").groom_close_ok(R.groom_comments(707)), "the close check read an old comment list"
+
+def park_loop():
+    """#5575 (23 Dec): the day limit refuses the fix round of a task whose PR keeps going into conflict: it is parked ONCE, no pass releases it for a resolve step
+    (7 parks of one task in 6 h, then a false STUCK), and the other work goes on."""
+    steady()
+    n, parks = 799, []
+    starts.ON_DAY = lambda k, lim: parks.append(k)
+    starts._day_add(n, starts.day_limit())
+    for _ in range(6):
+        try: starts.take(n, f"remote-{n}"); raise AssertionError("the fix start was not refused")
+        except starts.LimitHit: pass
+        info = {"pr": 7, "sha": "ab" * 20, "mergeable": "CONFLICTING", "verdict": "VERDICT: FIX\n1. x (a.py:1)", "lane": n}
+        out = R.auto_resume([{"number": n, "labels": ["blocked", "manual"]}], lambda _: info, lambda *a, **k: None, lambda *a: None, lambda *a: None)
+        assert not out, f"released again: {out}"
+        minutes(5)
+    assert parks == [n], parks
+    working("one parked task does not stop the others")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
