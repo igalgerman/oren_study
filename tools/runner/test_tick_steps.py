@@ -23,8 +23,7 @@ ran = []
 STEPS = ["fresh", "ghcache_tick", "windows", "check_windows", "qwin_tick", "resume_tick", "check_lanes", "check_intake",
          "check_control", "cleanup", "reap_tick", "stuck_tick", "net_due_tick", "conflicts_tick", "observer_tick",
          "ai_observer_tick", "nightly_tick", "parked_tick", "due_tick", "garden_tick", "issues_stuck_tick", "desks_tick",
-         "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick",
-         "game_health_canary_tick"]      # it POSTs to the live game site: a test never does, and a failed send logged a line that failed section 3
+         "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick"]
 def rec(name):
     def f(*a, **k): ran.append(name); return [] if name == "windows" else None
     return f
