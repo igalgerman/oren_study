@@ -19,7 +19,7 @@ def run(nums, lanes, refuse, **kw):
 got = run(range(1, 21), 4, slow(set(range(2, 21))))
 assert got == [1], got
 assert len(asked) == 3 and clock[0] - 1000 == 180, (asked, clock[0])      # 150 s: the third check began in time, no fourth
-assert R.REFUSED[20] == "budget-spent" and "budget spent" in R._refuse_why(mk(20), lambda n: False, lambda n: True, {}), R.REFUSED      # not checked is named as such, never 'PR waits'
+assert R.REFUSED[20] == "time-limit" and "time limit" in R._refuse_why(mk(20), lambda n: False, lambda n: True, {}), R.REFUSED      # not checked is named as such, never 'PR waits'
 line = [m for m in LOG if "start-checks" in m and "time limit" in m]
 assert len(line) == 1 and "150 s" in line[0] and not [m for m in LOG if "GitHub read refused" in m], LOG      # one line, and it does not blame GitHub's refusal
 
@@ -37,7 +37,51 @@ def look(n): seen.append(n); clock[0] += 60; return {"pr": n}
 f = R.timed_lookup("resume", look)
 assert [f(n) for n in range(1, 7)] == [{"pr": 1}, {"pr": 2}, {"pr": 3}, None, None, None] and seen == [1, 2, 3]
 assert len([m for m in LOG if "time limit" in m]) == 1
+# picks left unread by the time limit are checked first on the next pass (the same first ones must not use the time every pass)
+def one_pass(nums, lanes, check):
+    inner = R.refuse_safe("start-checks", check); inner.first = SP.load_unread(); rf = R.once(inner)      # as run_pass wraps it (#5402)
+    asked.clear(); R.REFUSED.clear(); R.SKIPPED.clear(); clock[0] += 1000
+    picks = R.pass_choice([mk(n) for n in nums], 0, lanes, {"lanes": lanes, "stop": False, "pace_far": False}, 0, lambda n: False, refuse=rf, off=lambda n: False)
+    SP.save_unread(inner, R.REFUSED)
+    return [c["number"] for c, _ in picks]
+assert one_pass(range(1, 9), 4, slow(set(range(1, 8)))) == [] and asked == [1, 2, 3], asked
+assert SP.load_unread() == [4, 5, 6, 7, 8], SP.load_unread()
+assert one_pass(range(1, 9), 4, slow(set(range(1, 8)))) == [] and asked == [4, 5, 6], asked
+assert SP.load_unread()[:2] == [7, 8], SP.load_unread()      # the longest waiting stay at the front
+assert one_pass(range(1, 9), 4, slow(set(range(1, 8)))) == [8] and asked[:2] == [7, 8], asked
+left = SP.load_unread()
+assert one_pass(range(1, 9), 0, slow(set())) is not None and (asked or SP.load_unread() == left), (asked, left)      # a pass that checks nothing keeps the list
+
+# a pick held for the owner's merge-OK is read live once; for 10 minutes a second pass reads nothing, while the gh cache shows the same head, no red check
+import json
+SHA = "a" * 40; reads = []
+pr = {"number": 70, "state": "OPEN", "headRefOid": SHA, "statusCheckRollup": [{"state": "SUCCESS", "conclusion": "SUCCESS"}]}
+cache = {"prs": [pr]}; R.ghcache._usable = lambda now, max_age=None: cache
+R.MERGE_OK_POST = lambda *a: None
+def look(n): reads.append("lookup"); return {"sha": pr["headRefOid"], "pr": 70}
+def gate(p, sha, issues): reads.append("gate"); return "closed"
+def hold(**kw):
+    f = R._resume_file(9, "merge_ok_hold"); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"pr": 70, "sha": SHA, "issues": [9], **kw}), encoding="utf-8")
+wall = [5000.0]; SP._wall = lambda: wall[0]
+def held(): reads.clear(); return R.held_refuse(gate, look)(9)
+hold()
+assert held() is True and reads == ["lookup", "gate"], reads
+wall[0] += 599
+assert held() is True and reads == [], reads
+wall[0] += 2
+assert held() is True and reads == ["lookup", "gate"], reads      # older than 10 minutes: read again
+pr["statusCheckRollup"] = [{"state": "FAILURE", "conclusion": "FAILURE"}]
+assert held() is True and reads == ["lookup", "gate"], reads      # a red check: read live
+pr["statusCheckRollup"] = []; pr["headRefOid"] = "b" * 40
+assert held() is False and reads[0] == "lookup", reads            # a new head: read live, the hold is dropped
+pr["headRefOid"] = SHA; hold(); held(); cache = None
+assert held() is True and reads == ["lookup", "gate"], reads      # no usable cache: unknown, read live
+cache = {"prs": [pr]}; R.model_gate_cleared = lambda *a: False; R.APPROVER_STUCK = lambda *a: False; R.BEHIND_BY = lambda *a: 0
+hold(model=True); held()
+assert held() is True and "lookup" in reads, reads                # a wait for the approver (not the owner) is never cached
 # run_pass really uses it
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read()
-assert "auto_resume(issues, timed_lookup('resume', resume_lookup_safe)" in src
+assert "auto_resume(issues, R.timed_lookup('resume', R.resume_lookup_safe)" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner_house.py"), encoding="utf-8").read()
+assert "_in.first = load_unread()" in src and "once(_in)" in src and "save_unread(_in, REFUSED)" in src
 print("ok #2294")

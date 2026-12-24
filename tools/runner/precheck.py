@@ -80,7 +80,7 @@ GENERIC_HINT = "run the check's own step from .github/workflows locally, or read
 # #4037: a point only a live read or a person can finish. Built from named parts (#4870) so each rule reads on its own line:
 _LIVE_NOUN = r"(?:reads?|checks?|proofs?|site|url|page|game|deploy\w*|smoke|runs?|tests?|measur\w*|verif\w*)"   # #4883: 'live' + one of these nouns
 _LIVE_END = r"(?=[ \t]*(?:[.,;!)\n]|$))"                                                                   # '... is live.' / 'LIVE:' at a clause end
-_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\blive\s+\(?(?:on|in|after)\b"     # #4870: 'goes live', 'live on/in/after', 'live (on ...)'
+_LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\b(?:is|are|be|been|stays?)\s+(?:now\s+)?live\s+(?:on|in|after)\b|\blive\s+\((?:on|in|after)\b"     # #4870: 'goes live', 'is live on/in/after', 'live (on ...)'; #5177: never the verb ('the scripts live in tools/')
 _PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
 STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
@@ -222,13 +222,19 @@ def main(argv):
     if mode == "log": print("".join(f"log mode, not refused yet (#5282): {x}\n" for x in new_fails(pr, info)), end="")
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
-def issue_info(issue, gh=None):
-    """#4037: {labels: [names], body} of the issue (gh issue view), or None when unreadable (the old rule then)."""
+def issue_info(issue, gh=None, repo=""):
+    """#4037: {labels: [names], body} of the issue (gh issue view, in `repo` when given, #5177), or None when unreadable (the old rule then)."""
     try:
-        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body"])
+        rc, out = (gh or _gh)(["gh", "issue", "view", str(issue), "--json", "labels,body", *(["--repo", repo] if repo else [])])
         d = json.loads(out) if not rc else None
         return {"labels": [l.get("name") for l in d.get("labels") or [] if isinstance(l, dict)], "body": d.get("body") or ""} if isinstance(d, dict) else None
     except Exception: return None
+
+def close_word(n, gh, closing="Fixes"):
+    """#4266: the word a PR body of issue n uses, for the worker prompts and the runner's own line: `Refs` when `check` refuses a closing word (needs_refs),
+    else `closing`. gh = the runner's gh(*args). An unreadable issue = `closing`, as before (the pre-check reads it again)."""
+    info = issue_info(n, lambda cmd: gh(*cmd[1:]))
+    return "Refs" if info and needs_refs(info["labels"], info["body"]) else closing
 
 def _gh(cmd):
     import os, subprocess   # #4427: the whole runner is not loaded just for the no-window flag

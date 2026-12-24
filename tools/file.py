@@ -1,4 +1,5 @@
-"""#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
+"""#956: the one filing helper. #5283: issue, pr and comment are queued (`queued <id>`, the watchdog posts); `--wait` posts at once and prints the URL.
+`python3 tools/file.py comment --issue N --body B` = a plain comment. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] [--area TAG] [--sub SLUG] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
 import argparse, json, os, re, subprocess, sys
 from pathlib import Path
@@ -52,7 +53,10 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
-    if kind == "issue": lab = with_defaults(lab, paths, labels)
+    if kind == "issue":
+        lab = with_defaults(lab, paths, labels)
+        if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
+            lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
@@ -103,8 +107,8 @@ def near_same(title, items, now=None):
         if 0 <= now - ts <= NEAR_S and _norm(i.get("title")) == _norm(title): out.append(i)
     return out
 
-def duplicates(repo, title, run=None):
-    """Open or closed issues in `repo` whose title equals ours (case-insensitive), last 200 by REST (#1448). An unreadable check raises DuplicateCheckError (#981)."""
+def rest_list(repo, run=None):
+    """The last 200 issues (open and closed) by REST (#1448). An unreadable read raises DuplicateCheckError (#981)."""
     items = []
     for page in (1, 2):
         r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100&page={page}"], capture_output=True, text=True)
@@ -112,45 +116,45 @@ def duplicates(repo, title, run=None):
         try: got = json.loads(r.stdout or "")
         except (ValueError, TypeError): raise DuplicateCheckError("gh api issues gave empty or unreadable output")
         if not isinstance(got, list): raise DuplicateCheckError("gh api issues gave unexpected output")
-        items += [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper(), "created_at": i.get("created_at", "")} for i in got if "pull_request" not in i]
+        items += [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper(), "created_at": i.get("created_at", ""), "body": i.get("body") or "", "labels": i.get("labels") or []} for i in got if "pull_request" not in i]
         if len(got) < 100: break
+    return items
+
+def cached_list(repo):
+    """The issue list from the watchdog's gh cache (open + last closed) -> (items, cache time); None = cache stale, missing or without this repo."""
+    import ghcache
+    c = ghcache._usable(__import__("time").time())
+    sec = ghcache._section(c, repo) if c else None
+    if not sec or not sec.get("open_complete") or not (sec.get("open") or sec.get("closed")): return None
+    return [{"number": i["number"], "title": i["title"], "state": state, "created_at": i.get("createdAt", ""), "body": i.get("body") or "", "labels": i.get("labels") or []}
+            for state, key in (("OPEN", "open"), ("CLOSED", "closed")) for i in sec.get(key) or []], c["ts"]
+
+def issue_list(repo, run=None):
+    """#5283: the one list every check of a filing uses: the cache when fresh, else ONE REST read; plus what was queued or filed here since. -> (items, "cache" | "live")"""
+    import jobq, time
+    got = cached_list(repo)
+    items, since, src = (got[0], got[1], "cache") if got else (rest_list(repo, run), time.time(), "live")
+    have = {i["number"] for i in items}
+    return items + [i for i in jobq.known_issues(repo, since - 60) if i["number"] not in have], src
+
+def duplicates(repo, title, run=None, items=None):
+    """Open or closed issues in `repo` whose title equals ours (case-insensitive). `items` = an issue_list already read."""
+    if items is None: items = rest_list(repo, run)
     exact = [i for i in items if i["title"].strip().lower() == title.strip().lower()]
     return exact or near_same(title, items)      # #4354: a near-same title within 10 min counts as a duplicate
 
-def open_issues(repo, run=None):
-    """Open issues (number, title, body) of `repo` by REST, for the intake overlap check (#2052). Unreadable -> []."""
+def open_issues(repo, run=None, items=None):
+    """Open issues (number, title, body) of `repo`, for the intake overlap check (#2052). Unreadable -> []."""
+    if items is not None: return [i for i in items if i["state"] != "CLOSED" and isinstance(i["number"], int)]      # a queued issue has no number yet
     r = (run or gh)(["api", f"repos/{repo}/issues?state=open&per_page=100"], capture_output=True, text=True)
     try: got = json.loads(r.stdout or "") if not r.returncode else []
     except (ValueError, TypeError): return []
     return [i for i in got if isinstance(i, dict) and "pull_request" not in i]
 
-def overlap_note(repo, title, body, run=None):
+def overlap_note(repo, title, body, run=None, items=None):
     """#2052, #5268: the open issues that name the same files, for a note to the filer; the body is never changed (the start-time rule keeps them apart)."""
     import churn
-    return churn.overlaps(title, body, open_issues(repo, run))
-
-def cached_duplicates(repo, title):
-    """#2196: same match as duplicates(), read from the watchdog's gh cache (open + last closed issues) when it is fresh. None = cache stale, missing or without this repo."""
-    import ghcache
-    c = ghcache._usable(__import__("time").time())
-    sec = ghcache._section(c, repo) if c else None
-    if not sec or not sec.get("open_complete") or not (sec.get("open") or sec.get("closed")): return None
-    t = title.strip().lower()
-    return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()}
-            for i in [*sec["open"], *sec["closed"]] if i["title"].strip().lower() == t]
-
-def pool_for(repo, run=None):
-    """#4485 rule 21: recent issues, open AND closed (number, title, state), from the watchdog cache when fresh, else REST. Unreadable -> [] (the check is then skipped, never blocks filing)."""
-    try:
-        c = cached_duplicates(repo, "")                  # fresh cache? (None = stale or missing)
-        if c is not None:
-            import ghcache
-            sec = ghcache._section(ghcache._usable(__import__("time").time()), repo)
-            return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()} for i in [*sec["open"], *sec["closed"]]]
-        r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100"], capture_output=True, text=True)
-        got = json.loads(r.stdout or "") if not r.returncode else []
-        return [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if isinstance(i, dict) and "pull_request" not in i]
-    except Exception: return []
+    return churn.overlaps(title, body, open_issues(repo, run, items))
 
 FILES_WARN = ("note: the task text names no file. Add a `Files: path, path` line (the files the work will change) so a task that shares only a part with another can start while the rest waits "
               "(the groomer can split it) and the intake names only a real shared file. Not refused; the groomer may add a guessed line later.")
@@ -162,13 +166,13 @@ def files_warning(title, body, labels=(), project_kind="infra"):
     if churn.paths_in(f"{title}\n{body}") - set(churn.BUILT) or any(churn.FILES_ANY.match(l) for l in str(body or "").split("\n")): return ""
     return FILES_WARN
 
-def stage1(o, pl):
+def stage1(o, pl, items):
     """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
     try:
         import task_hygiene as TH
         mode = TH.mode_intake()
         if mode == "off": return None
-        res = TH.intake(o.title, o.body, pl["labels"], o.creator, pool_for(pl["repo"]), mode=mode)
+        res = TH.intake(o.title, o.body, pl["labels"], o.creator, [{k: i[k] for k in ("number", "title", "state")} for i in items], mode=mode)
         for h in res["hints"]: print(f"hint: {h}", file=sys.stderr)
         if res["would_refuse"] and mode == "log": print(f"would refuse (log mode): {res['reason']}", file=sys.stderr)
         if not res["ok"]: print(res["reason"], file=sys.stderr); return 2
@@ -188,9 +192,11 @@ def dry_report(kind, pl, title, body, head, dups, src="none"):
 
 def main(argv=None):
     a = argparse.ArgumentParser(prog="file.py")
-    a.add_argument("kind", choices=["issue", "pr", "question"])
+    a.add_argument("kind", choices=["issue", "pr", "question", "comment"])
+    a.add_argument("--wait", action="store_true", help="#5283: post now and print the URL (default: queue, print `queued <id>`; the watchdog posts)")
+    a.add_argument("--issue", type=int, help="comment only: the issue or PR number")
     a.add_argument("--project"); a.add_argument("--path", action="append", default=[])
-    a.add_argument("--title", required=True); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
+    a.add_argument("--title", default=""); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
     a.add_argument("--head"); a.add_argument("--dry-run", action="store_true")
     a.add_argument("--creator", default="agent", help="issue / question (#4315): who files it, one of " + ", ".join(creator.NAMES) + " (becomes the label creator:<name>)")
     a.add_argument("--area", default="", help="issue / question (#3957): the project tag (a key of [mission.areas] in tools/runner/config.toml); none = picked from --sub, the paths and the title")
@@ -201,6 +207,18 @@ def main(argv=None):
     a.add_argument("--owner-order", choices=["A", "B", "C"], help="issue only (#3359): lane of the owner order (A read-only, B owner script, C repo code); needs --quote")
     a.add_argument("--quote", default="", help="with --owner-order: the owner's words")
     o = a.parse_args(argv)
+    if o.kind == "comment":
+        if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return 2
+        repo = P.get(resolve(o.project, o.path)[0])["repo"]
+        cmd = ["api", "-X", "POST", f"repos/{repo}/issues/{o.issue}/comments", *_fields(body=o.body)]
+        if o.dry_run: print(scrub.scrub(json.dumps({"repo": repo, "issue": o.issue, "body": o.body}, ensure_ascii=False))); return 0
+        q = queue({"args": cmd, "repo": repo, "comment": {"n": o.issue, "body": o.body}}, o.wait)
+        if q: return 0
+        r = gh(cmd, capture_output=True, text=True)
+        if r.stdout: print(_url(r.stdout))
+        if r.stderr: print(r.stderr, file=sys.stderr, end="")
+        return r.returncode
+    if not o.title.strip(): print(f"{o.kind} needs --title", file=sys.stderr); return 2
     if o.owner_order or o.quote:
         if o.kind != "issue" or not o.owner_order or not o.quote.strip(): print("--owner-order A|B|C needs --quote '<owner words>' and is only for `issue`", file=sys.stderr); return 2
         import owner_order
@@ -227,17 +245,16 @@ def main(argv=None):
         import triage_auto; o.label = triage_auto.labels_for(o.path, o.label, o.title, write=not o.dry_run)
     try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
     except ValueError as e: print(e, file=sys.stderr); return 2
+    items = []
     if o.kind == "issue" and not o.owner_order:           # #5068 (g4): asks for a Files line, never refuses, never changes the exit code
         try: w = files_warning(o.title, o.body, pl["labels"], P.get(proj).get("kind", "infra"))
         except Exception: w = ""
         if w: print(w, file=sys.stderr)
     if o.kind != "pr":
         src, d = "live", None
-        if o.dry_run:
-            d = cached_duplicates(pl["repo"], o.title)
-            if d is not None: src = "cache"
         try:
-            if d is None: d = duplicates(pl["repo"], o.title)
+            items, src = issue_list(pl["repo"])
+            d = duplicates(pl["repo"], o.title, items=items)
         except DuplicateCheckError as e:
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
@@ -245,7 +262,7 @@ def main(argv=None):
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
             if why: print(why, file=sys.stderr); return 2
-            st1 = stage1(o, pl)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
+            st1 = stage1(o, pl, items)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
             if st1 == 2: return 2
             if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
@@ -253,7 +270,7 @@ def main(argv=None):
     if o.kind == "issue" and not o.dry_run:
         try:                                              # #4343 1D: the cap on machine-made issues (log mode: counts only); any failure = file as today
             import intake_cap
-            cap = intake_cap.for_filing(pl["repo"], o.creator, o.title, o.body, pl["labels"], gh)
+            cap = intake_cap.for_filing(pl["repo"], o.creator, o.title, o.body, pl["labels"], gh, fetch=lambda: created_today(items))
         except Exception: cap = None
         if cap and cap["action"] == "list": print(cap["ref"]); print(f"over the intake cap ({cap['reason']}): the finding is a line on its rolling list, no issue filed", file=sys.stderr); return 0
         if cap and cap["action"] == "low":      # #5068: over the intake cap = the normal low priority, never a shelf label
@@ -262,7 +279,7 @@ def main(argv=None):
             import alarm_text
             if o.creator == "alarm" and alarm_text.HF.on("alarm-text"):   # by WHO files (watchdog, inspector, observer pass --creator alarm), not by the title
                 st = _alarm_state()
-                res = alarm_text.for_filing(o.title, open_issues(pl["repo"]), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
+                res = alarm_text.for_filing(o.title, open_issues(pl["repo"], items=items), lambda n, t: gh(["api", "-X", "POST", f"repos/{pl['repo']}/issues/{n}/comments", "-f", f"body={t}"], capture_output=True, text=True).returncode == 0, st)
                 if res[0] == "comment":
                     if res[2] and gh(label_args(pl["repo"], res[1], ["ready-for-agent"]), capture_output=True, text=True).returncode == 0: st.setdefault("readied", {})[str(res[1])] = True; print(f"#{res[1]}: the alarm is still true on the second look: made ready", file=sys.stderr)
                     _alarm_state(st); print(f"same alarm cause as open #{res[1]}: a comment, no new issue", file=sys.stderr); return 0
@@ -275,17 +292,40 @@ def main(argv=None):
             if "ready-for-agent" in pl["labels"] and groom_events.creator_paused(o.creator, labels=pl["labels"]):
                 pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator, drop=("ready-for-agent",)); print(f"creator {o.creator} is paused for spamming: filed, not ready", file=sys.stderr)
         except Exception: pass
-        near = overlap_note(pl["repo"], o.title, o.body)
-        if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (two on one file never run at once)", file=sys.stderr)
+        near = overlap_note(pl["repo"], o.title, o.body, items=items)
+        if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
+    if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
+        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")
+    if o.kind == "issue" and not r.returncode:
+        try:                      # only a cached list can lag behind a filing just made
+            if src == "cache": import jobq; jobq.record_filed(pl["repo"], json.loads(r.stdout)["number"], o.title, o.body)
+        except (ValueError, KeyError, TypeError): pass
     if o.owner_order and not r.returncode: return triage(pl["repo"], r.stdout, o.owner_order)
     if r.returncode or o.kind != "pr" or not pl["labels"]: return r.returncode
     try: n = json.loads(r.stdout)["number"]
     except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
+
+def queue(payload, wait):
+    """#5283: -> the job id when the write was queued (and printed), '' when the caller must post it now (--wait, or no watchdog drains)."""
+    import jobq
+    if wait or not jobq.alive(): return ""
+    jid = jobq.enqueue("gh", payload); print(f"queued {jid}")
+    print("the watchdog posts it (#5283); add --wait when you need the number or URL at once", file=sys.stderr); return jid
+
+def created_today(items):
+    """The issues of the last 24 h in the shape intake_cap counts (from the list already read)."""
+    import calendar, time, intake_cap
+    out = []
+    for i in items:
+        try: at = calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ"))
+        except (KeyError, ValueError): continue
+        if at >= time.time() - 86400: out.append({"number": i["number"], "title": i["title"], "created": at, "labels": intake_cap._names(i["labels"])})
+    return out
 
 LANE_LABELS = {"A": ["review"], "B": [NL.HAND], "C": ["pack"]}    # #3359: the labels of each owner-order lane (owner_order.lane reads them back)
 

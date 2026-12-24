@@ -24,7 +24,15 @@ MIN_RUNS, MAX_WEEK, MAX_TOTAL = 10, 5.0, 15.0
 
 def cfg():
     import localcfg
-    return localcfg.load(HERE)
+    return for_machine(localcfg.load(HERE))
+
+def for_machine(c, os_name=None):
+    """#5318, #5324: the config as this machine can use it: on Linux the Codex row is off (no pick, no reading, no alarm) until the Codex settings file is there."""
+    row = (c.get("providers") or {}).get("codex")
+    if not row: return c
+    import codex_launch
+    if codex_launch.set_up(os_name): return c
+    return {**c, "providers": {**c["providers"], "codex": {**row, "enabled": False}}}
 
 def routed(c, role): return ((c or {}).get("role_routing") or {}).get(role, "claude") == "router"
 
@@ -154,7 +162,7 @@ def claude_usage(runs=None):
 def codex_usage():
     try:
         import codex_task as T, codex_launch as L
-        pct, at, reset = T.plan_reading(L.load_settings(None), L.System())
+        system = L.here(); pct, at, reset = T.plan_reading(L.load_settings(None, system.linux), system)
         return {"pct": pct, "at": at, "reset": reset}
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 

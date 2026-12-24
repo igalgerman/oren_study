@@ -19,7 +19,7 @@ REASON = re.compile(r"^[\s>*-]*(?:Hold:|Parked\b|Blocked by\b|Due:|Waits for\b|O
 LINE = re.compile(r"^[ \t>*-]*blocked by", re.I)      # exactly runner.blockers: line.lstrip(" \t-*>").lower().startswith("blocked by")
 
 def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
-def rolling(i): return "followup" in names(i) or NL.system_item(names(i)) or str(i.get("title") or "").startswith(ROLLING)   # #5068: the marker label counts as well as the title
+def rolling(i): return "followup" in names(i) or bool(names(i) & {NL.LIST, NL.MAILBOX}) or str(i.get("title") or "").startswith(ROLLING)   # #5068: the marker label counts as well as the title
 def never_blocks(i): return "later" in names(i) or rolling(i)
 REF = re.compile(r"([\w.-]+/[\w.-]+)?#(\d+)(?:\s*,\s*|\s+and\s+)?")      # #12 (a local number) or owner/repo#12 (another repo: never a local blocker, #5068)
 def refs(ln): return [int(n) for pre, n in REF.findall(ln) if not pre]

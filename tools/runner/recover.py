@@ -1,21 +1,25 @@
-"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window).
+"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window);
+on Linux the user timer factory-recover runs it 1 minute after the machine starts (#5317, linux_units.py; `tools/recover.sh --install`).
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
+  3. layout (#5510): a session that show_sessions lists (default: the inspector) is a tab, in control_space (workers: herdr_space); the rest run in the background
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
-Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
+Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
+  Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
-import json, os, re, shutil, sys, time, uuid
-import repos, localcfg   # #1837
+import fnmatch, json, os, re, shutil, sys, time, uuid
+import repos, localcfg, linux_units as LU   # #1837, #5317
 from pathlib import Path
 
 TASK = "Oren recover"
-CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
+UNIT = "factory-recover"       # #5317: its Linux name
+LAUNCHER = "tools\\recover.cmd" if os.name == "nt" else "tools/recover.sh"
+CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions of the factory, started in this order
 FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
              "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
@@ -254,7 +258,7 @@ def tab_mismatches(ts):
 
 def mismatch_line(tr, cr, addr):
     """#1208: the ONE alarm line for a wrong tab (to the orchestrator, never an owner question)."""
-    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it (recover.cmd --open)"
+    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it ({LAUNCHER} --open)"
 
 SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
 
@@ -339,12 +343,20 @@ def dead_runs(issues, live_names, lock_held):
     return sorted(i["number"] for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"])
                   and f"run-{i['number']}" not in live_names and not lock_held(i["number"]))
 
+def shown(name, cfg):
+    """#5510: does this session get a tab (show in the owner's herdr)? Else it runs in the background: `hc attach <name>` opens it. cfg show_sessions = names or patterns."""
+    return any(fnmatch.fnmatchcase(name, p) for p in cfg.get("show_sessions", ["inspector"]))
+
+def herdr_ready(ls_rc, spaces, desktop):
+    """#5510: the terminal tool answers; where there is a desktop, the herdr app's spaces too (a server has no app)."""
+    return ls_rc() == 0 and (not desktop or bool(spaces()))
+
 def start_tabs(d, lines):
     """The 3 tabs of the main space (control_space, 'oren'), in order, when missing. -> names of live terminals."""
     sp = d["spaces"]()
     ctl = pick_space(sp, d["control_space"])
     for s in (d["control_space"], d["worker_space"]):
-        if not pick_space(sp, s): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
+        if not pick_space(sp, s) and not d.get("no_spaces"): lines.append(f"space '{s}' not found in Herdr: its windows open in the default space")
     ts = d["terminals"]()
     for name, addr in dead_tabs(ts):      # #4042: a shell tab keeps the role's name but runs nothing: remove it, so it is started below
         gone = d["clear"](addr)
@@ -367,7 +379,7 @@ def start_watchdog(d, live, lines):
     lines.append("started watchdog" + (f" (FAILED, rc {rc})" if rc else ""))
 
 def open_oren(d):
-    """#25, tools/orchestrator.cmd (double-click): Herdr up, space 'oren' = tabs orchestrator, inbox, inspector; the watchdog with no tab.
+    """#25, tools/orchestrator.cmd (double-click): Herdr up, the control roles started (tabs: show_sessions, #5510); the watchdog with no tab.
     Only starts what is missing; touches no issue and no other terminal. d: herdr_up, start_herdr, terminals, spaces, control_space,
     worker_space, start(name, space_id), clear(address) (clear_tab). -> lines (what it did)"""
     lines = []
@@ -393,7 +405,7 @@ def recover(d):
     issues = d["issues"]()
     restarted = []
     if issues is None:
-        lines.append("GitHub not reachable: no issue was reset (run tools/recover.cmd again)")
+        lines.append(f"GitHub not reachable: no issue was reset (run {LAUNCHER} again)")
     else:
         d["unfreeze"]()                               # a runner started while frozen exits at once
         cloud = {i["number"] for i in issues if "cloud" in i["labels"]}
@@ -424,9 +436,37 @@ def battery_cmd():
             f"$s = (Get-ScheduledTask -TaskName '{TASK}').Settings; $s.DisallowStartIfOnBatteries = $false; $s.StopIfGoingOnBatteries = $false; "
             f"Set-ScheduledTask -TaskName '{TASK}' -Settings $s | Out-Null"]
 
+def install(R, os_name=None, unit_dir=None, env=None, write_only=False, remove=False):
+    """Idempotent. Windows: the 'at logon' task. Linux (#5317): a user service + timer, from the next start of the machine on (never at once, as the
+    Windows task). Prints what happened. -> rc (2 = a Linux-only switch on Windows: nothing done)"""
+    script = str(Path(__file__).resolve())
+    if (os_name or os.name) != "nt":
+        d = Path(unit_dir or LU.unit_dir(env))
+        if remove:
+            rc = LU.remove(R.run, d, UNIT); print(f"removed: {UNIT}" if rc == 0 else f"remove: the files are gone, but systemctl could not switch {UNIT}.timer off")
+            return rc
+        LU.write(d, UNIT, "Factory: recover after a restart", sys.executable, script, "OnStartupSec=1min", env)
+        if write_only: print(f"written, not switched on: {d / UNIT}.timer"); return 0
+        rc = LU.enable(R.run, UNIT, now=False)
+        if rc: print(f"install failed: systemctl could not switch {UNIT}.timer on"); return rc
+        if R.run(["loginctl", "enable-linger"], timeout=60)[0]: print("installed, but it will wait for a login after a restart: run `sudo loginctl enable-linger <user>` once")
+        print(f"installed: {UNIT}.timer runs tools/runner/recover.py 1 minute after the machine starts"); return 0
+    if write_only or remove: print("--write-only and --remove are for Linux only"); return 2
+    user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
+    rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), script, user), timeout=60)
+    print(out.strip())
+    if rc == 0:
+        brc, bout = R.run(battery_cmd(), timeout=60)
+        if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
+    print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
+    return rc
+
 # ---------- real wiring ----------
 def boot_time():
+    """The epoch this machine started, 0 when unknown: Linux reads `btime` of /proc/stat (#5515), Windows its tick counter."""
     try:
+        if os.name != "nt":
+            return float(next(l.split()[1] for l in Path("/proc/stat").read_text().splitlines() if l.startswith("btime ")))
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
@@ -474,12 +514,15 @@ def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None)
 
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
+    import freeze
+    if freeze.moved(R.RUNS): start_control.last_out = freeze.why_off(R.RUNS); print(name, start_control.last_out); return 1      # #5326: a recover that was already under way
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
+    if name in CONTROL and not shown(name, R.CFG): space_id = ""      # #5510: in the background
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
     gitid.set_email(mc, R.run)                        # #889: control sessions commit with the noreply address (repo-local, shared by worktrees)
     if name == "inspector":
-        try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
+        try: ensure_handoff(R.CFG["inspector_handoff"], Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
@@ -873,24 +916,19 @@ def refresh_cmd(role):
     print(("REFRESH OK: " if rc == 0 else f"REFRESH FAILED (rc {rc}): ") + line, flush=True); return rc
 
 def main():
-    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     R = _R()
-    if "--install" in sys.argv:
-        user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
-        rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
-        print(out.strip())
-        if rc == 0:
-            brc, bout = R.run(battery_cmd(), timeout=60)
-            if brc: print("installed, but it will not start on battery power: run tools\\recover.cmd --install once as administrator", bout.strip()[:200])
-        print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
-        return rc
+    if "--install" in sys.argv or "--remove" in sys.argv: return install(R, **LU.flags(sys.argv))
     import freeze, subprocess, sounds
+    if freeze.moved(R.RUNS): print(freeze.why_off(R.RUNS)); return 0      # #5326: also at the start of the machine
+    if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
         if sounds.apply(): print("herdr sounds set:", sounds.config_path()); R.hc("server", "reload-config", timeout=30)
     except Exception as e: print("herdr sounds not set:", e)
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
-    def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
+    desktop = __import__("quiet").has_desktop()
+    def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
+        if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
         try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
@@ -901,7 +939,7 @@ def main():
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid), clear=clear, **ARCHIVE)) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), clear=clear, no_spaces=not desktop, **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -931,7 +969,7 @@ def main():
     cleared = stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
     try:
         with R.FileLock("recover"):
-            recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
+            recover(dict(no_spaces=not desktop, runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), clear=clear, spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,

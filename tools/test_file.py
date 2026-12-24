@@ -93,12 +93,11 @@ with contextlib.redirect_stderr(io.StringIO()):
     assert F.main(["issue", "--title", "dup", "--body", ACC]) == 2
 
 # 7 (#2196): --dry-run prints ONE JSON object (synthetic id, payload, repo, project, labels, duplicates) and calls no write command
-REAL_CACHED = F.cached_duplicates
 def dry(kind, title, existing):
     calls = []
     def g(args, **kw):
         calls.append(list(args)); return subprocess.CompletedProcess(args, 0, json.dumps(existing), "")
-    F.gh = g; F._DRY_N = 0; F.cached_duplicates = lambda repo, title: None
+    F.gh = g; F._DRY_N = 0
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = F.main([kind, "--title", title, "--body", ACC, "--path", "tools/file.py", "--label", "P2", *(["--why", "בדיקה", "--keep", "judgment"] if kind == "question" else []), "--dry-run"])
@@ -123,7 +122,6 @@ assert "error" in json.loads(o.getvalue())["duplicates_check"]
 import time as _t
 import ghcache as GC
 GC.RUNS = Path(tempfile.mkdtemp()); GC.CACHE = GC.RUNS / "gh_cache.json"
-F.cached_duplicates = REAL_CACHED
 repo = F.plan("issue", F.resolve(None, [])[0], "x", "b")["repo"]
 def cache(ts): GC.CACHE.write_text(json.dumps({"ts": ts, "open_complete": True, "closed_total": 1, "open": [{"number": 4, "title": "Cached One", "labels": []}], "closed": [{"number": 2, "title": "cached one", "state": "CLOSED"}]}), encoding="utf-8")
 def dry2(title):

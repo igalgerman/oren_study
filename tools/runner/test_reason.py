@@ -90,7 +90,7 @@ runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, R.gove
 try:
     R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
     W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); R.governor_now = lambda now=None: {"lanes": 3}
-    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
+    sent = []; (runs / "idle_alarm.json").unlink(missing_ok=True); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
     assert sent and "PR-WAIT" in sent[0][2] and "#11" in sent[0][2], sent
 finally:
     R.RUNS, W.live_idle_data, W.alarm, R.governor_now = sv
@@ -101,7 +101,7 @@ assert idle_kind.STARVE_MIN == 10
 try:
     R.RUNS = runs
     W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); R.governor_now = lambda now=None: {"lanes": 1}
-    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
+    sent = []; (runs / "idle_alarm.json").unlink(missing_ok=True); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
     assert not sent, sent
     W.idle_tick(now=10 * 60 + 1)
     assert [k for k, _ in sent] == ["alarm"], sent

@@ -251,6 +251,9 @@ refused(["gh api repos/a/b/issues/5", f"gh api repos/{OWN}/pulls/5", f"gh api re
 # the lists above (#1860, #4493) stay refused in a session that knows its own issue
 for tool, inp in WRITES: assert pre("laneA-2", tool, inp)[0] == 2, (tool, inp)
 refused(MORE_WRITES)
+# #5290: a command on a new line does not ride on the view.py read
+refused(["python3 tools/runner/view.py issue 5\nrm f", "python3 tools/runner/view.py issue 5\r\nrm f", "python3 tools/runner/view.py issue 5 \nls"])
+passes(["python3 tools/runner/view.py issue 5", "python3 tools/runner/view.py issue 5\n"])
 # a session whose task names no issue (groom) has no REST write and no REST read
 assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "laneA-3", "prompt": O.LANE_A_MARK + "\ngroom the backlog"})[0] == 0
 refused([f"gh api {API} -f body='x'", f"gh api repos/{OWN}/issues/5"], session="laneA-3")
@@ -264,4 +267,19 @@ for task in (cp, "You are a worker."): assert r.remote.launch(1860, task, ".", r
 r.remote.starts.take = _take
 tasks = [c[-1] for c in seen if "--bg" in c]
 assert "git config" not in tasks[0] and O.is_lane_a_task(tasks[0]) and "git config user.email" in tasks[1], tasks
+# #5369: an open PR with a merge-OK card asked for its current head is a normal wait; a new head with no card alarms as before
+def _cache(head): return {"open": [{"number": 5316, "labels": [OO], "createdAt": "2026-12-23T00:00:00Z", "body": ""}],
+                          "prs": [{"number": 5337, "state": "OPEN", "headRefName": "lane/5316", "headRefOid": head, "updatedAt": "2026-12-23T00:00:00Z", "body": ""}]}
+NOW = O._iso("2026-12-23T12:00:00Z")
+asked = lambda pr, head: (pr, head) == (5337, "a" * 40)
+assert O.reportable(_cache("a" * 40), NOW, asked=asked) == {}, "waits on the asked card"
+assert O.reportable(_cache("b" * 40), NOW, asked=asked) == {5316: "in review"}
+# the watchdog tick passes the card record
+import watchdog as W, ghcache, merge_ok
+sent5369, W._send_to = [], lambda w, t: sent5369.append(t)
+_load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
+ghcache.load = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
+W.owner_order_tick(); assert sent5369 == [], sent5369
+ghcache.load = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
+ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al
 print("test_owner_order: OK")

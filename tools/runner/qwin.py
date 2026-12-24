@@ -14,6 +14,7 @@ The owner answers on the console card, on the panel (not built yet, #3313), or i
   - #4959 fast: chat-answer finds the card in the open list (a cached one is fine; GitHub too slow -> the watchdog's own entry), checks a merge card against the
     cached PR state, writes the local record (in force at once: the gate reads it, #2634) and QUEUES every GitHub post; at most FG_BUDGET_S on GitHub, no post.
     The next watchdog loop posts the queue (owner_q.flush_pending) and then does the relay (qwin.tick -> chat_flush: ANSWERED, orchestrator, cloud session).
+  - #5406 a merge card he answered 'not now' takes one LATER chat yes for the same head (key or PR number; never from the console, never re-asked).
 Usage: python tools/runner/qwin.py chat-answer <key>[,<key>...] "<answer>" --quote "<quote>"
        python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
@@ -236,16 +237,17 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
 
-def walk_chain(start, query, limit=32):
+def walk_chain(start, query, limit=32, same_tick=False):
     """Pure (#907): the parent chain from `start` -> [(pid, info)], info = query(pid) = {'ppid', 'ctime', ...} or None.
     It goes through a parent that has exited but is still held by its own parent (Git Bash replaces a shell that way, and a
     snapshot of running processes misses it). It stops at a parent that cannot be opened, at a missing creation time, and
-    at a parent created after its child (a reused pid). At most `limit` steps."""
+    at a parent created after its child (a reused pid). At most `limit` steps.
+    same_tick (Linux, #5318): a parent of the same creation time counts: the clock there has 10 ms steps, and the kernel always names a live parent."""
     out, seen, pid, child_ct = [], set(), start, None
     while pid and len(out) < limit and pid not in seen:
         info = query(pid)
         if not info or not info.get("ctime"): break
-        if child_ct is not None and not info["ctime"] < child_ct: break
+        if child_ct is not None and not (info["ctime"] < child_ct or same_tick and info["ctime"] == child_ct): break
         out.append((pid, info)); seen.add(pid); child_ct, pid = info["ctime"], info.get("ppid")
     return out
 
@@ -279,14 +281,19 @@ def _proc(pid):
                 "alive": code.value == 259, "name": name}
     finally: k.CloseHandle(h)
 
+def _proc_linux(pid):
+    """#5318: the same facts from /proc (ctime = seconds since boot); None when the process is gone."""
+    import procs
+    r = procs.row(pid)
+    return r and {"ppid": r["ppid"], "ctime": r["start"], "alive": True, "name": r["name"]}
+
 def _chain_info(limit=32):
-    """Our own parent chain [(pid, info)] on Windows; [] elsewhere or on any failure."""
-    if os.name != "nt": return []
-    try: return walk_chain(os.getpid(), _proc, limit)
+    """Our own parent chain [(pid, info)]; [] on any failure."""
+    try: return walk_chain(os.getpid(), _proc if os.name == "nt" else _proc_linux, limit, same_tick=os.name != "nt")
     except Exception: return []
 
 def chain_pids(limit=32):
-    """Our own parent-process chain on Windows (pids, walk_chain over _proc); [] elsewhere or on any failure."""
+    """Our own parent-process chain (pids, walk_chain); [] on any failure."""
     return [p for p, _ in _chain_info(limit)]
 
 def live_terminals():
@@ -428,8 +435,9 @@ def _owner_answer(channel, ref, text, quote):
     ref = norm_ref(ref)                              # ONE normal form: '#all', '##all', ' ALL ' are all 'all'
     is_all = ref.lower() == "all"
     keys = resolve_ref(ref, ql)
-    if not keys: return 1, f"no open card for {ref}"
     import merge_ok as MOK
+    if not keys and not is_all and (d := MOK.declined_card(ref)): ql, keys = ql + [d], [d["key"]]      # #5406
+    if not keys: return 1, f"no open card for {ref}"
     if (text or "").strip().lower() in ("approve", "yes", "אשר", "מאשר"): text = MOK.OK
     out, rc = [], 0
     for k in keys:
@@ -451,8 +459,12 @@ def _record(key, text, quote, via, ql=_UNREAD):
         e = load().get(key)
         if not e or e.get("answered"): return 2, "unreadable, retry: GitHub could not be read (this is not 'no open question')"   # #2093
         ql = [{"key": key, "gates": e.get("gates", []), "text": e.get("text", ""), "window": f"#{e['issue']}" if e.get("issue") else ""}]
-    info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in ql if q["key"] == key), None)
-    if not info: return 1, f"no open question {key}"
+    card, late = next((q for q in ql if q["key"] == key), None), False
+    if not card and via != "console":                    # #5406: his later yes in a chat for a head he declined: it goes on that card (no card is re-posted)
+        import merge_ok as MOK
+        if card := MOK.declined_card(key): key, late = card["key"], True
+    if not card: return 1, f"no open question {key}" + ("" if via == "console" else " and no merge card he declined found for it (GitHub slow? retry)")
+    info = {"issue": issue_no(card), "gates": card.get("gates", []), "text": card.get("text", ""), "window": card.get("window", "")}
     noted = None
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
         import merge_ok as MOK
@@ -463,6 +475,9 @@ def _record(key, text, quote, via, ql=_UNREAD):
         why = MOK.stale_why(info["text"], *live) if live else ""
         if why:
             return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
+        if late and text != MOK.OK: return 1, f"refused: '{MOK.LATER}' is already recorded for this head; only a later '{MOK.OK}' changes it"
+        if late and not MOK.is_rejection(info["text"]) and MOK.approver_rejected(mk[0], mk[1], info["gates"]):
+            return 1, "refused: the merge approver rejected this head after the card; a late yes does not override it"
         noted = (MOK, mk)
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)

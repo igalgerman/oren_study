@@ -58,7 +58,7 @@ def snapshot(now=None, st=None):
     issues = []
     for i in (json.loads(out) if rc == 0 else []):
         last = max([ts(c.get("createdAt")) for c in (i.get("comments") or [])] + [ts(i["updatedAt"])])
-        issues.append({"number": i["number"], "title": i["title"], "labels": [l["name"] for l in i["labels"]], "body": (i.get("body") or "")[:1500],
+        issues.append({"number": i["number"], "title": i["title"], "labels": [l["name"] for l in i["labels"]], "body": i.get("body") or "",
                        "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60),
                        "last_result": last_result(i.get("comments"))})
     for i in issues: i["label_times"] = label_times(i["number"]) if contradiction(i["labels"], {})[1] else {}   # #2489: events only for the suspects
