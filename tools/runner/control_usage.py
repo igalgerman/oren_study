@@ -9,7 +9,7 @@ import json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import handoff as H, usage_entities as UE
+import eta, handoff as H, stats, usage_entities as UE
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 NAME, DAY, TOP = "control_usage.jsonl", 86400, 5
@@ -26,6 +26,7 @@ def _text(o):
 def source(text, o):
     """The name of what woke the session: an alarm rule, a message kind, its own background command, a watchdog line by its issue number, 'owner' or 'other'."""
     if text.lstrip().startswith("<task-notification"): return "own-background"
+    if "ALARM DIGEST (" in text.lstrip().split("\n", 1)[0]: return "ALARM DIGEST"      # it holds other alarms' Do: lines
     for rx in (r"alarm_do\.py ([A-Z0-9-]+)", r"\[[\w-]+>[\w-]+ ([A-Z]+)\b", r"WATCHDOG \((#\d+)\)"):
         if m := re.search(rx, text): return m[1]
     return "owner" if H._owner_line(o) else "other"
@@ -77,6 +78,10 @@ def rates(rows, hist, since, until):
     wk = UE.week_burn([h for h in hist if h.get("at", 0) <= until], until, hours)
     return {role: None if wk is None or not tot else sum(units(r) for r in rows if str(r["entity"]).split("/")[0] == role) / tot * wk / hours for role in UE.CONTROL}
 
+def merges_h(events, since, until):
+    """pure: tasks merged per hour in the window; None with no events at all."""
+    return round(sum(since < t <= until for t in eta.merged_events(e for e in events if e.get("ts", 0) <= until).values()) / ((until - since) / 3600), 2) if events else None
+
 def _sessions(since):
     """-> {role: [[objects] per session]} of the control transcripts changed since then."""
     known, sess, out = UE.known_prompts(), UE.control_session_map(), {r: [] for r in UE.CONTROL}
@@ -100,7 +105,7 @@ def _sessions(since):
 def collect(now=None):
     now = time.time() if now is None else now; since = now - DAY
     r = rates(UE.raw_rows(since), UE._jsonl("usage_hist.jsonl"), since, now)
-    return {"at": round(now), "roles": {role: {**measure(s, since, now), "pct_h": r[role]} for role, s in _sessions(since).items()}}
+    return {"at": round(now), "merges_h": merges_h(stats.read_events(RUNS / "stats.jsonl"), since, now), "roles": {role: {**measure(s, since, now), "pct_h": r[role]} for role, s in _sessions(since).items()}}
 
 def save(rec, runs=None):
     """One line per saved window: only the biggest causes are kept."""
@@ -112,7 +117,7 @@ def save(rec, runs=None):
 def _f(v): return "unknown" if v is None else f"{v:.2f}" if isinstance(v, float) and v < 1 else f"{v}"
 
 def text(rec):
-    L = [f"control sessions, 24 h to {time.strftime('%Y-%m-%d %H:%M', time.localtime(rec['at']))}"]
+    L = [f"control sessions, 24 h to {time.strftime('%Y-%m-%d %H:%M', time.localtime(rec['at']))} | merges per hour {_f(rec.get('merges_h'))}"]
     for role, m in rec["roles"].items():
         L.append(f"{role}: {_f(m['pct_h'])} %/h | {m['steps']} steps, {m['wakes']} wake-ups ({_f(m['steps_per_wake'])} steps each), context {m['avg_ctx'] // 1000}k per step, {m['restarts']} starts")
         if m["sources"]: L.append("  woken by: " + ", ".join(f"{k} {v['n']} ({v['steps']} steps)" for k, v in sorted(m["sources"].items(), key=lambda kv: -kv[1]["steps"])[:TOP]))
@@ -131,7 +136,7 @@ def compare(runs=None):
     rows.sort(key=lambda r: r["at"])
     if len(rows) < 2: return "fewer than two saved windows: nothing to compare yet"
     a, b = rows[0], rows[-1]; day = lambda r: time.strftime("%Y-%m-%d %H:%M", time.localtime(r["at"]))
-    L = [f"control sessions, 24 h to {day(a)} -> 24 h to {day(b)}"]
+    L = [f"control sessions, 24 h to {day(a)} -> 24 h to {day(b)}", f"merges per hour {_f(a.get('merges_h'))} -> {_f(b.get('merges_h'))}"]
     for role in b["roles"]:
         x, y = a["roles"].get(role) or {}, b["roles"][role]
         L.append(f"{role}: " + ", ".join(f"{name} {_f(x.get(k))} -> {_f(y.get(k))}" for k, name in (("pct_h", "%/h"), ("steps", "steps"), ("wakes", "wake-ups"), ("steps_per_wake", "steps per wake-up"), ("avg_ctx", "context"), ("restarts", "starts"))))

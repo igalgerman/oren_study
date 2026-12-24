@@ -9,7 +9,7 @@ H1, H2 = "a" * 40, "b" * 40
 BOT, OWNER = "oren-study-bot", "igalgerman"
 R.APPROVER_OK = R.APPROVER_ASK = R.AUTO_OK = lambda *a, **k: False
 R.merge_rules_where_pc = lambda: False
-R.stack_refusal = lambda issues: ""
+R.stack_refusal = lambda issues, **k: ""
 R.MERGE_OK = R.STANDING = lambda pr, head, issues: "closed"
 R.ISSUE_LABELS = lambda n, log=None: []
 
