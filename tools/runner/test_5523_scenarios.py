@@ -19,7 +19,12 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
-import calendar, contextlib, io, json, threading, time
+import calendar, contextlib, functools, io, json, pickle, threading, time, tomllib
+
+# the ticks re-read the same config files hundreds of times per scenario; parsing was most of this file's time on CI (FILE_BUDGET_S). Keyed by the text, a fresh copy per call.
+_loads = tomllib.loads
+_parsed = functools.lru_cache(maxsize=None)(lambda text: pickle.dumps(_loads(text)))
+tomllib.loads = tomllib._parser.loads = lambda text, **k: _loads(text, **k) if k else pickle.loads(_parsed(text))
 
 T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
 CLOCK = [T0]

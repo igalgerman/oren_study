@@ -290,7 +290,7 @@ def pin(t, on):
     """Pin a window that waits for the owner to the top of Herdr's agent lists (unpin when answered)."""
     if not t.get("address") or __import__("quiet").no_desktop("window pin", log): return      # #5318
     if Path(R.HERDR_APP).exists():
-        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)
+        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)      # herdr-only UI mod
 
 def needs_you_line(name, q, tail):
     """One console line for the orchestrator: `NEEDS YOU: #n <question>`."""
@@ -2472,7 +2472,7 @@ def orch_idle_tick(now=None, ts=None):
     elif act == "escalate":
         _orch["escalated"] = now
         try:
-            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
+            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)      # herdr-only UI mod
         except Exception: pass
         tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "

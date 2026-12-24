@@ -481,7 +481,7 @@ def _R():
 def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
-    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
+    try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}      # herdr-only UI mod: space ls
     except Exception: return {}
 
 def write_start_pack(R, role, mc, show=None, packet=None, live=None, stamp=None):
@@ -929,7 +929,7 @@ def main():
     def herdr_up(): return herdr_ready(lambda: R.hc("ls", "--json", timeout=30)[0], lambda: spaces(R), desktop)
     def start_herdr():
         if __import__("quiet").no_desktop("the Herdr window app", print): return      # #5318
-        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())      # herdr-only UI mod: app start
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
