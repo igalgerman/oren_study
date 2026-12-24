@@ -13,9 +13,13 @@ def issue(n, title=None, body="## Acceptance\n- [ ] the thing is tidy (test_x.py
 class FakeGH:
     """gh(argv, input=None) -> (rc, out) over a dict of issues; every call is kept in .calls; .fail = a set of verbs that fail."""
     def __init__(self, issues):
-        self.issues = {i["number"]: json.loads(json.dumps(i)) for i in issues}; self.calls = []; self.fail = set()
+        self.issues = {i["number"]: json.loads(json.dumps(i)) for i in issues}; self.calls = []; self.fail = set(); self.prs = []      # prs: the open PRs GitHub has now (`gh pr list`, #5704)
     def __call__(self, argv, input=None):
         self.calls.append((list(argv), input))
+        if argv[:2] == ["pr", "list"]:                                              # refuses what the real gh refuses: no repo, no field list
+            if "pr list" in self.fail or "--repo" not in argv or "--json" not in argv: return 1, ""
+            import repos
+            return 0, json.dumps(self.prs if argv[argv.index("--repo") + 1] == repos.INFRA else [])
         if argv[:1] != ["issue"]: return 1, ""
         verb, n = argv[1], int(argv[2]); i = self.issues.get(n)
         if verb in self.fail: return 1, ""
@@ -33,7 +37,7 @@ class FakeGH:
             if "--remove-label" in argv: i["labels"] = sorted(set(i["labels"]) - set(argv[argv.index("--remove-label") + 1].split(",")))
             return 0, ""
         return 1, ""
-    def writes(self): return [c for c in self.calls if c[0][1] != "view"]
+    def writes(self): return [c for c in self.calls if c[0][1] not in ("view", "list")]
 
 def cache_of(gh, prs=()):
     """A ghcache-shaped dict from the fake's issues."""
