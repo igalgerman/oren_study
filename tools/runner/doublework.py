@@ -97,9 +97,9 @@ def red_p0(labels):
     """#5576: the fix of a red main = labels P0 AND main-red (names or REST label dicts). It skips the same-file wait."""
     return {"P0", "main-red"} <= {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
 
-# #5758: files many tasks touch in different places. SHARED (lists, config, docs, the CI file) never make a task wait: a conflict there is a small one the resolve step fixes.
+# #5758: files many tasks touch in different places. SHARED (lists, config, docs, the CI file, the script template) never make a task wait: a conflict there is a small one the resolve step fixes.
 # SLOTS: the big files hold this many tasks at once (24 Dec: 20 ready tasks named runner.py and ran one by one while 17 lanes stood empty). Every other file: one task.
-SHARED = re.compile(r"^(docs/.+\.md|tools/owner_scripts/registry\.json|tools/runner/config\.toml|\.github/workflows/tests\.yml)$")
+SHARED = re.compile(r"^(docs/.+\.md|tools/owner_scripts/(registry\.json|TEMPLATE\.py)|tools/runner/config\.toml|\.github/workflows/tests\.yml)$")
 SLOTS = {"tools/runner/runner.py": 3, "tools/runner/watchdog.py": 3}
 
 def overlap_why(n, body, others, what="is in progress and", one=False):

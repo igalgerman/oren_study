@@ -9,7 +9,7 @@ from pathlib import Path
 BIG, ONE = "tools/runner/runner.py", "tools/runner/eta.py"
 go = lambda f, *ns: [(n, f"edit {f}") for n in ns]
 # 1. shared files never hold; others do
-for f in ("docs/agents/two-machines.md", "tools/owner_scripts/registry.json", "tools/runner/config.toml", ".github/workflows/tests.yml"):
+for f in ("docs/agents/two-machines.md", "tools/owner_scripts/registry.json", "tools/owner_scripts/TEMPLATE.py", "tools/runner/config.toml", ".github/workflows/tests.yml"):
     assert D.overlap_why(1, f"edit {f}", go(f, 2, 3, 4)) == "", f
 assert "#2" in D.overlap_why(1, f"edit {ONE}", go(ONE, 2))
 assert ONE in D.overlap_why(1, f"docs/a.md and {ONE}", [(2, f"docs/a.md and {ONE}")]), "a real file still holds beside a shared one"
