@@ -79,6 +79,11 @@ def _read_json(name): return lambda: m("runner")._read_json(name)
 def _sub(name, sub):
     """The reader looks in a sub-folder of .runs (issue folder, owner_apply): move the fixture there first."""
     d = RUNS / sub; d.mkdir(exist_ok=True); shutil.copy(RUNS / name, d / name)
+def _queued_job():
+    """#5283/#5309: a job left in the write queue (jobq/<time>-<id>.json) is read, posted once and removed."""
+    _sub("jobq_job.json", "jobq"); (RUNS / "jobq" / "jobq_job.json").rename(RUNS / "jobq" / "00001700000000000000000-j0a1b2c.json")
+    Q = m("jobq"); ran = []
+    assert Q.drain(lambda j: (ran.append(j["payload"]["repo"]), (True, ""))[1], lambda j: True, runs=RUNS, now=NOW) == ["j0a1b2c"] and ran == ["o/r"] and not Q.jobs(RUNS)
 def _answer(): _sub("answer.json", "1"); m("runner").pending_answer(1); m("runner").take_answer(1)
 def _approved(): _sub("approved.json", "owner_apply"); m("owner_apply").approved({"kinds": {}}, home=RUNS)
 def _remote(): _sub("remote.json", "1"); assert m("qwin").session_of(1) == "s"
@@ -231,6 +236,7 @@ STATE_FILES = {
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "interaction_limit.json": lambda: m("interaction_limit").tick(tell=lambda *a: None, log=lambda *a: None, now=NOW, send=lambda *a, **k: None, fetch=lambda repo, login: (1, "no answer"), repos=["o/r"], private=lambda r: False),
     "issue_held.json": _held,
+    "jobq_job.json": _queued_job,
     "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim, "items.json": _journal_items,
     "journal_state.json": _journal_state,
     "journal_view.json": call("journal_view", "_load", RUNS),

@@ -4,6 +4,7 @@ on(name) is True unless the state is "off"; log_only(name) is True when the stat
 import json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rundir
 
 FLAGS = {   # name -> default state
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
@@ -41,8 +42,7 @@ FLAGS = {   # name -> default state
 }
 
 def _runs():
-    R = sys.modules.get("runner")      # #5283: never import the runner just to find the run folder (file.py: 2.5 s)
-    return R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
+    return rundir.runs()
 
 def state(name, path=None):
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")
