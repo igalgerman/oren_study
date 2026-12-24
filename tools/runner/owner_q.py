@@ -485,7 +485,7 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
-_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already alarmed in this process; cleared by a good read
 
 def state_alarm(msg):
     """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
@@ -508,7 +508,10 @@ def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
+    try:
+        s = json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8")))   # #3613: retried, one alarm only after the last try
+        _SEEN_BAD.difference_update([k for k in _SEEN_BAD if k[0] == str(path)])   # #3613: readable again: a later failure is a new one and alarms again
+        return s, True
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
