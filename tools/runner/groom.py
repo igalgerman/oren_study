@@ -7,7 +7,7 @@ The method (skill `.claude/skills/groom/SKILL.md`, run by the inbox role through
      the caps, the memory (rule 22, one action per issue per 7 days, one automatic close per life);
   3. AI check 2 (groom_review.py, a separate fresh Opus session that never sees answer 1) tries to DEFEND the task. Both agree = applied (D2) with a backup log and undo
      (groom_apply.py); otherwise the task stays as it is. Close only when both fail to keep it.
-Stages (D3): `intake` (new tasks), `prestart` (the next-up window, before a worker starts), `nightly` (02:00 Israel: changed tasks, rule 25, plus what the event
+Stages (D3): `intake` (new tasks; script facts only, in log mode, until the close gate passed, #5700), `prestart` (the next-up window, before a worker starts), `nightly` (02:00 Israel: changed tasks, rule 25, plus what the event
 triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every stage tasks 3+ deep in a blocked chain wait (rule 36, #4520). Day stages: at least 30 min apart, at most 12 a day.
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep; with the self-managed switch on (#5656) a proven close applies and nothing is asked. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm (none while runs wait on purpose, `_waiting`; the 26 h then start over, #5617). Rule 24: a run has a token limit and is skipped when the week budget is tight.
@@ -705,7 +705,8 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         import groom_ladder as GL
         lad = GL.load(runs)
         if model_parts_off(now): rec["line"] = "skipped: the daily token ceiling (4 M) is reached"; return end(rec, runs, st, False, base)
-        if week_tight(now) and not check:                                  # a dry run spends no tokens, so the budget gate and the owner's one allowance are left alone
+        log_only = stage == "intake" and (st.get("checked_closes") or 0) < CHECKED_MIN      # #5700: script facts only, no model session, so no week budget either
+        if week_tight(now) and not check and not log_only:                                  # a dry run spends no tokens, so the budget gate and the owner's one allowance are left alone
             if _take_week_allowance(runs): rec["week_override"] = "owner"      # #4589: the owner allowed this one run; the run record says so
             else: rec["line"] = "skipped: the week budget is tight (rule 24)"; return end(rec, runs, st, False, base)
         if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return end(rec, runs, st, False, base)
@@ -720,6 +721,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         ctx["lanes"] = (_read(runs / "governor.json", {}).get("lanes") or 1)
         scope = scope_for(stage, ctx, st)
         rec["scope"] = len(scope)
+        if log_only: return _intake_log(rec, runs, st, base, ctx, scope, now, check, end)
         stuck = stuck_lists(ctx)
         bprops, bst, moved = [], None, []
         if HF.on("board-rules"):                                           # #4486 Build 3b: the board upkeep rules (script only; their proposals take the same two keys)
@@ -870,6 +872,18 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         rec["line"] = f"failed: {e!r}"[:200]; rec["failed"] = rec["line"]
         return end(rec, runs, st, False, base)
 
+def _intake_log(rec, runs, st, base, ctx, scope, now, check, end):
+    """#5700: intake while the close gate has not passed: the script proof rules only, their findings listed in WOULD. Nothing is applied or judged (the nightly run
+    reads these tasks, so checked closes add up); `logged` only stops intake from starting for them again."""
+    rec["log"] = True
+    props = proof_proposals(ctx, scope)
+    rec["proposed"] = rec["shadow"] = len(props)
+    rec["line"] = f"intake in log mode until the close gate passes: checked closes {st.get('checked_closes') or 0}/{CHECKED_MIN} (no model session)"
+    if not check:
+        for p in props: _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "intake log", **_brief(p)})
+        for n in scope: st.setdefault("logged", {})[str(n)] = ctx["fp_of"](n)
+    return end(rec, runs, st, False, base)      # not `finished`: the 26 h idle alarm (D7) watches the model runs
+
 def _board(ctx, st, runs, now, m, check, rec):
     """#4486: the facts of the board rules: due-date moves (rule 32), the noisy alarm list (rule 27: listed first, removed in a later run, only when the groomer is on and the switch is `on`),
     the dated checks (rule 33). -> (script proposals, the board state)."""
@@ -957,7 +971,7 @@ def _end(rec, runs, st, finished, base=None, ctx=None):
                 if r["closed"] >= RULE14_MIN and r["reopened"] / r["closed"] > 0.10 and not st.get("closes_stopped"):
                     st["closes_stopped"] = f"{r['reopened']} of {r['closed']} groomer closes reopened (over 1 in 10) on {day(rec['ts'])}"
                     _alarm("groom-reopened", f"HYGIENE: {st['closes_stopped']}: the groomer stopped closing until the rule is fixed. Owner: orchestrator. Action: read .runs/groom_runs.jsonl, fix the rule, then `python3 tools/runner/groom.py resume-closes`.")
-        if rec["stage"] in ("intake", "prestart") and rec.get("scope"):
+        if rec["stage"] in ("intake", "prestart") and rec.get("scope") and not rec.get("log"):
             d = day(rec["ts"]); st.setdefault("day_runs", {})[d] = (st.get("day_runs") or {}).get(d, 0) + 1
             st["day_runs"] = {k: v for k, v in st["day_runs"].items() if k >= day(rec["ts"] - 3 * DAY)}
         st.setdefault("last_run", {})[rec["stage"]] = rec["ts"]
@@ -1029,7 +1043,8 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None, failed_alarm=Non
         GE.tick(now, runs, cache=cache)
         st = _read(runs / STATE, {})
         c = cache if cache is not None else (_io("cache") or (lambda: __import__("ghcache").load() or {}))() or {}
-        new = any(now - _ep(i.get("createdAt")) <= 2 * 3600 and str(i.get("number")) not in (st.get("judged") or {}) for i in c.get("open") or [] if isinstance(i, dict))
+        seen = {**(st.get("judged") or {}), **((st.get("logged") or {}) if (st.get("checked_closes") or 0) < CHECKED_MIN else {})}
+        new = any(now - _ep(i.get("createdAt")) <= 2 * 3600 and str(i.get("number")) not in seen for i in c.get("open") or [] if isinstance(i, dict))
         wm = (_io("world") or (lambda: _read(runs / "world_map.json", {})))() or {}
         nxt = any(str(n) not in (st.get("judged") or {}) for n in (wm.get("flow") or {}).get("next_up") or [])
         _expire_holds(now, runs, st, c)
@@ -1072,7 +1087,7 @@ def status(now=None, runs=None):
     import groom_ladder as GL
     recs = _jsonl(runs / RUNLOG, now - DAY)
     return (f"groom {mode()}: {len(recs)} runs in 24 h, applied {sum(r.get('applied', 0) for r in recs)}, questions {sum(r.get('questions', 0) for r in recs)}, "
-            f"rejected {sum(r.get('rejected', 0) for r in recs)}; queue {len(st.get('queue') or {})}; closes {'STOPPED: ' + st['closes_stopped'] if st.get('closes_stopped') else 'on'}; "
+            f"rejected {sum(r.get('rejected', 0) for r in recs)}; checked closes {st.get('checked_closes') or 0}/{CHECKED_MIN}; queue {len(st.get('queue') or {})}; closes {'STOPPED: ' + st['closes_stopped'] if st.get('closes_stopped') else 'on'}; "
             f"ladder {GL.describe(GL.load(runs))}" + _sb_line(recs))
 
 def _sb_p(p): return p.get("kind") in ("blocked-split", "blocked-move")
