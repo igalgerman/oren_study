@@ -160,6 +160,7 @@ def _selfcheck():
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
+    "owner_count.json": lambda: m("owner_count").report(path=RUNS / "owner_count.json", limit=5),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "inspector_queue.jsonl": lambda: m("inspector_queue").read(RUNS),          # #5286
     "gh_limited.json": _limited,
@@ -354,6 +355,7 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["self_managed.json"] = "#5487: the owner's mark in the private folder (not under .runs), only its existence is read; missing = the rules are off"
 OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
 OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
 OTHER["zero_lanes.json"] = "#5498: {since} the zero-lanes alarm's clock; a missing or bad file starts the 5 min clock again"
