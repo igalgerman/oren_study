@@ -364,7 +364,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         if merges >= MERGES_PER_TICK: continue                                    # #3632: the rest waits for the next pass (P0 and the longest wait come first)
         merges += 1
         code, line = merge(str(r["pr"]))
-        if code and budget_cut(line): continue                                     # #3632: the step's time ran out before the merge: no refusal, no alarm, the next pass tries again
+        if code and (budget_cut(line) or told.get("why") == "tester" and retry_later(line)): continue      # #3632: the step's time ran out before the merge (#5736: or, after the tester, a failed read): no refusal, no alarm, the next pass tries again
         if code and HOLD_TEXT["tester"] in line and state.get(k, {}).get("thead") == r["sha"] and r["sha"]:      # #5691: the diff needs the tester (#5736: not a guard refusal after its TEST: PASS)
             r["held"], r["untested"] = "tester", True
             name(f"it {HOLD_TEXT['tester']}.", "tester"); continue

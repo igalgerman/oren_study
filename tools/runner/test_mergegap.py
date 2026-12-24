@@ -163,6 +163,9 @@ for lv, diff in (("T2", None), ("T1", SYNC)):                                   
     assert calls == ["1"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], (lv, calls, alarms)
     assert reasons(path)[1].startswith("merge refused: "), reasons(path)
     acts, calls, alarms, _ = one("TEST: PASS", merge_rc=REFUSED); assert calls == [] and alarms == [], (lv, calls, alarms)
+    # a failed GitHub read on that merge is no refusal: nothing named, the next pass merges (#5852 finding 1, the tester case)
+    named(); acts, calls, alarms, _ = one("TEST: PASS", merge_rc={1: (1, "REFUSED: PR #1: cannot read PR body/labels")}); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
     # a `blocked` label in between adds no second alarm and does not lose the merge
     named(); acts, calls, alarms, _ = one("TEST: PASS", labels=["blocked"]); assert calls == [] and alarms == [], (lv, calls, alarms)
     acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
