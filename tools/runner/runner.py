@@ -6394,14 +6394,18 @@ def _run_core(issue, where):
     return process_locked(issue, where)
 
 def wait_fp(n):
-    """#4957: the state a waiting run depends on: its PR head, verdict, red checks and the owner / approver gate. '' = unknown or no open PR (never throttled)."""
+    """#4957: the state a waiting run depends on, as JSON. "gate" (#5329: a change enters the task at once, also over the hourly limit): verdict, red checks, owner gate,
+    approver gate, a stored owner answer. "rest" (ends only the 30 min throttle): head, open checks, comments. '' = unknown or no open PR (never throttled)."""
     try:
         info = resume_lookup(n)
         if not info or not info.get("pr"): return ""
         h = _resume_file(n, "merge_ok_hold")
         hold = json.loads(h.read_text(encoding="utf-8")) if h.exists() else {}
-        gate = MERGE_OK(info["pr"], info.get("sha"), hold.get("issues") or [n]) if info.get("sha") else ""
-        return json.dumps([info.get("sha"), str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), info.get("ci_open"), info.get("talk")], default=str)
+        at = (info["pr"], info.get("sha"), hold.get("issues") or [n])
+        gate = MERGE_OK(*at) if at[1] else ""
+        approver = ("approved" if _approved_for(*at) else APPROVER_STUCK(*at)) if at[1] else ""      # MERGE_OK is the owner's gate only
+        return json.dumps({"gate": [str(info.get("verdict"))[:80], sorted(info.get("ci_red") or []), str(gate), approver, pending_answer(n)],
+                           "rest": [info.get("sha"), info.get("ci_open"), info.get("talk")]}, default=str)
     except Exception: return ""
 
 def process_one(issue, where="local"):
@@ -6413,8 +6417,8 @@ def process_one(issue, where="local"):
     try:
         with FileLock(f"issue-{n}"):
             try:
-                fp = wait_fp(n)                          # #4957: a task whose last run only waited (no model call) is not re-entered for 30 min while its PR head and gate are unchanged
-                if starts.throttled(n, fp): return "WAITING: not re-entered, its last run only waited and nothing changed (#4957)"
+                fp = wait_fp(n)                          # #4957: a task whose last run only waited (no model call) is not re-entered for 30 min while its PR head and gate are unchanged, #5329: nor a third time in an hour while its gate is
+                if starts.throttled(n, fp): return "WAITING: not re-entered, its last run only waited and nothing it waits for changed (#4957, #5329)"
                 before = starts.seq(n)                   # any model start of the run (worker, fix, review, resolve, approver, tester) moves it: that run is not "only waited"
                 res = _run_core(issue, where)
                 if str(res).startswith(("WAITING", "RETRY")) and starts.seq(n) == before: starts.note_wait(n, wait_fp(n))
