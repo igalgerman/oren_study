@@ -331,7 +331,7 @@ def default_remedies(R, runs=None):
     return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "requeue_once": requeue_once, "refresh_usage": spawn_pass}
 
 # ---------- own thread / process ----------
-_thread = {"t": None}
+_thread = globals().get("_thread") or {"t": None}      # #5690: survives a reload (else a second endless thread starts)
 
 def run_once(R, log, alert, now=None, runs=None, settle=None):
     runs = Path(runs or R.RUNS); now = time.time() if now is None else now
