@@ -1,7 +1,7 @@
 """#2061/#3676/#5019: the tests gate: no reviewer starts while a test check of the PR head is pending. New code beside runner.py (#4912);
 runner's names are read through _R() at call time."""
 import json, sys
-import pr_rest, precheck
+import precheck
 
 def _R(): return sys.modules["runner"]
 
@@ -43,7 +43,7 @@ def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
     if max_wait_s: R.wait_note(n, "waiting_ci", "ci", {"pr": pr})      # #2471: waiting for the tools check
     try:
         while max_wait_s:
-            rc, out = pr_rest.view(pr, R.cur_repo(), ["statusCheckRollup"], lambda c: R.gh(*c[1:], log=log))
+            rc, out = R.pr_rest.view(pr, R.cur_repo(), ["statusCheckRollup"], lambda c: R.gh(*c[1:], log=log))
             low = R.ghcache.budget.level() != "normal"
             if not rc and (out or "").strip():
                 if not precheck.tests_pending(json.loads(out)): return "green"
