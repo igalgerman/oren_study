@@ -1535,7 +1535,7 @@ def _mark_write(cmd, now=None):
 
 # ---------- #5777: unchanged data is not asked again ----------
 LISTS = RUNS / "gh_lists"      # file / commit / comment lists of a PR or issue, and the shared open PR lists
-LISTS_KEEP = 600               # files kept (oldest dropped when a new one is written)
+LISTS_KEEP = 5000              # files kept (oldest dropped when a new one is written)
 COMMENTS_KEEP = 600            # s: an edited comment changes neither the count nor (surely) updatedAt: comment lists are read again after this
 OPEN_LIST_S = 25               # s: one copy of an open PR list answers the runner, the watchdog and the remote pass
 PRLIST_LOG = RUNS / "gh_prlist.log"   # one line per open PR list read: "<ts> github|shared|fresh <caller> <path>"
@@ -1586,13 +1586,18 @@ def _open_list_repo(cmd):
 def _own_write_since(ts, repo, rows):
     """Did a write of ours since `ts` possibly change the open PR list `rows` of `repo`? A PR write, an unknown one, or an issue write on a listed number."""
     pre = "" if repo == REPO else "g:"
-    dirty = _dirty_since(ts)
+    dirty = _dirty_since(ts - 0.001)      # write times are kept to the millisecond
     return bool(dirty & ({"*", pre + "@pr", pre + "new"} | {f"{pre}#issue:{p.get('number')}" for p in rows}))
 
 def _rows(out):
     try: v = json.loads(out)
     except ValueError: return None
     return v if isinstance(v, list) and all(isinstance(p, dict) for p in v) else None
+
+def _whole(path, rows):
+    """A list in one page. Pages of a longer list are not shared: copies of different ages can lose a PR between them."""
+    arg = lambda k, d: int(m[1]) if (m := re.search(rf"[?&]{k}=(\d+)", path)) else d
+    return arg("page", 1) == 1 and len(rows) < arg("per_page", 30)
 
 def shared_open_list(cmd, repo, read, now=None):
     """read() -> (rc, out) of the open PR list `cmd`, answered from the one copy on disk for OPEN_LIST_S, keyed by the exact request."""
@@ -1604,7 +1609,8 @@ def shared_open_list(cmd, repo, read, now=None):
     _append(PRLIST_LOG, f"{t:.0f} {'fresh' if fresh else 'shared' if hit else 'github'} {caller_of(cmd)} {path}")
     if hit: return 0, d["out"]
     rc, out = read()
-    if rc == 0 and _rows(out) is not None: _list_save(f, {"ts": t, "out": out})
+    rows = _rows(out) if rc == 0 else None
+    if rows is not None and _whole(path, rows): _list_save(f, {"ts": t, "out": out})
     return rc, out
 
 # ---------- dashboard ----------

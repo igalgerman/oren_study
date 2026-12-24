@@ -95,7 +95,7 @@ def gh(cmd):
     if "/issues/" in path: return 0, "[]" if "comments" in path else "{}"
     rows = [r for r in OPEN if "head=" not in path or path.split("head=")[1].split("&")[0].endswith(r["head"]["ref"].replace("/", "%2F"))]
     return 0, json.dumps(rows)
-def pr(num, ref): return {"number": num, "state": "open", "head": {"ref": ref}, "body": ""}
+def pr(num, ref): return {"number": num, "state": "open", "head": {"ref": ref, "repo": {"full_name": R.REPO}}, "base": {"repo": {"full_name": R.REPO}}, "body": ""}
 def heads(): return [p for p in READS if "head=" in p]
 def find(k): return R.remote.find_pr_repo(k, gh, line="", repo=R.REPO)[0]
 def a_pass():

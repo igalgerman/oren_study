@@ -488,10 +488,12 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         return ok
     def head_list(rp):     # #5417, #5777: the `--head` list is part of the open list, which a pass reads once for all issues: a complete one answers, no own read
         if state == "open" and ghcache.memo_on():
-            rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fl.split(",") + ["headRefName"])))
+            rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fl.split(",") + ["headRefName", "isCrossRepository"])))
             prs = _json(rc, out, None) if rc == 0 else None
             if isinstance(prs, list) and len(prs) < 100:
-                return [{k: v for k, v in p.items() if k in fl.split(",")} for p in prs if p.get("headRefName") == f"lane/{n}"]
+                named = [p for p in prs if p.get("headRefName") == f"lane/{n}"]
+                own = [p for p in named if p.get("isCrossRepository") is False]     # a fork's branch of the same name is not this task's PR
+                if own or not named: return [{k: v for k, v in p.items() if k in fl.split(",")} for p in own]
         return listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), [])
     hits = [(p, rp) for rp in where for p in [next((p for p in head_list(rp) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")

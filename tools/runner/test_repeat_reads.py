@@ -15,16 +15,16 @@ class Hub:
                               "check": "success", "mergeable": True} for i in range(1, n + 1)}
     def pr(self, num):
         p = self.prs[num]
-        return {"number": num, "state": "open", "draft": False, "mergeable": p["mergeable"], "body": f"Fixes {R}#{p['issue']}", "updated_at": p["updated"],
+        return {"number": num, "state": "open", "draft": False, "mergeable": p["mergeable"], "body": p.get("body", f"Fixes {R}#{p['issue']}"), "updated_at": p["updated"],
                 "created_at": "2026-01-01T00:00:00Z", "comments": len(p["comments"]), "commits": p["commits"], "changed_files": 1, "labels": [],
-                "head": {"sha": p["head"], "ref": f"lane/{p['issue']}"}, "base": {"ref": "main", "sha": p["base"]}}
+                "head": {"sha": p["head"], "ref": f"lane/{p['issue']}", "repo": {"full_name": p.get("fork", R)}}, "base": {"ref": "main", "sha": p["base"], "repo": {"full_name": R}}}
     def __call__(self, cmd):
         path = next(x for x in cmd[2:] if x.startswith("repos/"))
         base = path.split("?")[0].split("/", 3)[3]
         kind, got = "?", None
         if base == "pulls":
             kind = "open list, one head" if "head=" in path else "open list"
-            got = [self.pr(n) for n in self.prs if path.startswith(f"repos/{R}/") and ("head=" not in path or path.split("head=")[1].split("&")[0].endswith(f"/{self.prs[n]['issue']}"))]
+            got = [self.pr(n) for n in sorted(self.prs, reverse=True) if path.startswith(f"repos/{R}/") and ("head=" not in path or "fork" not in self.prs[n]) and ("head=" not in path or path.split("head=")[1].split("&")[0].endswith(f"/{self.prs[n]['issue']}"))]
         elif m := re.fullmatch(r"pulls/(\d+)", base): kind, got = "PR", self.pr(int(m[1]))
         elif m := re.fullmatch(r"pulls/(\d+)/commits", base):
             p = self.prs[int(m[1])]; kind, got = "commit list", [{"sha": p["head"], "commit": {"committer": {"date": "2026-01-02T00:00:00Z"}, "message": "m"}}] * p["commits"]
@@ -125,6 +125,8 @@ fresh(); h = Hub(); gh(h, *LIST); G._mark_write(["gh", "issue", "edit", "7", "--
 assert count(h, "open list") == 1, ("a write on a plain issue changes no PR list", h.seen)
 fresh(); h = Hub(); h.fail = {"open list"}; assert gh(h, *LIST)[0] != 0
 h.fail = set(); assert json.loads(gh(h, *LIST)[1]), "a failed read is not stored"
+fresh(); h = Hub(101); gh(h, *LIST); gh(h, *LIST)
+assert count(h, "open list") == 2, ("a page of a longer list is not shared", h.seen)
 print("ok #5777 the open PR list is shared")
 
 # ---------- the log names the variant ----------
@@ -178,3 +180,14 @@ assert nothing_kept_pass() == (got, info), ("a new check result: as before", got
 p["check"] = "success"; p["mergeable"] = False; age_shared_list()
 assert one_pass(hub)[1] == "resolve", "a new conflict is seen"
 print("ok #5777 a new head, comment, check result or conflict is seen")
+
+# ---------- a fork's PR with the branch name lane/<n> is never the task's PR ----------
+for fork in ("stranger/oren_study", None):      # None: the fork was deleted, so the list cannot say whose head it is
+    fresh(); hub = Hub(1)
+    hub.prs[200] = {**hub.prs[101], "head": "f" * 40, "fork": fork, "body": ""}
+    with G.pass_memo(): got = RN.remote.find_pr_repo(1, RN.run, repo=R)[0]
+    assert got and got["number"] == 101, ("the genuine PR, not the newer fork PR", fork, got)
+    del hub.prs[101]; fresh()
+    with G.pass_memo(): got = RN.remote.find_pr_repo(1, RN.run, repo=R)[0]
+    assert got is None, ("a fork PR alone is no PR of the task", fork, got)
+print("ok #5777 a fork PR with the same branch name is not taken")
