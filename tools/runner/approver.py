@@ -290,7 +290,7 @@ def instruction_kinds(files, patches=None):
         ch = _changed((patches or {}).get(f["path"]))
         if ch is None: continue
         if p in INSTRUCTION_FILES and f.get("status") != "added": out[p] = "instruction-wording"
-        elif p.startswith("tools/owner_scripts/") and p != REGISTRY_FILE and any(RE_INSTRUCTION_NAME.search(x) for x in ch[0]): out[p] = "instruction-script"
+        elif p.startswith("tools/owner_scripts/") and not p.startswith(REGISTRY_DIR) and any(RE_INSTRUCTION_NAME.search(x) for x in ch[0]): out[p] = "instruction-script"
     return out
 
 def moved_kinds(files, patches=None):
