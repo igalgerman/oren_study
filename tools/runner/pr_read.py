@@ -40,6 +40,11 @@ def _pages(gh, path):
         if len(part) < 100: break
     return 0, got
 
+def commits(gh, repo, n):
+    """The commits of PR n in the shape gh prints, without reading the PR itself (#5785). -> (0, list) | (rc, error text)."""
+    rc, cm = _pages(gh, f"repos/{repo}/pulls/{n}/commits")
+    return (rc, cm) if rc else (0, _commits(cm))
+
 def read(cmd, gh, default_repo):
     """-> (rc, json text), or None (REST cannot answer it, or answered with something that is not JSON: the old gh call then runs)."""
     r = _read(cmd, gh, default_repo)
