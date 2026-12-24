@@ -1,8 +1,8 @@
 """#878 stale `wt-*` folders: folders next to the lane worktrees that git no longer knows (not in `git worktree list`).
   python3 tools/wt_clean.py [--root DIR] [--checkout DIR]            list them, each CLEAN or KEPT (why); changes nothing
   python3 tools/wt_clean.py --apply                                  delete ONLY the clean ones, then `git worktree prune`
-CLEAN = no `.git`, or a `.git` with no uncommitted changes and nothing from HEAD or a local ref (branch, tag, stash) missing on the remotes
-(git must be able to say so), and nothing modified in the last 24 h.
+CLEAN = nothing modified in the last 24 h, and every git repo in the folder (the folder itself or one nested in it) has no uncommitted or
+untracked files and nothing from HEAD or a local ref (branch, tag, stash) missing on the remotes (git must be able to say so). No `.git` anywhere = CLEAN.
 Registered worktrees are never touched. A `node_modules` junction / symlink is taken off alone, never followed (the real modules stay).
 Default --root = the folder of config.toml `worktree_prefix`; --checkout = this checkout (where `git worktree list` runs)."""
 import argparse, os, shutil, subprocess, sys, time
@@ -37,17 +37,25 @@ def newest_mtime(d):
             except OSError: pass
     return best
 
+def repos(d):
+    """Every folder under d (d included) that holds a `.git`; node_modules and links are not walked. An unreadable folder raises OSError."""
+    def fail(e): raise e
+    for base, dirs, files in os.walk(d, onerror=fail):
+        if ".git" in dirs or ".git" in files: yield Path(base)
+        dirs[:] = [x for x in dirs if x not in (".git", "node_modules") and not os.path.islink(os.path.join(base, x))]
+
 def verdict(d, now, run=git):
     """-> (clean bool, reason). Never raises."""
     d = Path(d)
     try:
         age = now - newest_mtime(d)
         if age < RECENT_S: return False, f"modified {age / 3600:.1f} h ago"
-        if (d / ".git").exists():
-            rc, st = run(d, "status", "--porcelain")
+        for r in repos(d):
+            # explicit flags: a repo / global setting (status.showUntrackedFiles=no) must not hide local-only files
+            rc, st = run(r, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
             if rc: return False, "git cannot read it: " + st.strip()[:80]
             if st.strip(): return False, "uncommitted changes"
-            rc, un = run(d, "log", "--all", "--not", "--remotes", "--oneline", "-1")   # #5483: --all = HEAD (also detached), branches, tags, stash
+            rc, un = run(r, "log", "--all", "--not", "--remotes", "--oneline", "-1")   # #5483: --all = HEAD (also detached), branches, tags, stash
             if rc: return False, "git cannot read it: " + un.strip()[:80]
             if un.strip(): return False, "unpushed commits"
         return True, "clean"
@@ -102,8 +110,10 @@ def main(argv=None, now=None, run=git, out=print):
     if not a.apply: out("list only; add --apply to delete the clean ones" if clean else "nothing to delete"); return 0
     gone = 0
     for d in clean:
-        if remove(d): gone += 1; out(f"deleted {d.name}")
-        else: out(f"could not delete {d.name}")
+        try: ok, err = remove(d), ""
+        except OSError as e: ok, err = False, f": {e}"   # one folder that cannot go must not stop the others
+        if ok: gone += 1; out(f"deleted {d.name}")
+        else: out(f"could not delete {d.name}{err}")
     rc, txt = run(checkout, "worktree", "prune")
     out(f"deleted {gone}; git worktree prune " + ("done" if rc == 0 else f"failed: {txt.strip()[:100]}"))
     return 0 if gone == len(clean) and rc == 0 else 1
