@@ -108,6 +108,30 @@ with R.FileLock("house"):
     assert one(TASKS) == [701, 702, 703] and not any(k == "house" for k, _ in EVENTS), EVENTS
 print("ok hung housekeeping holds nothing up")
 
+# 4b. the watchdog's own start path: a live run-pass window that only does housekeeping (pass.lock free, house.lock held) does not stop the next pass
+import time, watchdog as W
+W.log = W.tell = lambda *a, **k: None
+W.refresh_governor = lambda issues: None
+W._gh_read = lambda *a, **k: (0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in TASKS[:2]]))
+old = R.pass_now, R.run, R.hc_json
+R.pass_now = lambda issues, *a, **k: [(i, "pack") for i in issues]
+R.hc_json = lambda *a, **k: {"address": "orch"}
+passes = []
+R.run = lambda cmd, **k: (passes.append(cmd), (0, ""))[1]
+def ticked(age):
+    passes.clear()
+    for f in ("pass_start.json", "backoff.json"): (R.RUNS / f).unlink(missing_ok=True)
+    W.note_pass_start((), time.time() - age)
+    W.check_lanes([{"name": "run-pass-1", "state": "live"}])
+    return len(passes)
+with R.FileLock("house"):
+    assert ticked(W.PASS_LOCK_GRACE_S + 1) == 1, "housekeeping window: a free lane gets a pass"
+    with R.FileLock("pass"):
+        assert ticked(W.PASS_LOCK_GRACE_S + 1) == 0, "a filling pass: one at a time"
+    assert ticked(0) == 0, "a window just started has not taken pass.lock yet"
+R.pass_now, R.run, R.hc_json = old
+print("ok a housekeeping window holds no start")
+
 # 5. safety checks
 assert one([it(701, login="stranger"), it(702, body="no list"), it(703)]) == [703], "trusted author, Acceptance"
 with R.FileLock("issue-701"):
