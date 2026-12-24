@@ -1,16 +1,20 @@
 """#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
 Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
-Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, each in its own process with its own empty .runs)"""
+Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
 import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits", "groom_comment")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
-    bad = [s for s in SCENARIOS if subprocess.run([sys.executable, __file__, s], timeout=600).returncode]
+    # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    for p in done: print(p.stdout + p.stderr, end="")
+    bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
     print("ok #5523 factory scenarios"); sys.exit(0)
 
@@ -286,6 +290,25 @@ def unreadable_list():
     R.find_pr, R.repos.GAME = lambda n: None, None
     W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
     assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
+
+def owner_order_night():
+    """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
+    order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
+    import eta, owner_push
+    def task(n, files, *labels): WORLD.issues[n] = {**WORLD.issues[706], "number": n, "labels": ["ready-for-agent", "pack", *labels],
+                                                    "body": f"edit {files}\n\n## Acceptance\n- [ ] `x` ends with y\n"}
+    WORLD.issues = {706: {"number": 706, "labels": [], "title": "t", "body": "", "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "igalgerman"}}}
+    task(701, "tools/a.py"); task(702, "tools/a.py and tools/b.py", "owner-order"); task(703, "tools/b.py", "P0"); del WORLD.issues[706]
+    WORLD.add_run(701)
+    eta.log_eta({"issue": 702, "ts": CLOCK[0] + 1800, "ahead": 0, "chain": 0}, CLOCK[0], R.RUNS / "eta.jsonl")
+    told, notes = [], []
+    W._send_to, owner_push.send = lambda who, text: told.append(text), lambda text, **k: notes.append(text) or 1
+    minutes(40)
+    assert WORLD.workers() == [701], f"703 took a file the waiting order needs: {WORLD.workers()}"
+    for _ in range(3): W.owner_order_tick()
+    assert len([t for t in told if "ETA" in t and "#702" in t]) == 1 and len(notes) == 1 and "#702" in notes[0], (told, notes)
+    WORLD.finish(701); minutes(5)
+    assert WORLD.workers() == [702], f"the order starts first: {WORLD.workers()}"
 
 def groom_waits():
     """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
