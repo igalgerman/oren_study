@@ -10,7 +10,7 @@ The method (skill `.claude/skills/groom/SKILL.md`, run by the inbox role through
 Stages (D3): `intake` (new tasks), `prestart` (the next-up window, before a worker starts), `nightly` (02:00 Israel: changed tasks, rule 25, plus what the event
 triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every stage tasks 3+ deep in a blocked chain wait (rule 36, #4520). Day stages: at least 30 min apart, at most 12 a day.
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
-D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm. Rule 24: a run has a token limit and is skipped when the week budget is tight.
+D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm (none while runs wait on purpose, `_waiting`; the 26 h then start over, #5617). Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
 import json, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -1012,7 +1012,9 @@ def tick(now=None, runs=None, alarm=None, log=None, cache=None, failed_alarm=Non
         st = _read(runs / STATE, {})
         last = st.get("last_finished") or st.get("since")
         if not st.get("since"): st["since"] = now; _write(runs / STATE, st)
-        if last and now - last > IDLE_ALARM_S and day(st.get("idle_alarmed", 0)) != day(now):
+        wait = _waiting(_read(runs / "governor.json", {}), now)          # #5617: a wait on purpose is not a stopped job; the 26 h count starts over when it ends
+        if wait: st["waited_at"] = now; _write(runs / STATE, st)
+        elif last and now - max(last, st.get("waited_at") or 0) > IDLE_ALARM_S and day(st.get("idle_alarmed", 0)) != day(now):
             st["idle_alarmed"] = now; _write(runs / STATE, st)
             _alarm("groom-idle", f"HYGIENE: no finished groom run for {int((now - last) / 3600)} h (D7: the job stopped). Owner: orchestrator. Action: read .runs/groom_runs.jsonl and the watchdog log.")
         import groom_events as GE
