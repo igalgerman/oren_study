@@ -21,7 +21,7 @@ This replaces any older rule that says otherwise, in any file.
   - Inspector: watch trends and the checkers themselves; fix the system end to end, verify it in real runs.
 
 ## Owner load (owner, 28 Nov 2026; #906)
-- Only these reach the owner (KEEP): money or paid limits, secrets/keys/logins, the kid's privacy, settings/permissions, irreversible deletes, and clicks only his account can make (merge-system PRs: the Opus approver decides, owner 19 Dec, #4788). Everything else the agents decide.
+- Only these reach the owner (KEEP): money or paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, and clicks only his account can make (merge-system PRs: the Opus approver decides, owner 19 Dec, #4788). Everything else the agents decide. Also on the KEEP list: settings/permissions.
 - Reversible design choice: build and merge the recommended one (Simplicity first), list it in the owner round as a notice he can override (a new issue); never a KEEP item.
 - Tuning (lanes, `max_core`, governor numbers) follows the config rules; the orchestrator decides inside the bounds; `config.toml` stays his override.
 - Every manual step for the owner is one item in the owner to-do list (#895: project, repo, ONE command, or with none at most three short Hebrew steps, a done check), never only free text in an issue. Before asking for a setting, secret or login, read its state by API first; already done = no ask.
