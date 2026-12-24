@@ -132,6 +132,17 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1));
   const day = await p.evaluate(() => { const R = window.TRIO, t = R.state(); t.used = R.SCENES.map(s => s.id); R._setDue(0); const none = !R.due(); t.day = '2000-01-01'; const next = R.due(); return { none, next }; });
   ok('all scenes used today: no more visits; a new day brings a fresh set', day.none && day.next);
+  // #5512 the FIRST line of a visit, on the real clock (no __fast): the tail points at the speaker once the bubble's pop is over
+  const rc = await b.newContext(L.VIEWPORT);
+  await rc.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; });
+  const q = await rc.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(L.URL); await L.noCoach(q);
+  await q.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; O.save.trio = { met: 1 }; window.TRIO.state().used = []; window.TRIO._setDue(0); window.TRIO.visit(() => {}); });
+  await q.waitForSelector('.trio .tbub:not([hidden])', { timeout: 10000 }); await sleep(600);
+  const TL = await q.evaluate(() => { const bub = document.querySelector('.trio .tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(document.querySelector('.trio .tch.' + c)), br = window.__zr(bub);
+    const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
+    return { lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)) }; });
+  ok('#5512 first line of a visit: the bubble tail points at the speaker (real clock)', TL.lines === 1 && Math.abs(TL.off) <= 10, JSON.stringify(TL));
+  await rc.close();
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('trio', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT trio 0 1'); process.exitCode = 1; });
