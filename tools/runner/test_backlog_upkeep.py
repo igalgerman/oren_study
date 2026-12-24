@@ -10,7 +10,7 @@ import backlog_upkeep as U
 N.STATE = Path(tempfile.mkdtemp()) / "nightly.state.json"
 NOW = time.mktime((2026, 12, 11, 8, 0, 0, 0, 0, -1))
 def iso(age_h): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - age_h * 3600))
-def I(n, labels=(), title=None, age_h=5, body=""): return {"number": n, "title": title or f"t{n}", "labels": list(labels), "createdAt": iso(age_h), "body": body}
+def I(n, labels=(), title=None, age_h=5, body=""): return {"number": n, "title": title or f"t{n}", "labels": ["creator:agent", *labels], "createdAt": iso(age_h), "body": body, "author": {"login": "oren-study-bot[bot]"}}
 
 # triage: only needs-triage older than 1 h
 iss = [I(1, ["needs-triage"], age_h=3), I(2, ["needs-triage"], age_h=0.2), I(3, ["ready-for-agent"])]
@@ -96,4 +96,70 @@ U.tick(NOW, send, lambda *a: al.append(a), logs.append, lanes=6, hour=23)
 assert N.load_state()["upkeep_at"] == NOW and al == []
 U.tick(NOW + 27 * 3600, send, lambda *a: al.append(a), logs.append, lanes=6, hour=30)
 assert len(al) == 1, al
+
+# ---------- #5704: the shared classifier, the snapshot log, undo ----------
+import json, hygiene_log as HL, groom_apply as GA, rundir
+# neither path closes a hands-off, owner or game task; the controls (plain factory tasks) still close
+PRIV, GAMET = I(60, ["privacy"]), I(61, ["area:game"])
+OWN = {**I(62), "labels": ["creator:owner"]}
+QUOTE = I(63, body="Owner order: do this")                                         # his words, on an issue the bot opened: needs the author
+KEEP_L = [I(70 + k, [l]) for k, l in enumerate(sorted({"owner-order", "owner-decision", "ready-for-human", "in-progress", "core", "game", "owner-reported", "retro", "health"}))]
+ALL = [PRIV, GAMET, OWN, QUOTE, *KEEP_L, I(64)]
+pr1 = [{"number": 90, "mergedAt": iso(30), "body": "\n".join(f"Fixes #{i['number']}" for i in ALL)}]
+assert U.merged_fixes(ALL, pr1, NOW) == [(64, 90)], U.merged_fixes(ALL, pr1, NOW)
+for t in (*ALL[:-1],):
+    pair = [{**t, "number": 1000, "title": "same words", "createdAt": iso(9)}, {**t, "title": "same words", "createdAt": iso(2)}]
+    assert U.duplicates(pair) == [], t
+assert U.duplicates([I(65, title="same words", age_h=9), I(66, title="same words", age_h=2)]) == [(66, 65)]
+
+class Hub:
+    """A small GitHub: list, view, close, reopen, comment, edit over a dict; `log_at_close` = the log lines there when a close arrived."""
+    def __init__(s, issues, prs): s.i = {i["number"]: {**i, "state": "OPEN"} for i in issues}; s.prs = prs; s.closed = []; s.log_at_close = []; s.fail_close = False; s.fields = ""
+    def __call__(s, *a, input=None):
+        a = list(a); wrap = lambda i: {**i, "labels": [{"name": l} for l in i["labels"]]}
+        if a[:2] == ["issue", "list"]: s.fields = a[a.index("--json") + 1]; return 0, json.dumps([{k: v for k, v in wrap(i).items() if k in s.fields.split(",")} for i in s.i.values() if i["state"] == "OPEN"])
+        if a[:2] == ["pr", "list"]: return 0, json.dumps(s.prs)
+        if a[0] == "api": return 0, "[]"                                            # no 'reopened' event: only the immune mark protects
+        n = int(a[2])
+        if a[1] == "view": return 0, json.dumps(wrap(s.i[n]))
+        if a[1] == "close":
+            s.log_at_close.append([e["issue"] for e in HL.read() if e.get("kind") == "close"])
+            if s.fail_close: return 1, "boom"
+            s.i[n]["state"] = "CLOSED"; s.closed.append(n)
+        if a[1] == "reopen": s.i[n]["state"] = "OPEN"
+        return 0, ""
+def upkeep(hub, now=NOW):
+    U.GH = hub; N.save_state({"upkeep_at": now}); out = []
+    return U.tick(now, lambda w, t: 0, lambda *a: None, out.append, lanes=6, hour=0), out
+def fresh_log(): (rundir.runs() / HL.NAME).unlink(missing_ok=True)
+
+fresh_log()
+hub = Hub([I(4, ["pack"], body="the body"), I(10, title="twin", age_h=9), I(11, title="twin", age_h=2), QUOTE], [{"number": 90, "mergedAt": iso(30), "body": "Fixes #4, fixes #63"}])
+line_, _ = upkeep(hub)
+assert sorted(hub.closed) == [4, 11] and "closed 1 stale + 1 duplicate" in line_, (hub.closed, line_)
+assert "author" in hub.fields.split(",") and hub.i[63]["state"] == "OPEN", "the author is read, so a task that quotes the owner stays open"
+assert hub.log_at_close == [[4], [4, 11]], "the log line is written before each close"
+e4 = next(e for e in HL.read() if e.get("issue") == 4)
+assert e4["kind"] == "close" and e4["undo"]["snap"]["4"] == {"state": "OPEN", "body": "the body", "labels": ["creator:agent", "pack"]}, e4
+# undo reopens both; a second pass on the next day closes neither
+gh2 = lambda argv, input=None: hub(*argv, input=input)
+for n in (4, 11):
+    res = GA.undo(issue=n, gh=gh2, runs=rundir.runs()); assert res and all(ok for _, ok, _ in res) and hub.i[n]["state"] == "OPEN", res
+hub.closed.clear(); line_, _ = upkeep(hub, NOW + 86400)
+assert hub.closed == [] and "closed 0 stale + 0 duplicate" in line_, (hub.closed, line_)
+# the owner's "undo <number>" (the daily summary) takes the same way back
+import hygiene_summary as HS
+fresh_log(); hub = Hub([I(4)], [{"number": 90, "mergedAt": iso(30), "body": "Fixes #4"}]); upkeep(hub)
+ok, t = HS.undo(HS.actions(HL.read())[0], gh2, path=rundir.runs() / HL.NAME); assert ok and hub.i[4]["state"] == "OPEN" and 4 in HL.immune(), t
+# an issue both paths name is closed (and logged) once
+fresh_log(); hub = Hub([I(10, title="twin", age_h=9), I(11, title="twin", age_h=2)], [{"number": 90, "mergedAt": iso(30), "body": "Fixes #11"}]); upkeep(hub)
+assert hub.closed == [11] and len(HS.actions(HL.read())) == 1, hub.closed
+# a log that cannot be written = no close, and the watchdog log says so
+fresh_log(); real_log = rundir.runs() / HL.NAME; real_log.mkdir()
+hub = Hub([I(4), I(10, title="twin", age_h=9), I(11, title="twin", age_h=2)], [{"number": 90, "mergedAt": iso(30), "body": "Fixes #4"}]); line_, out = upkeep(hub)
+assert hub.closed == [] and hub.log_at_close == [] and "closed 0 stale + 0 duplicate" in line_ and any("not closed" in x for x in out), (hub.closed, out)
+real_log.rmdir()
+# a close GitHub refused is not shown as done and has nothing to undo
+hub = Hub([I(4)], [{"number": 90, "mergedAt": iso(30), "body": "Fixes #4"}]); hub.fail_close = True; line_, _ = upkeep(hub)
+assert "closed 0 stale" in line_ and HS.actions(HL.read()) == [] and GA.undo(issue=4, gh=gh2, runs=rundir.runs()) == [], HL.read()
 print("test_backlog_upkeep: OK")
