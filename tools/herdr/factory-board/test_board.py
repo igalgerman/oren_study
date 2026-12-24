@@ -1477,6 +1477,14 @@ class Snapshot3397(unittest.TestCase):
             (d / n).mkdir(exist_ok=True); (d / n / name).write_text(json.dumps(body), encoding="utf-8")
             self.assertIn(10, B.build(d, NOW)["work"]["no_card"], name)
 
+    def test_5425_a_released_stack_record_still_covers_the_blocked_by_line(self):
+        """The runner lets #10 pass its 'Blocked by: #3' for any stack record (stacked_on), released or not: the missing card is still shown."""
+        d = self.blocked_task(); g = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        g["prs"] = [p for p in g.get("prs") or [] if p.get("headRefName") != "lane/10"] + [{"number": 90, "state": "OPEN", "headRefName": "lane/10", "headRefOid": "c" * 40, "body": "Fixes #10", "labels": []}]
+        (d / "gh_cache.json").write_text(json.dumps(g), encoding="utf-8")
+        (d / "10").mkdir(exist_ok=True); (d / "10" / "stacked_on").write_text(json.dumps({"3": {"pr": 8, "sha": "abc", "free": {"90": "c" * 40}}}), encoding="utf-8")
+        self.assertIn(10, B.build(d, NOW)["work"]["no_card"])
+
     def test_5458_a_model_hold_or_a_chained_waiting_blocker_still_holds(self):
         """runner.owner_waiting / _unchained: the Opus approver's wait is not the owner's, and a waiting blocker stacked on an open issue is not stacked on."""
         d = self.blocked_task(); (d / "3").mkdir(exist_ok=True)
