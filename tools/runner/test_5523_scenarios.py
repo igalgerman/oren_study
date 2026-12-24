@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "owner_only_card")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "broken_merge", "owner_only_card")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -450,6 +450,14 @@ def cut_prompt():
     remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
     task = next(c for c in sent if "run" in c)[-1]
     assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
+
+def broken_merge():
+    """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
+    stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
+    def broken(*a, **k): raise ImportError("no module named x")
+    W.stamps, W.reload_all, W.tick = lambda *a: next(stamp), broken, lambda: ticks.append(1)
+    W.loop(True)
+    assert ticks == [1], "the reload failed and the tick was skipped: the beat stops"
 
 def flicker_alarm():
     """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
