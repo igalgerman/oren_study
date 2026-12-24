@@ -122,7 +122,7 @@ Windows, once, by the owner: a private script (never in this repo) makes the sep
 
 Linux server, once, by the owner, as root (#5755): `python3 -B <checkout>/tools/owner_scripts/5755_codex_server.py`. It makes everything in the list under "On Linux", shows the login address and code, writes `codex.json` only after `check` says PASS, turns the provider router on for workers (owner script 5061) and restarts the factory once if it lacks the new group. `--check` changes nothing, `--undo` takes it back. Root runs it from the checkout the factory user can write: it is reviewed code, like every owner script.
 
-While `[providers.codex]` is enabled and this is not done, the watchdog says so once ("Codex is enabled but not set up on this machine"); the to-do card `codex-server-5755` holds the command and closes itself when `codex.json` is there.
+While `[providers.codex]` is enabled and this is not done, the watchdog says so once ("Codex is enabled but not set up on this machine"); the to-do card `codex-server-5755` holds the command and closes itself when the script has finished every step.
 
 A move between machines (`tools/move/switch.py`) takes the Codex task records (`.runs/codex`: approvals, fix rounds, sessions) along. `[role_routing]` in a machine's own `config.local.toml` does not move; the move and its `--check` say so. A session resumes only on the machine that has it: elsewhere the fix starts a new session.
 

@@ -72,6 +72,7 @@ class Setup:
     def note(self, key, value=True):
         self.path(STATE).parent.mkdir(parents=True, exist_ok=True)
         self.path(STATE).write_text(json.dumps({**self.state(), key: value}, indent=1), encoding="utf-8")
+        os.chmod(self.path(STATE), 0o644)      # the factory user reads "done" (owner_todo check)
 
     def user(self, name):
         """-> (uid, home) or None."""
@@ -100,14 +101,16 @@ class Setup:
         if self.check: return
         src = self.path(EXTRA)
         dst.write_text(src.read_text(encoding="utf-8") if src.is_file() else OWN_PROFILE, encoding="utf-8")
+        try: self.ok(["apparmor_parser", "-r", str(dst)])
+        except Failed: dst.unlink(); raise
         self.note("profile")
-        self.ok(["apparmor_parser", "-r", str(dst)])
 
     def work(self):
         for p, owner, mode in ((WORK, SHARED, "2770"), (WORK + "/ws", SHARED, "2770"), (str(Path(BIN).parent), FACTORY, "755")):
             if self.path(p).is_dir(): continue
             self.say(f"the folder {p}")
-            if not self.check: self.ok(["install", "-d", "-o", FACTORY, "-g", owner, "-m", mode, str(self.path(p))])
+            if not self.check:
+                self.ok(["install", "-d", "-o", FACTORY, "-g", owner, "-m", mode, str(self.path(p))]); self.note("work")
 
     def version(self):
         """The version the factory's own npm Codex has (the two stay the same), else None = the latest."""
@@ -126,10 +129,13 @@ class Setup:
         part = exe.with_name("codex.part"); part.write_bytes(data); os.chmod(part, 0o755); os.replace(part, exe)
         self.ok(["chown", f"{FACTORY}:{FACTORY}", str(exe)])
 
+    def foreign_rule(self):
+        f = self.path(SUDOERS)
+        if f.exists() and not (f.is_file() and f.read_text(encoding="utf-8") == RULE): raise Failed(f"/{SUDOERS} is there with other content: not touched")
+
     def sudo_rule(self):
         f = self.path(SUDOERS)
         if f.is_file() and f.read_text(encoding="utf-8") == RULE: return
-        if f.exists(): raise Failed(f"/{SUDOERS} is there with other content: not touched")
         self.say(f"the sudo rule: {FACTORY} may start programs as {CODEX}")
         if self.check: return
         tmp = self.path("etc/factory-codex.sudoers.part"); tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -158,7 +164,10 @@ class Setup:
             print("\nSign in to Codex now: open the address below in your browser and type the code.\n", flush=True)
             if self.as_factory([*launcher, "login"], env, show=True)[0] != 0: raise Failed("the Codex login did not finish: run the same command again")
         if self.as_factory([*launcher, "check"], env, show=True)[0] != 0:
-            raise Failed("the launcher's check says FAIL (the lines above): Codex stays off. Nothing uses it; send these lines to the inspector")
+            import codex_launch
+            try: why = (real.parent / codex_launch.CHECK_LOG).read_text(encoding="utf-8", errors="replace").strip().splitlines()[-10:]
+            except OSError: why = []
+            raise Failed("the launcher's check says FAIL: Codex stays off. Nothing uses it; send these lines to the inspector" + "".join(f"\n  {l}" for l in why))
         os.replace(new, real); self.note("settings", str(real))
 
     def routing(self):
@@ -177,6 +186,7 @@ class Setup:
     def restart(self):
         """The factory's running programs keep their old groups: restart its user manager once, only when it lacks the new one. LAST."""
         got, group = self.user(FACTORY), self.run(["getent", "group", SHARED], False)
+        if self.check and got and group[0] != 0: self.say("restart the factory once, so it gets the new group")
         if not got or group[0] != 0: return
         gid = group[1].split(":")[2]
         rc, pid = self.run(["systemctl", "show", "-p", "MainPID", "--value", f"user@{got[0]}.service"], False)
@@ -187,6 +197,7 @@ class Setup:
         if not self.check: self.ok(["systemctl", "restart", f"user@{got[0]}.service"])
 
     def apply(self):
+        self.foreign_rule()
         self.users()
         self.bubblewrap()
         self.work()
@@ -195,6 +206,7 @@ class Setup:
         self.settings()
         self.routing()
         self.restart()
+        if not self.check: self.note("done")
 
     def undo(self):
         st = self.state()
@@ -210,7 +222,7 @@ class Setup:
         if st.get("profile") and self.path(PROFILE).is_file():
             self.run(["apparmor_parser", "-R", str(self.path(PROFILE))], False); self.path(PROFILE).unlink(); print("The AppArmor profile is removed.")
         if self.path(WORK).is_dir():
-            aside = f"{self.path(WORK)}.old-{time.strftime('%Y%m%d-%H%M%S')}"; os.rename(self.path(WORK), aside); print(f"Work folder renamed to {aside}")
+            aside = f"{self.path(WORK)}.old-{time.strftime('%Y%m%d-%H%M%S')}"; os.rename(self.path(WORK), aside); os.chmod(aside, 0o700); print(f"Work folder renamed to {aside}")
         self.path(STATE).unlink()
         print("Undone. The users, the group and the installed programs stay.")
 

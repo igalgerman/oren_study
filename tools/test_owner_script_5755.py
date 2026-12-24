@@ -78,10 +78,16 @@ rc, out = b.go(); assert rc == 0 and "Already done" in out, out
 rc, out = b.go("--check"); assert "Already done" in out, out
 
 # --undo
+(b.root / "srv/codex-work").chmod(0o2770)
 rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out, out
 assert not (b.root / S.SUDOERS).exists() and not (priv / "codex.json").exists() and (priv / "codex.json.off").exists() and not b.routed
 assert not (b.root / "srv/codex-work").exists() and list((b.root / "srv").glob("codex-work.old-*"))
+assert all(p.stat().st_mode & 0o7777 == 0o700 for p in (b.root / "srv").glob("codex-work.old-*"))
 rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
+
+# a foreign sudo rule: stops before anything is made
+b = Box(); (b.root / S.SUDOERS).parent.mkdir(parents=True); (b.root / S.SUDOERS).write_text("other")
+rc, out = b.go(); assert rc == 1 and "other content" in out and "codex" not in b.users and not (b.root / "srv").exists(), out
 
 # no root, unknown flag
 for argv, want in (([], 1), (["--check"], 0)):

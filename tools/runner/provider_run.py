@@ -274,10 +274,14 @@ def not_set_up(os_name=None):
     except KeyError: return f"the Codex user {user} does not exist"
     return ""
 
-def setup_watch(R, alarm, why=not_set_up):
-    """#5755: every watchdog lane check: Codex is enabled in the config but not set up on this machine -> ONE alarm per episode, never a quiet nothing."""
+def setup_watch(R, alarm, why=not_set_up, raw=None):
+    """#5755: every watchdog lane check: Codex is enabled in the config but not set up on this machine -> ONE alarm per episode, never a quiet nothing.
+    Reads the config as written (`raw`), not R.CFG: providers.for_machine has Codex off there exactly when it is not set up."""
     try:
-        if not ((R.CFG.get("providers") or {}).get("codex") or {}).get("enabled"): return
+        if raw is None:
+            import localcfg
+            raw = localcfg.load()
+        if not ((raw.get("providers") or {}).get("codex") or {}).get("enabled"): return
         said, st = why(), P.state(R.RUNS)
         if said and not st.get("not_set_up"):
             st["not_set_up"] = said; P.save_state(st, R.RUNS)
