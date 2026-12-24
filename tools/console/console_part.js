@@ -373,7 +373,7 @@ async function consoleApi(req,env,u){
   await env.DB.prepare('INSERT INTO console_state(project,repo,json,at) VALUES(?,?,?,?) ON CONFLICT(project) DO UPDATE SET repo=excluded.repo,json=excluded.json,at=excluded.at')/* #5818 one row written, a REPLACE is a delete and an insert */.bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
-    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days. READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
+    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days (at most CON_EVT_PURGE). READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
     one answer cached 60 s per query AFTER the key check. The numbers are in tools/runner/d1_budget.json (`events`, a test compares them with the constants here). No play data: an event with a secret shape, a private-looking
     field (answer, text, question, kid, play ...), free text or a bad shape is SKIPPED, a question event keeps no detail. */
  if(p==='/api/console/events'){
@@ -387,7 +387,7 @@ async function consoleApi(req,env,u){
    const rs=rows.length?(typeof env.DB.batch==='function'?await env.DB.batch(rows.map(ins)):await Promise.all(rows.map(r=>ins(r).run()))):[];
    for(const r of rs){if(r&&r.meta&&r.meta.changes>0)added++;else dup++;}
    const out={ok:true,added,dup,skipped};
-   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart */const r=await env.DB.prepare('DELETE FROM events WHERE ts<?').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600).run();out.purged=r&&r.meta?r.meta.changes:0;}
+   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart. #5818 at most CON_EVT_PURGE rows, the oldest first: each drop is 7 row writes of the free 100,000 a day */const r=await env.DB.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts<? ORDER BY ts LIMIT ?)').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600,CON_EVT_PURGE).run();out.purged=r&&r.meta?r.meta.changes:0;}
    return J(out);}
   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const qy=conEvQuery(u);if(qy.err)return J({error:'bad request: '+qy.err},400);
@@ -834,7 +834,7 @@ function conJournalAddClean(o){
  if(!id(o.task)||!id(o.corrects)||(o.corrects!=null&&o.kind!=='correction'))return null;
  return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
 /* #3736 the diary: limits (tools/runner/d1_budget.json `events` says the same numbers; a test compares), the plain-sentence builder (the wording of the page's #3408 table, as text) and the checks */
-const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60;
+const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60,CON_EVT_PURGE=2400;
 const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
 const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
 const CON_PVN={claude:'Claude',codex:'Codex',agy:'Agy',opencode:'OpenCode'},CON_PVW={limit:'הגיע לגבול',error:'שגיאה',outage:'תקלה אצל הספק',login:'כניסה נכשלה',timeout:'לא ענה בזמן',busy:'עסוק'},conPvw=w=>CON_PVW[w]?' ('+CON_PVW[w]+')':'';      /* #5061 a fallback or a dead end of the provider router, one line in the hour it happened */

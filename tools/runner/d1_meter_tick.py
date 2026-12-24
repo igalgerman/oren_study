@@ -43,14 +43,14 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writ
     n = int(r[0]); lv = level(n); sent = st.get("sent", {}) if st.get("sent_day") == day else {}
     st["sent_day"] = day; alarmed = None
     if lv and str(lv) not in sent and alarm:
-        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
+        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel (03:00 in summer). Find the top reader (D1 Query Insights).")
         sent[str(lv)] = now; alarmed = lv
     w = int(r[1]); wl = level(w, WRITE_LIMIT); alarmed_w = None
     if wl and f"w{wl}" not in sent and alarm:
         try: top = M.writers_text((writers or (lambda: M.top_writers(token_home, now=int(now) - int(now) % 86400 + since, window=since)))() or [])
         except Exception: top = ""      # the names are a help, never a reason to miss the alarm
-        alarm("D1-ROWS-WRITTEN", f"d1w-{wl}", f"D1 rows written since the 00:00 UTC reset are {pct(w, WRITE_LIMIT)} percent of the 100,000 daily limit ({w}). At 100 percent family saves, the event log and previews fail until the reset at 02:00 Israel. "
-              + (f"Top writers: {top}. Stop the first one." if top else "Find the top writer: python3 tools/d1_meter.py --writers " + day + "."))
+        alarm("D1-ROWS-WRITTEN", f"d1w-{wl}", f"D1 rows written since the 00:00 UTC reset are {pct(w, WRITE_LIMIT)} percent of the 100,000 daily limit ({w}). At 100 percent family saves, the event log and previews fail until the reset at 02:00 Israel (03:00 in summer). "
+              + (f"Top writers: {top}. Check the first one; stop it only if it is a tool or a test. Never stop family saves." if top else "Find the top writer: python3 tools/d1_meter.py --writers " + day + "."))
         sent[f"w{wl}"] = now; alarmed_w = wl
     st["sent"] = sent; save()
     return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed, "written": w, "alarmed_written": alarmed_w}

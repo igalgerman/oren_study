@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as d:
     r = run(3700, 1000, 50_000); ok("#5818 50 percent written, reads low: ONE write alarm", r["alarmed_written"] == 50 and r["alarmed"] is None and [s[:2] for s in sent] == [("D1-ROWS-WRITTEN", "d1w-50")], (r, sent))
     run(7400, 1000, 60_000); ok("#5818 same write level once a day", len(sent) == 1, sent)
     run(11100, 1000, 76_000, lambda: [("INSERT events", 60), ("DELETE con_waits", 20)]); ok("#5818 75 percent: its own alarm, and it names the top writers", len(sent) == 2 and sent[1][1] == "d1w-75" and "INSERT events 60%" in sent[1][2] and "DELETE con_waits 20%" in sent[1][2], sent)
+    ok("#5818 the alarm never tells to stop the family saves, and the reset hour is right in summer too", "Never stop family saves" in sent[1][2] and "03:00 in summer" in sent[1][2], sent[1][2])
     def broken(): raise RuntimeError("x")
     run(14800, 4_600_000, 100_000, broken); ok("#5818 90 percent of both: two alarms, one each; unreadable writers never stop the alarm", [s[:2] for s in sent[2:]] == [("D1-ROWS-READ", "d1-90"), ("D1-ROWS-WRITTEN", "d1w-90")] and "100 percent" in sent[3][2] and "02:00" in sent[3][2], sent[2:])
     run(86400 + 3600, 1000, 90_000); ok("#5818 a new day alarms again", sent[-1][1] == "d1w-90" and len(sent) == 5, sent)

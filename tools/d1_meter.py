@@ -2,7 +2,7 @@
 """#2635 D1 meter reader: D1 rows_read of the last 24 h, ONE line. READ ONLY: one GraphQL analytics QUERY with the read-only token saved by
 tools/owner_scripts/2635_cf_read_token.py (~/.oren/cf_read.token). No write call anywhere. The daily rows_read alarm (#2623 step 2) calls line() / read_meter().
   python3 tools/d1_meter.py     -> 'D1 rows_read last 24h: N (rows_written M)'  or  'D1 meter: no token ...' (exit 1)
-  python3 tools/d1_meter.py --writers YYYY-MM-DD   -> the statements that wrote the most rows on that UTC day (#5818), as 'INSERT events 60%, ...'
+  python3 tools/d1_meter.py --writers YYYY-MM-DD   -> the statements that wrote the most rows on that UTC day (#5818), as 'INSERT events @1a2b3c4d 60%, ...' (@ = the first 8 characters of the database id: `wrangler d1 list` has the names)
 The token is never printed. It reads a row count of the account, no play data."""
 import calendar, json, os, re, sys, time, urllib.error, urllib.request
 from pathlib import Path
@@ -12,9 +12,9 @@ TOKEN_FILE = "cf_read.token"
 URL = "https://api.cloudflare.com/client/v4/graphql"
 QUERY = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
          "d1AnalyticsAdaptiveGroups(limit:1000,filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){sum{rowsRead rowsWritten}}}}}")
-# #5818 rows written per statement, of all the account's databases (the write limit is the account's)
+# #5818 rows written per statement and database, of all the account's databases (the write limit is the account's)
 WRITERS = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
-           "d1QueriesAdaptiveGroups(limit:1000,orderBy:[sum_rowsWritten_DESC],filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){dimensions{query} sum{rowsWritten}}}}}")
+           "d1QueriesAdaptiveGroups(limit:1000,orderBy:[sum_rowsWritten_DESC],filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){dimensions{query databaseId} sum{rowsWritten}}}}}")
 STATEMENT = re.compile(r"""^\s*(INSERT|REPLACE|UPDATE|DELETE)\b(?:\s+OR\s+\w+)?(?:\s+(?:INTO|FROM))?\s+["`]?(\w+)""", re.I)
 
 def read_token(home=None):
@@ -43,8 +43,8 @@ def read_meter(home=None, call=None, now=None, window=86400):
     except Exception: return None
 
 def top_writers(home=None, call=None, now=None, window=86400, n=5):
-    """#5818 -> [("INSERT events", percent of all rows written), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
-    Only the verb and the table of a statement leave here, never its text."""
+    """#5818 -> [("INSERT events @<database id, 8 characters>", percent of all rows written), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
+    Only the verb, the table and the database of a statement leave here, never its text."""
     tok = read_token(home)
     if not tok: return None
     t = time.time() if now is None else now; iso = lambda x: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(x))
@@ -52,7 +52,7 @@ def top_writers(home=None, call=None, now=None, window=86400, n=5):
     try:
         by = {}
         for g in d["data"]["viewer"]["accounts"][0]["d1QueriesAdaptiveGroups"]:
-            m = STATEMENT.match(g["dimensions"]["query"]); k = f"{m[1].upper()} {m[2]}" if m else "other"
+            m = STATEMENT.match(g["dimensions"]["query"]); k = (f"{m[1].upper()} {m[2]}" if m else "other") + " @" + g["dimensions"]["databaseId"][:8]
             by[k] = by.get(k, 0) + g["sum"]["rowsWritten"]
         total = sum(by.values())
         return [(k, round(v * 100 / total)) for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))[:n] if v] if total else []
