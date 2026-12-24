@@ -1357,14 +1357,14 @@ finally: Path.read_text = _real_read; Path.read_bytes = _real_rb
 _real_replace = OQ.os.replace; _calls = [0]
 def _flaky_replace(a, b):
     _calls[0] += 1
-    if _calls[0] <= 4: raise PermissionError(13, "locked")
+    if _calls[0] <= 8: raise PermissionError(13, "locked")
     return _real_replace(a, b)
 OQ.os.replace = _flaky_replace; _slept3613.clear(); _a3613.clear()
 try: OQ._save({"issue": 8, "posted": []})
 finally: OQ.os.replace = _real_replace
-assert OQ._state()["issue"] == 8 and _calls[0] == 5 and not _a3613, "#3613: save retries os.replace and succeeds"
+assert OQ._state()["issue"] == 8 and _calls[0] == 9 and not _a3613, "#3613: save retries os.replace and succeeds"
 assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left"
-# save: never released -> 5 tries, one alarm, the old file is intact, temp file gone, the error still reaches the caller
+# save: never released -> 10 tries (24 Dec: 5 were too few), one alarm, the old file is intact, temp file gone, the error still reaches the caller
 _before3613 = OQ.STATE.read_bytes(); _calls[0] = 0
 def _stuck_replace(a, b): _calls[0] += 1; raise PermissionError(13, "locked")
 OQ.os.replace = _stuck_replace; _a3613.clear()
@@ -1372,7 +1372,7 @@ try:
     try: OQ._save({"issue": 9, "posted": []}); raise AssertionError("a save that never succeeds must not be silent")
     except PermissionError: pass
 finally: OQ.os.replace = _real_replace
-assert _calls[0] == 5 and len(_a3613) == 1 and OQ.STATE.read_bytes() == _before3613, f"#3613: one alarm after 5 tries, old file intact: {_calls[0]} {_a3613}"
+assert _calls[0] == 10 and len(_a3613) == 1 and OQ.STATE.read_bytes() == _before3613, f"#3613: one alarm after 10 tries, old file intact: {_calls[0]} {_a3613}"
 assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3613: no temp file left after a failed save"
 OQ.state_alarm = _real_alarm3613; OQ._retry_sleep = _real_sleep3613
 print("ok owner_q #3613 PermissionError retried on load and save, one alarm when it still fails")
