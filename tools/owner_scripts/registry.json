@@ -274,11 +274,13 @@
   },
   {
    "id": "2456",
+   "pc_only": true,
    "file": "2456_skill_build_session.py",
    "status": "pending",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-07T05:50:00Z"
+   "added": "2026-12-07T05:50:00Z",
+   "note": "obsolete on the server (#5667): it writes a Windows .cmd launcher and names a Windows python; still usable on the PC"
   },
   {
    "id": "2634",
@@ -339,10 +341,11 @@
   {
    "id": "reviews_to_plan",
    "file": "reviews_to_plan.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-09T22:00:00Z"
+   "added": "2026-12-09T22:00:00Z",
+   "note": "retired (#5667): [credit_review] is already enabled = false, nothing to switch; the file stays"
   },
   {
    "id": "talk_rule",
@@ -591,11 +594,11 @@
   {
    "id": "3381",
    "file": "3381_delete_trigger_secrets.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "delete",
    "added": "2026-12-19T08:40:00Z",
-   "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
+   "note": "retired (#5667): neither cloud-trigger secret is in the repo secret list, nothing to delete; the file stays"
   },
   {
    "id": "3382",
@@ -618,11 +621,11 @@
   {
    "id": "5044",
    "file": "install_tokens_stop_hook.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-21T14:00:00Z",
-   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
+   "note": "retired (#5667): the tokens Stop hook (.claude/hooks/tokens_gate.py and its Stop entry) is already on main, nothing to apply; the file stays"
   },
   {
    "id": "5061",
