@@ -452,6 +452,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl wording_gate.jsonl sessions.jsonl silence.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
+OTHER["control_usage.jsonl"] = "#5674: append-only, one row a day {at, roles: {role: counts}}; control_usage.compare skips a bad line; a missing file means nothing to compare yet"
 _other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("rotation memory (issue -> last intake open time); unreadable = empty, every issue counts as never tried (#3296)", "intake_tried.json")
