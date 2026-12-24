@@ -5,7 +5,7 @@ A question is answered when its comment has a reaction, or a comment `ANSWERED o
 Usage:
   python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
                                                                 # #3399: --keep = money|secret|privacy|delete|account-click|settings|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
-                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; --urgent skips the one daily round;
+                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; --urgent skips the one daily round (and keeps the 10-minute push, #5654);
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
   python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
@@ -487,7 +487,7 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
-_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already alarmed in this process; cleared by a good read
 
 def state_alarm(msg):
     """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
@@ -506,11 +506,17 @@ def _retry_perm(fn):
             if i == LOCK_TRIES - 1: raise
             _retry_sleep(min(1.0, 0.2 * (i + 1)))      # 0.2, 0.4, 0.6, 0.8 s
 
+class _Unloaded(dict):
+    """#3613: the empty state of a failed load. _save refuses it, even when the lock has ended by then."""
+
 def _read_state():
     """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
     its bytes are copied aside once and one alarm goes out (#3278)."""
     path = _state_path(); empty = {"issue": 0, "posted": []}
-    try: return json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8"))), True   # #3613: retried, one alarm only after the last try
+    try:
+        s = json.loads(_retry_perm(lambda: path.read_text(encoding="utf-8")))   # #3613: retried, one alarm only after the last try
+        _SEEN_BAD.difference_update([k for k in _SEEN_BAD if k[0] == str(path)])   # #3613: readable again: a later failure is a new one and alarms again
+        return s, True
     except FileNotFoundError: return empty, True
     except Exception as e:
         try: raw = path.read_bytes()
@@ -525,16 +531,16 @@ def _read_state():
                     except Exception as ce: _log(f"state copy aside failed: {type(ce).__name__}: {ce}")
                 state_alarm(f"owner_q state file {path.name} is unreadable ({type(e).__name__}); it is left untouched"
                             + (f", a copy is kept as {aside.name}" if raw is not None else "") + ". Saves are blocked until it is fixed.")
-        return empty, False
+        return _Unloaded(empty), False
 
 def _state():
     return _read_state()[0]
 
 def _save(s):
-    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read (no empty state replaces the real one)."""
+    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read, nor saves the state of a failed load (no empty state replaces the real one)."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
     path = _state_path()
-    if not _read_state()[1]: return
+    if isinstance(s, _Unloaded) or not _read_state()[1]: return
     AW.sweep(path)                                           # #3379: old temp files of this helper (> 1 h)
     tmp = AW.tmp_name(path)                                  # #4587: per process AND thread: answers_tick now saves beside the main loop
     try:
@@ -867,7 +873,7 @@ def _cap_pending(pend):
     rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
     return [p for p in pend if p.get("held_until_round") or id(p) in keep]
 
-def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None, auto=None):
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None, auto=None, urgent=False):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -882,7 +888,9 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
     if key not in s.get("posted", []) and not old: warn_no_choices(window, question, key)
-    try: _note_why(key, question, gates, why, keep, card, why_you)
+    try:
+        _note_why(key, question, gates, why, keep, card, why_you)
+        if urgent: _set_meta(key, {"urgent": True})                # #5654: card_push still rings for it while the self-managed rules are on
     except Exception as e: _log(f"why fields not kept: {type(e).__name__}: {e}")      # #3399: the fields never stop a question from being asked
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
@@ -1540,7 +1548,7 @@ def main(argv):
             print("refused: the card is not complete or not in Hebrew (" + "; ".join(bad) + "). " + OC.usage()); return 2
         card = OC.card_of(full)
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", release=urgent)
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", release=urgent, urgent=urgent)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0
