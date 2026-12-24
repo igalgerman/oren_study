@@ -4609,7 +4609,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     try:
         if pr is not None:                            # #4033: the PR is named: branch, lock and review points come from it; one that is not this issue's is refused
             v = (pr_view or remote.pr_view)(pr)
-            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"
+            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} could not be read from GitHub now; try again" if v is None else f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"      # #5857: a refused read is not 'not yours'
             pr, br = int(pr), v["headRefName"]
             hv = v
         else:

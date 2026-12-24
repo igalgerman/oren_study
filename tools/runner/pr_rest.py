@@ -36,30 +36,31 @@ def _pages(call, path, key=None):
     return got
 
 _PR_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){number url title body state isDraft mergeable createdAt "
-         "updatedAt mergedAt closedAt changedFiles headRefName headRefOid baseRefName baseRefOid headRepository{nameWithOwner} baseRepository{nameWithOwner} "
-         "author{__typename login} labels(first:100){nodes{name}} commits{totalCount} comments{totalCount}}} rateLimit{cost remaining limit resetAt}}")
+         "updatedAt mergedAt closedAt headRefName headRefOid baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} "
+         "author{__typename login} labels(first:100){nodes{name}}}} viewer{login} rateLimit{cost remaining limit resetAt}}")
 
 def _pull_gql(call, repo, n):
     """#5758: PR n by one GraphQL point, in the shape of REST `pulls/<n>`; None = no room there or any doubt: the caller reads REST.
-    Why: the REST answer carries the whole repo (last push, open issue count), so every push anywhere made it "changed" and it was paid again each time."""
+    Why: the REST answer carries the whole repo (last push, open issue count), so every push anywhere made it "changed" and it was paid again each time.
+    A refused GraphQL budget is not asked and never waited for: REST answers at once. The count goes to the login that answered (the bot or the owner)."""
     import budget, ghcache
-    if not budget.graphql_room(): return None
+    if ghcache.is_limited("app", res="graphql") or not budget.graphql_room(): return None
     o, _, r = repo.partition("/")
-    rc, out = call(["gh", "api", "graphql", "-f", f"query={_PR_Q}", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}"])
+    with ghcache.no_wait(): rc, out = call(["gh", "api", "graphql", "-f", f"query={_PR_Q}", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}"])
     if rc: return None
     try:
-        data = json.loads(out)["data"]; ghcache.observe_gql(data)
+        data = json.loads(out)["data"]
+        ghcache.observe_gql(data, "app" if data["viewer"]["login"].endswith("[bot]") else "owner"); ghcache.log_cost("pr", (data.get("rateLimit") or {}).get("cost"))
         p = data["repository"]["pullRequest"]
         if p["number"] != int(n) or not p["headRefOid"]: return None
         a = p["author"] or {}
         full = lambda k: {"full_name": p[k]["nameWithOwner"]} if p[k] else None
         return {"number": p["number"], "html_url": p["url"], "title": p["title"], "body": p["body"], "state": "open" if p["state"] == "OPEN" else "closed",
                 "merged": p["state"] == "MERGED", "draft": p["isDraft"], "mergeable": {"MERGEABLE": True, "CONFLICTING": False}.get(p["mergeable"]),
-                "created_at": p["createdAt"], "updated_at": p["updatedAt"], "merged_at": p["mergedAt"], "closed_at": p["closedAt"], "changed_files": p["changedFiles"],
+                "created_at": p["createdAt"], "updated_at": p["updatedAt"], "merged_at": p["mergedAt"], "closed_at": p["closedAt"],
                 "head": {"ref": p["headRefName"], "sha": p["headRefOid"], "repo": full("headRepository")},
-                "base": {"ref": p["baseRefName"], "sha": p["baseRefOid"], "repo": full("baseRepository")},
-                "user": {"login": a.get("login", "") + ("[bot]" if a.get("__typename") == "Bot" else "")}, "labels": p["labels"]["nodes"],
-                "commits": p["commits"]["totalCount"], "comments": p["comments"]["totalCount"]}
+                "base": {"ref": p["baseRefName"], "repo": full("baseRepository")},
+                "user": {"login": a.get("login", "") + ("[bot]" if a.get("__typename") == "Bot" else "")}, "labels": p["labels"]["nodes"]}
     except (ValueError, TypeError, KeyError, AttributeError): return None
 
 def _checks(call, repo, sha):
