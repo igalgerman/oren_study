@@ -6,6 +6,7 @@ os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tool_update as T
+T.hc_path = lambda: None          # #5715 no herdr on the test machine unless a test says so
 
 def check(c, msg):
     if not c: print("FAIL:", msg); sys.exit(1)
@@ -299,4 +300,91 @@ for d in (1, 2, 3): st, al, _ = run(s, T0 + d * DAY, st)
 check(not al, "no alarm up to day 3")
 st, al, _ = run(s, T0 + 4 * DAY, st); check([a[0] for a in al] == ["TOOL-UNREADABLE"], f"unreadable alarm {al}")
 st, al, _ = run(s, T0 + 5 * DAY, st); check(not al, "unreadable alarm only once")
+
+# #5715 Linux Claude Code: role sessions always run, so the new version is installed BESIDE the running one and only the link moves
+class Beside(Sys):
+    def beside(self, i): return True
+s = Beside(busy=True); st, al, _ = run(s, T0)
+check(("install", "1.1.0") in s.calls and st["owner-claude"]["result"].startswith("updated") and not al, f"a running session does not block a beside install {s.calls}")
+check(T.Sys("posix").beside({"tool": "claude"}) and not T.Sys("nt").beside({"tool": "claude"}) and not T.Sys("posix").beside({"tool": "codex", "codex_user": True}), "only Claude on Linux installs beside")
+
+# the real link switch, on a fake npm: the old files stay, the link moves, health fail -> link back, a process's version is never pruned
+if os.name != "nt":
+    home = Path(tempfile.mkdtemp(prefix="beside-")); keep_home = os.environ.get("HOME"); os.environ["HOME"] = str(home)
+    def program(path, v):
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_text(f"#!/bin/sh\necho {v}\n"); path.chmod(0o755)
+    old_prog = home / ".local" / "lib" / "claude-old"; program(old_prog, "1.0.0")
+    link = home / ".local" / "bin" / "claude"; link.parent.mkdir(parents=True); link.symlink_to(old_prog)
+    root = home / ".local" / "share" / "factory-claude"
+    class Npm(T.Sys):
+        latest, broken, fail = "1.1.0", False, False
+        def latest_of(self, i): return self.latest
+        def model_list(self, i): return []
+        def _run(self, i, argv, timeout=300):
+            if argv[0] == "npm":
+                if self.fail: self.err = "npm error code ENOSPC"; return 1, ""
+                program(Path(argv[argv.index("--prefix") + 1]) / "bin" / "claude", "broken" if self.broken else argv[-1].rsplit("@", 1)[1]); return 0, ""
+            return super()._run(i, argv, timeout)
+    ci = [{"name": "owner-claude", "tool": "claude"}]
+    n = Npm("posix"); n.proc = home / "noproc"
+    st, al, _ = run(n, T0, installs=ci)
+    check(st["owner-claude"]["result"].startswith("updated 1.0.0 -> 1.1.0") and os.readlink(link) == str(root / "1.1.0" / "bin" / "claude") and old_prog.exists() and not al, f"link moved, old files kept {st} {al}")
+    # a running process uses 1.1.0: it survives two later updates; an unused older one is removed
+    fake_proc = home / "proc" / "42"; fake_proc.mkdir(parents=True); (fake_proc / "exe").symlink_to(root / "1.1.0" / "bin" / "claude")
+    n.proc = home / "proc"
+    for v in ("1.2.0", "1.3.0", "1.4.0"): n.latest = v; st, al, _ = run(n, T0, st, installs=ci)
+    check(sorted(d.name for d in root.iterdir()) == ["1.1.0", "1.3.0", "1.4.0"], f"in use, previous and current stay: {sorted(d.name for d in root.iterdir())}")
+    # npm fails: the link stays on the working version
+    n.latest, n.fail = "1.5.0", True; st, al, _ = run(n, T0, st, installs=ci)
+    check("ENOSPC" in st["owner-claude"]["result"] and "1.4.0" in os.readlink(link) and [a[0] for a in al] == ["TOOL-UPDATE-FAILED"], f"failed install {st} {al}")
+    # the new program does not answer --version: never switched to
+    n.latest, n.fail, n.broken = "1.6.0", False, True; st, al, _ = run(n, T0, st, installs=ci)
+    check("1.4.0" in os.readlink(link) and "--version" in st["owner-claude"]["result"], f"unreadable new program is not switched to {st}")
+    # the health check fails AFTER the switch: the link goes back, no second npm run
+    class Sick(Npm):
+        def health(self, i): return (False, "boom") if self.installed(i) == "1.7.0" else (True, "")
+    n = Sick("posix"); n.proc = home / "noproc"; n.latest = "1.7.0"; before = os.readlink(link)
+    st, al, _ = run(n, T0, {}, installs=ci)
+    check(os.readlink(link) == before and st["owner-claude"]["result"].startswith("rolled back to 1.4.0"), f"rollback moves the link back {st} {os.readlink(link)}")
+    os.environ["HOME"] = keep_home
+
+# #5715 herdr-core: shown with installed and latest; updated only when no local terminal runs, else ONE alarm
+class Hd(Sys):
+    def install(self, i, version):
+        self.calls.append(("install", version)); self.v = version; return True, ""
+hi = [{"name": "herdr-core", "tool": "herdr"}]
+s = Hd(installed="0.1.23", latest="0.1.24", busy=True); st, al, _ = run(s, T0, installs=hi)
+check(not s.calls and [a[0] for a in al] == ["HERDR-NOT-UPDATED"], f"running terminals: nothing installed, one alarm {s.calls} {al}")
+check("herdr-core: 0.1.23 (latest 0.1.24)" in T.status_text(st), T.status_text(st))
+for d in (1, 2, 3, 4, 5): st, al, _ = run(s, T0 + d * DAY, st, installs=hi); check(not al, f"one alarm only, day {d}: {al}")
+s.latest = "0.1.25"; st, al, _ = run(s, T0 + 6 * DAY, st, installs=hi); check([a[0] for a in al] == ["HERDR-NOT-UPDATED"], "a newer release alarms once again")
+s = Hd(installed="0.1.23", latest="0.1.24"); st, al, _ = run(s, T0, installs=hi)
+check(("install", "0.1.24") in s.calls and st["herdr-core"]["result"].startswith("updated") and not al, f"no terminals: updated {s.calls}")
+
+# the real herdr calls on fakes: the local live terminals decide; remote (machine) rows do not count; unreadable = busy
+class Hc(T.Sys):
+    out, rc, ran = "", 0, None
+    def _run(self, i, argv, timeout=300):
+        self.ran = (self.ran or []) + [argv]; return self.rc, self.out
+keep_hc = T.hc_path; T.hc_path = lambda: "/x/hc"
+h = Hc("posix"); hrow = hi[0]
+h.out = '{"terminals": [{"state": "exited"}, {"state": "live", "machine": "server"}]}'
+check(not h.busy(hrow) and h.ran[-1] == ["/x/hc", "ls", "--all", "--json"], f"no local terminal runs {h.ran}")
+h.out = '{"terminals": [{"state": "live"}]}'; check(h.busy(hrow), "a live local terminal")
+h.out = '{"terminals": [{"name": "x"}]}'; check(h.busy(hrow), "an unknown state counts as running")
+h.out = "nonsense"; check(h.busy(hrow) and not h.health(hrow)[0], "unreadable list: busy, unhealthy")
+h.out, h.rc = '{"terminals": []}', 1; check(h.busy(hrow), "failed list: busy")
+h.rc, h.out = 0, "hc 0.1.23\n"; check(h.installed(hrow) == "0.1.23" and h.ran[-1] == ["/x/hc", "--version"], f"installed {h.ran}")
+urls = []; h.download = lambda u: urls.append(u) or b'{"tag_name": "v0.1.24", "name": "herdr-core 9.9.9"}'
+check(h.latest_of(hrow) == "0.1.24" and urls == [T.HERDR_LATEST], f"latest from the release tag {urls}")
+h.download = lambda u: None; check(h.latest_of(hrow) is None, "no answer: unknown latest")
+h.download = lambda u: b'{"tag_name": "v0.1.24"}'; h.latest_of(hrow); h.ran = []
+check(h.install(hrow, "0.1.24") == (True, "") and h.ran == [["/x/hc", "update"]], f"hc update {h.ran}")
+h.ran = []; ok, why = h.install(hrow, "0.1.23"); check(not ok and not h.ran and why, "herdr cannot be set back: no command runs")
+T.hc_path = lambda: None
+check("herdr-core" not in [i["name"] for i in T.load_installs(lx / "no-installs.json", "posix")], "no hc on the machine: not looked for")
+T.hc_path = lambda: "/x/hc"
+check("herdr-core" in [i["name"] for i in T.load_installs(lx / "no-installs.json", "posix")] and "herdr-core" in [i["name"] for i in T.load_installs(lx / "no-installs.json", "nt")], "herdr-core is in the default list on both")
+T.hc_path = keep_hc
+
 print("PASS")

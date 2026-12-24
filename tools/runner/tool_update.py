@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""#4144 keep Claude Code and Codex up to date on the factory PC, run daily by the watchdog (no model, no new service).
+"""#4144 keep Claude Code, Codex and herdr-core up to date, run daily by the watchdog (no model, no new service). #5715: on a machine the
+factory moved away from, away_care.py runs it (from the beatcheck timer).
 Linux installs into the factory user's own ~/.local (#5515). For every install: read the installed and latest version; newer + tool not running -> install it, run the health check; health fails ->
 reinstall the previous version and raise TOOL-UPDATE-FAILED naming the failing check (#4454: the check also runs BEFORE an install; already
 failing = nothing installed, the row names that check; a failed npm install = nothing to restore). The Codex user runs the standalone codex.exe
 named in its settings and has no Node (#4149), so npm never updates it; #4953: the public release exe (GitHub, no login) is downloaded next to
 the old one, asked --version as that user, and only then its settings point at it (backup codex.json.bak, the old exe stays, older downloads
 are removed, #4870; a failed check keeps the old exe). #5525: on Linux the same with the Linux release program, once the Codex settings file
-is there (without it nothing is looked at). A running tool is skipped (never killed or restarted). Alarms: TOOL-BEHIND (behind
+is there (without it nothing is looked at). A running tool is skipped (never killed or restarted). #5715: except Claude Code on Linux, where
+role sessions always run: the new version is installed BESIDE the running one (~/.local/share/factory-claude/<version>), asked --version, and only
+then ~/.local/bin/claude is pointed at it (atomic; health fails -> pointed back); running sessions keep their files, a version a process uses
+is never removed. herdr-core (`hc`): `hc update` is not proven to keep terminals alive, so it runs only when no local terminal runs; else
+nothing is installed and HERDR-NOT-UPDATED alarms once per release. Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
 Usage: tool_update.py run | status | check     (check = look only, installs nothing)
 Every system call goes through Sys; the tests replace it."""
-import json, os, platform, re, subprocess, sys, time
+import json, os, platform, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import scrub, atomic_io as AW
+import scrub, atomic_io as AW, localcfg
 import codex_launch as _CL          # the real module at import time (tests swap sys.modules["codex_launch"] for the Sys calls only)
 sys.path.insert(0, str(HERE.parent))
 import utf8run
@@ -26,8 +31,11 @@ STATE, SETTINGS = "tool_update.json", "tool_update_installs.json"
 BEHIND_DAYS, IDLE_DAYS, DAY = 3, 2, 86400
 PKG = {"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}
 BIN = {"claude": "claude", "codex": "codex"}
+TOOLS = (*PKG, "herdr")          # #5715 herdr-core is not an npm package
+HERDR_LATEST = "https://api.github.com/repos/herdrdev/herdr-core/releases/latest"
 DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-codex", "tool": "codex"},
-                    {"name": "codex-user", "tool": "codex", "codex_user": True}]
+                    {"name": "codex-user", "tool": "codex", "codex_user": True},
+                    {"name": "herdr-core", "tool": "herdr"}]
 VER = re.compile(r"\d+\.\d+\.\d+")
 WIN_ASSET = "codex-x86_64-pc-windows-msvc.exe.zip"                  # #4953 the public Codex release asset for Windows
 DOWNLOADS = "https://github.com/openai/codex/releases/download/rust-v{v}/"
@@ -37,6 +45,11 @@ LINUX_ARCH = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm6
 def user_prefix():
     """#5515: not on Windows, the npm prefix the factory user owns (as setup.sh installs): /usr is root's, `npm install -g` fails there."""
     return "" if os.name == "nt" else str(Path.home() / ".local")
+
+def hc_path():
+    """#5715 this machine's herdr-core program: the `hc` of the settings, else the one on PATH; None = not installed."""
+    p = localcfg.native_path(localcfg.load().get("hc", ""))
+    return p if p and os.path.isfile(p) else shutil.which("hc")
 
 def codex_settings_path():
     """The Codex user's settings file: codex_launch's own rule (#4870), so the two never drift apart."""
@@ -53,13 +66,14 @@ def newer(latest, installed):
 def load_installs(path=None, os_name=None):
     """The installs to keep up to date. #5525: on Linux the only Codex this job updates is the Codex user's, and only once the Codex settings file
     is there (#5318: else it is not looked for and never alarms)."""
-    if (os_name or os.name) == "nt": return _installs(path)
-    return [i for i in _installs(path) if i["tool"] != "codex" or (i.get("codex_user") and _CL.set_up(os_name))]
+    rows = [i for i in _installs(path) if i["tool"] != "herdr" or hc_path()]
+    if (os_name or os.name) == "nt": return rows
+    return [i for i in rows if i["tool"] != "codex" or (i.get("codex_user") and _CL.set_up(os_name))]
 
 def _installs(path):
     try: d = json.loads(Path(path or scrub.HOME / SETTINGS).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError): return list(DEFAULT_INSTALLS)
-    return [i for i in d if isinstance(i, dict) and i.get("tool") in PKG and i.get("name")] if isinstance(d, list) else list(DEFAULT_INSTALLS)
+    return [i for i in d if isinstance(i, dict) and i.get("tool") in TOOLS and i.get("name")] if isinstance(d, list) else list(DEFAULT_INSTALLS)
 
 def load_state(path=None):
     try: d = json.loads(Path(path or scrub.HOME / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
@@ -97,6 +111,11 @@ class Sys:
     def __init__(self, os_name=None, machine=None):
         self.linux = (os_name or os.name) != "nt"
         self.machine = (machine or platform.machine()).lower()
+        self.proc = Path("/proc")
+        self.switched, self.seen = {}, {}      # #5715: per install: (version before the switch, old link target) / the latest release read
+    def beside(self, i):
+        """#5715 a new version can go next to the running one: Claude Code on Linux (its files are this job's own link)."""
+        return self.linux and i["tool"] == "claude" and not i.get("codex_user")
     def _settings(self):
         import codex_launch as L
         return L.load_settings(linux=True) if self.linux else L.load_settings()
@@ -118,14 +137,30 @@ class Sys:
             return p.returncode, p.stdout
         except Exception as e:
             print(f"tool_update: {argv[:2]} failed: {e!r}"[:200], file=sys.stderr); return 1, ""
+    def _hc_live(self, i):
+        """True/False: a terminal of THIS machine runs (a row with a `machine` lives elsewhere); None = the list cannot be read."""
+        rc, out = self._run(i, [hc_path() or "hc", "ls", "--all", "--json"], 60)
+        try: rows = json.loads(out)["terminals"] if rc == 0 else None
+        except (ValueError, KeyError, TypeError): return None
+        if rows is None: return None
+        return any(t.get("state") not in ("exited", "closed", "dead") and not t.get("machine") for t in rows)
     def installed(self, i):
+        if i["tool"] == "herdr":
+            rc, out = self._run(i, [hc_path() or "hc", "--version"], 60); m = VER.search(out or "")
+            return m.group() if rc == 0 and m else None
         rc, out = self._run(i, [BIN[i["tool"]], "--version"], 60); m = VER.search(out or "")
         return m.group() if rc == 0 and m else None
     def latest_of(self, i):
+        if i["tool"] == "herdr":
+            try: m = VER.search(str(json.loads(self.download(HERDR_LATEST) or b"")["tag_name"]))
+            except (ValueError, KeyError, TypeError): return None
+            if m: self.seen[i["name"]] = m.group()
+            return m.group() if m else None
         try: out = utf8run.run(["npm", "view", PKG[i["tool"]], "version"], capture_output=True, text=True, timeout=120, shell=(os.name == "nt")).stdout
         except Exception: return None
         m = VER.search(out or ""); return m.group() if m else None
     def busy(self, i):
+        if i["tool"] == "herdr": return self._hc_live(i) is not False      # cannot tell: treat as running
         try:
             cmd = ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"] if os.name == "nt" else ["ps", "-eo", "args"]
             out = utf8run.run(cmd, capture_output=True, text=True, timeout=60).stdout
@@ -134,12 +169,47 @@ class Sys:
     def install(self, i, version):
         """-> (ok, the reason: npm's error code only, so no local path reaches the status; "" when ok)."""
         self.err = ""
+        if i["tool"] == "herdr":
+            if version != self.seen.get(i["name"]): return False, "herdr-core cannot be set back to an older version"
+            rc, _ = self._run(i, [hc_path() or "hc", "update"], 600)
+            return (True, "") if rc == 0 else (False, f"hc update exit {rc}")
+        if self.beside(i): return self._install_beside(i, version)
         own = "" if i.get("codex_user") else user_prefix()
-        rc, _ = self._run(i, ["npm", "install", "-g", *(["--prefix", own] if own else []), f"{PKG[i['tool']]}@{version}"], 600)
+        return self._npm(i, own, version)
+    def _npm(self, i, prefix, version):
+        rc, _ = self._run(i, ["npm", "install", "-g", *(["--prefix", prefix] if prefix else []), f"{PKG[i['tool']]}@{version}"], 600)
         code = re.search(r"npm (?:error|ERR!) code (\w+)", self.err)
         return (True, "") if rc == 0 else (False, f"npm {code.group(1)}" if code else f"npm exit {rc}")
+    def _install_beside(self, i, version):
+        """#5715 never writes into the running version's files. A call for the version that ran before the last switch = the rollback."""
+        link = Path.home() / ".local" / "bin" / BIN[i["tool"]]
+        done = self.switched.pop(i["name"], None)
+        if done and version == done[0]:
+            try: point(link, done[1]); return True, ""
+            except OSError as e: return False, f"the link could not be set back ({type(e).__name__})"
+        root = Path.home() / ".local" / "share" / f"factory-{BIN[i['tool']]}"
+        exe = root / version / "bin" / BIN[i["tool"]]
+        said = lambda: exe.exists() and (m := VER.search(self._run(i, [str(exe), "--version"], 60)[1] or "")) and m.group()
+        try:
+            if said() != version:
+                if (root / version).exists(): shutil.rmtree(root / version)
+                ok, why = self._npm(i, str(root / version), version)
+                if not ok: return False, why
+                if said() != version: return False, f"the new program did not answer --version with {version}"
+            before = self.installed(i)
+            prev = os.readlink(link) if link.is_symlink() else None
+            if prev is None and link.exists():                 # a plain file: kept under another name as the rollback target
+                old = link.with_name(link.name + ".old"); old.unlink(missing_ok=True); os.link(link, old); prev = str(old)
+            link.parent.mkdir(parents=True, exist_ok=True); point(link, str(exe))
+        except OSError as e: return False, f"switching failed ({type(e).__name__})"
+        self.switched[i["name"]] = (before, prev)
+        prune_versions(root, [str(exe), prev], self.proc)
+        return True, ""
     def health(self, i):
         """-> (ok, the failing check by name; "" when ok)."""
+        if i["tool"] == "herdr":
+            if self.installed(i) is None: return False, "hc --version unreadable"
+            return (True, "") if self._hc_live(i) is not None else (False, "hc ls unreadable")
         if i["tool"] == "codex" and i.get("codex_user"):
             p = utf8run.run([sys.executable, str(HERE / "codex_launch.py"), "check"], capture_output=True, text=True, timeout=600)
             if p.returncode == 0 and "PASS" in p.stdout: return True, ""        # logins and fences kept
@@ -192,6 +262,25 @@ class Sys:
         rc, out = self._run(i, list(cmd), 120)
         return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
 
+def point(link, target):
+    """The link is replaced in one step, so a session starting right now finds the old or the new program. target None = no link before."""
+    if target is None: link.unlink(missing_ok=True); return
+    tmp = link.with_name(link.name + ".new"); tmp.unlink(missing_ok=True)
+    os.symlink(target, tmp); os.replace(tmp, link)
+
+def prune_versions(root, keep, proc):
+    """#5715 removes old version folders, except the current one, the rollback target and any a running process uses. No process list = keep all."""
+    used = [str(k) for k in keep if k]
+    try: pids = [p for p in Path(proc).iterdir() if p.name.isdigit()]
+    except OSError: return
+    if not pids: return
+    for p in pids:
+        for read in (lambda: os.readlink(p / "exe"), lambda: (p / "cmdline").read_bytes().decode("utf-8", "replace")):
+            try: used.append(read())
+            except OSError: pass
+    for d in Path(root).iterdir():
+        if d.is_dir() and not any(f"{d}{os.sep}" in u for u in used): shutil.rmtree(d, ignore_errors=True)
+
 def unpack(data, linux):
     """The Codex program inside a release file, read in memory (nothing is extracted to disk). None = it holds no program."""
     import io, tarfile, zipfile
@@ -236,8 +325,13 @@ def one(i, now, system, prev, alarm, log, dry=False):
     row["behind_since"] = prev.get("behind_since") or now
     if dry:
         row["result"] = f"behind {latest} (check only, nothing installed)"
-    elif system.busy(i):
+    elif not getattr(system, "beside", lambda i: False)(i) and system.busy(i):
         row["result"] = f"skipped: {i['tool']} is running, will retry"
+        if i["tool"] == "herdr":
+            row["result"] = "not updated: herdr terminals are running (or cannot be listed) and updating could end them, will retry"
+            if row.get("blocked_alarm") != latest:
+                row["blocked_alarm"] = latest
+                alarm("HERDR-NOT-UPDATED", name, f"TOOL UPDATE: herdr-core {latest} is out ({cur} installed). Not installed: terminals are running and `hc update` is not proven to keep them. The orchestrator checks it. No owner step.")
     elif i.get("codex_user"):
         row.update(codex_exe(i, cur, latest, system, alarm, log))
     elif not (pre := system.health(i))[0]:
@@ -258,7 +352,7 @@ def one(i, now, system, prev, alarm, log, dry=False):
         row.update(version=latest, result=f"updated {cur} -> {latest}", behind_since=None)
         log(f"TOOL UPDATE: {name} {cur} -> {latest}")
     if row.get("behind_since") and now - row["behind_since"] > BEHIND_DAYS * DAY and not str(row["result"]).startswith("updated"):
-        if row.get("behind_alarm") != row["behind_since"]:
+        if row.get("behind_alarm") != row["behind_since"] and not (i["tool"] == "herdr" and row.get("blocked_alarm") == latest):
             row["behind_alarm"] = row["behind_since"]
             alarm("TOOL-BEHIND", name, f"TOOL UPDATE: {name} is behind {latest} for more than {BEHIND_DAYS} days ({row['result']}). The orchestrator checks it. No owner step.")
     return row
