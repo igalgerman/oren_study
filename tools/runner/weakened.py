@@ -6,7 +6,7 @@ from collections import Counter
 
 TEST_FILE = re.compile(r"(^|/)(test_[^/]*\.py|[^/]*\.test\.(?:m?js|sh))$|(^|/)tests/.*\.(?:py|m?js|sh)$")
 CHECK = re.compile(r"\bassert(?:[A-Z_]\w*)?\b|\b(?:ok|check|chk|eq|expect)\(|\bpytest\.raises\b")   # the check words of this repo's python and game tests
-SKIP = re.compile(r"(?:^|[;:{)]\s*)(?:(?:test|it|describe)\.skip(?:If)?\b|x(?:it|describe|test)\(|@(?:unittest\.)?skip|@?pytest\.(?:mark\.)?(?:skip|xfail)\b|raise (?:unittest\.)?SkipTest\b|self\.skipTest\()"   # at a statement's start, not inside a string
+SKIP = re.compile(r"(?:^|[;:{)]\s*)(?:(?:test|it|describe)\.skip(?:If)?\b|x(?:it|describe|test)\(|@(?:unittest\.)?skip|@?pytest\.(?:mark\.)?(?:skip(?:if)?|xfail)\b|raise (?:unittest\.)?SkipTest\b|self\.skipTest\()"   # at a statement's start, not inside a string
                   r"|\bskip.*\b(?:sys\.exit|process\.exit)\(0?\)\s*;?\s*\}?\s*(?:#.*|//.*)?$", re.I)
 QUARANTINE = re.compile(r"(^|/)tests/quarantine\.txt$")
 RUN_SH = "tests/run.sh"

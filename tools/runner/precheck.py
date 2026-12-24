@@ -151,12 +151,13 @@ def weak_fails(pr):
     if not found: return []
     return [f"the PR tests less: {'; '.join(found[:5])}{f' (+{len(found) - 5} more)' if len(found) > 5 else ''}: put the tests back, or add one line `Tests removed: <why>` to the PR body"]
 
-def test_files(n, pr, repo, call):
-    """#5904: the REST file list (with status and patch) of PR `n`, read only when a changed path can make it test less; else or unreadable: []."""
-    if not any(weakened.relevant(f.get("path") or "") for f in pr.get("files") or [] if isinstance(f, dict)): return []
+def with_test_files(n, pr, repo, call, cfg=None):
+    """#5904: `pr` plus test_files = the REST file list (with status and patch) of PR `n`, read only when the rule is on or logging and a changed path can make
+    it test less; else or unreadable: `pr` as it is."""
+    if (cfg or {}).get("precheck_tests", "log") == "off" or not any(weakened.relevant(f.get("path") or "") for f in pr.get("files") or [] if isinstance(f, dict)): return pr
     import pr_rest
-    try: return pr_rest._pages(call, f"repos/{repo}/pulls/{n}/files")
-    except (OSError, ValueError, TypeError): return []
+    try: return {**pr, "test_files": pr_rest._pages(call, f"repos/{repo}/pulls/{n}/files")}
+    except (OSError, ValueError, TypeError): return pr
 
 def would_counts(events, since):
     """Pure (#5282): the log-mode record since `since` -> (PRs with a would-be refusal, {rule: PRs}); each PR counts once per rule."""
@@ -251,7 +252,7 @@ def main(argv):
         rc, out = pr_rest.view(argv[1], None, ["body", "labels", "files", "statusCheckRollup", "mergeable"], lambda cmd: _gh(cmd))
         if rc: print("pre-check: unreadable: " + str(out)[:200]); return 2
         pr, issue = json.loads(out), int(argv[2])
-        pr["test_files"] = test_files(argv[1], pr, pr_rest._default_repo(), lambda cmd: _gh(cmd))
+        pr = with_test_files(argv[1], pr, pr_rest._default_repo(), _gh)
     elif len(argv) == 2 and not argv[0].startswith("-"):
         pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
     else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
