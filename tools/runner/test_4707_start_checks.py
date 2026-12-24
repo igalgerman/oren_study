@@ -15,7 +15,7 @@ def pr(n, verdict=""):
 def cache(prs=(), lanes=None):
     c = {"ts": time.time(), "open": [{**mk(n), "labels": [{"name": l} for l in mk(n)["labels"]]} for n in (2, 3, 4, 5, 6)], "closed": [],
          "prs": list(prs), "prs_complete": True, "open_prs": len(prs), "lanes": lanes or {}, "lanes_complete": True}
-    ghcache.RUNS.mkdir(parents=True, exist_ok=True); ghcache.CACHE.write_text(json.dumps(c), encoding="utf-8"); return c
+    ghcache._save(c); return c      # #5857: a new file as the refresh writes it: two writes in place within one clock tick (same size) look like one file version
 def spent(n): raise R.remote.ReadRefused("GitHub read refused: skipped: no time left for GitHub (quick budget spent)")
 GV1 = {"lanes": 1, "stop": False, "pace_far": False}
 
@@ -36,7 +36,7 @@ picks = R.pass_choice([mk(3), mk(4)], 0, 3, GV1, 0, lambda n: False, refuse=R.re
 assert picks == [] and R.REFUSED == {3: "budget-spent", 4: "budget-spent"}, (picks, R.REFUSED)
 assert R.read_ok_each("open-pr", [mk(3)], lambda cs: spent(3), {}, fresh=R.cache_fresh) == []
 # a stale cache proves nothing: refused as before
-c = cache(); c["ts"] = time.time() - 3600; ghcache.CACHE.write_text(json.dumps(c), encoding="utf-8")
+c = cache(); c["ts"] = time.time() - 3600; ghcache._save(c)
 assert not R.cache_fresh(2)
 # a local resume step or hold file: not a fresh issue
 cache(); R._resume_file(5, "resume").parent.mkdir(parents=True, exist_ok=True); R._resume_file(5, "resume").write_text("review")
@@ -110,7 +110,7 @@ BRANCHES[2] = [("claude/github-issue-2-abc", iso(30))]; assert loc(2) == "", "an
 def gone(n, run=None, git=None): raise OSError("git ls-remote failed")
 _bd = R.remote.branch_dates; R.remote.branch_dates = gone; assert loc(2) == "stale-session", "git unreadable: unknown is not free"; R.remote.branch_dates = _bd
 def with_comments(cs, **kw):
-    c = cache(); c["open"][0].update(comments=cs, **kw); ghcache.CACHE.write_text(json.dumps(c), encoding="utf-8")
+    c = cache(); c["open"][0].update(comments=cs, **kw); ghcache._save(c)
 started = {"author": BOT, "body": "Runner: started (pack lane, remote)", "createdAt": iso(0.1)}
 with_comments([started]); assert loc(2) == "stale-session", "live cloud session"
 with_comments([started, {"author": BOT, "body": "RESULT: STUCK x", "createdAt": iso(0.05)}]); assert loc(2) == ""
