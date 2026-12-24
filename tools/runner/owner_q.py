@@ -1127,7 +1127,7 @@ def _raise_meta(card_key, key):
         up.update({k: new[k] for k in ("keep", "why_you") if new.get(k)})
     if up: _set_meta(card_key, up)
 
-def _add_to_open(card, question, he, key):
+def _add_to_open(card, question, he, key, window="", gates=()):
     """#5721: the second question of a topic (its own key: `key`) is added to the open card, once, in the private state only (#877: never on GitHub)."""
     _raise_meta(card["key"], key)
     t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0])
@@ -1138,6 +1138,7 @@ def _add_to_open(card, question, he, key):
     more[card["key"]] = (have + [line])[-10:]
     if len(more) > 300: s["more"] = dict(list(more.items())[-300:])
     _save(s)
+    _count_card(window, question, key, gates)   # #5723: an added question is an ask too
 
 def _add_if_open(window, question, gates, gh=None):
     """#5721: -> the url of the open card of this topic after the question was added to it, else '' (also when GitHub cannot be read now)."""
@@ -1146,7 +1147,7 @@ def _add_if_open(window, question, gates, gh=None):
     with ghcache.quick(QUICK_S): cs = n and comments(n, gh or GH)
     same = _same_decision(window, question, cs, gates) if cs else None
     if not same: return ""
-    _add_to_open(same, question, hebrew_of(question), key_of(window, question))
+    _add_to_open(same, question, hebrew_of(question), key_of(window, question), window, gates)
     return same["url"]
 
 def has_question(n):
@@ -1204,7 +1205,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
     same = _same_decision(window, question, cs, gates)
     if same:                                              # #902/#5721: one question per topic: it is added to the open card, print that url
-        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key)
+        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key, window, gates)
         return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
@@ -1217,7 +1218,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
 def _count_card(window, question, key, gates):
-    """#5723: count the card just posted, with its owner-only kind (merge card: from its own 'why it is yours' text; question: its --keep) and its issue."""
+    """#5723: count the card just posted (or the question just added to an open card), with its owner-only kind (merge card: from its own 'why it is yours' text; question: its --keep) and its issue."""
     try:
         import merge_ok, owner_count, owner_why as OW
         merge = merge_ok.is_merge_ok(question)
