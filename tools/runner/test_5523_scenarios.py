@@ -433,7 +433,7 @@ def server_tab():
     assert not alarm_keys(), alarm_keys()
 
 def flicker_alarm():
-    """#5700 (24 Dec): STOPPED goes off and on all day: the watchdog's governor-agent step wakes the model for it once, not at every return."""
+    """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
     import gov_agent as A
     woken = []
     def spawn(why):      # the real run, with a fake model, in this process
@@ -444,9 +444,9 @@ def flicker_alarm():
     steady()
     for hour in range(12):
         CLOCK[0] += 3600; WORLD.usage()
-        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": [] if hour % 2 else ["STOPPED"]}), encoding="utf-8")
+        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
-    assert sum("STOPPED" in w for w in woken) == 1, woken
+    assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
