@@ -25,6 +25,7 @@ CRITICAL_OK = {"merge", "merge_ok", "canary"}   # caller names (script stems) th
 LOG_EVERY, KEEP_S = 300, 14 * 86400
 RESET_MAX_AGE = 3600                # #4267: the reset time of a real answer stays good this long (it is a clock time, not a count), so a rate-limit hit still waits for the real reset
 GQL_MAX_AGE = 150                   # #2095: a real GraphQL answer's reading older than this is stale (the refresh makes a new one every minute)
+GQL_ROOM_PCT = 50                   # #5758: single PR reads leave GraphQL below this: the rest stays for the shared refresh
 WINDOW_S, MIN_SHARE = 3600, 0.15     # #5758: the REST hour; the limits never shrink below this part of themselves
 STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
@@ -109,6 +110,14 @@ def _paced(who, now):
 def level(who=None, now=None):
     p = _paced(who, time.time() if now is None else now)[0]
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
+
+def graphql_room(who="app", now=None):
+    """#5758: True when a fresh reading says GraphQL still has GQL_ROOM_PCT or more: then a single PR is read there. Unknown = False (REST as before)."""
+    now = time.time() if now is None else now
+    d = _load(); g = (d.get("_gql") or {}).get(who)          # not _gql(): that drops an answer's count as soon as a newer CORE count comes (every second)
+    if g and g[3] and now >= g[3]: g = None                 # past its own reset
+    vals = [100 * v[0] / v[1] for v in (((d.get("_pools") or {}).get(who) or {}).get("graphql"), g) if v and v[1] and now - v[2] <= GQL_MAX_AGE]
+    return bool(vals) and min(vals) >= GQL_ROOM_PCT
 
 def gap(reader):
     """#1109: seconds between two real reads of this reader while slow: the shared SLOW_GAP split by the reader's weight."""
