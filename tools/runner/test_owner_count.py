@@ -59,7 +59,37 @@ d = Path(tempfile.mkdtemp())
 counted = []
 with contextlib.redirect_stdout(io.StringIO()):
     assert OR.give("1", registry=d / "registry.json", backup_root=d, cfg={}, clip=lambda t: True, count=lambda *a, **k: counted.append((a, k))) == 0
-assert counted == [(("script", "script:1_a.py"), {"keep": "secret"})], counted
+assert counted == [(("script", "script:1_a.py"), {"keep": "secret", "issue": 1})], counted
+# an ALARM line that needs him counts too (usage_alarms.py sends its reset ask so)
+al = Path(tempfile.mkdtemp())
+msg.send("watchdog", "inspector", "ALARM", "NEEDS OWNER: time to reset", runs=al, hc=hc, now=T)
+msg.send("watchdog", "inspector", "ALARM", "a lane is stuck", runs=al, hc=hc, now=T)
+assert "1 (1 chat)" in C.report(now=T, path=al / "owner_count.json"), C.report(now=T, path=al / "owner_count.json")
+# one script ask by three routes counts once: the chat line, its card, then `owner_run.py --cmd` (and without the card)
+reg87 = [{"id": "5487", "file": "5487_x.py", "reason": "settings"}]
+(d / "r87.json").write_text(json.dumps({"scripts": [{**reg87[0], "kind": "owner-only", "status": "pending"}]}), encoding="utf-8")
+for card in (True, False):
+    h = Path(tempfile.mkdtemp()) / "c.json"; loud = []
+    one = lambda *a, **k: C.note(*a, now=T, path=h, alarm=lambda *x: loud.append(x), **k)
+    one("chat", "m5", keep="settings", issue=5487)
+    if card:
+        kind, key, keep = C.of_step({"key": "k", "check": "script-done:5487_x.py"}, reg87)
+        assert one(kind, key, keep=keep, issue=5487) == 1
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert OR.give("5487", registry=d / "r87.json", backup_root=d, cfg={}, clip=lambda t: True, count=one) == 0
+    assert "1 (1 chat)" in C.report(now=T, path=h) and not loud, (card, C.report(now=T, path=h), loud)
+# the card's own key is kept: a later route by that key is no new ask, whatever issue it names
+h = Path(tempfile.mkdtemp()) / "c.json"
+one = lambda kind, key, issue=None, now=T: C.note(kind, key, now=now, path=h, keep="settings", issue=issue, alarm=lambda *x: None)
+assert one("chat", "m6", 90) == 1 and one("script", "script:y.py", 90) == 1 and one("script", "script:y.py") == 1 and one("script", "script:y.py", now=T + 86400) == 0
+# a card outside the owner-only kinds that merges into an owner-only chat line is a fault, and a raised alarm is repeated with it
+h = Path(tempfile.mkdtemp()) / "c.json"; loud = []
+one = lambda kind, key, keep, issue=None: C.note(kind, key, now=T, path=h, keep=keep, issue=issue, alarm=lambda *x: loud.append(x))
+one("question", "q0", "money"); one("chat", "m7", "secret", 77)
+assert len(loud) == 1 and "no fault" in loud[0][1], loud
+assert one("question", "q77", "judgment", 77) == 2 and "faults: m7" in C.report(now=T, path=h), C.report(now=T, path=h)
+assert len(loud) == 2 and "chat m7" in loud[1][1], loud
+assert one("question", "q77", "judgment", 77) == 2 and len(loud) == 2, "once"
 
 # #5654: the alarm never falls back to a push to the owner
 import alerts

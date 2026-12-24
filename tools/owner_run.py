@@ -236,7 +236,7 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, coun
     if count is None and registry is None and backup_root is None: count = _count_ask      # a test (its own registry) counts nothing real
     if count:
         sys.path.insert(0, str(HERE / "runner")); import owner_count
-        count("script", f"script:{e['file']}", keep=owner_count.of_script(e))
+        count("script", f"script:{e['file']}", keep=owner_count.of_script(e), issue=int(e["id"]) if str(e["id"]).isdigit() else None)      # a script's id is its issue
     on_pc = private_jobs().on_pc(cfg)
     if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
     line = one_command(e["id"], registry=registry, cfg=cfg)

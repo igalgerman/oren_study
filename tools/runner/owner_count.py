@@ -1,9 +1,9 @@
 """#5487 #5723 How many things reach the owner per Israel day, in ONE number, each ask counted once: question / merge-ok cards, to-do steps, owner scripts, login requests,
-chat lines that need him (a role's NEEDS OWNER / NEEDS YOU ask, msg.py). A chat line and a card or step about the same issue on the same day are one ask.
+chat lines that need him (a role's NEEDS OWNER / NEEDS YOU ASK, TASK or ALARM, msg.py). A chat line and a card or step about the same issue on the same day are one ask.
 Above the limit (config `owner_asks_day_max`, default 1) ONE alarm a day goes to the agents through alerts.py (never a message to the owner); it lists every ask outside the
 owner-only kinds as a fault to fix, and a fault that comes later the same day repeats that alarm with the longer list. Counting only: nothing is blocked or allowed here.
 Numbers, kinds and ids only, never words.
-State: <runner runs>/owner_count.json {days: {day: {key: kind}}, faults: {day: [key]}, issues: {day: {key: issue}}, alarmed: day}. CLI: python3 tools/runner/owner_count.py  (the last 14 days)."""
+State: <runner runs>/owner_count.json {days: {day: {key: kind}}, faults: {day: [key]}, issues: {day: {key: issue}}, aliases: {day: {other key of a counted ask: its key}}, alarmed: day}. CLI: python3 tools/runner/owner_count.py  (the last 14 days)."""
 import collections, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -79,22 +79,24 @@ def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=
         p, limit, day = _path(path), _limit(limit), israel_time.day(now)
         st = _load(p); days = st.get("days") or {}
         today = days.get(day) or {}
-        if any(key in rows for rows in days.values()): return len(today)
-        faults, issues = st.get("faults") or {}, st.get("issues") or {}
-        bad, seen = faults.get(day) or [], issues.get(day) or {}
+        faults, issues, aliases = st.get("faults") or {}, st.get("issues") or {}, st.get("aliases") or {}
+        if any(key in rows for part in (days, aliases) for rows in part.values()): return len(today)
+        bad, seen, also = faults.get(day) or [], issues.get(day) or {}, aliases.get(day) or {}
         fault = keep not in OWNER_ONLY
         same = [k for k, n in seen.items() if issue and n == int(issue) and "chat" in (kind, today.get(k))]
-        if same:      # one ask by two routes; the card names its kind better than the chat words did
-            if not fault and kind != "chat":
-                st["faults"] = {**faults, day: [k for k in bad if k not in same]}; p.write_text(json.dumps(st), encoding="utf-8")
-            return len(today)
-        today[key] = kind; days[day] = today
-        if fault: bad = bad + [key]
-        if issue: seen[key] = int(issue)
+        if same:      # one ask by two routes: its other key is kept, so a later route by that key (--cmd after the card) is not a new ask
+            also[key] = same[0]; added = False
+            if kind != "chat":      # the card or script names its kind better than the chat words did: it decides both ways
+                added = fault and not any(k in bad for k in same)
+                bad = bad + same[:1] if added else bad if fault else [k for k in bad if k not in same]
+        else:
+            today[key] = kind; days[day] = today; added = fault
+            if fault: bad = bad + [key]
+            if issue: seen[key] = int(issue)
         st["days"] = {d: days[d] for d in sorted(days)[-KEEP_DAYS:]}
-        for name, now_of, all_of in (("faults", bad, faults), ("issues", seen, issues)):
+        for name, now_of, all_of in (("faults", bad, faults), ("issues", seen, issues), ("aliases", also, aliases)):
             st[name] = {d: v for d, v in {**all_of, day: now_of}.items() if d in st["days"]}
-        over = len(today) > limit and (st.get("alarmed") != day or fault)
+        over = len(today) > limit and (added or (not same and st.get("alarmed") != day))
         if over: st["alarmed"] = day
         p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st), encoding="utf-8")
         if over:

@@ -117,7 +117,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
             elif len(pair) > 1: out["open"] = pair
         if ch: save(st, runs)
     except Exception: pass
-    if rc == 0 and kind in OPENS and not origin and str(text).lstrip().upper().startswith(OWNER_WAIT): _count_chat(mid, str(text), runs, now)      # #5723
+    if rc == 0 and kind in OPENS + ("ALARM",) and not origin and str(text).lstrip().upper().startswith(OWNER_WAIT): _count_chat(mid, str(text), runs, now)      # #5723
     return out
 
 def _count_chat(mid, text, runs, now):
