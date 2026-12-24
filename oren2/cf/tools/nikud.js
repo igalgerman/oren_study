@@ -17,15 +17,16 @@ const PAGE = () => {
   window.__nikGives = (n, en) => sent(n.replace(/\u2062(\s+)\u2062/g, '$1').replace(/\u2064(\s+)\u2064/g, '$1')
     .replace(/\u2062([^\u2062]*)\u2062/g, (m, s) => strip(s)).replace(/\u2064([^\u2064]*)\u2064/g, (m, s) => spelled(s)), en).replace(/\u2063/g, ' ').replace(/\s+/g, ' ').trim();
   /* put the author's text back where a caller stripped it: longest first, whole words only */
-  const restore = t => { const back = []; let s = String(t);
-    for (const [out, { src, how }] of [...window.__nikSrc].sort((a, b) => b[0].length - a[0].length)) {
+  const restore = (t, src0) => { const back = []; let s = String(t);
+    for (const [out, { src, how }] of src0) {
       if (!/[א-ת]/.test(out) || !s.includes(out)) continue;
       const re = new RegExp('(^|[^א-ת\\u0591-\\u05C7])' + out.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![א-ת\\u0591-\\u05C7])', 'g');
       s = s.replace(re, (m, p) => { back.push(clean(src).split(' ').map(w => how + w + how).join(' ')); return p + String.fromCharCode(0xF000 + back.length - 1); }); }
     return s.replace(/[\uF000-\uF8FF]/g, c => back[c.charCodeAt(0) - 0xF000]); };
   /* one pair per clip: the author's text is cut where the game cuts the sent one (at \u2063, and after 400 characters) */
-  window.__nikPairs = () => { const out = [];
-    for (const [t, en, v, r] of window.__nikRaw) { const parts = window.__ttsParts(sent(t, en)); let n = restore(t);
+  window.__nikPairs = () => { const out = [], seen = new Set(), stripped = [...window.__nikSrc].sort((a, b) => b[0].length - a[0].length);
+    for (const [t, en, v, r] of window.__nikRaw) { const id = en + '|' + v + '|' + r + '|' + t; if (seen.has(id)) continue; seen.add(id);
+      const parts = window.__ttsParts(sent(t, en)); let n = restore(t, stripped);
       if (window.__nikGives(n, en) !== window.__nikGives(t, en)) n = t;   // never a pair that gives another text
       const fit = (x, part) => ['', '\u2063'].map(p => p + x.trim()).find(y => window.__nikGives(y, en) === part);
       let k = 0;
