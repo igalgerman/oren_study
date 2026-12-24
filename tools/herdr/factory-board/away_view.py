@@ -89,8 +89,14 @@ def _spawn(runs):
         slack_io.spawn_detached([beatcheck.pythonw(), str(HERE / "away_view.py"), "--loop"], log, cwd=str(TOOLS.parent))
 
 def ensure(runs, cfg=None, spawn=_spawn, alive=None):
-    """Start the loop when the factory is away, there is a link to it and no loop runs."""
+    """Start the loop when the factory is away, there is a link to it and no loop runs.
+    #5849: the factory's board writer does not run here while it is away, so the installed panel copy is refreshed here (board.view_sync)."""
     to = F.moved(runs)
+    if to:
+        try:
+            import board
+            board.view_sync(Path(runs))
+        except Exception as e: print(f"away_view: panel view not updated: {e!r}", file=sys.stderr, flush=True)
     if not to or not link.machines(link.load_cfg() if cfg is None else cfg)[1].get(to, {}).get("switch"): return
     try: pid = int((Path(runs) / f"{LOCK}.lock").read_text(encoding="utf-8").split("\n")[0])
     except (OSError, ValueError): pid = 0
