@@ -337,4 +337,16 @@ for text in (KEY, '{"sid": "1", "k": "x"}', '{"sessionId": "1", "type": "user", 
     w = World(); pc = w.m["pc"]; private(pc); pc.put(**{"owner_todo.json": text}); put(mem(pc, "") / "MEMORY.md", text)
     got = w.side("pc").do("read")
     assert {"runs/owner_todo.json", "memory/@/MEMORY.md"} <= set(got["left"]) and not {"runs/owner_todo.json", "memory/@/MEMORY.md"} & set(got["files"]), (text, got["left"])
+
+# ---- 17. #5585: the owner_apply approval goes with the factory, from and to where owner_apply.py keeps it (the data folder, not .runs)
+import owner_apply as A
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+allow = {"kinds": {"k": ["1_a.py"]}}
+assert A.approve(allow, home=pc.home, gate_open=True)
+put(pc.home / "owner_apply/changed.json", '{"at": 7}')
+assert w.to("server") == 0, w.text()
+assert A.approved(allow, home=srv.home) and A.last_notice(srv.home / "owner_apply/changed.json") == 7
+(srv.home / "owner_apply/approved.json").unlink()      # the machine that ran decides: no approval there, none left here (#5551)
+assert w.back() == 0, w.text()
+assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_apply/approved.json").exists()
 print("test_switch: all ok")
