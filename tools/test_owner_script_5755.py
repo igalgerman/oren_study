@@ -1,0 +1,92 @@
+"""#5755: the server's Codex setup owner script, with a fake machine: --check changes nothing, a run makes every piece in order (settings only after
+the check passes, restart last), a second run does nothing, --undo takes back, no root / unknown flag change nothing."""
+import contextlib, io, json, os, shutil, sys, tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "owner_scripts"))
+import importlib.util
+spec = importlib.util.spec_from_file_location("s5755", HERE / "owner_scripts" / "5755_codex_server.py")
+S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+
+if os.name == "nt": print("skipped: the script runs on the Linux server"); sys.exit(0)
+
+class Box:
+    def __init__(self, check_rc=0):
+        self.root = Path(tempfile.mkdtemp()); self.calls, self.users, self.pkgs, self.group = [], {"factory": ("1002", "/home/factory")}, {"gh"}, False
+        self.check_rc, self.logged, self.routed, self.member = check_rc, False, False, set()
+        for d in (f"home/factory/{S.private()}", "home/factory/.claude", "home/factory/.ssh", "home/factory/.local/lib/node_modules/@openai/codex", "etc/apparmor.d",
+                  "var/lib/systemd/linger", "proc/77"): (self.root / d).mkdir(parents=True)
+        (self.root / "home/factory/.ssh/authorized_keys").write_text("ssh-ed25519 x")
+        (self.root / "var/lib/systemd/linger/factory").write_text("")
+        (self.root / "proc/77/status").write_text("Name:\tsystemd\nGroups:\t1002\n")
+        (self.root / "home/factory/.local/lib/node_modules/@openai/codex/package.json").write_text('{"version": "0.177.4"}')
+
+    def run(self, argv, show=False):
+        a = [str(x) for x in argv]; self.calls.append(a)
+        if a[:2] == ["getent", "passwd"]:
+            u = self.users.get(a[2]); return (0, f"{a[2]}:x:{u[0]}:1::{u[1]}:/bin/bash\n") if u else (2, "")
+        if a[:2] == ["getent", "group"]: return (0, f"{S.SHARED}:x:990:\n") if self.group else (2, "")
+        if a[0] == "id": return 0, a[2] + (f" {S.SHARED}" if a[2] in self.member else "")
+        if a[0] == "dpkg-query": return (0, "install ok installed") if a[-1] in self.pkgs else (1, "")
+        if a[0] == "node": return 0, "v22.1.0"
+        if a[0] == "apt-get" and a[1] == "install": self.pkgs |= set(a[3:])
+        if a[0] == "groupadd": self.group = True
+        if a[0] == "useradd": self.users[a[-1]] = ("1003", f"/home/{a[-1]}")
+        if a[0] == "usermod": self.member.add(a[-1])
+        if a[0] == "install" and "-d" in a: Path(a[-1]).mkdir(parents=True, exist_ok=True)
+        if a[0] == "systemctl" and a[1] == "show": return 0, "77\n"
+        if a[0] == "runuser":
+            if "status" in a: return (0 if self.logged else 1), ""
+            if a[-1] == "login": self.logged = True
+            if a[-1] == "check": return self.check_rc, ""
+            if any(x.endswith("5061_role_routing.py") for x in a):
+                if a[-1] == "--check": return 0, "Already done (x)" if self.routed else "CHECK: would"
+                self.routed = a[-1] != "--off"
+        return 0, ""
+
+    def go(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): rc = S.main(list(argv), run=self.run, root=self.root, euid=0, get=lambda v, m: f"codex {v}".encode())
+        return rc, out.getvalue()
+
+    def files(self): return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+
+# --check: nothing changes
+b = Box(); before = b.files()
+rc, out = b.go("--check"); assert rc == 0 and "WOULD" in out and "CHECK only" in out, out
+assert b.files() == before and not b.users.get("codex") and not (b.root / "srv").exists(), b.files()
+assert not any(c[0] in ("apt-get", "useradd", "usermod", "groupadd", "install", "chown", "apparmor_parser", "visudo") or c[:2] == ["systemctl", "restart"] for c in b.calls), b.calls
+
+# a failing launcher check: no codex.json, the router is not touched, no restart
+b = Box(check_rc=1); rc, out = b.go(); priv = b.root / "home/factory" / S.private()
+assert rc == 1 and "FAIL" in out and not (priv / "codex.json").exists() and not b.routed and ["systemctl", "restart", "user@1002.service"] not in b.calls, out
+
+# the run
+b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out, out
+priv = b.root / "home/factory" / S.private()
+cfg = json.loads((priv / "codex.json").read_text())
+assert cfg["user"] == "codex" and cfg["work"] == "/srv/codex-work" and cfg["codex"] == "/opt/codex/codex", cfg
+assert {"/home/factory", f"/home/factory/{S.private()}", "/home/factory/.claude", "/root"} <= set(cfg["deny"]), cfg
+assert (b.root / "opt/codex/codex").read_bytes() == b"codex 0.177.4" and (b.root / S.SUDOERS).read_text() == S.RULE
+assert (b.root / S.PROFILE).read_text() == S.OWN_PROFILE and b.routed and b.logged and (b.root / "srv/codex-work/ws").is_dir()
+assert b.calls[-1] == ["systemctl", "restart", "user@1002.service"], b.calls[-1]
+
+# a second run: nothing to do
+(b.root / "proc/77/status").write_text("Groups:\t1002 990\n"); n = len(b.calls)
+rc, out = b.go(); assert rc == 0 and "Already done" in out, out
+rc, out = b.go("--check"); assert "Already done" in out, out
+
+# --undo
+rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out, out
+assert not (b.root / S.SUDOERS).exists() and not (priv / "codex.json").exists() and (priv / "codex.json.off").exists() and not b.routed
+assert not (b.root / "srv/codex-work").exists() and list((b.root / "srv").glob("codex-work.old-*"))
+rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
+
+# no root, unknown flag
+for argv, want in (([], 1), (["--check"], 0)):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): assert S.main(argv, run=None, euid=1002) == want
+    assert S.ONE in out.getvalue()
+with contextlib.redirect_stderr(io.StringIO()): assert S.main(["--nope"], run=None, euid=0) == 2
+print("OK")
