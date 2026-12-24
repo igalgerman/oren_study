@@ -17,21 +17,32 @@ With the link down both show one line with the time of the last data and no numb
 | Playing the game | the kid plays in the PC's browser |
 | Device and browser tools (checks on a real phone or tablet, the owner's own browser, herdr-app and its board) | they drive things plugged into or open on the PC |
 | Owner scripts that change the PC (kind `pc-setting` and any that edits a PC setting, task or herdr) | the setting is on the PC |
-| The private play log (`~/.oren/playlog`) and its read key | the kid's privacy (#786, #5303): never copied, never set up on the other machine |
-| Every job that reads the play log: the daily archive (`nightly.playlog_if_due`), the play review (`play-review` skill, `game_retro.py`), the game health checks and their weekly run (`game_health*.py`), the parent digest (`tools/parent_digest.py`) | they need the log. The watchdog that starts them is off on the PC, so **they do not run by themselves after the move**; on the other machine they have no key and may log a failure. By hand on the PC: `python3 tools/playlog.py day <date>` |
 | Desktop popups and sounds (herdr's blocked and done sounds) | they are the PC's desktop. `recover.py` sets them up and starts nothing on the PC while away; whether herdr plays them for sessions on the other machine is untested |
+
+## The play log moves to the server, apart from the factory (#5516, owner 23 Dec)
+The play log and its review jobs run on the server, so they run with the PC off. They are the game project's private data, not the factory's:
+- **Its own user `play-data`**, with a folder only it can open (`/home/play-data`, mode 0700), its own read key (`/home/play-data/private/read.env`), its own copy of the code and its own Claude login. The factory user, the roles and the workers cannot read any of it.
+- **Its own timers** (systemd, Israel time): the daily archive 06:10, the parent digest 06:25, the game health check every hour, the play review 23:30, the weekly health review Sunday 20:30. Each one is `tools/move/data_jobs.py <job>`.
+- **Nothing leaves that folder:** what a job prints and the reports stay in `/home/play-data/private/logs` and `.../reports`; the system journal gets one line per job (ok or failed). That user has no GitHub login.
+- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line, no alarm, and no missing-report alarm.
+
+Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key and the Claude login, each with its command.
+It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
+
+Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), the weekly page on the site is not updated (it needs the parent key, which is not there), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly}.timer`).
 
 ## What does not work after the first move
 - **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322): the code is merged, but it needs `open` and `sessions` settings and was never tried on a real link. Count on none: a Claude session on the PC cannot reach a role on the other machine, and the other way round.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC (an owner task started there, a result sent back by `msg.py`).
 - **Running two machines side by side** (#5323, #5325): not built.
-- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
+- **The PC's checkout and installed board view are not updated** while away (the watchdog did that). `switch.py back` updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why). After a change to the board: `git pull`, then `sh tools/herdr/factory-board/install.sh`.
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.
 - **Answering:** on the console card (the watchdog there pulls the answer), or in the chat with the inspector, which now runs on the other machine: open its terminal there. The inspector-chat answer check on Linux is untested.
-- **One-command owner actions** (`python3 tools/owner_run.py --cmd <id>`): run it in a terminal on the machine where the factory is, not on the PC. A command copied from the board is for that machine. Exception: scripts that change the PC run on the PC.
+- **One-command owner actions** (`python3 tools/owner_run.py --cmd <id>`): run it in a terminal on the machine where the factory is, not on the PC. A command copied from the board is for that machine. Exception: scripts that change the PC run on the PC. On the server the command says where to paste it, and a PC-only script (`pc_only` in the registry) says it runs on the PC and is not run there.
 - **Not yet:** there is no way to run a command on the other machine from the board or the console with one tap. Owner to-do "done" checks that look for a file in the PC's private folder do not see it from there.
 
 ## First day: everything still untested
@@ -42,6 +53,7 @@ Before the switch:
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
 - [ ] **Try one owner task by hand on the other machine** and see it report back.
 - [ ] The daily backup runs on the other machine before it becomes the only home.
+- [ ] The play log's own user: `sudo python3 tools/move/data_user.py` says `nothing to change` and nothing MISSING; the factory user gets `Permission denied` on `ls /home/play-data`; `sudo systemctl start play-data-archive` says `ok` in its journal.
 - [ ] Codex, if wanted there: the setup of `codex.md` "On Linux", then `codex_launch.py check` says PASS and `codex_task.py dry` passes.
 
 Right after the switch:

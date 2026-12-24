@@ -181,6 +181,18 @@ def to_clipboard(text):
         except (OSError, subprocess.SubprocessError): return False
     return False
 
+def private_jobs():
+    sys.path.insert(0, str(HERE / "runner")); import private_jobs as PJ
+    return PJ
+
+def pc_only(e):
+    """#5516: this script changes the PC itself (Windows: a task, the registry, a Windows user): it cannot run on a server."""
+    return bool(e.get("pc_only")) or (e.get("kind") == "pc-setting" and e.get("scope") == "own-task")
+
+def on_the_pc(e):
+    """The plain words for a PC-only script asked for on a server."""
+    return f"{e['id']} changes the PC (Windows), so it runs on the PC, not here. On the PC, in PowerShell, from the repo folder: python tools/owner_run.py --only {e['id']}"
+
 def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     """#3972 --cmd: print the owner's one command for this script and copy it. -> 0 printed, 1 not his to run (a reason is printed)."""
     hd = home_dir(backup_root=backup_root)
@@ -192,8 +204,12 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard):
     if e.get("kind", "agent") in AGENT_KINDS:
         print(f"{e['id']} is not the owner's: agents run it. "
               + _py.cmd(f"tools/runner/script_gate.py run tools/owner_scripts/{e['file']} <your role>") + ". Nothing copied."); return 1
+    on_pc = private_jobs().on_pc(cfg)
+    if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
     line = one_command(e["id"], registry=registry, cfg=cfg)
     print(line)
+    if not on_pc:
+        print(f"Paste it in a terminal on the server (this machine, {private_jobs().machine(cfg)}), not on your PC, and press Enter."); return 0
     print("Copied to the clipboard: paste it in PowerShell and press Enter." if clip(line) else "Not copied to the clipboard: give the owner the line above.")
     return 0
 
@@ -277,18 +293,18 @@ def close_todos(passed, reg, conf=None, owner_todo=None):
 
 def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
-def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None, yes=False):
+def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None, yes=False, cfg=None):
     """#5296: yes = the --yes of the ready command (only with `only`): it answers that run's y/N, never a secret or delete step.
     #4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run). #5060: close(passed ids) = the to-dos of the scripts that passed (only the real run passes it)."""
     rep = {"passed": [], "failed": [], "notrun": []}
-    rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes)
+    rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes, cfg)
     print(verdict_block(rep["passed"], rep["failed"], rep["notrun"], use_colour()))
     if close and rep["passed"] and not rep["failed"] and not check:
         done = close(rep["passed"])
         if done: print("Board: closed " + ", ".join(done))
     return rc
 
-def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes=False):
+def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes=False, cfg=None):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
     root = Path(root or HERE.parent); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
     reg = load_registry(registry or (sd / "registry.json"))
@@ -310,12 +326,16 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
         if e["status"] != "pending":
             print(f"{e['id']} is {e['status']}: nothing to run. Nothing changed."); rep["notrun"].append((e["id"], e["status"]))
             return 0 if e["status"] == "done" else 1
+        if pc_only(e) and not private_jobs().on_pc(cfg): print(on_the_pc(e) + " Nothing changed."); rep["notrun"].append((e["id"], "runs on the PC")); return 1
         want = [x["id"] for x in chain(reg, e)]
         pend = [x for x in pend if x["id"] in want]; blocked = []
         if yes and terminal_only(pend):
             print(f"{e['id']} needs a terminal you type in (a secret, or a delete that cannot be undone): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'))}")
             rep["notrun"] += [(x["id"], "needs a terminal") for x in pend]; return 1
         if yes: ask = lambda q: print(q + "y (--yes)") or "y"
+    if not only and not private_jobs().on_pc(cfg):
+        for e in [x for x in pend if pc_only(x)]: print(on_the_pc(e)); rep["notrun"].append((e["id"], "runs on the PC"))
+        pend = [x for x in pend if not pc_only(x)]
     rep["notrun"] += [(e["id"], "held") for e in blocked]
     if blocked: print("Held, refused (never checked or run): " + ", ".join(f"{e['id']} ({e.get('note') or 'no reason written'})" for e in blocked))
     if not pend: print("Nothing pending. Nothing to run."); return 0
@@ -416,6 +436,9 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
     for e in reg:
         if held(e): result[e["id"]] = ("skipped", f"held, {e.get('note') or 'no reason written'}")
     pend = [e for e in reg if e["status"] == "pending"]
+    if not private_jobs().on_pc(cfg):
+        for e in [x for x in pend if pc_only(x)]: print(on_the_pc(e))
+        pend = [x for x in pend if not pc_only(x)]
     print("Step 1: checks of every pending script (nothing is changed)")
     for e in [x for x in reg if held(x)]: print(f"  {e['id'].ljust(6)} HELD     {held_text(e)} (refused: never checked or run)")
     outs, ready_list = {}, []
