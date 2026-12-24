@@ -1,7 +1,7 @@
 """#5402, #5527: the filler part of a runner pass: fill the free lanes, one pick at a time (check it, start it, then the next), with the start checks that read
 only what the decision needs. Housekeeping runs after it, in runner_house.py. New code beside runner.py (#4912), which re-exports every name here
 (`from runner_fill import *`); runner's names are read through _R() at call time."""
-import contextlib, sys
+import sys
 from concurrent.futures import ThreadPoolExecutor
 import passlog as PL
 
@@ -97,7 +97,7 @@ def fill_pass(issues, gv, safe, after=None):
         unread = getattr(safe, "first", ())
         first = [i for i in ready if R.CANARY_SLOT > 0 and "canary" in i["labels"]] + [i for m in unread for i in ready if i["number"] == m]
         holds = lambda n: not R.tester_waits(n)      # a tester wait holds no lane
-        with getattr(R, "lookups_once", contextlib.nullcontext)():
+        with R.lookups_once():
             running, picked = fill_lanes(pick, check, start, holds, first)
             if after:
                 for c, w in after(R.as_running(issues, running), [(c, wmap[c["number"]]) for c in chosen]):

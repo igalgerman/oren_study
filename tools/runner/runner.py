@@ -7297,7 +7297,7 @@ def run_pass():
             rc, out = use_it.rest_issues(REPO, run)          # #2282: REST (core pool) with the owner login, past the budget guard
             if rc: rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author")
         else: rc, out = gh("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body,author")
-    if rc: print("gh failed:", out); log_pass_exit(out); return 1
+    if rc: print("gh failed:", out); log_pass_exit(out); PL.end(); return 1
     with PL.step("gate"):
         every = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
         issues = untrusted_not_ready(every)   # #800
