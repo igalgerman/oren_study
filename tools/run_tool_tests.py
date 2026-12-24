@@ -6,11 +6,12 @@ Runs tools/runner/test_*.py, tools/split/test_*.py, tools/move/test_*.py, tools/
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
 At the end the 8 slowest files are listed.
+#2540: a file still running after FILE_TIMEOUT seconds is stopped with its child processes and counts as failed (one hung file once doubled the CI time and stayed green).
 #5547: a file over FILE_BUDGET_S seconds fails the run.
 #2453: a PR run leaves out NIGHTLY_ONLY (tools/runner/test_bench.py: its own bench.yml gates runner PRs); `--all` (the nightly and weekly runs) runs every file.
 `--game-readers` runs only the files that name the game tree (the second run with the tree removed: the others cannot read it); the weekly run does the full second run.
 """
-import glob, os, subprocess, sys, time
+import glob, os, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/move/test_*.py", "tools/test_*.py"]
@@ -18,6 +19,7 @@ NIGHTLY_ONLY = ("tools/runner/test_bench.py",)
 NOT_TESTS = ("tools/test_garden.py",)   # #5547: the test gardener script, named like a test; it reads GitHub and can open an issue
 GAME_WORDS = (bytes((111, 114, 101, 110, 50)).decode(), "game_tree")   # game-tree-ok: the game folder name, spelled in bytes so this file does not carry it
 JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
+FILE_TIMEOUT = int(os.environ.get("TOOLS_FILE_TIMEOUT", "300"))   # seconds; a hung file is killed here, a merely slow one fails at FILE_BUDGET_S
 # #5547: a file slower than this fails the run. The usual cause is a real retry sleep against a fake gh: stub it in the test (owner_q.GATE_BACKOFF = (), remote._sleep).
 FILE_BUDGET_S = 90
 
@@ -41,11 +43,33 @@ def files(all_files=False, game_readers=False):
     return out
 
 
+def stop(p):
+    """Kill the test and every process it started."""
+    if os.name == "nt": subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        try: os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+    p.wait()
+
+
 def run_one(path):
     t0 = time.time()
-    p = subprocess.run([sys.executable, path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return path, p.returncode, time.time() - t0, p.stdout.decode("utf-8", "replace")
+    # output goes to a file, not a pipe: a child that outlives the test must not keep the runner waiting
+    with tempfile.TemporaryFile() as f:
+        p = subprocess.Popen([sys.executable, path], stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        note = ""
+        try:
+            rc = p.wait(FILE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            stop(p)
+            rc, note = 1, "\nstopped: over the %ds limit per test file\n" % FILE_TIMEOUT
+        except BaseException:
+            stop(p)
+            raise
+        f.seek(0)
+        out = f.read().decode("utf-8", "replace")
+    return path, rc, time.time() - t0, out + note
 
 
 def main(argv):
@@ -75,7 +99,7 @@ def main(argv):
     for secs, path in sorted(times, reverse=True)[:8]:
         print("  %6.1fs %s" % (secs, path))
     for path in over_budget(times):
-        fails.append(path)
+        if path not in fails: fails.append(path)
         print("OVER BUDGET: %s took more than %ds (FILE_BUDGET_S)" % (path, FILE_BUDGET_S))
     print("total %.0fs wall, %.0fs summed, %d files, %d failed" % (time.time() - t0, sum(s for s, _ in times), len(times), len(fails)))
     return 1 if fails else 0
