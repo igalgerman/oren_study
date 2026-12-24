@@ -340,6 +340,8 @@ STATE_FILES = {
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
 OTHER = {}
+OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
+OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
 OTHER["held_prs.json"] = "#5216: {at, prs: {number: why}} the PRs the review reminder skips, rewritten by orch_idle_tick and only shown by startup.py state (older than 1 h is not shown); a missing or bad file means no held line until the next tick"
 OTHER["unread_picks.json"] = "#2294: [issue numbers] the picks a pass left unread, read with a [] default (a bad file or entry counts as []); a missing or bad file means one pass checks in the plain pick order"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
@@ -404,6 +406,7 @@ OTHER["tool_update_installs.json"] = "#4144: owner-written list of installs, rea
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"
+OTHER["pr_numbers.json"] = "#5196: {prs: [numbers read as PRs]}, a cache read with a default; a missing or bad file only reads each number once more"
 OTHER["conflict_refused.json"] = "#3807: {pr key: {head, main, reason}} of a refused resolve run, rewritten whole every tick and read with a default; a missing or bad file only asks the refused run once more"
 OTHER["gh_cache_error.json"] = "#3643: {at, text} of the last gh cache refresh error, read with a default; a missing or bad file means no error text in the stale alarm"
 OTHER["refresh_defer.json"] = "#4199: {role: {n, until}}, read with a default; a missing or bad file means no deferrals counted and no backoff"
