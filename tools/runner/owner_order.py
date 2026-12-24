@@ -114,7 +114,7 @@ def refuses_write(call, own=None, shell="Bash"):
     words = _words(cmd)
     if shell != "Bash" and re.search(r"[;&|<>`$\n\r\u2018-\u201f]", cmd): words = None     # PowerShell quotes differently: no such character at all
     if words and (_is_comment(words) or (shell == "Bash" and _is_api(words, own))): return False
-    if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
+    if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$\n\r]", cmd): return False
     return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
 
 def own_order(prompt):
@@ -240,13 +240,14 @@ def _head(byn, i):
         if not nxt: return i
         seen.add(nxt[0]); i = byn[nxt[0]]
 
-def _state(cache, i, now, after_s, allowed=None):
+def _state(cache, i, now, after_s, allowed=None, asked=None):
     """-> (state word, quiet): quiet = a normal wait, no alarm. #4361: allowed = the governor's lanes; 0 = nothing can start, so a waiting order is quiet."""
     n, L = i["number"], _names(i)
     if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
     if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
     if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
+    if asked and any(p.get("state") == "OPEN" and asked(p.get("number"), p.get("headRefOid")) for p in prs): return "owner card", True      # #5369: its merge-OK card is asked for this head
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
     if ch:
@@ -263,12 +264,13 @@ def states(cache, now, after_s=ALARM_S):
     """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
     return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
 
-def reportable(cache, now, after_s=ALARM_S, allowed=None):
-    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before."""
+def reportable(cache, now, after_s=ALARM_S, allowed=None, asked=None):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait. #4361: allowed 0 (governor, no lanes) = none; None = unknown, as before.
+    #5369: asked(pr, head) = True when a merge-OK card was asked for that PR head (merge_ok.recorded): a normal wait."""
     out = {}
     for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
         if now - _iso(i["createdAt"]) <= after_s: continue
-        w, quiet = _state(cache, i, now, after_s, allowed)
+        w, quiet = _state(cache, i, now, after_s, allowed, asked)
         if not quiet: out[i["number"]] = w
     return out
 

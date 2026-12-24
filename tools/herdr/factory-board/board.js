@@ -275,7 +275,7 @@ function capLines(x) {
   if (x.short_min == null && x.gap_min == null) return [x.sug == null ? String(x.run) : `${x.run} מתוך ${x.sug}`]
   const hole = Math.min(60, x.gap_min || 0), miss = Math.min(60 - hole, x.short_min || 0), all = Math.min(60 - hole - miss, x.run_min || 0), over = Math.min(all, x.over_min || 0)
   if (hole === 60) return ['לא נמדד']
-  const l = [miss ? `${miss} ד׳ חסר` : '', over ? `${over} ד׳ מעל` : '', all - over ? (all === 60 ? 'רץ כל השעה' : `${all - over} ד׳ רץ`) : '', hole ? `לא נמדד ${hole}` : ''].filter(Boolean)
+  const l = [miss ? `${miss} ד׳ חסר` : '', over ? `${over} ד׳ מעל` : '', all - over ? (all === 60 ? 'רץ כל השעה' : `${all - over} ד׳ רץ`) : '', ...(hole ? ['לא נמדד', `${hole} ד׳`] : [])].filter(Boolean)
   return l.length ? l : ['אין עובדים']
 }
 function hourParts(x) {
@@ -638,7 +638,11 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const sections = SWITCHES.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))   // the menu
   const base = { header: { title: 'המפעל' }, sections, headline: null, footer: null, dialog: null, panel: null }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
-  if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים' + previewHint(ui), tone: 'mute' } }
+  if (b && b.link_down) {   // #5327: the factory is on another machine that does not answer: its last data is never shown as current
+    return { ...base, view: 'stale', headline: { text: 'אין קשר למחשב שאליו עבר המפעל', tone: 'unknown' },
+      footer: { text: b.at ? `נתונים אחרונים${typeof b.at_local === 'string' ? ` מ-${b.at_local}` : ''}, בני ${ageMin(now, b.at)} דקות` : 'עדיין לא התקבלו נתונים ממנו', tone: 'need' } }
+  }
+  if (!b || !b.at) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים' + previewHint(ui), tone: 'mute' } }
   if (now - b.at > STALE_S) {
     return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות${previewHint(ui)}`, tone: 'need' } }

@@ -247,7 +247,7 @@ class Bridge:
         self.chan_names = {}         # #2425 channel name -> id of the channels the glue knows (factory-to-dot ...)
         self.is_private = lambda ch: False      # #2425 live check at post time (conversations.info is_private/is_im/is_mpim); the glue sets it
         self._pub_alarmed = set()
-        self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask goes there; set by the glue from the private folder)
+        self.owner_channel = ""      # #2084 id of the private factory-owner channel; since #3767 NOTHING posts there (the owner is not on Slack: owner messages use owner_route = the dot channel); kept only so the config still loads (#3370 removes it)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.answerer = None         # #3354 dot_answerer.start (set by the glue): a free-text ASK / non-verb request is answered by ONE read-only run; None = the inspector as before
         self.intake_home = None      # #2354 the private folder intake_trace.json lives in (None = OREN_HOME, the same one dot_exec writes)
@@ -259,6 +259,7 @@ class Bridge:
         self.readback = None         # #2074 readback(channel, ts, thread_ts=None) -> [message dicts with ts and text] from Slack (raises when Slack cannot read it); set by the glue
         self.result = None           # #2074 result(rid, dict): the proof for the CLI that queued the item (the glue writes .runs/slack_results/<rid>.json)
         self.topic_fail = {}         # #2445 (topic, reason) -> last alarm time
+        self._failed = set()         # #3767 hashes of realtime posts whose send raised in this call (the sender gets "failed")
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.noise = _noise.Noise(self.state, clock, lambda line: self.outlog(line)); self._rid = ""
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
@@ -329,7 +330,7 @@ class Bridge:
             import ask_ledger as AL
             txt = ev.get("text") or ""
             AL.add(txt, home=self.home, now=self.clock(), src=f"{_id(ev.get('channel', ''))}:{_ts(ev.get('ts', ''))}")
-            if _OPEN_Q.search(txt) and self.post and self.owner_id: self.post(self.owner_id, AL.render(self.home) or "Nothing is open.")
+            if _OPEN_Q.search(txt) and self.owner_id: self.owner_route(AL.render(self.home) or "Nothing is open.")      # #3767 the list goes the Dot route, never a direct message
         except Exception: self.flag("ledger:failed")
 
     def note_thread(self, channel, ts):
@@ -719,7 +720,7 @@ class Bridge:
                 return "not-verified" if v.startswith("NOT VERIFIED") else "posted"
             if op == "dm":                                                      # #1905 inspector only (marker checked above): instant direct message to the owner; the id stays in the private folder
                 text = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
-                if not self.post or not self.owner_id or not text: self.flag("out:dm-not-configured"); return "refused"
+                if not self.owner_id or not text: self.flag("out:dm-not-configured"); return "refused"      # #3767 the op name stays (callers, tests), the route is the Dot (owner_route), never a direct message
                 why = scan(text, self.names)
                 if why: self._drop(why); return "dropped"
                 now, lg = self.clock(), self.state.setdefault("dm", {"log": [], "flagged": 0})
@@ -727,22 +728,19 @@ class Bridge:
                 if len(lg["log"]) >= DM_PER_HOUR:
                     if now - lg.get("flagged", 0) >= 3600: lg["flagged"] = now; self.flag("out:dm-rate")      # ONE flag per hour, not one per dropped message
                     self.save(); return "dropped"
-                self.post(self.owner_id, text); lg["log"].append(now); self.stats["last_out"] = now; self.save(); return "posted"
+                r = self.owner_route(text); lg["log"].append(now); self.save(); return r
             if op == "post" and topic == "dot": op = "instant"                  # #1889 `post --topic dot` is the top-level post in the dot channel
             if op == "instant":                                                 # #1884 inspector only (marker checked above): top-level post in the dot channel at once, no digest
                 if topic != "dot" or not self.post or not self.dot_channel:
                     self.flag("out:instant-not-configured"); self.send("inspector", "SLACK instant post to the dot REFUSED (instant-not-configured); nothing was posted, see .runs/slack_flags.log"); return "refused"
                 if self._starts_work(item.get("text")): return "refused"
-                body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", _P.tidy(item.get("text")))).strip()      # plain text: no mention, no wake ...
-                pre = f"<@{self.owner_id}> " if self.owner_id and re.match(r"QUESTION FOR OWNER\b", body) else ""      # #2074 ... except ONE real owner mention on a question for him
-                rs = [self._realtime("dot", part, prefix=pre if k == 0 else "") for k, part in enumerate(_P.split_parts(body))]      # #2076 a long text is numbered parts, never cut
+                body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", _P.tidy(item.get("text")))).strip()      # plain text: no mention, no wake (#3767: a QUESTION FOR OWNER carries no owner mention: the Dot reaches him)
+                rs = [self._realtime("dot", part) for part in _P.split_parts(body)]      # #2076 a long text is numbered parts, never cut
                 return next((x for x in rs if x not in ("posted", "queued")), "queued" if "queued" in rs else "posted")
-            if op == "post" and topic == "owner-ask":                           # #2072 inspector only: a top-level QUESTION FOR OWNER (owner mention) in factory-from-dot; same scan, dedupe and rate limit as every post
+            if op == "post" and topic == "owner-ask":                           # #2072 inspector only: a top-level QUESTION FOR OWNER; same scan, dedupe and rate limit as every post
                 body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
-                if not body or not self.post or not (self.owner_channel or self.dot_from_channel) or not self.owner_id:
-                    self.flag("out:owner-ask-not-configured"); return "refused"
-                if not self.owner_channel: self._owner_channel_missing()      # #2084 until the owner script ran, owner-ask keeps going to the private from-dot channel
-                return self._realtime("owner-ask", body, prefix=f"<@{self.owner_id}> QUESTION FOR OWNER: ")
+                if not body or not self.owner_id: self.flag("out:owner-ask-not-configured"); return "refused"
+                return self.owner_route("QUESTION FOR OWNER: " + body)      # #3767 the Dot route (top-level in the dot channel, no owner mention, no private owner channel)
             if op == "post":
                 if topic == "news": return "refused"      # #5270 no news, report or digest to Slack
                 self.api_topics._check(topic)
@@ -775,16 +773,24 @@ class Bridge:
         c = self.cutover_channel(topic) if self.cutover_channel else ""
         if c: return c
         if topic == "dot": return self.dot_channel
-        if topic == "owner-ask": return self.owner_channel or self.dot_from_channel
-        if topic == "news": return self.owner_channel
         return ""
 
-    def _owner_channel_missing(self):
-        """#2084 the private factory-owner channel is not set up: flag it and tell the inspector the script path (once ever: the flag is kept in the saved state, not per process)."""
-        self.flag("out:owner-channel-missing")
-        if not self.state.get("owner_ch_hint"):
-            self.state["owner_ch_hint"] = 1; self.save()
-            self.send("inspector", "SLACK factory-owner channel is not set up yet; the owner runs python3 tools/owner_scripts/2084_slack_owner_channel.py (owner to-do item slack-owner-channel). Until then owner-ask goes to factory-from-dot.")
+    def owner_route(self, text):
+        """#3767 THE route of every message meant for the owner (card, ask, direct message, approval read-back): ONE top-level `FACTORY INFO <text>` in the private dot channel (the Dot tells the owner).
+        Never a direct message, never the private owner channel, never an owner mention. News, reports and alarms are not sent at all (#5270). -> the realtime result word (posted | queued | refused | dropped).
+        A route that is missing or refuses is not silent: the flag `out:owner-route-missing` and ONE line an hour to the inspector (a filtered text is flagged by _realtime / _drop)."""
+        body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", _P.tidy(text))).strip()
+        if not body: return "dropped"
+        if self._starts_work(body): return "refused"      # #5270
+        if not self.post or not self.dot_channel:
+            self.flag("out:owner-route-missing")
+            if self.clock() - self.state.get("owner_route_hint", -1e9) >= 3600:
+                self.state["owner_route_hint"] = self.clock(); self.save()
+                self.send("inspector", "SLACK OWNER ROUTE (#3767): a message for the owner was NOT posted: the dot channel is not set up. Owner messages use only the dot channel now (no direct message, no owner channel, no mention).")
+            return "refused"
+        if not body.startswith("FACTORY "): body = "FACTORY INFO " + body
+        rs = [self._realtime("dot", part) for part in _P.split_parts(body)]      # #2076 a long text is numbered parts, never cut
+        return next((x for x in rs if x not in ("posted", "queued")), "queued" if "queued" in rs else "posted")
 
     # ---------- #1889 realtime: every post at once, a token bucket (1/s, burst 10), identical text once per DEDUPE_S, a bounded wait queue ----------
     def _realtime(self, topic, text, prefix=""):
@@ -800,6 +806,7 @@ class Bridge:
         if len(rt["queue"]) >= RT_QUEUE_MAX: self.flag("out:rate-queue-full"); self.send("inspector", f"SLACK QUEUE ALARM (#2641): send queue is full ({RT_QUEUE_MAX}); a post was refused and is retried by its sender."); return "dropped"
         seen[h] = now; rt["queue"].append([topic, prefix + text, h, self._rid, now])
         self._drain()
+        if h in self._failed: self._failed.discard(h); return "failed"      # #3767 the send raised: it is flagged, the inspector is told (_post_failed) and the sender sees "failed", never "posted"
         return "queued" if any(q[2] == h and q[0] == topic for q in rt["queue"]) else "posted"
 
     def _drain(self):
@@ -809,9 +816,10 @@ class Bridge:
         now = self.clock(); rt["tokens"] = min(float(RT_BURST), rt["tokens"] + max(0.0, now - rt["t"]) / RT_RATE_S); rt["t"] = now
         while rt["queue"] and rt["tokens"] >= 1:
             it = rt["queue"].pop(0); rt["tokens"] -= 1; topic, text, _h = it[:3]; qrid = it[3] if len(it) > 3 else ""      # items saved by older code have 3 fields
-            if topic == "news" and not self.owner_channel and not self.cutover_channel(topic): self.flag("out:owner-channel-missing"); continue      # #3370 news has no channel but the owner one
             try:
-                chan = self.cutover_channel(topic) or (self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" else self.api_topics.ensure(topic))      # #3370 news = the owner channel only
+                if topic in ("owner-ask", "news"):      # #3767 an item an older bridge queued for the owner channel: now the Dot route (no mention)
+                    topic, text = "dot", "FACTORY INFO " + re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", text)).strip()
+                chan = self.cutover_channel(topic) or (self.dot_channel if topic == "dot" else self.api_topics.ensure(topic))
                 ts = self.post(chan, text)
                 v = _P.verify(self, chan, [ts], [text])      # #2076 read after write for every post
                 if v: self.outlog(f"out post {topic} {v} ts={ts}"); (self.flag("out:not-verified") if v.startswith("NOT VERIFIED") else None)
@@ -820,8 +828,16 @@ class Bridge:
                 self.stats["last_out"] = now
                 if qrid and self.result is not None:      # #2641 the proof said "queued": re-written as FOUND when the item is really sent
                     self._result_safe(qrid, {"status": "FOUND" if (v or "").startswith("FOUND") or not v else "NOT VERIFIED", "channel": chan, "ts": ts, "why": "sent after waiting for a rate-limit token"})
-            except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
+            except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._failed.add(_h); self._topic_failed(topic, e); self._post_failed(topic, e)
         self.save()
+
+    def _post_failed(self, topic, e):
+        """#3767 a failed send on the owner route (the dot channel) is never silent: one line an hour to the inspector (the flag and the log line are written by the caller). Neutral text: topic and error class only.
+        Other topics carry no owner message: the flag, the "failed" result and the held #2445 / #5038 alarm stay."""
+        if topic != "dot": return
+        k = f"{topic}:send-failed"
+        if self.clock() - self.topic_fail.get(k, -1e9) >= 3600:
+            self.topic_fail[k] = self.clock(); self.send("inspector", f"SLACK SEND FAILED (#3767): a post to topic {topic} raised {type(e).__name__}; that text was NOT delivered (the sender is told 'failed'). Owner messages go only to the dot channel: check the bridge, then send it again.")
 
     def _drop_closed_asks(self):
         """#3986 an ask closed in the registry (ask_registry.answer) leaves every alarm set of the bridge (pending, own, queued ids): the bridge holds slack_state.json, so it does the drop itself."""

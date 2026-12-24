@@ -123,7 +123,7 @@ def _away(to, frm, re, runs, cfg=None):
     """#5322: the other machine `to` lives on, "" = this one (also when the settings cannot be read: as before)."""
     try:
         sys.path.insert(0, str(HERE)); import link
-        return link.where(to, frm, re, load(runs)["open"], cfg)
+        return link.where(to, frm, re, load(runs)["open"], cfg, runs)
     except Exception: return ""
 
 def reply_hint(r):

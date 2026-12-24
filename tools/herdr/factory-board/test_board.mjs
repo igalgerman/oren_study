@@ -198,6 +198,8 @@ t('4104 review 3: the caption under the squares is short lines that fit the 58 p
   const rows = L(b, { hours: Object.fromEntries(hrs.map(h => [String(h.ts), true])) }).panel.day.rows
   for (const r of rows) for (const line of r.capLines || []) assert.ok(line.length * 11 * 0.52 <= 58, `caption "${line}" is wider than the 58 px column`)
   assert.ok(rows.some(r => r.capLines && r.capLines.length >= 3), 'a busy hour has several short lines')
+  const gapLines = rows.flatMap(r => r.capLines || []), at = gapLines.indexOf('30 ד׳')      // #4136: the not-measured minutes carry the panel's minute unit
+  assert.ok(at > 0 && gapLines[at - 1] === 'לא נמדד', `no unit on the not-measured minutes: ${gapLines}`)
   const sent = Object.fromEntries(rows.filter(r => r.sentence).map(r => [r.time, r.sentence.text]))
   assert.ok(Object.values(sent).every(t => !t.includes('  ')), 'no double space')
   const withProb = rows.find(r => r.sentence && r.sentence.text.includes('08:00')).sentence.text, withGap = rows.find(r => r.sentence && r.sentence.text.includes('07:00')).sentence.text
@@ -379,6 +381,15 @@ t('3404 / 3474: trailing punctuation after a number or Latin word in a Hebrew li
 })
 
 // ---- the question card (#3409)
+t('5327: with the link to the other machine down, the board shows the time of the last data and no numbers, however young they are', () => {
+  const s = L({ ...full, at: now - 90, at_local: '14:03', from_machine: 'server', link_down: 'server' })
+  assert.equal(s.view, 'stale'); assert.equal(s.panel, null); assert.equal(s.dialog, null)
+  assert.equal(s.headline.text, 'אין קשר למחשב שאליו עבר המפעל')
+  assert.ok(s.footer.text.includes('נתונים אחרונים מ-14:03') && s.footer.text.includes('2 דקות'), s.footer.text)
+  assert.equal(L({ at: 0, from_machine: 'server', link_down: 'server' }).footer.text, 'עדיין לא התקבלו נתונים ממנו')
+  assert.equal(L({ at: 0, from_machine: 'server' }).view, 'missing', 'the link is up, the other machine has no board yet')
+  assert.equal(L({ ...full, from_machine: 'server' }).view, 'fresh', 'its data shows as any board does')
+})
 t('3409: no dialog unless one is asked for; a bad index, a stale board or no question gives none', () => {
   assert.equal(L(DB).dialog, null); assert.equal(L(DB, {}).dialog, null)
   for (const d of [-1, 3, 1.5, '0', 'gone', null, NaN]) assert.equal(L(DB, { dialog: d }).dialog, null, String(d))

@@ -20,6 +20,7 @@ class Fake:
         self.world, self.name, self.runs = world, name, T / f"w{world.n}" / name / "runs"; self.runs.mkdir(parents=True)
         self.files = {"inspector_handoff": self.runs.parent / f"handoff-{name}.md"}
         self.terms, self.pids, self.bad, self.deaf, self.sick = [], set(), [], (), False
+        self.note = []
     def put(self, **files):
         for rel, text in files.items():
             p = self.runs / rel.replace("__", "/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
@@ -42,13 +43,17 @@ class Fake:
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
     def missing(self): return list(self.bad)
+    def notes(self): return list(self.note)
+    def mirror(self): self.mirrored = True
+    def hc(self, *a): self.world.hc.append((self.name, a)); return 0, '{"machines": []}' if a == ("machine", "ls") else ""
 
 class World:
     n = 0
     def __init__(self, names=("pc", "server", "laptop")):
         World.n += 1; self.now, self.said, self.log, self.fail, self.cut, self.dead_on_start = 1_800_000_000.0, [], [], None, set(), ()
+        self.hc = []
         self.m = {n: Fake(self, n) for n in names}
-        self.cfgs = {n: {"this_machine": n, "machines": {k: {"switch": ["to", k]} for k in names}} for n in names}
+        self.cfgs = {n: {"this_machine": n, "machines": {k: {"switch": ["to", k], "herdr": k, "open": ["o", k]} for k in names}} for n in names}
         self.m["pc"].boot()
         self.m["pc"].put(**{"roles__inbox-state.md": "old", "governor.json": '{"lanes": 3}', "7__remote.json": '{"session": "s"}'})
         self.m["pc"].files["inspector_handoff"].write_text("the handoff")
@@ -80,6 +85,7 @@ class World:
 # ---- 1. there and back: state and handoffs go along both ways, work done over there comes home, what ended there does not come back to life
 w = World(); pc, srv = w.m["pc"], w.m["server"]
 assert w.to("server") == 0, w.text()
+assert ("pc", ("machine", "add", "server", "--name", "server")) in w.hc, "the server is in the PC's herdr"
 assert w.on() == ["server"] and F.moved(pc.runs) == "server" and not F.moved(srv.runs) and not F.is_frozen(srv.runs)
 assert (srv.runs / "governor.json").read_text() == '{"lanes": 3}' and (srv.runs / "7/remote.json").exists()
 assert (srv.runs / "roles/inbox-state.md").read_text() == "inbox saved by pc", "a fresh handoff, not the old one"
@@ -92,6 +98,10 @@ assert w.on() == ["pc"] and not F.moved(pc.runs) and not F.is_frozen(pc.runs) an
 assert (pc.runs / "governor.json").read_text() == '{"lanes": 5}' and (pc.runs / "8/where").exists() and not (pc.runs / "7/remote.json").exists()
 assert (pc.runs / "before_move/runs/7/remote.json").exists(), "what the copy replaced is kept once"
 srv.recover(); assert w.on() == ["pc"], "a restart of the server starts nothing"
+
+# ---- 1b. #5510: after the move the server restarts while the PC is off: its sessions start by themselves, nothing of the PC is asked
+w2 = World(); assert w2.to("server") == 0; s2 = w2.m["server"]; s2.terms, s2.pids = [], set(); w2.log.clear(); s2.recover()
+assert w2.on() == ["server"] and not w2.log, w2.log
 assert w.back() == 0 and "nothing to do" in w.text()
 
 # ---- 2. three machines: any of them can be the target; a wrong name lists the others; a move that went on is brought back one by one
@@ -110,6 +120,18 @@ w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.
 assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
+
+# ---- 3b. #5510: what the target cannot do is reported as missing, in the dry run and in the move, and does not stop the move
+w = World(); w.m["server"].note = ["show_sessions has no effect"]; line = "MISSING (the move does not wait for it): server: show_sessions has no effect"
+assert w.to("server", check=True) == 0 and line in w.said, w.text()
+assert w.to("server") == 0 and line in w.said and w.on() == ["server"], w.text()
+class Herdr:
+    HERDR_APP = "herdr-app"
+    def __init__(self, out): self.out = out
+    def run(self, argv, timeout=0): return 0, self.out
+note = S.Machine.notes(type("M", (), {"R": Herdr("")})())
+assert len(note) == 1 and "show_sessions" in note[0]
+assert S.Machine.notes(type("M", (), {"R": Herdr('{"spaces": [{"name": "main", "id": "1"}]}')})()) == []
 
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
@@ -210,4 +232,121 @@ assert cli("to")[0] == cli("back", "--force")[0] == 2
 rc, out = cli("to", "server", OREN_ROLE="inbox"); assert rc == 1 and "plain terminal" in out
 rc, out = cli("to", "server"); assert rc == 1 and "nothing was changed" in out, out
 rc, out = cli("back"); assert rc == 0 and "nothing to do" in out, out
+
+# ---- 12. #5489: private state outside .runs goes along too: private notes, Claude memory, work-folder notes and reports. No key, play data or secret
+import re
+def private(f):
+    """A machine's private places, each at its own path: Claude names a memory folder after the checkout's path."""
+    top = f.runs.parent; f.home, f.claude, f.work = top / f"private-{f.name}", top / f"claude-{f.name}", top / f"work-{f.name}"; f.reports = f.work / "reports"
+def mem(f, suffix="-a"): return f.claude / "projects" / (re.sub(r"[^A-Za-z0-9]", "-", str(f.work)) + suffix) / "memory"
+def put(p, text, at=1000): p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); os.utime(p, (at, at))
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+goes = {("home", "roles/inbox-private.md"): "my note", ("home", "relay/records.jsonl"): "{}", ("home", "reports/usage/week.md"): "w",
+        ("home", "ask_ledger.json"): '{"items": []}', ("home", "intake_trace.json"): "{}", ("home", "dot_reminders.json"): "{}",
+        ("home", "relay/askback.json"): "{}", ("home", "audit/actions.jsonl"): "{}", ("home", "audit/dot_ops.jsonl"): "{}",
+        ("work", "NOTES.md"): "n", ("reports", "vps-move.md"): "r", ("reports", "sub/a.txt"): "a"}
+stays = {("home", "app.pem"): "k", ("home", "anthropic_key"): "k", ("home", "cf_read.token"): "k", ("home", "console.json"): "{}", ("home", "diag.key"): "k",
+         ("home", "private_names.txt"): "Zorblat", ("home", "playlog/2026-01-01.json"): "[]", ("home", "digest/d.txt"): "d", ("home", "slack/bot_token"): "x",
+         ("work", "other.bin"): "b", ("work", "a/x.md"): "a checkout's file", ("reports", "shot.png"): "png", ("reports", "kid/day.md"): "d",
+         ("reports", "key.md"): KEY, ("reports", "named.md"): "Zorblat played"}
+for (area, rel), text in {**goes, **stays}.items(): put(getattr(pc, area) / rel, text)
+put(mem(pc) / "MEMORY.md", "remember"); put(mem(pc, "") / "root.md", "root"); put(pc.claude / ".credentials.json", "{}"); put(pc.claude / "projects" / "other" / "memory" / "o.md", "o")
+put(srv.work / "only-there.md", "kept")
+assert w.to("server") == 0, w.text()
+for (area, rel), text in goes.items(): assert (getattr(srv, area) / rel).read_text() == text, (area, rel)
+for area, rel in stays: assert not (getattr(srv, area) / rel).exists(), (area, rel)
+assert (mem(srv) / "MEMORY.md").read_text() == "remember" and (mem(srv, "") / "root.md").read_text() == "root", "under the other machine's folder name"
+assert not (srv.claude / ".credentials.json").exists() and not (srv.claude / "projects" / "other").exists()
+assert (srv.work / "only-there.md").read_text() == "kept" and "Zorblat" not in w.text() and KEY not in w.text()
+# back: a newer file comes home, an older one does not replace a newer one, nothing private is deleted
+put(mem(srv) / "MEMORY.md", "learned there", 3000); put(pc.work / "NOTES.md", "edited on the PC meanwhile", 4000); (srv.reports / "vps-move.md").unlink()
+assert w.back() == 0, w.text()
+assert (mem(pc) / "MEMORY.md").read_text() == "learned there" and (pc.work / "NOTES.md").read_text() == "edited on the PC meanwhile"
+assert (pc.reports / "vps-move.md").read_text() == "r" and (pc.runs / "before_move/memory/@-a/MEMORY.md").read_text() == "remember"
+# the receiver checks the list too, and writes nothing into a git checkout
+for key in ("home/app.pem", "home/playlog/x.json", "reports/../x.md", "reports/a.png", "work/a/x.md", "memory/@-a/../x.md", "memory/x/a.md", "memory/@/../../a.md", "claude/settings.json"):
+    try: w.side("laptop").do("write", files={key: ["", 1]}, frm="pc"); raise SystemExit(f"accepted {key}")
+    except S.Failed as e: assert "allow list" in str(e)
+(w.m["laptop"].reports / ".git").mkdir(parents=True)
+try: w.side("laptop").do("write", files={"reports/x.md": ["", 1]}, frm="pc"); raise SystemExit("wrote into a checkout")
+except S.Failed as e: assert "git checkout" in str(e)
+# ---- 13. #5551: the owner's approval files go with the factory, and the machine that ran decides: a rule turned off there stays off
+w = World(); pc, srv, lap = w.m["pc"], w.m["server"], w.m["laptop"]; private(pc); private(srv); private(lap)
+words = ("owner_auto/approved.json", "owner_auto/self_managed.json")
+for rel in words: put(pc.home / rel, '{"at": 1}')
+assert w.to("server") == 0, w.text()
+for rel in words: assert (srv.home / rel).read_text() == '{"at": 1}', rel
+for rel in words: (srv.home / rel).unlink()
+assert w.back() == 0, w.text()
+for rel in words: assert not (pc.home / rel).exists() and (pc.runs / "before_move/home" / rel).exists(), rel
+for rel in words: put(lap.home / rel, "left over", 9000)
+put(pc.home / words[0], "as on the PC", 2000); assert w.to("laptop") == 0, w.text()
+assert (lap.home / words[0]).read_text() == "as on the PC", "an older word of the running machine beats a newer leftover"
+assert not (lap.home / words[1]).exists(), "a rule that is off where the factory ran is off where it goes"
+# ---- 14. #5604: a file that disappears while it is read (a job that was just done) is not sent, and the dry run goes on
+w = World(); pc = w.m["pc"]; pc.put(**{"jobq__3.json": "{}", "codex__auto.lock": "1"})
+real = Path.read_bytes, Path.stat
+def vanishing(f, name):
+    def call(self, *a, **k):
+        if self.name == name: self.unlink(missing_ok=True)
+        return f(self, *a, **k)
+    return call
+Path.read_bytes = vanishing(real[0], "3.json")
+try: assert w.to("server", check=True) == 0 and "ready; nothing was changed" in w.said, w.text()
+finally: Path.read_bytes = real[0]
+assert not (pc.runs / "jobq/3.json").exists()
+def stat(self, *a, **k):      # gone between the look whether it is there and the look at its age
+    if self.name == "auto.lock" and sys._getframe(1).f_code.co_name == "op_running": os.unlink(self)
+    return real[1](self, *a, **k)
+Path.stat = stat
+try: assert w.side("pc").do("running") == []
+finally: Path.stat = real[1]
+
+# ---- 15. #5604: the dry run is not `ready` when the herdr app's machine list fails or cannot be read
+for answer in ((1, "down"), (0, "No server added yet."), (0, '{"terminals": []}')):
+    w = World(); w.m["pc"].hc = lambda *a: answer; was = w.tree()
+    assert w.to("server", check=True) == 1 and "not ready; nothing was changed" in w.said and "ready; nothing was changed" not in w.said, (answer, w.text())
+    assert any(l.startswith("MISSING: server: `hc machine ls` failed") for l in w.said) and w.tree() == was, (answer, w.text())
+w = World(); assert w.to("server", check=True) == 0 and any(l.startswith("the move will do it: server: not in the herdr app yet") for l in w.said), w.text()
+
+# ---- 16. #5604, owner's decision: the named working files and notes go along although the name check marks them; nothing else does, and every other check stays
+listed = {"executor_queue", "runs/owner_todo.json", "memory/@-a/no-remotetrigger.md", "memory/@-a/recover-open-duplicates-inspector.md",
+          *(f"memory/@/{n}.md" for n in ("MEMORY", "dot-channels-factory-prefix", "executor-sonnet-default", "infra-no-redesign", "inspector-delegates",
+                                         "inspector-no-timers", "one-pr-path", "plan-table-replies", "quality-over-usage", "talk-in-english"))}
+assert S.NAME_OK == listed | {"work/executor_queue.md"}, "exact keys only"      # the queue's key when the settings do not name it
+w = World(); pc, srv = w.m["pc"], w.m["server"]
+for f in (pc, srv, w.m["laptop"]): private(f); f.files["executor_queue"] = f.work / "executor_queue.md"
+def place(f, key):
+    if key == "executor_queue": return f.files[key]
+    area, rel = key.split("/", 1)
+    if area == "runs": return f.runs / rel
+    if area == "work": return f.work / rel
+    suffix, rel = rel.split("/", 1); return mem(f, suffix[1:]) / rel
+unlisted = ("runs/owner_round.json", "memory/@-a/MEMORY.md", "memory/@/no-remotetrigger.md", "memory/@-b/no-remotetrigger.md", "work/NOTES.md")
+for key in (*listed, *unlisted): put(place(pc, key), "about Zorblat")
+for trip, (src, dst) in enumerate(((pc, srv), (srv, pc))):
+    if trip:
+        for key in listed: put(place(src, key), "Zorblat again", 5000)
+    assert (w.back() if trip else w.to("server")) == 0, w.text()
+    for key in listed: assert place(dst, key).read_text() == ("Zorblat again" if trip else "about Zorblat"), (trip, key)
+    if not trip:
+        for key in unlisted: assert not place(dst, key).exists(), key
+    assert "Zorblat" not in w.text()
+# a secret, the shape of a play event, of a session transcript, and bytes that are no text still keep a listed file at home
+for text in (KEY, '{"sid": "1", "k": "x"}', '{"sessionId": "1", "type": "user", "message": {}}', "a\0b"):
+    w = World(); pc = w.m["pc"]; private(pc); pc.put(**{"owner_todo.json": text}); put(mem(pc, "") / "MEMORY.md", text)
+    got = w.side("pc").do("read")
+    assert {"runs/owner_todo.json", "memory/@/MEMORY.md"} <= set(got["left"]) and not {"runs/owner_todo.json", "memory/@/MEMORY.md"} & set(got["files"]), (text, got["left"])
+
+# ---- 17. #5585: the owner_apply approval goes with the factory, from and to where owner_apply.py keeps it (the data folder, not .runs)
+import owner_apply as A
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+allow = {"kinds": {"k": ["1_a.py"]}}
+assert A.approve(allow, home=pc.home, gate_open=True)
+put(pc.home / "owner_apply/changed.json", '{"at": 7}')
+assert w.to("server") == 0, w.text()
+assert A.approved(allow, home=srv.home) and A.last_notice(srv.home / "owner_apply/changed.json") == 7
+(srv.home / "owner_apply/approved.json").unlink()      # the machine that ran decides: no approval there, none left here (#5551)
+assert w.back() == 0, w.text()
+assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_apply/approved.json").exists()
 print("test_switch: all ok")

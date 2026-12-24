@@ -1094,6 +1094,24 @@ def snapshot_list(cmd, fetch, now=None):
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got else None
 
+def open_snapshot(now=None):
+    """#5036: the open PRs and open issues of the cache for the watchdog's per-pass snapshot -> {"prs": {repo: [PR]}, "issues": [...], "written": {repo: {PR numbers
+    written since the refresh}}}, or None when stale. A repo whose open PRs are not all cached is left out (unknown is never 'no PR'). The dicts are the caller's own;
+    `comments_cut` marks a PR whose older comments are not cached."""
+    now = time.time() if now is None else now
+    c = _usable(now)
+    if not c: return None
+    dirty = _dirty_since(c["ts"])
+    out = {"prs": {}, "written": {}, "issues": [dict(i) for i in c.get("open") or []]}
+    for repo, pre in [(REPO, ""), *([(GAME, "g:")] if GAME else [])]:
+        sec = _section(c, repo)
+        if sec is None or "prs" not in sec: continue
+        opn = [dict(p) for p in sec["prs"] if p.get("state") == "OPEN"]
+        if not (sec.get("prs_complete") or len(opn) >= sec.get("open_prs", 0)): continue
+        out["prs"][repo] = opn
+        out["written"][repo] = {int(x[len(pre) + 4:]) for x in dirty if x.startswith(pre + "#pr:") and x[len(pre) + 4:].isdigit()}
+    return out
+
 def pr_list_report(t0, t1):
     """#2289: 'pr list calls/h: N (M/min) | by reader: ...' = the real `gh pr list` calls between t0 and t1 (before/after of the shared snapshot), from gh_calls.log."""
     by = {}
@@ -1328,6 +1346,14 @@ def pass_memo():
     try: yield
     finally: _TICK.memo = prev
 
+@contextmanager
+def pass_thread():
+    """#5504: a helper thread of a runner pass: it reads into the pass's memo (never clears it) and never waits for a rate limit."""
+    prev = getattr(_TICK, "memo", False), getattr(_TICK, "nowait", False)
+    _TICK.memo = _TICK.nowait = True
+    try: yield
+    finally: _TICK.memo, _TICK.nowait = prev
+
 def _memo_item(cmd):
     """#4587: the one issue/PR number a memoised READ is about ('7'), or None (a list, search, graphql or any other read)."""
     if len(cmd) > 3 and cmd[1] in ("issue", "pr") and cmd[2] in ("view", "checks", "diff"): t = write_target(cmd)
@@ -1356,12 +1382,21 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if is_write(cmd):
         try: return _call(cmd, raw, now, sleep, alt, who)
         finally: memo_drop_for(cmd)      # #4587: only what this write can change
-    if not (tick_cap() or getattr(_TICK, "memo", False)) or getattr(_TICK, "nomemo", False) or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
-    t, key = time.time() if now is None else now, (tuple(map(str, cmd)), who)
+    if not memo_on() or cmd[1:3] == ["api", "rate_limit"]: return _call(cmd, raw, now, sleep, alt, who)
+    return memoed((tuple(map(str, cmd)), who), lambda: _call(cmd, raw, now, sleep, alt, who), now)
+
+def memo_on():
+    """True inside a watchdog tick or a runner pass (this thread), unless the step reads live (_TICK.nomemo)."""
+    return bool(tick_cap() or getattr(_TICK, "memo", False)) and not getattr(_TICK, "nomemo", False)
+
+def memoed(key, read, now=None):
+    """read() -> (rc, out), answered from the memo for MEMO_S s where memo_on(). key = (argv, identity); also for a non-gh read (#5417: git ls-remote)."""
+    if not memo_on(): return read()
+    t = time.time() if now is None else now
     with _MEMO_LOCK: hit = _MEMO.get(key)
     if hit and t - hit[0] < MEMO_S and t >= hit[0]:
         _tick_count("memo"); return hit[1]
-    res = _call(cmd, raw, now, sleep, alt, who)
+    res = read()
     if res[0] == 0:
         with _MEMO_LOCK:
             if len(_MEMO) > 500:                 # #4587: prune answers too old to use; a full clear only past MEMO_MAX
