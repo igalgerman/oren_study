@@ -281,9 +281,13 @@ def main(argv=None):
             if w: print(w, file=sys.stderr)
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
-            if why: print(why, file=sys.stderr); return 2
+            if why:
+                if not o.dry_run: __import__("hygiene_flags").acted("measured")
+                print(why, file=sys.stderr); return 2
             st1 = stage1(o, pl, items)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
-            if st1 == 2: return 2
+            if st1 == 2:
+                if not o.dry_run: __import__("hygiene_flags").acted("intake-rules")
+                return 2
             if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
@@ -346,8 +350,10 @@ def value_gate_step(o, pl, items):
             return None
         if v["verdict"] == "dropped":
             record("dropped", "")
+            if not o.dry_run: hygiene_flags.acted("value-gate")
             print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
         record("parked", v["tier"])
+        if not o.dry_run: hygiene_flags.acted("value-gate")
         print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
         if o.dry_run: return None                            # the dry run report still follows
         ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, intake_cap.list_line(o.creator, o.title, o.body, __import__("time").time()))
