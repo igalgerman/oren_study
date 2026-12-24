@@ -29,7 +29,7 @@ rc, out = ask("Judge 1? Recommend: yes", "judgment"); assert rc == 0 and len(car
 OA.turn_on(HOME)
 for k in ("judgment", "merge-system"):
     rc, out = ask(f"Judge {k}? Recommend: yes", k); assert rc == 2 and "not an owner question" in out and len(cards()) == 1, (k, rc, out)
-rc, out = ask("Settings? Recommend: yes", "settings"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out
+rc, out = ask("Settings? Recommend: yes", "settings", w="intake-7"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out      # #5721: another topic (on #5 it would join its open card)
 rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 2, ("urgent does not wait", out)
 assert "2 question" in C.report(limit=99), C.report(limit=99)
 # #5654: --urgent is remembered with the card (card_push reads it); another card is not marked
