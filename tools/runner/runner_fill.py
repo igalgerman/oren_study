@@ -22,7 +22,7 @@ def once(refuse):
     def f(n):
         if n not in asked: asked[n] = refuse(n)
         return asked[n]
-    f.first = getattr(refuse, "first", ())      # #2294: the filler checks the unread picks first
+    f.first = getattr(refuse, "first", ())      # #2294: among the offered picks the filler checks the unread ones first
     return f
 
 def as_running(issues, running):
@@ -40,26 +40,20 @@ def store_resume(n):
 
 def fill_lanes(pick, check, start, holds_lane, first=()):
     """pick(out, running) -> [(issue, where)], local checks only; check(issue) -> True = free to start; start(issue, where). One pick at a time: check it, start it,
-    pick again. `first` = issues checked before the others (the canary #5096, the picks an earlier pass left unread #2294). -> ({n: where}, numbers checked)."""
-    verdict, running, out, started, queue = {}, {}, set(), set(), list(first)
-    def ok(c):
-        n = c["number"]
-        if n not in verdict:
-            verdict[n] = check(c)
-            if not verdict[n]: out.add(n)
-        return verdict[n]
+    pick again. Only a pick offered now is checked; `first` only orders the offered ones (the canary #5096, then the picks an earlier pass left unread #2294).
+    -> ({n: where}, numbers checked)."""
+    rank = {n: i for i, n in enumerate(first)}
+    running, out, started, checked = {}, set(), set(), []
     while True:
-        offered = [(c, w) for c, w in pick(out, running) if c["number"] not in started and verdict.get(c["number"]) is not False]
+        offered = [(c, w) for c, w in pick(out, running) if c["number"] not in started | out]
         if not offered: break
-        pair = next((p for p in offered if verdict.get(p[0]["number"])), None)
-        if not pair:
-            if queue: ok(queue.pop(0)); continue
-            pair = offered[0]
-            if not ok(pair[0]): continue
-        c, w = pair
-        started.add(c["number"]); start(c, w)
-        if holds_lane(c["number"]): running[c["number"]] = w
-    return running, list(verdict)
+        c, w = min(offered, key=lambda p: rank.get(p[0]["number"], len(rank)))
+        n = c["number"]
+        checked.append(n)
+        if not check(c): out.add(n); continue
+        started.add(n); start(c, w)
+        if holds_lane(n): running[n] = w
+    return running, checked
 
 def fill_pass(issues, gv, safe, after=None):
     """The filler of one runner pass. safe(n) -> True = do not start n (the live check, asked once per issue); after = the other-provider step (#5061).
@@ -93,9 +87,8 @@ def fill_pass(issues, gv, safe, after=None):
                 try: got.append(R.start_chosen([c], {n: w}))
                 except Exception as e:      # one failed start never stops the other lanes
                     R.log_line(f"{R.now()} #{n}: start failed: {e!r}"); got.append([(n, "not started (error)")])
-        ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
-        unread = getattr(safe, "first", ())
-        first = [i for i in ready if R.CANARY_SLOT > 0 and "canary" in i["labels"]] + [i for m in unread for i in ready if i["number"] == m]
+        canary = [i["number"] for i in issues if R.CANARY_SLOT > 0 and "canary" in i["labels"]]
+        first = canary + list(getattr(safe, "first", ()))
         holds = lambda n: not R.tester_waits(n)      # a tester wait holds no lane
         with R.lookups_once():
             running, picked = fill_lanes(pick, check, start, holds, first)

@@ -61,6 +61,21 @@ assert order == [(k, n) for n in (701, 702, 703) for k in ("check", "start")], o
 assert min(i for i, e in enumerate(EVENTS) if e[0] == "house") > max(i for i, e in enumerate(EVENTS) if e[0] == "start"), EVENTS
 print("ok one check, one start; housekeeping after the lanes")
 
+# 1b. an unread list (#2294) only orders the offered picks: nothing else is checked before a start, also with refused heads and few lanes
+def unread_one(unread, *a, **k):
+    (R.RUNS / "unread_picks.json").write_text(json.dumps(unread), encoding="utf-8")
+    started = one(*a, **k)
+    return started, [e for e, _ in itertools.groupby(e for e in EVENTS if e[0] in ("check", "start"))]
+got = unread_one([703, 704, 705], TASKS, lanes=2, closed={701})
+assert got == ([703, 702], [("check", 701), ("check", 703), ("start", 703), ("check", 702), ("start", 702)]), got
+got = unread_one([704, 705], TASKS, lanes=1)
+assert got == ([701], [("check", 701), ("start", 701)]), got
+# 30 ready, issue age follows the number (721 oldest): an offered unread pick goes before the next refused head and starts at once
+got = unread_one(list(range(724, 751)), [it(n) for n in range(721, 751)], closed={721, 722, 723}, cost=8.0)
+assert got == ([724, 725, 726], [e for h, n in ((721, 724), (722, 725), (723, 726)) for e in (("check", h), ("check", n), ("start", n))]), got
+(R.RUNS / "unread_picks.json").unlink()
+print("ok unread picks: check, start, check, start")
+
 # 2. no issue fact is read twice in one filler run
 def filler_reads():
     twice = {c: k for c, k in collections.Counter(c for c in CALLS if any(x in ("701", "702", "703") or "lane/70" in x or "-70" in x for x in c)).items() if k > 1}
