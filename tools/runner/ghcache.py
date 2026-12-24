@@ -135,6 +135,11 @@ def waiting(label, kind=None):
                 w["depth"] -= 1
                 if not w["depth"]: w["busy"] = w.get("busy", 0.0) + t1 - w["since"]
 
+def sleep_while(held, every=20):
+    """A lock wait: sleep, then sleep again for as long as held()."""
+    time.sleep(every)
+    while held(): time.sleep(every)
+
 def carry(fn):
     """#5638: fn for a thread started here: its calls are counted in THIS thread's step."""
     w = getattr(_TICK, "waits", None)

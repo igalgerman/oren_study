@@ -4430,8 +4430,7 @@ class FileLock:
                 if not self.held_by_other():
                     self.path.unlink(missing_ok=True); continue
                 if not self.wait: raise Blocked("busy")
-                with ghcache.waiting(f"lock {self.path.stem}"):   # #5638
-                    while self.held_by_other(): time.sleep(20)
+                with ghcache.waiting(f"lock {self.path.stem}"): ghcache.sleep_while(self.held_by_other)   # #5638
     def __exit__(self, *a):
         self.path.unlink(missing_ok=True)
 
