@@ -573,7 +573,7 @@ def check_intake(ts):
               f"file nothing. A different bug found during intake is still filed. If #{n} is only waiting because it has no Acceptance section, "
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
-    args = ["--bg", "--outlive-parent", *R.space_args(), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
+    args = ["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
            "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)]
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
