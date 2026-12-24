@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "long_pr_list")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -515,6 +515,25 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def long_pr_list():
+    """#5930 (25 Dec): 30 unchanged open PRs, all re-read in one pass once older than 300 s: the merge step's 60 s ran out reading them, 4 passes merged nothing."""
+    import pr_list
+    ghcache._clock = lambda: CLOCK[0]
+    def gh(*a, **k):
+        left = ghcache.quick_left()
+        if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"      # as runner.run
+        if a[:2] == ("pr", "list"):
+            if "comments" in a[-1]: return 1, "exceeds the node limit"
+            CLOCK[0] += 2
+            return 0, json.dumps([{"number": n, "updatedAt": "u", "headRefOid": f"h{n}", "mergeStateStatus": "CLEAN"} for n in range(1, 31)])
+        CLOCK[0] += 2      # one PR's heavy fields go over REST, about 5 calls
+        return 0, json.dumps({f: [] for f in pr_list.HEAVY})
+    def loop(budget):
+        CLOCK[0] += 360; pr_list.new_pass()
+        with ghcache.quick(budget), pr_list.reusing(W.PR_HEAVY_REUSE_S): return pr_list.read(gh, "number,comments")
+    assert loop(600), "the first read (empty cache)"
+    for i in range(8): assert len(loop(W.budget_of("mergegap_tick")) or []) == 30, f"pass {i + 1}: the merge step got no PR list"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
