@@ -58,7 +58,7 @@ def card(project, repo, issue, words, script=None):
     if script:      # #3972: an owner script = ONE ready command; a command is built only from a plain script file name, never from free text
         m = re.fullmatch(r"(?:tools/owner_scripts/)?([\w-]+\.py)", script)
         if m:
-            import owner_run as OR; steps.append("להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1]))
+            import owner_run as OR; steps.append(OR.paste_step(m[1]))
             slug, check = "oa-script-" + m[1][:-3].replace("_", "-"), script_check(m[1])
         else: steps.append(f"להריץ את הסקריפט: {script}")
     return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no)
