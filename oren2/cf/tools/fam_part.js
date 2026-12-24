@@ -110,7 +110,9 @@ else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.sta
 /* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);
    POST /api/savehist/restore {hid} keeps the current save first (a new history entry, so the restore can be undone from the same list), then makes the chosen
    version the family save with a restore stamp rst (the largest so far + at least now). Same device rule as the family save itself. {save} instead of {hid} (#5772): the
-   device's own save after a backup import or a full reset, by the same steps. */
+   device's own save after a backup import or a full reset, by the same steps; rstBy keeps the stamp that device had given it, so if the answer is lost the device knows its
+   own save in the family copy (mergeIn in core.html). At most HIST_DAY kept versions a day (the hourly history makes 24), so restores in a loop cannot fill the database. */
+const HIST_DAY=60;
 async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503);if(!(await famOk(req,env)))return J({error:'device'},401);await famInit(env);
  if(u.pathname==='/api/savehist'){if(req.method!=='GET')return J({error:'method'},405);
   const r=await env.DB.prepare("SELECT hid,at FROM save_hist WHERE src='famsave' AND id=? ORDER BY at DESC,hid DESC LIMIT 60").bind(MCP_FAM).all();
@@ -118,12 +120,13 @@ async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503)
  if(u.pathname!=='/api/savehist/restore')return J({error:'not found'},404);if(req.method!=='POST')return J({error:'method'},405);
  if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
  let b=null,o=null;try{b=await req.json();}catch(e){}
- if(b&&b.save){o=famBody(JSON.stringify(b.save));if(o instanceof Response)return o;}else{
+ if(b&&b.save){o=famBody(JSON.stringify(b.save));if(o instanceof Response)return o;o.rstBy=+o.rst||0;}else{
  const hid=b&&Number.isInteger(b.hid)?b.hid:0;if(!hid)return J({error:'hid'},400);
  const h=await env.DB.prepare("SELECT data FROM save_hist WHERE hid=? AND src='famsave' AND id=?").bind(hid,MCP_FAM).first();if(!h)return J({error:'not found'},404);
- try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);}
+ try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);delete o.rstBy;}
  const now=Date.now();let rst=0;
  try{const enf=await famEnforced(env),cur=await famRead(env,enf);o.rst=rst=Math.max(now,famRst(cur)+1);
-  if(cur!=null)await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) VALUES('famsave',?,?,?)").bind(MCP_FAM,cur,now).run();/* the current save first */
+  if(cur!=null){/* the current save first; one statement counts and keeps it */const K=await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) SELECT 'famsave',?1,?2,?3 WHERE (SELECT count(*) FROM save_hist WHERE src='famsave' AND id=?1 AND at>?4)<?5").bind(MCP_FAM,cur,now,now-864e5,HIST_DAY).run();
+   if(!(K&&K.meta&&K.meta.changes>0))return J({error:'later'},429);}
   await famWrite(env,JSON.stringify(o),enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}
  return J({ok:true,rst});}

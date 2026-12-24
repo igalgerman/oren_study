@@ -96,7 +96,15 @@ await put(FAM, { v: 4, gems: 1, ft: { gems: 1 } }); await put(FAM, { v: 4, gems:
 ok('an upload with a higher stamp is refused, nothing changes', fam().gems === 1 && !fam().rst, JSON.stringify(fam()));
 { const own = await (await post('/api/savehist/restore', { save: { v: 4, gems: 9, rst: 9e15, ft: { gems: 1 } } }, O)).json();
   ok('a device that replaced its save uses the restore route: stored, the server picks the stamp', fam().gems === 9 && fam().rst === own.rst && own.rst <= Date.now(), JSON.stringify(own));
+  ok('the copy tells whose own save it is; a restore from the list does not', fam().rstBy === 9e15);
   ok('a device that has not taken it yet cannot write over it; one that has saves on', (await put(FAM, { v: 4, gems: 1, ft: { gems: 5 } })).status === 409 && (await put(FAM, { v: 4, gems: 10, rst: own.rst, ft: { gems: 5 } })).status === 200 && fam().gems === 10);
+  const nh = () => db.prepare("SELECT count(*) AS n FROM save_hist WHERE src='famsave' AND id=?").get(FAM).n, R = i => post('/api/savehist/restore', { save: { v: 4, gems: 100 + i, ft: { gems: 1 } } }, O), codes = [];
+  for (let i = 0; i < 70; i++) codes.push((await R(i)).status);
+  const g = fam().gems, stop = codes.indexOf(429); ok('restores in a loop stop at the daily limit, a refused one changes nothing', stop > 30 && codes.slice(stop).every(x => x === 429) && nh() === 60 && g === 100 + stop - 1, JSON.stringify([stop, nh(), g]));
+  ok('an ordinary save still works at the limit', (await put(FAM, { v: 4, gems: 11, rst: fam().rst, ft: { gems: 6 } })).status === 200 && fam().gems === 11);
+  db.prepare("UPDATE save_hist SET at=at-90000000 WHERE src='famsave' AND id=?").run(FAM); ok('a day later a restore works again', (await R(1)).status === 200);
+  const hid = db.prepare("SELECT hid FROM save_hist WHERE src='famsave' AND id=? AND data LIKE '%rstBy%' LIMIT 1").get(FAM).hid; ok('a restore from the list carries no owner', (await post('/api/savehist/restore', { hid }, O)).status === 200 && !('rstBy' in fam()));
+  db.prepare("DELETE FROM save_hist WHERE src='famsave' AND id=?").run(FAM);
   db.prepare('UPDATE famsave SET data=? WHERE id=?').run('{"v":4,"gems":1,"ft":{"gems":1}}', FAM); db.prepare('DELETE FROM saves WHERE id=?').run(FAM); }
 ok('an honest device can still save', (await put(FAM, { v: 4, gems: 3, ft: { gems: 3 } })).status === 200 && fam().gems === 3);
 

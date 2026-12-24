@@ -77,11 +77,12 @@ def _tts(base): return _status(base).get("ok") is True
 SMOKE_TRIES, SMOKE_WAIT = 16, 6    # #2675: 15 waits x 6 s = 90 s before a check fails (a new deployment URL can be slow)
 
 # #5772: routes that must refuse a caller without a key. Each request is harmless if a route is open by mistake: a read, or a write with an empty
-# body that the route itself turns down. Only the status is looked at, never the answer.
+# body that the route itself turns down (POST review would store it, so only its GET is here; test_site_routes.py checks the rest). Only the status is looked at, never the answer.
 CLOSED = (("GET", "/api/tts/stats"), ("GET", "/api/tts/review"), ("GET", "/api/tts/fix"), ("POST", "/api/tts/fix"), ("GET", "/api/tts/try"), ("GET", "/api/tts/queue"), ("POST", "/api/tts/queue"),
           ("GET", "/api/tts/pregen"), ("POST", "/api/tts/pregen"), ("POST", "/api/tts/list"), ("GET", "/api/tts/listen"), ("GET", "/api/tts/listen/data"),
           ("POST", "/api/tts/listen/q"), ("POST", "/api/tts/listen/vote"), ("POST", "/api/tts/listen/marks"), ("GET", "/api/tts/ver"),
-          ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
+          ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"),
+          ("POST", "/api/tts/ver"), ("POST", "/api/tts/verify"), ("POST", "/api/tts/nikud"), ("POST", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
 
 def _closed(base):
     for m, p in CLOSED:
