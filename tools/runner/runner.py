@@ -1107,8 +1107,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark.write_text(code, encoding="utf-8")
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_kinds(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
-        started = approver.note_start(sys.modules[__name__], res, pr, sha, log)      # #5114
-        if not started:
+        if not (started := approver.note_start(sys.modules[__name__], res, pr, sha, log)):      # #5114
             log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
             _approver_note(pr, sha, issues, log, f"the start was refused: {res.get('error', '')[:160] or 'no reason given'}")
             if not res.get("limit"):                            # #4391: the start may have run although it reported a failure: keep its code, say so with PR and head
