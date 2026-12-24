@@ -647,6 +647,15 @@
    "reason": "settings",
    "added": "2026-12-24T09:00:00Z",
    "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
+  },
+  {
+   "id": "5623",
+   "file": "5623_guard_test_file.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T11:00:00Z",
+   "note": "#5623: the command guard lets `cat` write a python test file whose text names a push; run AFTER the 5449 PR is merged; on main via branch + PR; agents never run it; --check changes nothing"
   }
  ]
 }
