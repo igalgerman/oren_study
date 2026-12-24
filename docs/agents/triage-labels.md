@@ -71,6 +71,17 @@ One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and
 - `later` is gone: no shelved work. Over the intake cap a task gets `P3`; a collecting list gets `rolling-list`. Only a true future plan stays on `later`, with a date ("Parked until YYYY-MM-DD") or a `Trigger:` line, outside the counts; `later` over 7 days with neither is a finding.
 - Check: `label_rules.findings(open_issues, open_cards, now, since)` (pure; the stuck-item pass calls it). `tools/runner/test_5068_labels.py` fails with the list of files that still test the bare literal `manual`.
 
+## Value gate for agent-opened factory tasks (#5716, owner 24 Dec)
+A factory task (no `core`/`game`/`area:game` label) that an agent opens (`tools/file.py issue`, creator `agent`, `retro` or `followup`) shows its value or it does not enter the queue. Code: `tools/runner/value_gate.py`; switch: hygiene flag `value-gate`. This changes the all-tasks-equal order for these tasks only.
+- Every such body has `Problem:`, `Gain:` (quality or speed) and `Measured:` (a log, a count or an incident, with its number). One missing = **dropped**: nothing is filed.
+- **Stopper** (starts): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
+- **Proven gain** (starts): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
+- **Nice to have** (does not start): anything else is one line on the creator's rolling list. The script places the tier; a tier the filer writes is not read.
+- At most 5 accepted a day; a stopper is counted and the cap never parks it.
+- A new alarm, step or setting, or a repair of one, also needs `Why not remove: <reason>`: remove a broken extra before repairing it. This holds for a `Stopper:` line too (not for `P0` / `main-red`); `none` is no reason.
+- Not gated: owner orders (`--owner-order`) and owner tasks, game tasks, `needs-triage`, money / privacy / security, script alarms, parts filed with `--creator groomer`.
+- The nightly report shows `VALUE GATE (7 days): accepted, parked, dropped` (this machine's filings).
+
 ## Evidence rule for new factory issues (#3337, epic #3309)
 A new factory (infra) issue names the evidence it fixes: an incident issue, an alarm, or a number from the SCOREBOARD line (#3334). Factory = no `core`/`game` label, the same split as SCOREBOARD.
 With none, the inbox gives it the normal low priority `P3` (no `later` label, #5068) and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
