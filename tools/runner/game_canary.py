@@ -5,7 +5,7 @@ red + canary arrived = no play; red + no canary = logging broken. Synthetic data
 Sends at most once per Israel-independent local day (done day kept in HOME/game_health/game_canary_day.json). Prints ONE line. Exit 0 = sent or already done, 1 = not sent."""
 import json, os, secrets, sys, time, urllib.request
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 SITE = os.environ.get("OREN_SITE", "https://oren-game.pages.dev").rstrip("/")
 FAM = "c" * 32   # the fixed test device's family id (not the kid's)
 
@@ -22,7 +22,8 @@ MAX_TRIES = 3   # failed sends per day, then it waits for tomorrow
 
 def run(home=None, opener=urllib.request.urlopen, now=None, out=print):
     """-> 0 sent or nothing to do today, 1 send failed."""
-    import playlog
+    import playlog, testguard
+    if testguard.active() and opener is urllib.request.urlopen: out("canary: a test sends nothing"); return 0   # #5809: a tick test never posts to the live site
     home = Path(home or playlog.HOME)
     gh = home / "game_health"
     now = time.time() if now is None else now
