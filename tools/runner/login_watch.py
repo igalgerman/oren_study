@@ -98,7 +98,7 @@ def default_card(item):
     c = CM.conf()
     if not c: return False
     repo = OT.repo_of("infra")
-    it = OT.build("infra", repo, 2749, item["title_he"], item["steps_he"], item["check"], "step", "cloud-login-revoked")
+    it = OT.build("infra", repo, 2749, item["title_he"], item["steps_he"], item["check"], "step", "cloud-login-revoked", keep="account-click")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 # ---------- #5722: days left per login. Each reader -> (the login was read, expiry epoch or None = it cannot be told) ----------
@@ -162,7 +162,7 @@ def days_card(item):
     c = CM.conf()
     if not c: return False
     it = OT.build("infra", OT.repo_of("infra"), 5722, item["title_he"], item["steps_he"], item["check"], "step", item["slug"],
-                  why="ההתחברות עומדת לפוג והעבודה תיעצר", why_you="רק אתה יכול להתחבר לחשבון שלך")
+                  why="ההתחברות עומדת לפוג והעבודה תיעצר", why_you="רק אתה יכול להתחבר לחשבון שלך", keep="account-click")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists", "done")
 
 def days_tick(now, read=read_expiries, card=days_card, f=None, log=print):

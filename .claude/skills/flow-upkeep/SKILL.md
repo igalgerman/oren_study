@@ -5,7 +5,7 @@ description: Upkeep rules moved out of FLOW.md: owner scripts and owner steps (#
 # flow-upkeep (moved from FLOW.md, #4909; text unchanged)
 
 ## Owner scripts and owner steps (#1667, #3972)
-Agents run owner scripts themselves (`tools/runner/script_gate.py`) wherever the hard stops allow; what stays his is ONE ready command, never manual steps. A merged PR that leaves a step only he can do needs a line `OWNER-ACTION: <step>` or the label `owner-action`. Details: `docs/agents/owner-apply.md`.
+Agents run owner scripts themselves (`tools/runner/script_gate.py`) wherever the hard stops allow; what stays his is ONE ready command, never manual steps. A merged PR that leaves a step only he can do needs a line `OWNER-ACTION: <step>` or the label `owner-action`, plus `OWNER-KEEP: <kind>` (#5668). Details: `docs/agents/owner-apply.md`.
 
 Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
 

@@ -4,6 +4,9 @@ import os, re, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ru
 import json, time
 from pathlib import Path
 import owner_todo as T, console_mirror as CM
+_build5668 = T.build
+def _named(*a, **k): k["keep"] = k.get("keep") or "account-click"; return _build5668(*a, **k)
+T.build = _named      # #5668: every card names its KEEP kind; this suite tests the other rules (the kind itself: test_needs_you_4083.py)
 def _B(*a, **k): k.setdefault("no_check_why", "test item"); return T.build(*a, **k)   # #4083: every item has a check or a reason
 
 DAY, NOW = 86400, 1_800_000_000
@@ -62,13 +65,11 @@ assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("rule ... `to
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("old rule"))) is False
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx()) is None                      # unreadable = stays open
 assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
-# #3295: the CLAUDE.md owner script has its owner to-do item (script step + main-has done check)
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
-_i = _seed["claude-md-owner-merge-3295"]
-assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "owner_run.py --only 3295" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
-assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
-_a = _seed["console-answer-key-3589"]; assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+# #5668: seed cards that were over, a duplicate or the agents' own work are gone, and one still open on the console closes by its slug
+for _s in ("branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589"):
+    assert _s not in _seed and T.retired({"key": "infra:o.i:" + _s, "check": "x"}), _s
 # #3969: factory-key-shown = the marker the key script writes; the first factory-read-key card (game-site check) is retired, so it closes without a key being looked for
 import playlog as _pl
 _old, _pl.HOME = _pl.HOME, Path(tempfile.mkdtemp(prefix="fk-"))
@@ -452,10 +453,10 @@ T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "dat
 n1 = seed_all(C, x); n2 = T.seed(C, x)
 total = len(json.loads(T.SEED.read_text(encoding="utf-8")))
 _held = n1["held"]      # #4431: an entry whose owner script is held in the registry opens no card
-assert _held >= 1 and n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held, "deferred": 0}, (n1, n2)
+assert n1["added"] + n1["done"] + _held == total and n2 == {"added": 0, "done": 0, "exists": total - _held, "failed": 0, "held": _held, "deferred": 0}, (n1, n2)
 assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
-for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
+for need in ("PRIVATE_NAMES", "להחיל על מאגר התשתית", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
@@ -668,10 +669,11 @@ def _gh4431(p):
 _c4431 = T.Ctx(gh=_gh4431, cf=lambda p: (1, None), now=NOW, cfg={})
 _r = seed_all(C, _c4431)
 assert not _sk.refused and _r["failed"] == 0, ("the console refused built-in entries", _sk.refused, _r)
-for _slug in ("slack-bridge-setup", "claude-md-owner-merge-3295", "claude-md-owner-scripts-3972"):
+for _slug in ("slack-bridge-setup",):
     _row = next(r for k, r in _sk.rows.items() if k.endswith(":" + _slug) or k.split(":")[-1].startswith(_slug)) if any(k.split(":")[-1].startswith(_slug) for k in _sk.rows) else None
     assert _row is not None and _row["status"] == "done", (_slug, "an item that is already done must be recorded done, never an open card", _row and _row["status"])
-assert not any(k.split(":")[-1].startswith("claude-md-privacy-merge-3290") for k, r in _sk.rows.items() if r["status"] == "open"), "an item whose owner script is held (registry status blocked) shows no card"
+T.SEED = Path(tempfile.mkdtemp(prefix="seedheld-")) / "s.json"; T.SEED.write_text(json.dumps([{"project": "infra", "slug": "held-one", "title_he": "מוחזק", "steps_he": ["tools/owner_run.py --only 3290"], "check": "none:test", "keep": "settings"}]), encoding="utf-8")
+assert T.seed(C, _c4431)["held"] == 1 and not any(k.endswith(":held-one") for k in _sk.rows), "an item whose owner script is held (registry status blocked) shows no card"
 print("ok 4431 done and held items open no card")
 
 # a failed seed is not 'recovered' by the next ordinary tick, and it is tried again in minutes, not in an hour

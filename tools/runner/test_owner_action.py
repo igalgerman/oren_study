@@ -27,10 +27,10 @@ def gh_for(prs, issues):
         return 1, None
     return gh
 pr = lambda n, body, user=OWN: {"number": n, "title": "fix", "body": body, "labels": [], "user": user, "updated_at": "t1"}
-issues = {10: {"title": "credit lane", "body": "x\nOWNER-ACTION: להפעיל את נתיב הקרדיט\nOWNER-SCRIPT: tools/owner_scripts/x.py", "labels": [], "user": OWN, "updated_at": "u1"},
+issues = {10: {"title": "credit lane", "body": "x\nOWNER-ACTION: להפעיל את נתיב הקרדיט\nOWNER-SCRIPT: tools/owner_scripts/x.py\nOWNER-KEEP: money", "labels": [], "user": OWN, "updated_at": "u1"},
           11: {"title": "plain", "body": "nothing", "labels": [], "user": OWN, "updated_at": "u1"},
-          12: {"title": "label one", "body": "", "labels": [{"name": "owner-action"}], "user": OWN, "updated_at": "u1"},
-          13: {"title": "c", "body": "", "labels": [], "user": OWN, "updated_at": "u1", "comments": [{"body": "OWNER-ACTION: לאשר מפתח", "user": OWN}]}}
+          12: {"title": "label one", "body": "OWNER-KEEP: settings", "labels": [{"name": "owner-action"}], "user": OWN, "updated_at": "u1"},
+          13: {"title": "c", "body": "", "labels": [], "user": OWN, "updated_at": "u1", "comments": [{"body": "OWNER-ACTION: לאשר מפתח\nOWNER-KEEP: secret", "user": OWN}]}}
 sent = []
 # #5654: with the self-managed rules on a new step is a card but no push of its own (the 09:00 text counts it)
 import owner_auto as OA
@@ -52,7 +52,7 @@ assert A.scan(C, "o/g", "game", g2, send=sent.append, now=NOW)["added"] == 0 and
 assert A.scan(C, "o/g", "game", gh_for([pr(102, "Fixes #11")], issues), send=sent.append, now=NOW) == {"added": 0, "exists": 0, "none": 1}
 assert len(rows) == 1
 # label, comment and PR-body markers
-assert A.scan(C, "o/g", "game", gh_for([pr(103, "Fixes #12"), pr(104, "Fixes #13"), pr(105, "OWNER-ACTION: צעד בגוף ה-PR")], issues), send=sent.append, now=NOW)["added"] == 3
+assert A.scan(C, "o/g", "game", gh_for([pr(103, "Fixes #12"), pr(104, "Fixes #13"), pr(105, "OWNER-ACTION: צעד בגוף ה-PR\nOWNER-KEEP: account-click")], issues), send=sent.append, now=NOW)["added"] == 3
 assert len(rows) == 4 and len(sent) == 4
 # #1667 fix 2: a marker from an untrusted author (public repo) makes no card and no notice: comment, issue body, PR body
 BAD = {"login": "stranger"}
@@ -67,7 +67,7 @@ calls.clear(); A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
 assert sum(c.endswith("/comments?per_page=100") for c in calls) == 2 and len(seen) == 2, calls
 calls.clear(); r = A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
 assert [c for c in calls if "comments" in c] == [] and r["exists"] == 2 and r["added"] == 0, (calls, r)
-issues[11]["updated_at"] = "u2"; issues[11]["comments"] = [{"body": "OWNER-ACTION: צעד חדש", "user": OWN}]   # a new comment later: noticed
+issues[11]["updated_at"] = "u2"; issues[11]["comments"] = [{"body": "OWNER-ACTION: צעד חדש\nOWNER-KEEP: account-click", "user": OWN}]   # a new comment later: noticed
 calls.clear(); r = A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
 assert len([c for c in calls if "comments" in c]) == 1 and r["added"] == 1, (calls, r)
 # tick: two ticks inside EVERY make ONE search; a tick after EVERY scans again

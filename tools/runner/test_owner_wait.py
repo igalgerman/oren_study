@@ -157,7 +157,7 @@ CM.listed_snapshot = lambda now, st=None: []
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
-    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test"); T.push(conf, it); return it["key"]
+    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test", keep="account-click"); T.push(conf, it); return it["key"]
 T._save({"seen": [], "daily": NOW, "seed_at": NOW})
 held, free = add("held", 1), add("free", None)
 T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
@@ -207,7 +207,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     (runs / "gh_cache.json").write_text(json.dumps({**CACHE, "prs": [{"number": 5059, "state": "OPEN", "title": "p", "statusCheckRollup": [{"state": "FAILURE"}]}]}), encoding="utf-8")
     assert T.main(["wait", "free", "--issue", "5059"]) == 0 and W._read(runs / W.FILE)[free]["pr"] == 5059, "#5060: the wait command accepts a PR number"
     assert free not in [i["key"] for i in T._st()["open"]], "#5060: it leaves the saved needs-you list at once"
-    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
+    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test", keep="account-click")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
     fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
 CM.conf = _conf

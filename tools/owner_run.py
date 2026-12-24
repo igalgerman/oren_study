@@ -28,7 +28,7 @@ REGISTRY = SCRIPTS / "registry.json"
 sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
-STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
+STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; `optional`: true (#5668) = nothing waits for it, so it never gets an owner card; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
 AGENT_KINDS = ("agent", "pc-setting")     # #4119: agents run both through script_gate.py; pc-setting is the one class that may change a local PC setting (pc_setting.py)
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
