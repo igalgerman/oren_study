@@ -7,6 +7,7 @@ No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card
 #4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
 import atomic_io as AW
+import model_pins
 import hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -132,7 +133,7 @@ def prompt_for(script, head, chk, code, args):
 def claude_approver(prompt):
     """A fresh, tool-less Opus medium session (read-only by construction). Raises on failure (-> unsure -> owner card)."""
     import usage_entities as UE; UE.log_start("script-gate-approver", "opus")   # #1482
-    p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""],
+    p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""]),
                        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
     if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
     return p.stdout

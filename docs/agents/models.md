@@ -22,6 +22,8 @@ Scope: the factory's own steps (workers, fixers, resolvers, testers, reviewers, 
 
 Effort labels: `effort:medium`, `effort:high`, `effort:xhigh`. There is no `effort:low`.
 
+**Model version (#5110):** `sonnet`, `opus` and `haiku` mean the newest version the CLI knows, unless `tools/runner/config.toml` `[model_pins]` names a full model id (one line pins, `""` unpins; `config.local.toml` wins; read at every start, a running session keeps its model). Local starts get the full id in `--model` plus `ANTHROPIC_DEFAULT_*_MODEL` for their sub-agents; a new local start path goes through `model_pins.pin()` (test: `test_5110_model_pins.py`). Cloud starts get the full id in `--model`; the variables do not reach the cloud machine, so a cloud session's own sub-agents are **not** pinned. The full id of a run is `model_id` in `stats.jsonl` and `review_log.jsonl`.
+
 ## Table: task type -> model, effort
 
 | Task type | Model | Effort |

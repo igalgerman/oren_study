@@ -8,6 +8,7 @@ Permissions, settings, keys/secrets, money/limits, privacy, deletes, force pushe
   run(script, who, issue) -> runs `--diff`, decides with the real approver and the owner_q gate of the issue, then applies THAT diff itself with
   `git apply` (audit line). The script's real run never happens (#4120), so the effect cannot differ from the approved diff; no commit, push or PR here."""
 import hashlib, json, os, re, subprocess, sys, time
+import model_pins
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -86,7 +87,7 @@ Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY
 
 def claude_approver(prompt):
     import shutil; import usage_entities as UE; UE.log_start("wording-gate-approver", "opus")
-    p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""],
+    p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""]),
                        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
     if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
     return p.stdout
