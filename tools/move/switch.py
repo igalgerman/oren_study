@@ -34,7 +34,7 @@ WAIT_MIN = 180           # default time for the running work to end
 
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
 ALLOW = tuple("runs/" + p for p in """
-roles/*-state.md inspector_queue.jsonl inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
+roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
 owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json

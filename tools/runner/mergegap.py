@@ -5,9 +5,10 @@ waiting for a lane or for a usage hold, nothing else looked at a PR that was alr
 Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones due (stalled), P0 first, then the longest wait:
 - held by a gate or a hold (Tier R / owner-merge / no-automerge, a `blocked` PR or issue = a usage or start-limit park, a tester that has
   not said TEST: PASS): never merged here, named once per head;
+- else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
   auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.
-State .runs/mergegap.json {pr: {head, told}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
+State .runs/mergegap.json {pr: {head, told, thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
 import json, re, time
 from pathlib import Path
 
@@ -43,6 +44,21 @@ def _head_comments(p):
     return [(_ts(c.get("createdAt")), c.get("body") or "") for c in trust.only(p.get("comments") or [])
             if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, p.get("headRefOid", ""))], _ts(head)
 
+def _needs_test(p, info, state):
+    """The tester level on the file list, or the diff of this head already said so on an earlier look (#5691, state 'thead')."""
+    seen = ((state or {}).get(str(p["number"])) or {}).get("thead")
+    return tester.needs_test(level_of(p, info["review"])) or bool(seen) and seen == p.get("headRefOid")
+
+DIFF_UNREAD = "the PR diff could not be read (the tester level needs it)"
+
+def tester_hold(p, gh):
+    """#5691: the look right before a merge -> '' (may merge) | 'tester' (the runner's rule on the diff needs a test and this head has no TEST: PASS) | DIFF_UNREAD... (no merge, tried again next pass)."""
+    info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
+    if tester.parse_result(info["test"])[0] == "pass": return ""
+    rc, diff = gh("pr", "diff", str(p["number"]))
+    if rc or "diff --git" not in (diff or ""): return f"{DIFF_UNREAD}: {(diff or '').strip()[:200]}"
+    return "tester" if tester.needs_test(level_of(p, info["review"], diff)) else ""
+
 def _ready_since(p, info):
     """-> (tester passed, time of the last of: the review, the tester's PASS, the head commit)."""
     cs, head_t = _head_comments(p)
@@ -51,10 +67,10 @@ def _ready_since(p, info):
     test_t = max([t for t, b in cs if re.search(r"^\s*TEST:\s*PASS\b", b, re.M)] or [0.0])
     return passed, max(verdict_t, head_t, test_t if passed else 0.0)
 
-def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
+def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
     """Pure: open PRs that are reviewed (PASS / PASS-NOTES for the head), green, not draft, not conflicting and have waited `minutes`+
     since the last of: the review, the tester's PASS, the head commit. -> [{pr, n, sha, p0, held, since}] P0 first, then the oldest wait.
-    held = '' (mergeable now) | 'tier-r' | 'blocked' | 'tester'. issue_labels = {issue number: set of labels}."""
+    held = '' (mergeable now) | 'tier-r' | 'blocked' | 'tester'. issue_labels = {issue number: set of labels}. state = the pass's own state (_needs_test)."""
     out = []
     for p in prs:
         if p.get("isDraft") or not green(p) or conflicts.is_dirty(p): continue
@@ -65,7 +81,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         passed, since = _ready_since(p, info)
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
-        needs_test = tester.needs_test(level_of(p, info["review"]))
+        needs_test = _needs_test(p, info, state)
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
                     "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
@@ -74,7 +90,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
 
 SNAP = "mergegap_prs.json"       # #3448: what the last tick saw: {at, rows}; `journal_events.py prs` prints it (no GitHub call)
 
-def snapshot(prs, issue_labels=None, refused=None, declined=None):
+def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None):
     """Pure (#3448): one row per open PR with a review PASS / PASS-NOTES for its head, red, conflicting, draft and held ones too (stalled() skips them).
     -> [{pr, n, sha, since, reason, who}], oldest wait first. refused = {pr: the merge guard's refusal line}. declined = {pr: head} the owner answered 'not now' for (#3451)."""
     out = []
@@ -86,7 +102,7 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None):
         L = _labels(p) | set((issue_labels or {}).get(n, ()))
         if _path_owner(p): L = L | {"owner-merge"}
         passed, since = _ready_since(p, info)
-        needs_test = tester.needs_test(level_of(p, info["review"]))
+        needs_test = _needs_test(p, info, state)
         k = str(p["number"])
         if p.get("isDraft"): why, who = "draft", "worker"
         elif red: why, who = "red check: " + ", ".join(red[:3]), "runner (fix run)" + (", not the owner: his OK waits for green" if L & OWNER_ONLY else "")
@@ -316,7 +332,15 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     state = _load(path)
     open_ = {str(p["number"]) for p in prs}
     state = {k: v for k, v in state.items() if k in open_}                        # merged / closed PRs drop out
-    rows = stalled(prs, now, issue_labels, minutes)
+    rows = stalled(prs, now, issue_labels, minutes, state)
+    by, do_merge = {str(p["number"]): p for p in prs}, merge
+    def merge(k):                                                                 # #5691: every merge of this pass (Tier R too) goes through the look at the diff
+        hold = tester_hold(by[k], gh)
+        if not hold: return do_merge(k)
+        if hold == "tester":                                                      # remembered for this head: held and listed as 'tester' from now on, not read again
+            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x != "owner"}, "thead": by[k].get("headRefOid") or ""}
+            return 1, f"PR #{k} {HOLD_TEXT['tester']}"
+        return 1, f"PR #{k}: {hold}"
     refused = {}
     try:                                                                          # #3448: a refusal seen on the same head earlier stays in the list
         old = json.loads((Path(path).parent / SNAP).read_text(encoding="utf-8"))
@@ -325,14 +349,14 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
     refused = {k: v[1] for k, v in refused.items() if any(str(p["number"]) == k and (p.get("headRefOid") or "") == v[0] for p in prs)}
     carry_not_now(prs, state)                                                     # #3952: before tier_r_step, which clears it when the gate is open
-    if where != "actions": tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
+    if where != "actions": tier_r_step(stalled(prs, now, issue_labels, 0, state), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     merges = 0
     for r in rows:
         if r["held"] == "tier-r": continue
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
         if told.get("head") == r["sha"] and told.get("told"): continue            # named for this head already
         def name(why):
-            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined")}, "head": r["sha"], "told": True}      # #3952: naming it keeps his 'not now'
+            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined", "thead")}, "head": r["sha"], "told": True}      # #3952: naming it keeps his 'not now'
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.")
         if r["held"]: name(f"it {HOLD_TEXT[r['held']]}."); continue
         if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
@@ -341,6 +365,14 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         merges += 1
         code, line = merge(str(r["pr"]))
         if code and budget_cut(line): continue                                     # #3632: the step's time ran out before the merge: no refusal, no alarm, the next pass tries again
+        if code and state.get(k, {}).get("thead") == r["sha"] and r["sha"]:         # #5691: the diff needs the tester
+            r["held"], r["untested"] = "tester", True
+            name(f"it {HOLD_TEXT['tester']}."); continue
+        if code and DIFF_UNREAD in line:                                          # #5691: never merged on an unread diff; named once per head, tried again every pass
+            if told.get("dhead") != r["sha"]:
+                state[k] = {**state.get(k, {}), "dhead": r["sha"]}
+                alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#5691): PR #{r['pr']} is ready but not merged: {line.strip()[:300]}. Tried again every pass. Who must act: the orchestrator, if it stays.")
+            continue
         if code and R.APPROVER_UNREADABLE.split("%s")[1] in line: continue        # #4983: the approver check could not read GitHub: no refusal, the next pass tries again
         if code and owner_refusal(line):                                         # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
             tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
@@ -350,7 +382,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
                 if R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}) in R.CARD_STUCK: card(r)
             except Exception as e: alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']}: the approver start / owner card failed: {str(e)[:200]}")
         elif code: refused[k] = line; name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
-    _write_snapshot(path, now, snapshot(prs, issue_labels, refused, {k: v.get("notnow") or v["declined"] for k, v in state.items() if isinstance(v, dict) and (v.get("notnow") or v.get("declined"))}))              # #3448 (after the pass: a refusal of this tick is in it)
+    _write_snapshot(path, now, snapshot(prs, issue_labels, refused, {k: v.get("notnow") or v["declined"] for k, v in state.items() if isinstance(v, dict) and (v.get("notnow") or v.get("declined"))}, state))              # #3448 (after the pass: a refusal of this tick is in it)
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(state), encoding="utf-8")
