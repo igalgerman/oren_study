@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_rules
+import severity
 from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
@@ -181,6 +182,16 @@ def verdict_text(fails):
     if not pts: raise ValueError("#2771: a pre-check FIX text never carries an empty point list")
     return (f"VERDICT: FIX pre-check (no review was started): {pts}\n"
             "Fix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.")
+
+CONFLICT_RE = re.compile(r"conflicts? with (?:origin/)?main|merge conflict|\bmerge (?:origin/)?main\b", re.I)
+
+def conflict_only(text):
+    """Pure (#5829): is a conflict with main the ONLY point of this FIX (a pre-check or a reviewer)? Every `;` / sentence part of its VERDICT line and every blocking finding must name it."""
+    line = next((l.strip() for l in (text or "").splitlines() if re.match(r"\s*(?:VERDICT:\s*)?FIX\b", l)), "")
+    pts = re.sub(r"^(?:VERDICT:\s*)?FIX\b(?: pre-check \(no review was started\))?[:\s-]*", "", line)
+    parts = [p for p in re.split(r";\s*|\.\s+|,?\s+(?:and|also) (?=(?:add|fix|remove|change|write|test|update)\b)", pts) if p.strip()]
+    parts += [f["text"] for f in severity.blockers(severity.parse_findings(text or ""))]
+    return bool(parts) and all(CONFLICT_RE.search(p) for p in parts)
 
 BOUNCE_FREE = 5     # #3230: pre-check bounces per run that do not count as fix rounds (a pre-check that never passes still ends in the BLOCKED line)
 
