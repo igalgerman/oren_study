@@ -1134,6 +1134,7 @@ const path = require('path');
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
       ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+      ok('pc-watch api #5520: the outside clock has its own key; with none set it opens nothing', (await wd('clock-k', { ...penv, CONSOLE_CLOCK_KEY: 'clock-k' })).status === 200 && (await wd('clock-k')).status === 403);
       { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
       ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
       sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);

@@ -137,6 +137,31 @@ with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--chek"], run=s.
 with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--check", "--watch"], run=s.run, root=s.root, euid=0) == 2
 assert s.changes == []
 
+# ---------- #5520: the weekly re-check ----------
+s = Server(); s.harden()
+assert s.files()["etc/factory-harden/open_ports"] == "2222\n"
+lib = "usr/local/lib/factory-harden/harden.py"
+assert s.files()[lib] == (HERE / "harden.py").read_text(encoding="utf-8"), "root runs its own copy, never the checkout"
+weekly = s.files()["etc/cron.d/factory-drift-check"]
+assert f" root /usr/bin/python3 -I /{lib} --drift --user factory --tools " in weekly and "PATH=" in weekly, weekly
+def drift(s):
+    out = s.harden("--drift", "--tools", str(HERE)); assert out == "", out
+    return s.files()["etc/factory-harden/drift"]
+before = s.files(); done = list(s.changes)
+assert drift(s) == "nothing to change\n" and s.changes == done
+assert {k: v for k, v in s.files().items() if not k.endswith("/drift")} == before, "the re-check changes nothing but its report"
+s.active = False; s.rules.append("8080/tcp")
+s.put("home/factory/.ssh/authorized_keys", KEY + "\nssh-ed25519 " + base64.b64encode(b"other").decode() + "\n")
+report = drift(s)
+assert "WOULD ufw: on" in report and "WOULD expected open ports" in report and "NOTE unexpected SSH key" in report, report
+assert s.changes == done
+s = Server(); s.harden(); s.included = False
+assert "FAILED" in drift(s)
+# the copy runs by itself: no other file of the checkout is needed to import it
+import subprocess, shutil
+alone = Path(tempfile.mkdtemp()) / "harden.py"; shutil.copy(HERE / "harden.py", alone)
+p = subprocess.run([sys.executable, "-I", str(alone), "--help"], capture_output=True, text=True); assert p.returncode == 0, p.stderr
+
 # ---------- the login watch ----------
 def accepted(t, user="factory", ip="10.0.0.1", method="publickey", fp=FP):
     key = f": ED25519 {fp}" if fp else ""

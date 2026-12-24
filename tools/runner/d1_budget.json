@@ -50,6 +50,7 @@
   "handoff_tick": 0,
   "health_tick": 0,
   "alive_tick": 0,
+  "server_tick": 0,
   "backup_tick": 100,
   "inspector_mod_tick": 0,
   "interaction_limit_tick": 0,
