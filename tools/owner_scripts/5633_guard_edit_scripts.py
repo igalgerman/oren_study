@@ -37,6 +37,7 @@ def script_names(tree):
     if any(hasattr(builtins, x) for x in funcs): return None                                  # a call made before the def would run the built-in
     params = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
     if any(x.startswith("__") or x in reserved for x in funcs | params): return None
+    if funcs & params: return None                                                           # such a call runs whatever is passed in, or the default
     by_path = {id(n.targets[0]) for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and safe_path(n.value)}
     good, bad = set(), funcs | params
     for n in ast.walk(tree):
@@ -67,6 +68,9 @@ BYPASS += [
     "p = 'tools/x.py'\nm = '.git/config'\nopen(m, 'w').write(p)", "p = 'tools/x.py'\nopen(p, p).write('x')",
     # a function that stands for something else, or runs something
     "def r(a):\n    return a\nr = open\nr('/etc/x', 'w').write('x')", "def r(open):\n    open('x')\nr(print)", "def r(g):\n    g('/etc/x')\nr(open)",
+    # a parameter with the name of one of the script's own functions calls whatever is passed in (or is its default)
+    "def r(a):\n    return a\ndef s(r):\n    r('x')\ns(exec)", "def r(a):\n    return a\ndef s(r):\n    r('/etc/x', 'w').write('x')\ns(open)",
+    "def r(a):\n    return a\ndef s(r=exec):\n    r('x')\ns()",
     "def d(f):\n    return open\n@d\ndef r():\n    return 1\nr('/etc/x', 'w')", "if 1:\n    def r():\n        return 1", "def r(a=open('/etc/x', 'w')):\n    return 1",
     # a call made before the def runs the built-in of that name
     "exec('x')\ndef exec(a):\n    return 1", "eval('x')\ndef eval(a):\n    return 1",
