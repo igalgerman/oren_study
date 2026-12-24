@@ -973,12 +973,13 @@ def _blockers(body):
     return out
 
 def _batch_of(op):
-    """member number -> number of its batch: an open 'Batch:' issue that is ready or in progress lists its members as #n (parked.batch_map's rule)."""
+    """member number -> number of its batch: an open 'Batch:' issue that is ready, in progress or blocked lists its members as #n (parked.batch_holds's rule, #5435)."""
     out = {}
+    nums = {i.get("number") for i in op}
     for i in sorted(op, key=lambda i: i.get("number") or 0):
-        if str(i.get("title") or "").startswith("Batch:") and _names(i) & {"ready-for-agent", "in-progress"}:
+        if str(i.get("title") or "").startswith("Batch:") and (_names(i) & {"ready-for-agent", "in-progress", "blocked"} or nums & set(_blockers(i.get("body")))):
             for m in re.findall(r"#(\d+)", i.get("body") or ""):
-                if int(m) != i.get("number"): out[int(m)] = i["number"]
+                if int(m) != i.get("number") and int(m) not in _blockers(i.get("body")): out[int(m)] = i["number"]
     return out
 
 def _held_cards(runs):
