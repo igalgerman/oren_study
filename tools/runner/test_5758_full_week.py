@@ -34,6 +34,9 @@ assert R.smart_start(R.MODEL_IDS["fable"], T - 1, U) == R.MODEL_IDS["fable"] and
 assert R.smart_start("sonnet", T - 1, "") == "sonnet" and R.smart_start("sonnet", T - 1, "bad") == "sonnet"
 R.CFG["smart_until"] = "2099-01-01T00:00:00Z"; assert R.smart_start("sonnet") == "opus", "the live call: config + clock"
 R.CFG["smart_until"] = "2020-01-01T00:00:00Z"; assert R.smart_start("sonnet") == "sonnet"
+R.CFG["smart_until"] = "2099-01-01T00:00:00Z"; R.write_rung(32, "sonnet", "medium"); (R.RUNS / "32" / "rung.blocked").write_text("wait")
+assert R.restart_pick(32, "opus", "medium")[0] == "sonnet", "a kept rung goes back to Sonnet"
+src = Path(R.__file__).read_text(encoding="utf-8"); assert "restart_pick(n, wm, eff); wm = smart_start(wm, log=log)" in src, "so the window is applied after it"
 # 5. the cloud slots never stop a pass below the governor's number
 c = tomllib.loads((Path(R.__file__).parent / "config.toml").read_text(encoding="utf-8"))
 assert c["remote_lanes"] >= c["governor_ceiling"]

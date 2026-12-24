@@ -6398,7 +6398,7 @@ def process_locked(issue, where="local"):
     eff = effort_of(issue["labels"]); reff0 = eff
     lint = __import__("label_lint").start_pick(issue["labels"], issue.get("title")) if CFG.get("label_lint", True) else None    # #4788 step 4: models.md table, owner order wins
     if lint: wm, eff = lint[0], lint[1]; log_to(log, f"[runner] #{n}: {lint[2]}")
-    wm, eff, upgrade, kept, bk = restart_pick(n, smart_start(wm, log=log), eff)      # #5758: smart_until
+    wm, eff, upgrade, kept, bk = restart_pick(n, wm, eff); wm = smart_start(wm, log=log)      # #5758: smart_until, last: also over a kept Sonnet rung
     shift = 0
     if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
         shift = governor_now().get("shift", 0)
