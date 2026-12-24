@@ -45,6 +45,7 @@ from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
+from runner_fixround import *   # #5600: fix_moot; #4033: fix_no_push_msg
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
@@ -4895,24 +4896,6 @@ def run_branch(n, pr):
     if not br: raise Blocked(f"#4033: the head branch of PR #{pr} is unreadable: no fix or resolve round starts on a guessed branch")
     return br
 
-def fix_no_push_msg(pr, br, sha):
-    """#4033: the BLOCKED text when a fix round said DONE but the PR's head did not move: names the PR and its head branch."""
-    return (f"the fix round said DONE, but PR #{pr} (head branch {br}, head {(sha or '')[:7]}): the fix round pushed no new commit and changed neither the PR description nor a label: "
-            "the fix may have gone to another branch; not repeated, no new review (#4032, #4180, #4033)")
-
-def fix_moot(n, pr, verdict, res, before, sha, log=None):
-    """#5600: True when a fix round for a pre-check "CI check failed" found nothing to change and CI on the current head is green now: the points are gone, so the run
-    goes on to the review instead of STUCK. `before`/`sha` = pr_state_live / head before the round. Reviewer points, a QUESTION or a moved PR = False. Never raises."""
-    try:
-        if not (precheck.is_bounce(verdict) and precheck.ci_rule_fix(verdict) and res.startswith(("RESULT: DONE", "RESULT: STUCK"))): return False
-        now_ = pr_state_live(pr) if before else head_oid_live(pr)
-        if not now_ or now_ != (before or sha): return False
-        if wait_tools_green(n, pr, log=log) != "green": return False
-        rc, out = pr_rest.view(pr, cur_repo(), ["statusCheckRollup"], lambda c: gh(*c[1:], log=log))
-        return not rc and precheck.ci_green(json.loads(out))
-    except Exception as e:
-        log_to(log, f"[runner] #5600 #{pr}: CI not read after the fix round: {e!r}"); return False
-
 def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, prs_of=None, pr_view=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
@@ -6806,11 +6789,9 @@ def process_locked(issue, where="local"):
                 remote_question(res)
             else:
                 out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), (narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr), local=True) if _narrow else worker_prompt(n, lane, rv, bug="bug" in issue["labels"])), lane_cwd(n, wt, log, review=False), WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
-            if fix_moot(n, pr, verdict, res, state_before, reviewed["sha"], log):      # #5600: nothing to change, CI green: review, not STUCK (no no-push mark, no no-progress count)
-                log_to(log, f"[runner] #5600 #{pr}: the fix round found nothing to change and CI on the head is green: the review starts")
+            if fix_moot(n, pr, verdict, res, state_before, reviewed["sha"], log):      # #5600: review, not STUCK (no no-push mark, no no-progress count)
                 stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)
-                if bounced: rnd -= 1
-                step = "review"; tfail0 = False; continue
+                rnd -= bounced; step, tfail0 = "review", False; continue
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
