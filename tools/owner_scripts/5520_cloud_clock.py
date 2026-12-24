@@ -16,13 +16,13 @@ _spec = importlib.util.spec_from_file_location("owner2091", HERE / "2091_dot_rea
 K = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(K)     # the same Cloudflare helpers (token, names_of, redeploy)
 
 _spec = importlib.util.spec_from_file_location("owner3730", HERE / "3730_console_project.py")
-S = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(S)
+S = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(S)     # the console project and its deploy workflow
 PROJECT = S.NAME      # the console's own Pages project, named in the one script that made it
 WORKER = "factory-clock"
 NAME = "CONSOLE_CLOCK_KEY"
 CRON = "*/5 * * * *"
 ME = "tools/owner_scripts/5520_cloud_clock.py"
-MANUAL = "GitHub > Actions > console-deploy > Run workflow on main"
+K.MANUAL = "GitHub > Actions > console-deploy > Run workflow on main"     # what K.redeploy prints
 
 def api(tok):
     base = f"https://api.cloudflare.com/client/v4/accounts/{K.ACC}"
@@ -56,21 +56,6 @@ def upload(url, key):
         out += f"\r\nContent-Type: {ct}\r\n\r\n".encode() + data + b"\r\n"
     return out + f"--{b}--\r\n".encode(), "multipart/form-data; boundary=" + b
 
-def dispatch_console():
-    import _deploy_dispatch
-    return _deploy_dispatch.dispatch_deploy(K.http, workflow="console-deploy.yml", project="infra")
-
-def deploy(dispatch, ready, wait, tries, out):
-    """A Pages secret is live only after a new deployment. ready() -> True when live (None = do not wait). -> bool."""
-    st, _ = dispatch()
-    if st != 204: out("Could not start the console deploy. Do ONE step by hand: %s." % MANUAL); return False
-    if ready is None: return True
-    out("Console deploy started; waiting for it to go live (about 3 minutes).")
-    for _i in range(tries):
-        if ready(): return True
-        time.sleep(wait)
-    out("The deploy did not go live in time. Check %s." % MANUAL); return False
-
 def backup(home, have):
     bk = Path(home or K.HOME) / "backups" / "5520_cloud_clock" / (time.strftime("%Y%m%d-%H%M%S") + ".json")
     bk.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +76,11 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     url = "https://%s/api/console/pc-watch" % ((pj.get("result") or {}).get("subdomain") or PROJECT + ".pages.dev")
     undo_cmd = _py.cmd(ME + " --undo")
     if undo and not made and NAME not in have: out("Nothing is set up: already off. Nothing changed."); return 0
-    if not undo and made and NAME in have: out("The clock is already set up (to renew its key: --undo, then run again). Nothing changed."); return 0
+    if not undo and made and NAME in have:
+        st, s = cf("GET", f"/workers/scripts/{WORKER}/schedules")
+        if st != 200: out("Cannot read the Worker's timer (HTTP %s). Nothing changed." % st); return 1
+        if any(x.get("cron") == CRON for x in ((s.get("result") or {}).get("schedules") or [])):
+            out("The clock is already set up (to renew its key: --undo, then run again). Nothing changed."); return 0
     if check:
         out("CHECK: would %s and redeploy the console. Nothing changed." % ("delete the Worker %s and the secret %s" % (WORKER, NAME) if undo else
             "set the secret %s (random, not shown) and make the Worker %s with a timer (%s)" % (NAME, WORKER, CRON))); return 0
@@ -100,7 +89,7 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     if undo:
         if made and cf("DELETE", f"/workers/scripts/{WORKER}")[0] != 200: out("Could not delete the Worker. Nothing changed."); return 1
         if NAME in have and secret(None) != 200: out("The Worker is deleted, the secret is not: run --undo again."); return 2
-        if not deploy(dispatch or dispatch_console, None, wait, tries, out): return 2
+        if not K.redeploy(dispatch or S.dispatch_console_deploy, None, wait, tries, out): return 2
         out("Done: the outside clock is off."); return 0
     key = (gen or (lambda: "clk5520_" + secrets.token_urlsafe(48)))()
     if secret({"type": "secret_text", "value": key}) != 200: out("Could not set the secret. Nothing changed."); return 1
@@ -108,7 +97,7 @@ def main(check=False, undo=False, call=None, probe=None, dispatch=None, gen=None
     if cf("PUT", f"/workers/scripts/{WORKER}", raw=body, ctype=ctype)[0] != 200: out("Could not make the Worker. Undo: " + undo_cmd); return 2
     if cf("PUT", f"/workers/scripts/{WORKER}/schedules", [{"cron": CRON}])[0] != 200: out("Could not set the Worker's timer. Undo: " + undo_cmd); return 2
     live = probe or ring
-    if not deploy(dispatch or dispatch_console, lambda: live(url, key) == 200, wait, tries, out):
+    if not K.redeploy(dispatch or S.dispatch_console_deploy, lambda: live(url, key) == 200, wait, tries, out):
         out("Set, but not proven: the console did not accept the key yet. Undo: " + undo_cmd); return 2
     out("Done: the console is checked every 5 minutes from outside. Undo: " + undo_cmd)
     return 0

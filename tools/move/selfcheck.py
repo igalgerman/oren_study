@@ -6,7 +6,7 @@ security report (`harden.py --drift`, root's cron). ONE alarm per problem (rule 
 Safe fixes only, as the factory user: sweep old worktrees when the disk is low, restart a failed user service once. Security
 updates install by themselves (unattended-upgrades). A check that cannot run changes nothing.
 Test with fakes: tools/move/test_selfcheck.py"""
-import json, shutil, subprocess, sys, time
+import hashlib, json, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,7 +45,8 @@ def disk(c, st):
     if free >= warn: st.pop("swept", None); return {}
     if not st.get("swept"):
         st["swept"] = True; c["run"]([sys.executable, str(HERE.parent / "runner" / "diskwatch.py"), "--sweep"]); free = c["free_gb"]()
-    if free >= warn or free < low: return {}        # below `low` diskwatch.py already alarms the same problem
+    if free >= warn: return {}
+    if free < low: return None      # diskwatch.py alarms this one; what was told stays told (one episode)
     return {"disk": f"only {free:.1f} GB free on the disk, after removing old worktrees"}
 
 def memory(c, st):
@@ -79,20 +80,31 @@ def updates(c, st):
 
 def logins(c, st):
     at = _mtime(c["runs"] / "harden_watch.json") or _mtime(c["root"] / MARK / "expected_logins") or 0
-    return {"login-watch": "the login watch is not running, so unexpected logins are not seen"} if c["now"] - at > WATCH_LATE_S else {}
+    # lines the watch could not send anywhere (the orchestrator lives here): alarmed by this machine
+    found = {f"login-{e['key']}": e["text"].removeprefix("NEEDS YOU (#5335): ") for e in _json(c["runs"] / "harden_watch.json").get("local", [])}
+    if c["now"] - at > WATCH_LATE_S: found["login-watch"] = "the login watch is not running, so unexpected logins are not seen"
+    return found
 
 def ports(c, st):
-    rc, out = c["run"](["ss", "-H", "-ltn"])
-    if rc: return None
-    try: known = set((c["root"] / MARK / "open_ports").read_text(encoding="utf-8").split())
-    except OSError: known = {"22"}
-    bad = {}
-    for line in out.splitlines():
-        w = line.split()
-        if len(w) < 4: continue
-        host, port = w[3].rsplit(":", 1)
-        if host.startswith(("127.", "[::1]")) or port in known: continue
-        bad[f"port-{port}"] = f"something listens on port {port} to the outside, which the hardening did not record"
+    try: lines = (c["root"] / MARK / "open_ports").read_text(encoding="utf-8").splitlines()
+    except OSError: lines = ["22"]
+    known = [(int(w.split(":")[0]), int(w.split(":")[-1])) for l in lines if not l.startswith("#") for w in l.split()]
+    bad, udp = {}, []
+    for proto, flag in (("tcp", "-ltn"), ("udp", "-lun")):
+        rc, out = c["run"](["ss", "-H", flag])
+        if rc: return None
+        for line in out.splitlines():
+            w = line.split()
+            if len(w) < 4: continue
+            host, port = w[3].rsplit(":", 1)
+            if host.startswith(("127.", "[::1]")) or any(a <= int(port) <= b for a, b in known): continue
+            key = f"port-{port}"
+            if proto == "udp":
+                if port in ("68", "546"): continue          # the DHCP client
+                udp.append(port); key = f"port-udp-{port}"
+                if port not in st.get("udp", []): continue   # a program's short-lived socket: told when it is there twice
+            bad[key] = f"something listens on {proto} port {port} to the outside, which the hardening did not record"
+    st["udp"] = udp
     return bad
 
 def backup(c, st):
@@ -106,10 +118,11 @@ def drift(c, st):
     path = c["root"] / MARK / "drift"
     at = _mtime(path)
     if c["now"] - (at or _mtime(c["root"] / MARK / "expected_logins") or c["now"]) > DRIFT_LATE_S:
-        return {"drift": "the weekly security re-check did not run"}
+        return {"drift-late": "the weekly security re-check did not run"}
     if at is None: return {}
     bad = [l for l in path.read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith(("WOULD ", "FAILED", "NOTE unexpected"))]
-    return {"drift": "the weekly security re-check found drift: " + "; ".join(bad[:5])} if bad else {}
+    # one key per report line: a new finding is told while an older one still stands
+    return {"drift-" + hashlib.sha256(l.encode()).hexdigest()[:10]: "the weekly security re-check found drift: " + l for l in bad}
 
 CHECKS = (disk, memory, services, updates, logins, ports, backup, drift)
 

@@ -10,6 +10,7 @@ KEY = "KEY-" + "z" * 40
 class Fake:
     def __init__(self, names=(), worker=False, fail=""):
         self.names, self.worker, self.fail, self.log, self.upload = set(names), worker, fail, [], b""
+        self.cron = [{"cron": m.CRON}] if worker else []
     def __call__(self, method, path, body=None, raw=None, ctype=None):
         self.log.append(f"{method} {path}")
         if self.fail and f"{method} {path}".startswith(self.fail): return 403, {"errors": [{"message": "no"}]}
@@ -21,7 +22,9 @@ class Fake:
         if path == "/workers/scripts": return 200, {"result": [{"id": m.WORKER}] if self.worker else []}
         if path == f"/workers/scripts/{m.WORKER}":
             self.worker = method == "PUT"; self.upload = raw or b""; return 200, {}
-        if path == f"/workers/scripts/{m.WORKER}/schedules": self.cron = body; return 200, {}
+        if path == f"/workers/scripts/{m.WORKER}/schedules":
+            if method == "GET": return 200, {"result": {"schedules": self.cron}}
+            self.cron = body; return 200, {}
         raise AssertionError(path)
 
 def run(f, probe=200, **kw):
@@ -43,6 +46,8 @@ assert "zzzz" not in o and "--undo" in o
 bk = list((home / "backups" / "5520_cloud_clock").glob("*.json")); assert len(bk) == 1 and "zzzz" not in bk[0].read_text()
 f = Fake([m.NAME], worker=True); rc, o, *_ = run(f); assert rc == 0 and writes(f) == [] and "already" in o
 f = Fake([m.NAME]); rc, o, *_ = run(f); assert rc == 0 and f.worker, "half set up: done again with a new key"
+f = Fake(fail=f"PUT /workers/scripts/{m.WORKER}/schedules"); rc, o, *_ = run(f); assert rc == 2 and f.worker and m.NAME in f.names
+f.fail = ""; rc, o, *_ = run(f); assert rc == 0 and f.cron == [{"cron": m.CRON}] and "already" not in o, "a failed timer step is done again"
 f = Fake(fail="GET /workers/scripts"); rc, o, *_ = run(f); assert rc == 1 and writes(f) == [] and "Workers Scripts" in o and "Nothing changed" in o, o
 f = Fake(fail="PUT /workers/scripts"); rc, o, home, d, _ = run(f); assert rc == 2 and not d and "--undo" in o, o
 f = Fake(); rc, o, *_ = run(f, probe=403); assert rc == 2 and "--undo" in o, o

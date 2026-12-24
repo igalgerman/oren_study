@@ -162,6 +162,15 @@ import subprocess, shutil
 alone = Path(tempfile.mkdtemp()) / "harden.py"; shutil.copy(HERE / "harden.py", alone)
 p = subprocess.run([sys.executable, "-I", str(alone), "--help"], capture_output=True, text=True); assert p.returncode == 0, p.stderr
 
+# every form of an older allow rule gives its ports
+s = Server(); s.rules = ["'Nginx Full'", "6000:6007/tcp", "from 10.0.0.0/8 to any port 5432 proto tcp", "80/tcp comment 'web'", "from 10.0.0.9"]
+base = s.run
+s.run = lambda a: (0, "Profile: Nginx Full\n\nPorts:\n  80,443/tcp\n") if a[:3] == ["ufw", "app", "info"] else base(a)
+s.harden()
+got = s.files()["etc/factory-harden/open_ports"].splitlines()
+assert [l for l in got if not l.startswith("#")] == ["2222", "80", "443", "6000:6007", "5432"], got
+assert "# ufw allow from 10.0.0.9" in got, got
+
 # ---------- the login watch ----------
 def accepted(t, user="factory", ip="10.0.0.1", method="publickey", fp=FP):
     key = f": ED25519 {fp}" if fp else ""
@@ -178,7 +187,8 @@ def send(text):
     if ok[0]: got.append(text)
     return ok[0]
 state = Path(tempfile.mkdtemp()) / "harden_watch.json"
-def watch(): return H.watch(run=journal, send=send, expected=expected, state=state, now=T + 100)
+def pc(): return "pc"
+def watch(): return H.watch(run=journal, send=send, expected=expected, state=state, now=T + 100, reach=pc)
 
 log += [accepted(T - 50, method="password", fp=None), accepted(T + 1), "junk\n"]
 assert watch() == 0 and got == [], (got, "an expected key, and what happened before the hardening")
@@ -207,12 +217,12 @@ assert watch() == 0 and len(got) == 3, got
 log.append(accepted(T + 10**6))
 assert watch() == 0 and len(got) == 3
 log.append(accepted(T + 101, user="late"))
-assert H.watch(run=journal, send=send, expected=expected, state=state, now=T + 200) == 0 and "late" in got[-1], got
+assert H.watch(run=journal, send=send, expected=expected, state=state, now=T + 200, reach=pc) == 0 and "late" in got[-1], got
 
 # the journal cannot be read: not silently fine, and told once when it keeps failing
 n = len(got)
 for _ in range(H.FAILS + 2):
-    assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state, now=T + 300) == 1
+    assert H.watch(run=lambda a: (1, ""), send=send, expected=expected, state=state, now=T + 300, reach=pc) == 1
 assert len(got) == n + 1 and "login watch fails" in got[-1], got[n:]
 
 # the real send: from the server the line waits for the PC, and the PC collects it
@@ -225,4 +235,14 @@ assert H.send("a strange login", cfg=server_cfg, runs=runs, hc=no_window) is Tru
 taken = link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]
 assert [(m["to"], m["kind"], m["text"]) for m in taken] == [("orchestrator", "ALARM", "a strange login")], taken
 assert H.send("x", cfg=pc_cfg, runs=runs, hc=no_window) is False, "no way to the PC = not sent, kept for later"
+
+# the orchestrator lives on this machine: the watch keeps the line, and the self-check alarms it
+import selfcheck as SC
+box = Path(tempfile.mkdtemp(prefix="local-")); log[:] = [accepted(T + 1, user="root", ip="203.0.113.9", fp="SHA256:stranger")]
+def local_watch():
+    return H.watch(run=journal, send=lambda t: H.send(t, cfg=pc_cfg, runs=runs, hc=no_window), expected=expected,
+                   state=box / "harden_watch.json", now=T + 100, reach=lambda: H.reach(cfg=pc_cfg))
+assert local_watch() == 0 and local_watch() == 0
+found = SC.logins({"runs": box, "root": s.root, "now": (box / "harden_watch.json").stat().st_mtime}, {})
+assert len(found) == 1 and "203.0.113.9" in next(iter(found.values())), found
 print("ok")

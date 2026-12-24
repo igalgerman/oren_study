@@ -11,9 +11,10 @@ turns on automatic security updates (prints how to undo) and starts the login wa
 Expected logins = this user with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
 so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
 The alarm travels as a role message (msg.py, link.py #5322): [machines.pc] `sessions` must name `orchestrator`, and the PC's
-[machines.server] needs `open`; the run says MISSING when the first is not so.
+[machines.server] needs `open`; the run says MISSING when the first is not so. When the orchestrator lives on the server itself (no
+other machine to send to), the watch keeps the line in its state file and selfcheck.py alarms it through the watchdog (#5520).
 Test with fakes: tools/move/test_harden.py"""
-import argparse, base64, binascii, contextlib, hashlib, io, json, os, re, shlex, subprocess, sys, time
+import argparse, base64, binascii, contextlib, hashlib, io, json, os, re, shlex, socket, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -132,6 +133,23 @@ class Hardening:
         listen = [w[1].rsplit(":", 1)[1] for w in lines if len(w) > 1 and w[0] == "listenaddress" and ":" in w[1]]
         return list(dict.fromkeys(listen or [w[1] for w in lines if len(w) > 1 and w[0] == "port"])) or ["22"]
 
+    def rule_ports(self, rule):
+        """One `ufw show added` allow / limit rule -> the destination ports and ranges it opens ("80", "6000:6007")."""
+        spec = re.sub(r"\s+comment\s.*$", "", rule).split(None, 2)[2]
+        spec = re.sub(r"^(?:in|out)\s+(?:on\s+\S+\s+)?", "", spec)
+        to = re.search(r"\bto\s+\S+.*?\bport\s+(\S+)", spec)
+        app = re.search(r"""\bapp\s+('[^']+'|"[^"]+"|\S+)""", spec)
+        name = (to[1] if to else app[1] if app else spec).strip("'\"")
+        found = [name]
+        if not re.fullmatch(r"[\d,:]+(?:/(?:tcp|udp))?", name):
+            if re.match(r"(?:from|to|proto)\s", name): return []      # no destination port named
+            rc, out = self._run(["ufw", "app", "info", name])
+            found = re.findall(r"^\s+([\d,:]+(?:/(?:tcp|udp))?)\s*$", out, re.M) if rc == 0 else []
+            if not found:
+                try: found = [str(socket.getservbyname(name.split("/")[0]))]
+                except OSError: return []
+        return [p for f in found for p in f.split("/")[0].split(",") if re.fullmatch(r"\d+(?::\d+)?", p)]
+
     def firewall(self):
         ssh = [f"ufw allow {p}/tcp" for p in self.ports()]
         added = self._run(["ufw", "show", "added"])[1].splitlines()
@@ -142,8 +160,10 @@ class Hardening:
         for rule in added:
             if rule.startswith(("ufw allow", "ufw limit")) and rule not in ssh:
                 print(f"NOTE also open, an older rule that is kept: {rule}")
-        kept = [r.split()[-1].split("/")[0] for r in added if r.startswith(("ufw allow", "ufw limit"))]
-        ports = "".join(f"{p}\n" for p in dict.fromkeys([*self.ports(), *(k for k in kept if k.isdigit())]))
+        kept = [r for r in added if r.startswith(("ufw allow", "ufw limit"))]
+        opened = dict.fromkeys([*self.ports(), *(p for r in kept for p in self.rule_ports(r))])
+        # the older rules as comments too: a new rule with no port in it still shows as drift
+        ports = "".join(f"{p}\n" for p in opened) + "".join(f"# {r}\n" for r in kept if r not in ssh)
         self.file(PORTS, ports, "expected open ports")
         status = self._run(["ufw", "status", "verbose"])[1]
         if "Status: active" in status and "deny (incoming)" in status: return
@@ -207,22 +227,31 @@ def send(text, cfg=None, runs=None, hc=None):
     r = msg.send("watchdog", "orchestrator", "ALARM", text, runs=runs, hc=hc, cfg=cfg)
     return r["rc"] == 0 and bool(r.get("waiting"))
 
-def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None):
-    """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again."""
+def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None, reach=reach):
+    """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again.
+    No other machine to send to (reach() == "") -> the line is kept under `local` in the state for selfcheck.py."""
     import atomic_io
     now = time.time() if now is None else now; state = Path(state or RUNS / STATE)
     try: st = json.loads(state.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
     told = {k: t for k, t in st.get("told", {}).items() if now - t < AGAIN_S}
 
+    local = list(st.get("local", []))
+
     def save(**more):
         state.parent.mkdir(parents=True, exist_ok=True)
-        atomic_io.write_text(state, json.dumps({**st, **more, "told": told}))
+        atomic_io.write_text(state, json.dumps({**st, **more, "told": told, **({"local": local[-100:]} if local else {})}))
+
+    def tell(key, text):
+        if send(text): return True
+        if reach(): return False      # there is a way to the PC: try again later
+        local.append({"key": key, "text": text})
+        return True
 
     def broken(why):
         print(why)
         fails = st.get("fails", 0) + 1
-        if fails >= FAILS and "watch" not in told and send(
+        if fails >= FAILS and "watch" not in told and tell(f"watch-{int(now)}",
                 f"NEEDS YOU (#5335): the server's login watch fails, logins are not checked: {why}. "
                 "Next: on the server run `sudo python3 tools/move/harden.py`."):
             told["watch"] = now
@@ -245,7 +274,7 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
             who = f"{user}|{ip}|{method}|{key or ''}"      # a password login has no key
             if not (method == "publickey" and key and f"{user} {key}" in known) and who not in told:
                 how = f"{method}, key {key}" if key else method
-                if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
+                if not tell(f"{int(at)}-{user}-{ip}", f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
                             f"Next: ask the owner if it was them; if not, cut the server off and remove that key or account. (login #{int(at)})"):
                     print("the alarm could not be sent to the PC"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
                 told[who] = now
