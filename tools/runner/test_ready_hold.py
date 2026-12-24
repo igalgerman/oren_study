@@ -90,7 +90,7 @@ try:
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
-    assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
+    assert "live=with_hand(live_idle_full())" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
