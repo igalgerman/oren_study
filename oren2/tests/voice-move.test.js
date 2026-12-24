@@ -63,6 +63,14 @@ function d1() {
     D.s.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('voicemove:' + new Date().toISOString().slice(0, 10), '15000');
     const j = await move(two); ok('move stops at its daily limit', j.ok && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j)); }
 
+  // a clip made again after the change (a voice fix) is newer than the old row: the move keeps the new one
+  { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
+    D.s.prepare('UPDATE tts_audio SET created=1').run(); const row = D.s.prepare('SELECT key FROM tts_audio').get();
+    const to = [two.VOICE1, two.VOICE2][parseInt(row.key.slice(4, 6), 16) & 1];
+    to.s.exec('CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER)');
+    to.s.prepare('INSERT INTO tts_audio VALUES(?,?,2)').run(row.key, Buffer.from('FIXED'));
+    const j = await move(two); ok('move keeps a newer clip already in the voice database', j.moved === 1 && D.n() === 0 && (await text(await say(two, 'אבא'))) === 'FIXED', JSON.stringify(j)); }
+
   // the walks never add a clip
   c = calls.length; const n0 = VOICE1.n() + VOICE2.n();
   const w = await say(env, 'כמה זה שבע ועוד תשע', { 'x-walk': '1' });
