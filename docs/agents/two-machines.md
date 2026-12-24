@@ -37,6 +37,8 @@ With the link down both show one line with the time of the last data and no numb
 ## First day: everything still untested
 Before the switch:
 - [ ] `bash tools/setup/setup.sh --check` on the other machine shows nothing MISSING.
+- [ ] Claude there has the permission mode and rules, the phone push and the user instructions: on the PC run `python3 tools/owner_scripts/5514_claude_user.py --check`, then without `--check` (backup there; `--undo` puts it back). Agents do not write these settings.
+- [ ] The first-start dialogs are answered there (`setup.sh --check` names each one that is open, with its one step): login and theme, folder trust for `~/factory`, remote control, the warning of the permission mode.
 - [ ] Logins and keys put there by hand (the move copies none; `setup.sh --check` names what is missing): `gh`, Claude, the App key, `~/.oren/console.json`, the private names list, the Slack tokens, the backup settings.
 - [ ] Both clocks are right (a wrong clock makes the board look old or current when it is not).
 - [ ] `[machines.<name>] switch = [...]` works from the PC without a password prompt: `switch.py to <name> --check` says `ready`.
@@ -45,6 +47,8 @@ Before the switch:
 - [ ] Codex, if wanted there: the setup of `codex.md` "On Linux", then `codex_launch.py check` says PASS and `codex_task.py dry` passes.
 
 Right after the switch:
+- [ ] Each role (orchestrator, inbox, inspector, executor) runs a command with no prompt: ask it for `git status` and see it answer by itself.
+- [ ] One phone push arrives: ask the orchestrator to send one test push, and see it on the phone.
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
 - [ ] Cut the link (turn the network off for a minute): both show the time of the last data. Turn it on: they recover.
 - [ ] Restart the PC: nothing starts there, and within 5 min the board shows the other machine again.
