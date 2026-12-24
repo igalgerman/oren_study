@@ -578,5 +578,18 @@
   "check": "script-done:2885_wake_rule_text.py",
   "kind": "step"
  },
- {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"}
+ {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"},
+ {
+  "slug": "codex-server-5755",
+  "project": "infra",
+  "issue": 5755,
+  "title_he": "להפעיל את Codex בשרת, כמו שהיה במחשב",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/5755_codex_server.py",
+   "באמצע תוצג כתובת וקוד: לפתוח בדפדפן ולהתחבר לחשבון Codex",
+   "בסוף כתוב ALL PASSED; המפעל מופעל מחדש לדקה והכרטיס נסגר לבד"
+  ],
+  "check": "codex-set-up",
+  "kind": "step"
+ }
 ]
