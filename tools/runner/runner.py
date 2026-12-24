@@ -737,7 +737,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if why: return why
     head, plain = sha or d.get("headRefOid") or "", not merge_ok_labels(d.get("labels")); import owner_q as OQ      # #5428: plain = this head needs no owner OK
     if plain: OQ.carry_first(pr, head, pr_issues(body))      # #5559: a session's own merge of main carries first, so the reject check and the card drop see the older head
-    why = stack_refusal(pr_issues(body)) or (plain and OQ.plain_reject_why(pr, head, pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it
+    why = stack_refusal(pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
     if why: return why
     bad = head_gate(pr, head, body, body, by_approver, plain)
     return gate_message(*bad, pr, head) if bad else ""

@@ -492,6 +492,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
+    if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
@@ -801,13 +802,18 @@ def orphan_tick(rts):
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
     whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
+    refused = None
+    def live_lookup(n):               # #5857: GitHub refuses (budget): the other issues do not each wait for their own three tries; they are asked in the next run
+        nonlocal refused
+        if refused: raise refused
+        try: return R.resume_lookup(n)
+        except R.remote.ReadRefused as e: refused = e; raise
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
         pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
-            return R.resume_lookup(n)
-        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        if pj is _SNAP_UNKNOWN or pj is _PR_UNREAD: return live_lookup(n)
         return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -3523,6 +3529,8 @@ def sos_tick(rts, now=None):
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now
     import sos; importlib.reload(sos)
+    sf = R.RUNS / "sos.json"
+    sos.poller_tick(now, sos.World(0, 0, R.RUNS, R.pid_alive, _send_orch, log), sf)      # #5758: first, it needs no GitHub read
     ex = {f"run-{n}" for n in __import__("provider_run").extras(R.RUNS)}      # #5098: a run of another provider does not hide an idle Claude lane
     tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass") and t["name"] not in ex]
     import lane_count; wk = lane_count.read_working(R.RUNS, now)       # #2750: the one working count (None = stale / unknown)
@@ -3537,7 +3545,6 @@ def sos_tick(rts, now=None):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in issues]
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
-    sf = R.RUNS / "sos.json"
     _gv = _gov_file()
     c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gv, now) or bool(sos.day_limit_hold(_gv)))      # #3501: the workers wait on purpose (week budget): no stall, no SOS; #4031: the day limit (0 lanes, room used) too
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)

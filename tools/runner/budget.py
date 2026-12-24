@@ -53,15 +53,14 @@ def observe(who, remaining, limit, now=None, pool="core", reset=None):
     """#5758: reset = the epoch s of the token's REST reset, kept until it passes. Store the newest reading of one token. #1610: `pool` = the resource it is from (a `gh api -i` REST header: core)."""
     d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]
     d["_pool"] = {**(d.get("_pool") or {}), who: pool}
+    pools = d.get("_pools") or {}; d["_pools"] = {**pools, who: {**(pools.get(who) or {}), pool: d[who]}}      # each pool's own last count, for _paced
     if reset: d["_reset"] = {**(d.get("_reset") or {}), who: reset}
     _save(d)
 
 def observe_rate(rate, who="app", now=None):
-    """The cache refresh's {'graphql': [rem, lim], 'core': [rem, lim]}: the lower of the two counts."""
+    """The cache refresh's {'graphql': [rem, lim], 'core': [rem, lim]}: every pool is kept, the lowest one last (it is the token's reading)."""
     items = [(k, v) for k, v in (rate or {}).items() if v and v[1]]
-    if items:
-        k, v = min(items, key=lambda kv: kv[1][0] / kv[1][1])
-        observe(who, *v, now=now, pool=k)                                      # #1610: which resource (core / graphql) is the low one
+    for k, v in sorted(items, key=lambda kv: -kv[1][0] / kv[1][1]): observe(who, *v, now=now, pool=k)      # #1610: which resource (core / graphql) is the low one
 
 def _readings(d):
     return {k: v for k, v in d.items() if not k.startswith("_")}
@@ -92,17 +91,23 @@ def pct(who=None, now=None):
     return round(min(vals)) if vals else None
 
 def _paced(who, now):
-    """#5758: pct() with each REST reading divided by the part of its hour that is left: 25% left with a quarter of the hour to go counts as 100%."""
-    d = _load(); vals = [100 * v[0] / v[1] for v in _gql(d, who, now).values()]
+    """#5758: (percent left, pool name) of the lowest pool, each core count divided by the part of its hour that is left: 25% left with a quarter of
+    the hour to go counts as 100%. Every pool of a token counts by itself (only core is scaled), so a low GraphQL pool never hides behind core."""
+    d = _load(); low = []
     for k, v in _readings(d).items():
-        if (who is not None and k != who) or not v[1] or now - v[2] > STALE_S: continue
-        left = float((d.get("_reset") or {}).get(k) or 0) - now
-        share = max(MIN_SHARE, min(1.0, left / WINDOW_S)) if left > 0 and (d.get("_pool") or {}).get(k) == "core" else 1.0
-        vals.append(100 * v[0] / v[1] / share)
-    return round(min(vals)) if vals else None
+        if who is not None and k != who: continue
+        newest = (d.get("_pool") or {}).get(k) or "rest"
+        for name, w in {**{n: x for n, x in ((d.get("_pools") or {}).get(k) or {}).items() if now - x[2] <= GQL_MAX_AGE}, newest: v}.items():
+            if not w[1] or now - w[2] > STALE_S: continue
+            left = float((d.get("_reset") or {}).get(k) or 0) - now
+            share = max(MIN_SHARE, min(1.0, left / WINDOW_S)) if left > 0 and name == "core" else 1.0
+            low.append((100 * w[0] / w[1] / share, f"{k}:{name}"))
+    low += [(100 * v[0] / v[1], f"{k}:graphql-answer") for k, v in _gql(d, who, now).items()]
+    p, name = min(low, default=(None, ""))
+    return (None if p is None else round(p)), name
 
 def level(who=None, now=None):
-    p = _paced(who, time.time() if now is None else now)
+    p = _paced(who, time.time() if now is None else now)[0]
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
 
 def gap(reader):
@@ -130,7 +135,7 @@ def allow(reader, who=None, now=None, merge_path=False):
     now = time.time() if now is None else now
     lv = level(who, now)
     if lv == "normal" or reader in CRITICAL_OK or (merge_path and lv == "slow"): return True, ""
-    pl = pool(who, now)
+    pl = _paced(who, now)[1]                                  # the pool that refused, not the one with the lowest raw count
     if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left for the time to the reset ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
     wait = gap(reader) - (now - last.get(reader, 0))
