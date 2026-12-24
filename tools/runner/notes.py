@@ -149,6 +149,10 @@ def short_items(items):
     out = [" ".join(str(t).split()) for t in items]
     return [t if len(t) <= BOARD_MAX_CHARS else t[:BOARD_MAX_CHARS - 1] + "…" for t in out]
 
+def delta_lines(r, full=False):
+    """What `notes.py delta [--full]` prints: one short line per item, or each queued note whole."""
+    return [str(t) for t in r["items"]] if full else short_items(r["items"])
+
 def pending(board_file=None, notes_file=None):
     """Count of changed items waiting (board lines + queued notes), WITHOUT emptying anything. 0 = no model wake."""
     try: b = [l for l in board_path(board_file).read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -162,7 +166,7 @@ if __name__ == "__main__":
         ls = read_board(); print("\n".join(ls) if ls else "board: empty")
     elif a == ["check"]:      # exit 0 = something changed (wake the model), exit 1 = nothing to do
         n = pending(); print(f"changed: {n}" if n else "nothing changed"); sys.exit(0 if n else 1)
-    elif a == ["delta"]:
-        r = delta(); print("\n".join(short_items(r["items"])) if r["items"] else "delta: empty")
+    elif a in (["delta"], ["delta", "--full"]):
+        r = delta(); print("\n".join(delta_lines(r, "--full" in a)) if r["items"] else "delta: empty")
         if r["full"]: print("FULL SCAN DUE: read the whole board and lists once today")
-    else: print("usage: notes.py board | check | delta"); sys.exit(2)
+    else: print("usage: notes.py board | check | delta [--full]"); sys.exit(2)
