@@ -1,34 +1,44 @@
-"""#5056: WAITS-NO-CARD makes the missing card itself. An issue the board shows as waiting for the owner with no open card (#3727) gets, per issue:
+"""#5056: WAITS-NO-CARD acts by itself. An issue the board shows as waiting for the owner with no open card (#3727) gets, per issue:
 - it has an open PR -> the merge card now (card_now.ask: the sweep's rules, once per head);
-- no merge card is due and it is labelled ready-for-human -> one question card: give it back to the agents to find out what is missing? It approves nothing:
-  owner_q.post_not_gate records it as no gate before it is asked. It follows the daily round hold like every card.
+- #5721: no merge card is due and it is labelled ready-for-human: with no recorded question or owner step it goes back to the agents (blocked + needs-orchestrator,
+  one comment), with NO card: the owner is never asked whether to ask. A recorded one (owner_record) stays with the owner; nothing owner-only moves.
 handle(text) is what the watchdog calls before it sends the alarm (at most once per 15 min, alerts.due); the alarm text then says what was done per issue. Never raises.
 Test: tools/runner/test_5056_stall.py"""
 import json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
+import no_lane as NL
+import trust
 
 NOTHING = "nothing to ask now"      # card_now.outcome: no merge card is due for this head
-CARD = {"title": "משימה #{n} מחכה לך בלי שאלה", "reco": "כן, להחזיר לבירור", "yes": "הסוכנים בודקים מה חסר, ושואלים שאלה מדויקת רק אם באמת צריך אותך",
-        "no": "המשימה נשארת אצלך ולא זזה"}
-WHY = "אף אחד לא רשם מה בדיוק מחכה לך, ולכן המשימה עומדת"
+RETURNED = "no question recorded: returned to the agents, no card"
+OWNER_LABELS = NL.NO_LANE | {"owner-action", "owner-merge", "keep-owner", "owner-worker", "owner-now", "needs-info"}
+OWNER_STEP_RE = re.compile(r"(?m)^\s*OWNER-ACTION:\s*\S")
+ASKED_RE = re.compile(r"(?m)^\s*QUESTION:|\A(?:Reviewer PURPLE question|Parked: window|Parked \(cloud\))|<!-- owner-answer")
+NOTE = ("Runner: this task was marked as waiting for the owner, but no question and no owner step is recorded. It goes back to the agents (no card, nothing is approved). "
+        "Whoever takes it: find what is missing; if only the owner can do a part, record it as an `OWNER-ACTION:` line or ask one precise question.")
 
-def question(n, title):
-    return (f"QUESTION: משימה #{n} ({title}) מחכה לך, אבל לא נרשמה שאלה. להחזיר לסוכנים לבירור? "
-            "המלצה: כן. זה לא מאשר שום שינוי או מיזוג. 1) כן, לבירור 2) לא, זה צעד שלי")
+def owner_record(issue):
+    """Pure: why the task stays with the owner, or '' (no label of an owner-only kind, no owner step and no question in a trusted text)."""
+    held = sorted(OWNER_LABELS & {l.get("name") if isinstance(l, dict) else l for l in issue.get("labels") or []})
+    if held: return f"label {held[0]}"
+    comments = [str(c.get("body") or "") for c in trust.only(issue.get("comments") or [])]
+    texts = ([str(issue.get("body") or "")] if trust.ok(issue) else []) + comments
+    if any(OWNER_STEP_RE.search(t) for t in texts): return "a recorded owner step"
+    if any(ASKED_RE.search(t) for t in comments): return "a recorded question"
+    return ""
 
-def card(n): return {**CARD, "title": CARD["title"].format(n=n)}
+def give_back(n, issue):
+    """The task returns to the orchestrator. -> one line of what was done."""
+    import runner as R
+    have = {l.get("name") if isinstance(l, dict) else l for l in issue.get("labels") or []}
+    if not R.set_labels(n, add=R.stuck_labels(), remove=[x for x in ("question", "ready-for-human") if x in have]): return "label write failed, tried again"
+    R.gh("issue", "comment", str(n), "--body", NOTE)
+    return RETURNED
 
-def asked(r):
-    """owner_q.post's result in words."""
-    import owner_q
-    if isinstance(r, owner_q.Held): return "question card held for the daily round"
-    if isinstance(r, owner_q.Refused): return "question card refused (see the owner-q log)"
-    if r is None: return "question card not posted now (GitHub write failed), tried again"
-    return "question card asked" if r else "question card was already asked: act on its answer, then remove ready-for-human"
-
-def make_cards(issues, read, find_pr, ask_pr, ask_q):
-    """-> {issue: one line of what was done}. Pure: every read and write is injected. read(n) -> {labels, title}, raises when it cannot be read."""
+def make_cards(issues, read, find_pr, ask_pr, give_back, asked_about):
+    """-> {issue: one line of what was done}. Pure: every read and write is injected. read(n) -> {labels, title, body, comments}, raises when it cannot be read;
+    asked_about(n) -> True when the question channel holds a question of n, raises when it cannot be read."""
     out = {}
     for n in issues:
         try:
@@ -37,7 +47,9 @@ def make_cards(issues, read, find_pr, ask_pr, ask_q):
                 line = ask_pr(pr)
                 if NOTHING not in line: out[n] = line; continue
             i = read(n)
-            if "ready-for-human" in i["labels"]: out[n] = (line + "; " if line else "") + asked(ask_q(n, question(n, i["title"])))
+            if "ready-for-human" in {l.get("name") if isinstance(l, dict) else l for l in i["labels"]}:
+                why = owner_record(i) or ("a recorded question" if asked_about(n) else "")
+                out[n] = (line + "; " if line else "") + (f"stays with the owner: {why}, but no card" if why else give_back(n, i))
             else: out[n] = line or "no open PR: the owner wait is wrong, correct the label/reason"
         except Exception as e: out[n] = f"card step failed: {type(e).__name__}: {e}"
     return out
@@ -45,11 +57,10 @@ def make_cards(issues, read, find_pr, ask_pr, ask_q):
 def _real():
     import runner as R, owner_q, card_now
     def read(n):
-        rc, o = R.gh("api", f"repos/{R.cur_repo()}/issues/{n}")
+        rc, o = R.gh("issue", "view", str(n), "--json", "labels,title,body,author,comments")
         if rc: raise OSError(f"issue could not be read (gh exit {rc})")
-        d = json.loads(o); return {"labels": [l.get("name") for l in d.get("labels") or []], "title": str(d.get("title") or "")[:80]}
-    return dict(read=read, find_pr=R.find_pr, ask_pr=lambda pr: card_now.ask(pr)[1],
-                ask_q=lambda n, q: owner_q.post_not_gate(f"#{n}", q, "WAITS-NO-CARD card (#5056): approves nothing", why=WHY, keep="judgment", card=card(n)))
+        return json.loads(o)
+    return dict(read=read, find_pr=R.find_pr, ask_pr=lambda pr: card_now.ask(pr)[1], give_back=give_back, asked_about=owner_q.has_question)
 
 def handle(text, make=None):
     """The board's WAITS-NO-CARD text -> the same text + ' Cards: #n: <done>; ...'. Any other text is returned unchanged; a failing step keeps the alarm."""
