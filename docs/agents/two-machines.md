@@ -3,6 +3,9 @@
 The move is `python3 tools/move/switch.py to NAME`, the way back is `switch.py back` (#5326; settings: the top of `tools/move/switch.py`).
 Nothing here was tried on a real second machine: there is none yet. All tests use fakes.
 
+## The owner's approvals move with the factory (#5551)
+`~/.oren/owner_auto/approved.json` and `self_managed.json` are copied both ways, so a rule he turned on stays on after a move. The machine the factory ran on decides: a rule turned off there is off on the other one too (the removed file is kept once in `.runs/before_move`).
+
 ## What the PC window shows
 `tools/herdr/factory-board/away_view.py` runs on the PC while the factory is away. Every minute it asks the other machine over the `switch` link (read only) and writes:
 - `.runs/board.json` and `.runs/panel/board.json`: the board view shows that machine's board.
