@@ -40,7 +40,7 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 | Label | Who acts | Set when |
 |---|---|---|
 | `blocked` + `needs-orchestrator` | the orchestrator (unblocks, splits, or asks the owner only if it is truly his decision) | worker `RESULT: STUCK`, runner error, reviewer asked for fixes twice |
-| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand |
+| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step the watchdog returns it to the agents, #5721) |
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 

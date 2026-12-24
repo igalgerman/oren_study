@@ -93,7 +93,7 @@ rev_ = {"pr": 4627, "mergeable": "MERGEABLE", "verdict": "", "sha": "s1"}
 mrg_ = {**rev_, "verdict": "VERDICT: PASS"}
 _sv = (r.blocker_open, r.stack_refusal)
 open_ = {4882}
-r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
+r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns, **k: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
 try:
     for n, info in ((3913, rev_), (3914, mrg_)):
         for _ in range(3):                                       # more passes than AUTO_RESUMES: nothing is counted
