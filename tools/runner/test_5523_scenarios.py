@@ -15,7 +15,7 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
-import calendar, contextlib, io, json, time
+import calendar, contextlib, io, json, pickle, time, tomllib
 
 T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
 CLOCK = [T0]
@@ -27,7 +27,7 @@ class NoProcess:
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
-import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run
+import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run, localcfg
 starts.ON_LIMIT = None
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -87,6 +87,15 @@ def run(cmd, *a, **k):
         with contextlib.redirect_stdout(io.StringIO()): rc = R.run_pass()
         return rc, ""
     return 0, "[]" if "--json" in cmd else ""
+
+# every tick reads the config hundreds of times and the TOML parse was 80% of a scenario (over the 90 s file budget on CI, #5547):
+# parse each file text once; every read still gets its own copy
+PARSED = {}
+def read_config(path):
+    text = Path(path).read_text(encoding="utf-8")
+    if text not in PARSED: PARSED[text] = pickle.dumps(tomllib.loads(text))
+    return pickle.loads(PARSED[text])
+localcfg._read = read_config
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
 R.gh, R.run = WORLD.gh, run
