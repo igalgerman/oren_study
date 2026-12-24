@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "rebuilt_from_main", "flicker_alarm", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "rebuilt_from_main", "flicker_alarm", "broken_merge", "review_guard")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -497,6 +497,16 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def review_guard():
+    """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
+    import owner_order as O
+    task = R.remote_worker_prompt(701, "review", labels=["owner-order", "review"])
+    assert "each prescribed read as its own command, one per call" in task, task
+    refused = lambda c: O.hook_refuses("Bash", {"command": c}, O.own_order(task))
+    reads = ["python3 tools/runner/view.py issue 701", f"gh api repos/{R.REPO}/issues/701/comments"]
+    assert not any(map(refused, reads + [O.RUN_TOKENS])), "one read per call and the token count pass"
+    assert refused("; ".join(reads)) and refused(O.RUN_TOKENS + " && rm f"), "nothing joined passes"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
