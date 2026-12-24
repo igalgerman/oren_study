@@ -16,7 +16,7 @@ def running(n, files, lane="pack"): return {**mk(n, files, lane=lane), "labels":
 def pick(issues, lanes=5):
     return sorted(c["number"] for c, _ in R.pass_choice(issues, 0, lanes, {**GV, "lanes": lanes}, 0, lambda n: False, off=lambda n: False))
 
-A, B, C = "tools/runner/watchdog.py", "docs/agents/two-machines.md", "tools/runner/eta.py"
+A, B, C = "tools/runner/alerts.py", "tools/runner/board_check.py", "tools/runner/eta.py"
 # --- 1. same-file order: the owner order takes the file before an older / more urgent task of the same pass ---
 assert pick([mk(1, [A], "P0"), mk(2, [A], OO)]) == [2], "the order gets the file"
 assert pick([mk(1, [A], "fast-path"), mk(2, [A], OO)]) == [2], "also past a fast-path pick, which select() lists first"
