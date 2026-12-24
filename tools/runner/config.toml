@@ -10,7 +10,8 @@ branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
 local_lanes = 0                 # #133: worker windows on this PC (owner 26 Nov: 0, the PC froze; all workers in the cloud)
-remote_lanes = 12               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; the governor keeps deciding the real count
+smart_until = "2026-12-26T15:00:00Z"   # #5758 (owner 24 Dec: "we have 100% use smart model"): until this time every worker starts at least on Opus (runner_rungs.smart_start); past it, or "" = the labels and the label lint decide again
+remote_lanes = 24               # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud. #5522 (owner 23 Dec: more workers): 6 -> 12, so a pass no longer stops below the governor number; #5758: 12 -> 24 = governor_ceiling, the same reason (boost 24 stopped at 12); the governor keeps deciding the real count
 # #239/#705 usage governor: cloud lanes follow the remaining WEEK budget evenly, re-planned every pass (panel writes .runs/usage.json); the 5h window is only a cap
 governor_stop = 99              # 5h at/above this %: no new run (week-only plan: no 5h stop)
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
