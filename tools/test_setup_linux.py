@@ -216,4 +216,13 @@ assert "nothing to do" in out, out
 (m.home / PRIVATE / "console.json").write_text(""); (m.root / "a" / ".env").write_text("CLOUDFLARE_API_TOKEN=\n")
 out = m.run()      # an empty file or value counts as missing, and is not a reason to fail
 assert "console.json" in out and "CLOUDFLARE_API_TOKEN" in out, out
+# #5515: Claude Code goes into the user's own ~/.local (no root), so the factory user can update it; a later run finds it there
+m = Machine(without=("claude",))
+m.add("npm", r'''[ "$1 $2 $3 $4" = "install -g --prefix $HOME/.local" ] || exit 243
+mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\n' > "$HOME/.local/bin/claude"; chmod +x "$HOME/.local/bin/claude"''')
+m.add("sudo", "exit 1")
+out = m.run("--install", code=1)
+assert "FIXED   claude (npm)" in out and not [c for c in m.calls() if c.startswith("sudo ") and "claude" in c], (out, m.calls())
+assert "OK      claude" in m.run("--check", code=1)
+
 print("setup.sh OK")
