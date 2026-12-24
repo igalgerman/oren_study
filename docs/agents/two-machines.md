@@ -60,7 +60,7 @@ Only what needs the owner: money, a login, a key file, root on the server, a set
 | 1 | Buy the server (Debian or Ubuntu) on the provider's site, with the PC's public SSH key as root's key; tell the inspector the address | `ssh root@SERVER exit` | returns with no password question and no error |
 | 2 | Copy the user script to the server | `scp tools/setup/server_users.py root@SERVER:server_users.py` | the file shows 100% |
 | 3 | Create the users and base programs | `ssh root@SERVER python3 server_users.py` | `CHANGED` lines, no `FAILED` or `MISSING` |
-| 4 | Install herdr core in this root shell, as https://herdr.dev says | `ssh root@SERVER` | `command -v hc` prints a path |
+| 4 | Install herdr core in this root shell, as https://herdr.dev says | `ssh root@SERVER` | `command -v hc` prints `/usr/local/bin/hc` (a copy in root's own folder does not count: the factory user would not find it) |
 | 5 | GitHub login of the factory user (after the factory added the `factory` ssh name) | `ssh -t factory gh auth login` | `Logged in as` your account |
 | 6 | Logins and keys: in a second terminal, after `cd ~/.oren/`, copy the private files (leave out a name the PC does not have; any other file the setup names goes the same way) | `scp -r app.pem private_names.txt console.json slack drive_token.json factory:~/.oren/` | every file shows 100% |
 | 7 | Machine settings on both sides | `python tools/owner_scripts/5605_machines.py` | `CHANGED wrote` (again: `nothing to change`) |
@@ -71,7 +71,7 @@ Only what needs the owner: money, a login, a key file, root on the server, a set
 | 12 | Check: one test push arrives on the phone, and the inspector in the PC's herdr answers this typed into it | `git status` | it runs by itself, with no permission question |
 | 13 | Check: restart the server | `ssh root@SERVER reboot` | within 5 minutes the PC's board shows the server again, nobody logged in |
 | 14 | Check: switch the PC off for an hour | `shutdown /s /t 0` | by phone, the server still starts work |
-| 15 | Way back (to try it, and whenever the server must go), then look that the factory runs on the PC | `python tools/move/switch.py back` | `DONE: the factory runs on pc` |
+| 15 | Way back (to try it, and whenever the server must go), then look that the factory runs on the PC. It stays there: after a trial, run step 11 again | `python tools/move/switch.py back` | `DONE: the factory runs on pc` |
 
 The factory does the rest itself and is not asked of the owner:
 - After step 3: adds the ssh name `factory` (the address, user `factory`) to the PC's `~/.ssh/config`.
@@ -79,7 +79,7 @@ The factory does the rest itself and is not asked of the owner:
 - After step 6: `ssh factory "chmod 600 ~/.oren/app.pem"`, `scp ~/.oren/backup.pub factory:~/.oren/`, `ssh factory python3 factory/a/tools/setup/server_backup.py`.
 - After step 9: `ssh factory bash factory/a/tools/setup/setup.sh --check` (nothing `MISSING`, nothing left that only the owner can do).
 - Before step 11: `python tools/move/switch.py to server --check` (`ready; nothing was changed`).
-- After step 11: the rest of the list below.
+- After step 11 (also after every later run of it): `ssh factory python3 factory/a/tools/setup/server_backup.py` again (only now is the role handoff file there, so only now does the backup list it), then the rest of the list below.
 
 ### Still to check
 Before the switch (the scripts and their order: docs/setup.md, "A new server: day one"):

@@ -3317,7 +3317,8 @@ def _allowed_or_none():
     return lane_count.allowed_of(gv) if gv else None
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
+    #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
@@ -3326,6 +3327,11 @@ def owner_order_tick():
     import merge_ok
     done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
+    import eta, owner_push
+    def note(text):
+        if not owner_push.send(text): raise OSError("owner note not sent")
+    late = OO.late_tick(c, eta.read_log(R.RUNS / "eta.jsonl"), now, st, lambda t: _send_to("orchestrator", t), note)
+    if late: OO.save_state(st, f); log(f"owner_order_tick: past the given ETA: {', '.join('#' + str(n) for n in late)}")
 
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""

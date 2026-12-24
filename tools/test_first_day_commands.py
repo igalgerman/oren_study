@@ -97,6 +97,18 @@ def test_a_wrong_flag_or_script_is_caught():
         except AssertionError: continue
         raise AssertionError(f"not caught: {bad}")
 
+def step(n): return next(r for r in rows(section()) if r[0] == str(n))
+
+def test_the_backup_setup_runs_again_after_the_switch():      # #5629: only then is the role handoff file there
+    line = next(l for l in section().splitlines() if l.startswith("- After step 11"))
+    assert "tools/setup/server_backup.py" in line, line
+
+def test_hc_must_be_where_the_factory_user_finds_it():      # #5629: the check runs in root's shell
+    assert "/usr/local/bin/hc" in step(4)[3], step(4)[3]
+
+def test_after_a_trial_of_the_way_back_the_switch_is_run_again():      # #5629
+    assert "run step 11 again" in step(15)[1], step(15)[1]
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"): fn(); print(f"OK {name}")
