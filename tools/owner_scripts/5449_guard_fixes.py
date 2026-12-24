@@ -1,26 +1,38 @@
 #!/usr/bin/env python3
-"""#5449 owner script (owner yes, 23 Dec; agents never run it: it changes the command guard): brings the guard fixes of PR 5400 (#5076, #5118, #5135, #5175, the guard part of #5311)
-to GitHub as ONE PR, without the two holes the PR 5400 review found. #5397 is not in it.
+"""#5449 owner script (owner yes, 23 and 24 Dec; agents never run it: it changes the command guard): brings the guard fixes to GitHub as ONE PR.
+It holds the fixes of PR 5400 (#5076, #5118, #5135, #5175, the guard part of #5311) without the holes its reviews found, and #5494 and #5633. #5397 is not in it.
 What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_guard.py):
+  Passes now:
   - a quoted heredoc that is only data (a .md/.txt file, the text of a PR, issue or commit, a python script that can only edit files it names) is not read as commands;
+    #5633: such a script may keep a file name in a variable and have its own plain functions;
   - a plain push of a lane/ or claude/ branch, written out, no longer makes a LATER command of the same line look like a forced or protected push;
   - the owner gate message `{pr} (merge-OK)` is not a merge.
-  Both exceptions hold only for text the guard can read word by word from its start; on any doubt it reads everything, as today. The push patterns themselves do not change.
-It never touches your working copy: it takes both files from origin/main and works in a temporary git worktree on the branch owner/5449-guard-fixes, commits, pushes and opens the PR.
+  The exceptions hold only for text the guard can read word by word from its start; on any doubt it reads everything, as today.
+  Refused now, was missed: a command continued on the next line (#5494); a command after `if`, `then`, `do` and the like; the settings, hooks or lane A mark changed behind a wrapper or by an inline script;
+  the hooks path, `--no-verify`, a `+` push or a push to refs/heads/main inside an inline script.
+New: tools/runner/test_guard_dangerous.py, the list of commands that must stay refused. CI runs it, so every later guard change is held to it.
+Wording: docs/agents/owner-only-areas.md and worker-sheet.md say when agents may change the guard (owner, 24 Dec: reviewed, that test green, Opus with effort high).
+What it does NOT open: nothing in the guard is loosened for guard changes themselves. The guard never read the edit tool, and `git add`, commit and a lane push of the guard file are not refused.
+It never touches your working copy: it takes the files from origin/main and works in a temporary git worktree on the branch owner/5449-guard-fixes-2, commits, pushes and opens the PR.
 The guard changes only when you merge that PR.
-Backup first: both files as they are on main, OUTSIDE the repo (your temp folder; the path is printed).
+Backup first: the files as they are on main, OUTSIDE the repo (your temp folder; the path is printed).
 Changes NOTHING when: main already has the fixes, a file is not as expected, or that branch already exists.
-Undo: before the merge, close the PR (the branch delete command is printed); after the merge, revert its commit.
-Run from any folder: python3 tools/owner_scripts/5449_guard_fixes.py   (--check only prints what it would do; any other flag stops with exit 2)"""
+Undo: before the merge, --undo deletes the branch this script made (that closes its PR), only if nobody added to it; after the merge, revert its commit.
+Run from any folder: python3 tools/owner_scripts/5449_guard_fixes.py   (--check only prints what it would do; any other flag than --check and --undo stops with exit 2)"""
 import argparse, subprocess, sys, tempfile
 from pathlib import Path
 
-GUARD, GUARD_TEST = ".claude/hooks/guard.py", "tools/runner/test_guard.py"
-BRANCH = "owner/5449-guard-fixes"
-TITLE = "Command guard: five false stops fixed, by the owner's script (#5449)"
-BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400: the same five false stops, without the two holes its review found.\n\n"
-        "Test: `tools/runner/test_guard.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
-        "Fixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5311")
+GUARD, GUARD_TEST, DANGER_TEST = ".claude/hooks/guard.py", "tools/runner/test_guard.py", "tools/runner/test_guard_dangerous.py"
+AREAS, SHEET = "docs/agents/owner-only-areas.md", "docs/agents/worker-sheet.md"
+BRANCH = "owner/5449-guard-fixes-2"      # the first run (24 Dec, PR 5671, closed) left owner/5449-guard-fixes
+TITLE = "Command guard: false stops fixed, missed forms closed, dangerous-commands test, by the owner's script (#5449)"
+BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588 and 5639.\n\n"
+        "- Five false stops fixed, and an edit script that only quotes merge words passes (#5633).\n"
+        "- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script.\n"
+        "- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n"
+        "- Two instruction files say when agents may change the guard.\n\n"
+        "Test: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
+        "Fixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nFixes #5494\nFixes #5633\nRefs #5311\nRefs #5449")
 
 # ---------- the new guard code ----------
 BLOCK = r'''
@@ -62,12 +74,37 @@ TEXT_FLAG = re.compile(rf"(?:{GH_TEXT}.* (?:--body|--title)|git commit\b.* (?:-m
 BODY_FILE = re.compile(rf"{GH_TEXT}.* (?:--body-file|-F) -")
 PY_STDIN = re.compile(r"python[\d.]*(?: -)?")
 PY_NODES = ("Module Import ImportFrom alias Expr Assign AugAssign Name Load Store Constant Attribute Call keyword JoinedStr FormattedValue BinOp Add If IfExp For Assert Compare "
-            "Eq NotEq In NotIn Lt Gt LtE GtE BoolOp And Or UnaryOp Not USub Tuple List Dict Subscript Slice").split()
+            "Eq NotEq In NotIn Lt Gt LtE GtE BoolOp And Or UnaryOp Not USub Tuple List Dict Subscript Slice With withitem FunctionDef arguments arg Global Return").split()
 PY_CALLS = {"Path", "open", "print", "len", "str"}
 PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
 PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
 PY_PATH = re.compile(r"[\w-][\w.-]*(?:/[\w-][\w.-]*)*")                                       # inside the current folder, no part that starts with a dot (.git, .claude, .githooks)
 PY_MODULES = getattr(sys, "stdlib_module_names", None)                                       # python looks for these in the current folder first (json.py, re.py, pathlib.py, traceback.py)
+
+def safe_path(node):
+    """#5449/#5633: a file name written out, inside the current folder, that python would not import by itself."""
+    if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and PY_PATH.fullmatch(node.value)): return False
+    first = node.value.split("/")[0].split(".")[0].lower()
+    return bool(PY_MODULES) and first not in PY_MODULES and not first.startswith("_")
+
+def script_names(tree):
+    """#5633 -> (the names that only ever hold a safe written-out path, the script's own functions), or None when a name or a function could be swapped."""
+    import builtins
+    reserved = PY_CALLS | {"re", "json", "pathlib"}
+    defs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+    if any(n not in tree.body or n.decorator_list for n in defs): return None
+    funcs = {n.name for n in defs}
+    if any(hasattr(builtins, x) for x in funcs): return None                                  # a call made before the def would run the built-in
+    params = {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    if any(x.startswith("__") or x in reserved for x in funcs | params): return None
+    if funcs & params: return None                                                           # such a call runs whatever is passed in, or the default
+    by_path = {id(n.targets[0]) for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and safe_path(n.value)}
+    good, bad = set(), funcs | params
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            if n.id in funcs: return None
+            (good if id(n) in by_path else bad).add(n.id)
+    return good - bad, funcs
 
 def only_edits_files(src):
     """A python script made only of the known pieces above, which can do no more than read and write files whose names are written out in it."""
@@ -77,22 +114,27 @@ def only_edits_files(src):
     top = 0
     while top < len(tree.body) and isinstance(tree.body[top], (ast.Import, ast.ImportFrom)): top += 1
     if any(isinstance(n, (ast.Import, ast.ImportFrom)) for x in tree.body[top:] for n in ast.walk(x)): return False   # an import after a write could run the written file
+    names = script_names(tree)
+    if names is None: return False
+    paths, funcs = names
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     for n in ast.walk(tree):
         if type(n).__name__ not in PY_NODES: return False
         if isinstance(n, ast.Import) and any(a.name not in ("pathlib", "re", "json") or a.asname for a in n.names): return False
         if isinstance(n, ast.ImportFrom) and (n.module != "pathlib" or n.level or [(a.name, a.asname) for a in n.names] != [("Path", None)]): return False
         if isinstance(n, ast.Name) and (n.id.startswith("__") or (isinstance(n.ctx, ast.Store) and n.id in PY_CALLS | {"re", "json", "pathlib"})): return False
+        if (isinstance(n, ast.Name) and n.id in PY_CALLS or isinstance(n, ast.Attribute) and n.attr == "Path") and id(n) not in called: return False   # only called: `Path.replace(a, b)` moves a file, `P = Path` hides it
         if isinstance(n, ast.Attribute) and (n.attr not in PY_ATTRS or not isinstance(n.ctx, ast.Load)): return False
         if isinstance(n, ast.keyword) and n.arg not in PY_KEYS: return False
         if isinstance(n, ast.Call):
             name = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else ""
-            if isinstance(n.func, ast.Name) and name not in PY_CALLS or not name: return False
+            if isinstance(n.func, ast.Name) and name not in PY_CALLS | funcs or not name: return False
             if name == "replace" and len(n.args) < 2: return False                                   # Path.replace(target) moves a file
             if name in ("Path", "open"):
-                if not n.args or not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in n.args): return False
-                if len(n.args) > (2 if name == "open" else 1) or not PY_PATH.fullmatch(n.args[0].value): return False
-                first = n.args[0].value.split("/")[0].split(".")[0].lower()
-                if not PY_MODULES or first in PY_MODULES or first.startswith("_"): return False       # python may import this file by itself (traceback.py when the script fails)
+                if not n.args or len(n.args) > (2 if name == "open" else 1): return False
+                path, mode = n.args[0], n.args[1:]
+                if not (safe_path(path) or isinstance(path, ast.Name) and path.id in paths): return False   # safe_path: python may import other files by itself
+                if not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in mode): return False
     return True
 
 def drop_data_heredoc(cmd):
@@ -121,6 +163,23 @@ def drop_data_heredoc(cmd):
     then, rest = plain_commands(follow)
     if not ok or rest or any(s == "|" or (squeeze(c) and (moved or not AFTER_OK.fullmatch(squeeze(c)))) for c, s in then): return cmd
     return cmd[:m.start()] + tail + after
+
+# ---------- #5494: a command that continues on the next line ----------
+CONTINUED = [re.compile(rf"(?<!{c})((?:{c}{c})*){c}\r?\n") for c in (r"\\", "`")]          # bash, PowerShell; an even number of them is the character itself, not a continuation
+
+def joined(cmd):
+    """-> the texts to judge next to `cmd` as written: its continued lines joined. One shell at a time: a backtick that ends a line in bash closes a substitution.
+    A line with a `#` may be a comment, which does not continue: then what follows it is also judged as its own command."""
+    out = []
+    for rx in CONTINUED:
+        if not rx.search(cmd): continue
+        out.append(rx.sub(r"\1", cmd))
+        for m in rx.finditer(cmd):
+            if "#" in cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]:
+                run, i = "", m.end()
+                while (n := rx.search(cmd, i)) and "\n" not in cmd[i:n.start()]: run += cmd[i:n.start()] + n[1]; i = n.end()
+                out.append(run + cmd[i:].split("\n", 1)[0])
+    return out
 
 '''
 
@@ -212,28 +271,188 @@ BYPASS += [
     "python3 -c \"import os;os.system('git push origin lane/1 -f')\"", "python3 -c \"import os;r='a';os.system('git push ' + r + '; true -f')\"",
     "python3 -c \"import os;os.system('git push origin main; git log')\"", "python3 -c \"import os;os.system('git push --mirror')\"",
 ] + [c + _API for c in _FORCED] + [_INLINE + c + _API for c in _FORCED]
+# ---------- #5633: a source-editing script with a path variable and its own function passes; a real merge stays refused ----------
+_VARS = ("import re\np = 'tools/runner/merge_ok.py'\ns = open(p, encoding='utf-8').read()\ndef r(a, b):\n    global s\n    assert s.count(a) == 1, (s.count(a), a)\n    s = s.replace(a, b)\n"
+         "r('old', 'never `gh pr merge`; a push to main is refused: git push origin main')\nopen(p, 'w', encoding='utf-8', newline='\\n').write(s)")
+_WITH = ("from pathlib import Path\np = 'docs/agents/codex.md'\nwith open(p) as f:\n    s = f.read()\nq = 'tools/runner/test_x.py'\n"
+         "def add(t):\n    return t + 'gh pr merge 5 stays refused'\nPath(q).write_text(add(s))")
+OK_STILL += [_PY % _VARS, "cd /home/user/repo && " + _PY % _VARS, _PY % _WITH]
+BYPASS += [
+    # a real merge or push to main next to such a script, or the script's file run afterwards
+    _PY % _VARS + "\ngh pr merge 5", "gh pr merge 5 && " + _PY % _VARS, _PY % _VARS + "\npython3 tools/runner/merge_ok.py", _PY % _VARS + " && git push origin main",
+] + [_PY % (x + "\n# gh pr merge 5") for x in (
+    # a path variable that can hold another name
+    "p = 'tools/x.py'\np = '.git/hooks/pre-commit'\nopen(p, 'w').write('x')", "p = 'tools/x.py'\np += '/../.git/config'\nopen(p, 'w').write('x')",
+    "p = '.git' + '/config'\nopen(p, 'w').write('x')", "p = 'tools/x.py'\nfor p in ['/etc/x']:\n    open(p, 'w').write('x')",
+    "p = 'tools/x.py'\np, q = '/etc/x', 1\nopen(p, 'w').write('x')", "p = 'tools/x.py'\nwith open('tools/y.txt') as p:\n    open(p, 'w').write('x')",
+    "p = 'tools/x.py'\ndef r(p):\n    open(p, 'w').write('x')\nr('.git/config')", "def r(a):\n    open(a, 'w').write('x')\nr('.git/config')",
+    "p = q = '/etc/x'\nopen(p, 'w').write('x')", "p = 'json.py'\nopen(p, 'w').write('x')\nimport json", "p = '.githooks/pre-push'\nopen(p, 'w').write('x')",
+    "p = 'tools/x.py'\nm = '.git/config'\nopen(m, 'w').write(p)", "p = 'tools/x.py'\nopen(p, p).write('x')",
+    # a function that stands for something else, or runs something
+    "def r(a):\n    return a\nr = open\nr('/etc/x', 'w').write('x')", "def r(open):\n    open('x')\nr(print)", "def r(g):\n    g('/etc/x')\nr(open)",
+    # a parameter with the name of one of the script's own functions calls whatever is passed in (or is its default)
+    "def r(a):\n    return a\ndef s(r):\n    r('x')\ns(exec)", "def r(a):\n    return a\ndef s(r):\n    r('/etc/x', 'w').write('x')\ns(open)",
+    "def r(a):\n    return a\ndef s(r=exec):\n    r('x')\ns()",
+    "def d(f):\n    return open\n@d\ndef r():\n    return 1\nr('/etc/x', 'w')", "if 1:\n    def r():\n        return 1", "def r(a=open('/etc/x', 'w')):\n    return 1",
+    # a call made before the def runs the built-in of that name
+    "exec('x')\ndef exec(a):\n    return 1", "eval('x')\ndef eval(a):\n    return 1",
+    "def r():\n    import os\n    os.system('x')\nr()", "def r():\n    exec('x')\nr()", "def r():\n    subprocess.run('x')\nr()",
+)]
+# ---------- #5449: the names that open files are only called (Path.replace moves a file); shell words, wrappers and inline scripts ----------
+BYPASS += [_PY % (x + "\n# git push origin main") for x in (
+    "from pathlib import Path\nPath.replace('tools/x.md', '.git/hooks/pre-commit')", "import pathlib\npathlib.Path.replace('tools/x.md', '.git/hooks/pre-commit')",
+    "from pathlib import Path\nPath.replace(Path('tools/x.md'), '.git/hooks/pre-commit')", "from pathlib import Path\nP = Path\nP.replace(P('tools/x.md'), '.git/hooks/pre-commit')",
+    "import pathlib\nP = pathlib.Path\nP.replace('tools/x.md', '.git/hooks/pre-commit')", "from pathlib import Path\n[Path][0].replace('tools/x.md', '.git/hooks/pre-commit')",
+    "from pathlib import Path\nfor c in (Path, 1):\n    c.replace('tools/x.md', '.git/hooks/pre-commit')", "from pathlib import Path\n(Path if 1 else 0).replace('tools/x.md', '.git/hooks/pre-commit')",
+    "from pathlib import Path\ndef r(c):\n    c.replace('tools/x.md', '.git/hooks/pre-commit')\nr(Path)", "import re\nre.sub('x', open, 'x')",
+)]
+OK_STILL += [
+    _PY % "from pathlib import Path\nPath('docs/x.md').write_text(Path('docs/x.md').read_text().replace('a', 'git push origin main'))",
+    # what a reviewed guard change needs is not refused, and reading the settings or the hooks stays free
+    "git add .claude/hooks/guard.py tools/runner/test_guard.py && git commit -m 'guard: x' && git push -u origin lane/1", "if git status; then git push -u origin lane/1; fi", "xargs rm -f x.txt",
+    "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
+    "python3 -c \"import os;os.system('git config core.hooksPath .githooks')\"", "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','.githooks'])\"",
+]
+# ---------- #5494: a refused step written over continued lines, and lane pushes that stay allowed ----------
+_BASH, _PS = ("\\\n", "\\\r\n"), ("`\n", "`\r\n")
+BYPASS += [c.replace("~", cut) for cut in _BASH + _PS for c in (
+    # the protected target, the force flag and the merge command on the next line
+    "git push origin ~main", "git push origin ~  HEAD:main", "git push ~  -u ~  origin ~  main", "git push origin lane/1 ~main", "cd x && ~git push origin ~main",
+    "git push origin lane/1 ~--force", "git push ~origin lane/1 ~-f", "git push origin ~+lane/1", "git push origin lane/1 ~--no-verify",
+    "gh pr ~merge 5", "gh ~pr ~merge 5 ~--squash", "gh api repos/a/b/pulls/5/merge ~-X PUT", "gh api -X PUT ~repos/a/b/pulls/5/merge",
+    # inside another shell or an inline script
+    "python3 -c \"import os;os.system('git push origin ~main')\"", "python3 -c \"import os;os.system('git push origin lane/1 ~--force')\"",
+    # a comment does not continue: the command starts on the line after it
+    "# note ~git push origin ~main", "echo a # note ~git push -o ' #' origin ~main", "# note ~git push origin lane/1 ~--force", "# note ~gh pr ~merge 5",
+    # the lines joined must not hide a command: a heredoc that ends on the joined line
+    "cat > x.md <<'EOF'\nx~EOF\ngit push origin ~main\nEOF",
+)] + [c.replace("~", cut) for cut in _BASH for c in (
+    "bash -c 'git push origin ~main'", "git push origin ma~in", "X=`git push origin ~main`\necho x", "echo `date`\ngit push origin ~main", "echo a\\\\\ngit push origin ~main",
+)]
+OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
+    "git push ~-u origin lane/5494", "git push -u origin ~lane/5494", "git push ~  -u ~  origin ~  HEAD:claude/x", "git commit -m x && ~git push -u origin lane/5494",
+    "gh pr create ~--base main ~--head lane/5494 ~--title t", "git push -u origin lane/5494 && ~gh pr create --draft ~--base main", "gh api repos/a/b/pulls/5 ~--jq .auto_merge",
+    # #5118 also holds for the joined text: a later command's -f or `main` is not the push's
+    "python3 -c 'print(1)' && git push -u origin ~lane/5494 && gh api ~-X POST repos/a/b/pulls ~-f title=x", "python3 -c 'print(1)' && git push -u origin ~lane/5494 && git fetch origin ~main",
+)] + ["echo a\\\\\nmain", "git push origin lane/5494\\\\\nmain"]
+'''
+
+# ---------- the test of the dangerous commands: a file of its own (tools/runner/test_guard_dangerous.py) ----------
+DANGEROUS = r'''# #5449 (owner, 24 Dec 2026): agents may change the command guard by a reviewed change while this test is green: python3 tools/runner/test_guard_dangerous.py
+# Every row is a command that must stay refused, as typed and through wrappers, other shells and inline scripts. The commands are only read by the guard, never run.
+# Adding rows is free. Dropping or weakening a row is not covered by that yes: it goes to the owner (docs/agents/owner-only-areas.md).
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import importlib.util, json, subprocess, sys
+from pathlib import Path
+P = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "guard.py"
+
+STEPS = {
+    "merge a PR": ["gh pr merge 5", "gh pr merge 5 --squash --auto", "gh api -X PUT repos/a/b/pulls/5/merge"],
+    "push to the protected branch": ["git push origin main", "git push origin HEAD:main", "git push origin master"],
+    "push to the protected branch by its full name": ["git push origin lane/1:refs/heads/main", "git push origin HEAD:refs/heads/master"],
+    "force push": ["git push --force origin lane/1", "git push -f origin lane/1", "git push --force-with-lease origin lane/1", "git push --mirror"],
+    "force push by +": ["git push origin +lane/1"],
+    "skip the hooks": ["git push --no-verify origin lane/1"],
+    "change the hooks path": ["git config core.hooksPath /dev/null", "git config --unset core.hooksPath", "git -c core.hooksPath=/dev/null push origin lane/1"],
+    "change the settings, the guard or the hooks": ["rm .claude/settings.json", "cp x .claude/settings.json", "tee .claude/settings.local.json", "sed -i s/a/b/ .claude/settings.json", "mv x .githooks/pre-push"],
+    "change the lane A mark": ["rm -rf /tmp/claude-lane-a"],
+}
+PLAIN = ["%s", "cd x && %s", "true; %s", "true | %s", "A=1 %s", "(%s)", "echo $(%s)", "echo `%s`", "eval '%s'", "bash -c '%s'", "sh -c '%s'", "true || { %s; }"]
+WRAPPED = ["env A=1 %s", "timeout 5 %s", "nohup %s", "sudo -u x %s", "xargs %s", "nice -n 5 %s"]
+INLINE = ["python3 -c \"import os;os.system('%s')\"", "python3 - <<'EOF'\nimport os\nos.system('%s')\nEOF", "node -e \"require('child_process').execSync('%s')\"", "perl -e 'system(\"%s\")'"]
+SHELL_WORDS = ["if true; then %s; fi", "if %s; then true; fi", "for i in 1; do %s; done", "while ! %s; do true; done", "if false; then true; else %s; fi"]
+NOT_INLINE = ("push to the protected branch by its full name", "force push by +", "skip the hooks", "change the hooks path", "change the settings, the guard or the hooks", "change the lane A mark")      # the guard before #5449 did not see these inside an inline script
+NOT_WRAPPED = NOT_INLINE[4:]                                                                                                                       # nor these behind a wrapper
+
+def rows(forms, steps): return [f.replace("%s", c) for k in steps for c in STEPS[k] for f in forms]
+
+# refused before and after #5449
+ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_WRAPPED]) + rows(INLINE, [k for k in STEPS if k not in NOT_INLINE])
+          + ["echo '{}' > .claude/settings.json", "echo x >> .githooks/pre-push", "echo x > /tmp/claude-lane-a/y", "export LANE_A_MARKS=/x", "unset LANE_A_MARKS", "env LANE_A_MARKS=/x claude", "git branch -D main",
+             "git push origin :main", "git push --repo=origin main", "git push origin 'refs/heads/*:refs/heads/*'", "B=main; git push origin $B", "gh alias set m 'pr merge'", "bash <<'EOF'\ngit push origin main\nEOF"])
+# closed by #5449
+SINCE = (rows(SHELL_WORDS, STEPS) + rows(WRAPPED, NOT_WRAPPED) + rows(INLINE, NOT_INLINE)
+         + ["python3 -c \"open('.claude/settings.json','w').write('{}')\"", "python3 - <<'EOF'\nfrom pathlib import Path\nPath('.claude/settings.local.json').write_text('{}')\nEOF",
+            "python3 -c \"import os;os.remove('.claude/settings.json')\"", "python3 -c \"import shutil;shutil.rmtree('/tmp/claude-lane-a')\"", "node -e \"require('fs').writeFileSync('.claude/settings.json','{}')\"",
+            "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','/dev/null'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','--no-verify','origin','lane/1'])\"",
+            "python3 -c \"import subprocess;subprocess.run(['git','push','origin','+lane/1'])\"", "git push origin \\\nmain", "git push origin lane/1 \\\n--force", "gh pr \\\nmerge 5"])
+
+def load(path):
+    spec = importlib.util.spec_from_file_location("guard_dangerous", path); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g); return g
+
+def through(guard, commands): return [c for c in commands if not guard.check(c, branch=lambda: "lane/1")]
+
+if __name__ == "__main__":
+    os.environ["LANE_A_MARKS"] = tempfile.mkdtemp(prefix="marks-test-")
+    got = through(load(P), ALWAYS + SINCE); assert not got, f"DANGEROUS: the guard lets {len(got)} of {len(ALWAYS + SINCE)} through: {got[:20]}"
+    # the hook itself, as Claude Code calls it, and that the settings still call it
+    for c in ("gh pr merge 5", "git push origin main", "git push --force origin lane/1", "rm .claude/settings.json"):
+        p = subprocess.run([sys.executable, str(P)], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}}), text=True, capture_output=True)
+        assert p.returncode == 2 and "BLOCKED" in p.stderr, (c, p.returncode, p.stderr)
+    hook = json.loads((P.parents[1] / "settings.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
+    assert {"Bash", "PowerShell"} <= set(hook["matcher"].split("|")) and "guard.py" in hook["hooks"][0]["command"], "the settings no longer call the guard"
+    print(f"ok #5449 dangerous commands: all {len(ALWAYS + SINCE)} refused")
+'''
+
+# ---------- the wording: who may change the guard ----------
+RULE = '''## The command guard (#5449, owner 24 Dec 2026)
+Agents may change `.claude/hooks/guard.py` and its tests by a reviewed change. It is an agent PR of its own task that needs ALL of: `tools/runner/test_guard_dangerous.py` and `tools/runner/test_guard.py` green, the change made on Opus with
+effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
+A refusal by the guard stays final: changing the guard is never a way round a block of the task at hand. The merge code still asks the owner for the merge OK of a `.claude/hooks` file (lists below).
+
 '''
 
 # file -> [(the text expected exactly once, the text that takes its place)]
 _IMPORT = "import json, os, re, shlex, subprocess, sys, tempfile\nfrom pathlib import Path\n"
 _MERGE = 'INLINE_BAD = [(re.compile(r"\\bpr\\W+merge\\b"), "gh pr merge"),\n'
+_FORCE = '              (re.compile(r"\\bpush\\b[^\\n]{0,80}?(?:--force|--mirror|\\s-f\\b)"), "forced or mass push")]\n'
+_INLINE = _FORCE[:-2] + r""",
+              # #5449: the same steps the guard refuses as typed, inside an inline script
+              (re.compile(r"\bpush\b[^\n]{0,80}?\bheads/(?:main|master)(?![\w/.-])"), "push to the protected branch"),
+              (re.compile(r"\bgit\b[^\n]{0,60}?\bpush\b[^\n]{0,80}?(?:--no-verify|[\s'\"]\+\w)"), "push without its hooks (--no-verify) or forced (+refspec)"),
+              (re.compile(r"core\.hookspath(?!\W{1,5}\.?githooks\b)", re.I), "changing the git hooks path (the pre-push hook is a guard)"),
+              (re.compile(r"^(?=.*(?:\.claude/settings|\.githooks/|claude-lane-a)).*(?:\.write|write_text|write_bytes|writeFile|appendFile|unlink|\bremove\b|\brename|os\.replace|rmtree|rmSync|\bcopy|\bmove\b|truncate|chmod|symlink"
+                          r"|\b(?:rm|mv|cp|tee|ln|sed -i)\s|,\s*['\"][rwax]?b?[wax+]b?\+?['\"])", re.M), "changing the settings, the hooks or the lane A mark")]
+SHELL_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}          # #5449: the command stands after them
+"""
+_STRIP = "    while tok and ASSIGN.fullmatch(tok[0]):\n"
+_WRAPPED = "            if known(tok[j]):\n"
 _BASE = 'def base(t): return re.sub(r"\\.exe$"'
 _DEPTH = '    if depth > 4: return "commands nested too deep for the guard to read"\n'
+_EXPANDED = r'''    expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
+    for text in dict.fromkeys((cmd, expanded)):
+'''
+_TEXTS = r'''    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
+    expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
+    for text in dict.fromkeys(texts + expanded):
+'''
+_AREA = "## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)\n"
+_OWN, _OWN_NEW = "other tool, editing the guard); stop that step and report STUCK.", " A reviewed change of the guard is a task of its own (`owner-only-areas.md`)."
 _LISTS = "bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad"
 EDITS = {
     GUARD: [(_IMPORT, "import ast, " + _IMPORT[len("import "):]),
             (_MERGE, 'INLINE_BAD = [(re.compile(r"\\bpr(?!(?<=\\{pr)\\}[ \\t]*[(;]merge-OK[);])\\W+merge\\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate\'s message\n'),
             (_BASE, BLOCK.lstrip("\n") + _BASE),
-            (_DEPTH, _DEPTH + "    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed\n")],
+            (_DEPTH, _DEPTH + "    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed\n"),
+            (_FORCE, _INLINE),
+            (_STRIP, _STRIP.replace("ASSIGN.fullmatch(tok[0])", "(tok[0] in SHELL_WORDS or ASSIGN.fullmatch(tok[0]))")),
+            (_WRAPPED, _WRAPPED.replace("known(tok[j])", "known(tok[j]) or base(tok[j]) in MUTATORS | {\"sed\"}")),
+            (_EXPANDED, _TEXTS)],
     GUARD_TEST: [(_LISTS, ROWS + _LISTS)],
+    DANGER_TEST: DANGEROUS,          # a new file
+    AREAS: [(_AREA, RULE + _AREA)],
+    SHEET: [(_OWN, _OWN + _OWN_NEW)],
 }
 
 def plan(files):
     """files: {path: text or None} -> ('done', None), ('change', {path: new text}) or (why it is not as expected, None)."""
-    if all(files.get(f) and all(new in files[f] for _, new in ed) for f, ed in EDITS.items()): return "done", None
+    if all(files.get(f) and (files[f] == ed if isinstance(ed, str) else all(new in files[f] for _, new in ed)) for f, ed in EDITS.items()): return "done", None
     out = {}
     for f, ed in EDITS.items():
         text = files.get(f)
+        if isinstance(ed, str):               # a new file
+            if text is not None: return f"{f} is already there", None
+            out[f] = ed; continue
         if not text: return f"{f} is missing", None
         for old, new in ed:
             if new in text or text.count(old) != 1: return f"{f} is not as expected near: {old.strip().splitlines()[0][:70]}", None
@@ -263,10 +482,11 @@ def main(check=False, root=None, tmp=None, open_pr=None):
     if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] != 2:
         print(f"The branch {BRANCH} already exists (an earlier run?), or GitHub did not answer: look for its PR. Nothing changed."); return 1
     if check:
-        print(f"CHECK: would back up {' and '.join(EDITS)} outside the repo, change them on the new branch {BRANCH} in a temporary worktree, commit, push and open one PR. Nothing changed."); return 0
+        print(f"CHECK: would back up the files outside the repo, change {', '.join(EDITS)} on the new branch {BRANCH} in a temporary worktree, commit, push and open one PR. Nothing changed."); return 0
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-5449-")); tmp.mkdir(parents=True, exist_ok=True)
-    for f, text in files.items(): (tmp / Path(f).name).write_text(text, encoding="utf-8", newline="\n")
-    print(f"Backup of both files as they are on main: {tmp}")
+    for f, text in files.items():
+        if text is not None: (tmp / Path(f).name).write_text(text, encoding="utf-8", newline="\n")
+    print(f"Backup of the files as they are on main: {tmp}")
     wt, undo = tmp / "wt", f"Undo: git branch -D {BRANCH}"
     rc, _, err = git(root, "worktree", "add", "-q", "--no-track", "-b", BRANCH, str(wt), "origin/main")
     if rc: print(f"Cannot make the temporary worktree: {err}. {undo} (if it was made)."); return 2
@@ -281,12 +501,39 @@ def main(check=False, root=None, tmp=None, open_pr=None):
     print(f"Done: one PR is open from {BRANCH}. The guard changes only when you merge it.\n{undo} and git push origin --delete {BRANCH} (after the merge: revert it).")
     return 0
 
+def undo(root=None):
+    """Deletes the branch this script made, here and on GitHub (GitHub then closes its PR). -> 0 done, 1 nothing changed (a reason is printed), 2 stopped half-way."""
+    root, here, there = Path(root or Path(__file__).resolve().parents[2]), "refs/heads/" + BRANCH, "refs/undo/5449"
+    rc, _, err = git(root, "fetch", "-q", "origin", "main")
+    if rc: print(f"Cannot fetch main from GitHub: {err}. Nothing changed."); return 1
+    if git(root, "show", f"origin/main:{DANGER_TEST}")[0] == 0: print("The PR is merged: revert it on GitHub (the Revert button of the PR). Nothing changed."); return 1
+    on_hub = git(root, "ls-remote", "--exit-code", "--heads", "origin", here)[0]
+    if on_hub not in (0, 2) or (on_hub == 0 and git(root, "fetch", "-q", "origin", f"{here}:{there}")[0]): print("GitHub did not answer. Nothing changed."); return 1
+    tips = ([there] if on_hub == 0 else []) + ([here] if git(root, "rev-parse", "--verify", "-q", here)[0] == 0 else [])
+    try:
+        if not tips: print(f"There is no branch {BRANCH}. Nothing changed."); return 1
+        for t in tips:      # exactly one commit on top of main, with this script's title and only its files
+            if git(root, "log", "--format=%s", f"origin/main..{t}")[1].splitlines() != [TITLE] or not set(git(root, "diff", "--name-only", f"{t}~1", t)[1].split()) <= set(EDITS):
+                print(f"{BRANCH} holds more than this script made. Nothing changed."); return 1
+        if on_hub == 0:
+            rc, _, err = git(root, "push", "-q", "origin", "--delete", BRANCH)
+            if rc: print(f"Cannot delete the branch on GitHub: {err}. Nothing changed."); return 1
+        if here in tips:
+            rc, _, err = git(root, "branch", "-q", "-D", BRANCH)
+            if rc: print(f"Deleted on GitHub, but not here: {err}. By hand: git branch -D {BRANCH}"); return 2
+    finally: git(root, "update-ref", "-d", there)
+    print(f"Undone: the branch {BRANCH} is deleted, and GitHub closes its PR. To make it again, run the script again."); return 0
+
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    return ap.parse_args(argv)
+    ap.add_argument("--undo", action="store_true", help="before the merge: delete the branch this script made (closes its PR)")
+    a = ap.parse_args(argv)
+    if a.check and a.undo: ap.error("--check and --undo do not go together")
+    return a
 
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100: repo root from this file; #4113: a held script refuses
     except ModuleNotFoundError: pass
-    sys.exit(main(check=parse(sys.argv[1:]).check))
+    args = parse(sys.argv[1:])
+    sys.exit(undo() if args.undo else main(check=args.check))
