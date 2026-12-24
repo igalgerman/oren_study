@@ -47,6 +47,7 @@ from runner_followup import *   # #5340: body_file, followup_write, followup_cre
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
+from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
@@ -1762,7 +1763,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         if newwk or (isinstance(usage, dict) and (_ts(usage.get("week_reset")) or now + 1) <= now): holding, n_lo_cap = False, min(n_lo, g["floor"])      # #3740: a reading from before the weekly reset holds nothing
         gv = {"lanes": prev if holding else n_lo_cap, "stop": n_lo == 0, "pct": None, "projected": None, "reset": None, "week_projected": None,
               "week_pct": wk, "stale_since": since, "stale_why": stale_why(usage, now, g), "why": "stale reading: hold" if holding else "stale reading: floor"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     mode = plan_mode(usage)
     wk, wreset = usage.get("week_pct"), _ts(usage.get("week_reset"))
     if wk is None or wreset is None or wreset <= now:       # no usable week reading: hold the last count (floor 1), never the config
@@ -1771,7 +1772,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             lanes = g["floor"] if prev0 is None or wreset is None else min(prev0, g["floor"])
         gv = {"lanes": lanes, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "mode": mode,
               "week_pct": None if wk is None else float(wk), "why": "no week usage: hold"}
-        return week_gate(gv, g)
+        return no_reading(gv, g)
     wk = float(wk); H = (wreset - now) / 3600
     pct = reset = None; h5 = None
     if mode == "5h+week":
@@ -2357,13 +2358,6 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
         return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
-    except Exception: return gv
-
-def pace_step(gv, now):
-    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
-    try:
-        import pace
-        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
 def _open_prs():
