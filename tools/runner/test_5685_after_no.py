@@ -69,7 +69,7 @@ APPROVED_FOR = R._approved_for
 R._approved_for = lambda pr, sha, issues: W["approved"]
 R.APPROVER_OK = lambda pr, head, d: W["approved"]
 R.AUTO_OK = lambda *a, **k: False
-R.stack_refusal = lambda issues: ""
+R.stack_refusal = lambda issues, **kw: ""
 R.approver_head_rejected_why = lambda *a, **k: ""
 R._split_guards = lambda: type("G", (), {"tree_refusal": staticmethod(lambda *a: "")})
 M.approver_rejected = lambda pr, head, issues=None: False
