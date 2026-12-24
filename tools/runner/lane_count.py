@@ -164,6 +164,22 @@ def stale_owner(runs, now, max_age_s=STALE_MAX_AGE_S):
     out = {a.get("issue") for a in d.get("alarms") or [] if isinstance(a, dict) and a.get("kind") == "stale" and isinstance(a.get("issue"), int)}
     return out | {w["issue"] for w in d.get("workers") or [] if isinstance(w, dict) and w.get("state") in ("gone", "resumed") and isinstance(w.get("issue"), int)}      # #5068: the state itself says it: a resumed worker raises no stale alarm
 
+def owner_running(issues, runs, now, nums):
+    """#4136: the owner's own running work OUTSIDE `nums` (the counted workers), by the workers tile's rule: an open `owner-worker` issue (in-progress or not) unless it is
+    blocked, waiting for the owner, stale or recorded in a state that is no work going on; `owner-now` / hand work counts while `in-progress` and not blocked or waiting."""
+    try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    fresh = isinstance(d, dict) and now - float(d.get("at") or 0) <= STALE_MAX_AGE_S
+    state = {w.get("issue"): w.get("state") for w in (d.get("workers") or [] if fresh else []) if isinstance(w, dict)}
+    stale, out = stale_owner(runs, now), []
+    for i in issues or []:
+        n, lab = i["number"], set(i["labels"])
+        if n in set(nums or []) or lab & {"blocked", "ready-for-human"}: continue
+        if "owner-worker" in lab: run = n not in stale and (state.get(n) or "running") == "running"
+        else: run = "in-progress" in lab and bool(lab & ({"owner-now"} | NL.NO_LANE))
+        if run: out.append(n)
+    return sorted(out)
+
 def hand_text(nums):
     """#4860: the words the NO-START reason and the lanes line use for the hand-started runs that hold lanes."""
     return f"{len(nums)} hand-started worker{'s hold' if len(nums) != 1 else ' holds'} the lanes ({' '.join('#%d' % n for n in nums)})"
@@ -367,7 +383,7 @@ def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
         except Exception: pb = None
         by_n = {i.get("number"): lab(i) for i in issues or []}
         ex = sum(1 for n in nums or [] if by_n.get(n, set()) & set(EXPRESS_LABELS)) if known else None       # #4104: how many of the counted workers are express
-        ow = sum(1 for i in issues if "in-progress" in lab(i) and lab(i) & ({"owner-worker", "owner-now"} | NL.NO_LANE) and i.get("number") not in set(nums or [])) if known else None   # the owner's own running work OUTSIDE `workers` (manual runs): counted apart, never a cause of "over"
+        ow = len(owner_running(issues, runs, now, nums)) if known else None   # the owner's own running work OUTSIDE `workers`: counted apart, never a cause of "over"
         JE.record_sample(runs, now, express=ex, owner=ow, why=JE.why_of_pass(JE.why_kind(why), runs, now) if known and not nums and gv and allowed_of(gv) > 0 else JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
                          can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
                          blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
