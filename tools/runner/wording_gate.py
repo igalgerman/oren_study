@@ -1,4 +1,4 @@
-"""#4112 wording gate: ONE narrow class, 'wording-only instruction edit'. Nothing else gets looser (script_gate.py still refuses CLAUDE.md scripts).
+"""#4112 wording gate: ONE narrow class, 'wording-only instruction edit'. Nothing else gets looser (script_gate.py's approver still denies a script that changes CLAUDE.md, #5726).
 An owner script of this class prints its exact change as a unified diff with `--diff` (changes nothing). An agent may run it ONLY when:
   1. refusal(diff) is empty: only instruction files, few lines, no owner-only term, and the meaning words/numbers are unchanged (in doubt = refused);
   2. an independent tool-less Opus approver approved THAT diff (hash);

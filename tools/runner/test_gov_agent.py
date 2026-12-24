@@ -43,6 +43,37 @@ assert names(snap(stalled=True), mem) == ["credit_stalled"]
 hits = A.fired(snap(alarms=["OVERUSE"], stalled=True), mem, c)
 after = A.remember(mem, snap(alarms=["OVERUSE"], stalled=True), hits, T)
 assert names(snap(alarms=["OVERUSE"], stalled=True), after) == [], "the same occurrence does not wake it again"
+# #5700: an alarm that only flickers is not new: new = not active in the last 24 h, also across the runs between
+ALARM = ["PACE"]
+assert names(snap(alarms=ALARM), mem) == ["usage_alarm"]
+m1 = A.remember(mem, snap(alarms=ALARM), A.fired(snap(alarms=ALARM), mem, c), T)
+m2 = A.remember(m1, snap(now=T + H), [], T + H)                                 # it went off; a run for something else
+assert "usage_alarm" not in names(snap(now=T + 2 * H, alarms=ALARM), m2), "back within 24 h: not new"
+assert "usage_alarm" in names(snap(now=T + 26 * H, alarms=ALARM), {**m2, "last_run": T + 25 * H, "reset": T + 80 * H}), "quiet for over 24 h: new again"
+# an owner rule that overrides the pace: the agent cannot act on PACE / PROJECTION, the hook skips them (and only them)
+own, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.OWNER, T, quote="go")
+gov, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.GOVERNOR, T)
+pp = ["PACE", "PROJECTION"]
+assert names({**snap(alarms=pp), "rules": own}, mem) == []
+assert names({**snap(alarms=pp), "gv": {**snap()["gv"], "override": {"mode": "lanes", "n": 6}}}, mem) == []
+assert names({**snap(alarms=pp), "rules": gov}, mem) == ["usage_alarm"], "the governor's own rule overrides nothing"
+assert [r for n, _, r in A.fired({**snap(alarms=pp + ["STOPPED"]), "rules": own}, mem, c)] == ["new usage alarm: STOPPED"]
+# a skipped alarm was never looked at: it is new when the owner rule ends
+m3 = A.remember(mem, {**snap(alarms=pp), "rules": own}, [], T)
+assert names(snap(now=T + H, alarms=pp), m3) == ["usage_alarm"]
+# the watchdog tick keeps the 24 h clock of a known alarm running between runs, and a flicker starts nothing
+runs5 = Path(tempfile.mkdtemp()); (runs5 / A.STATE).write_text(json.dumps({**m1, "last_run": T + 29 * H, "first_seen": T}), encoding="utf-8")
+started = []
+def tk(t, alarms):
+    return A.tick(t, runs5, {"governor_agent": {"every_h": 1000, "silent_h": 1000}}, spawn=started.append, snap=snap(now=t, reset=T + 80 * H, alarms=alarms))
+for h in (20, 40):                                                               # on at 20 h and 40 h: never a gap of 24 h
+    tk(T + h * H, ALARM); tk(T + (h + 1) * H, [])
+assert "usage_alarm" not in tk(T + 60 * H, ALARM) and not any("PACE" in w for w in started), started
+# an alarm that woke the agent and went off before the run read the page was still handled
+runs6 = Path(tempfile.mkdtemp()); (runs6 / A.STATE).write_text(json.dumps({"last_run": T - 2 * H, "reset": T + 80 * H, "first_seen": T}), encoding="utf-8")
+assert "usage_alarm" in A.tick(T, runs6, {}, spawn=lambda w: None, snap=snap(alarms=ALARM))
+A.run("t", runs6, {}, T, asker=lambda t, c: (True, json.dumps({"actions": [], "expect": {}})), tell=lambda t: None, snap=snap())
+assert "usage_alarm" not in names(snap(now=T + 2 * H, alarms=ALARM), A._json(runs6 / A.STATE))
 # the owner's busy day wakes it once, and again when they use more than expected
 day = {"today": "2026-12-11", "busy_today": True, "more": False, "history": "fri 04: 9.0"}
 assert names({**snap(), "owner": day}, mem) == ["owner_day"]
