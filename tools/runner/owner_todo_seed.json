@@ -564,5 +564,16 @@
   "check": "script-done:2885_wake_rule_text.py",
   "kind": "step"
  },
- {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"}
+ {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"},
+ {
+  "slug": "credit-key-5699",
+  "project": "infra",
+  "issue": 5699,
+  "title_he": "לשלוח את מפתח ה-API לשרת כדי שמסלול הקרדיט יחזור (מפתח)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5699"
+  ],
+  "check": "script-done:5699_credit_key.py",
+  "kind": "step"
+ }
 ]

@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "credit_off")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -430,6 +430,17 @@ def server_tab():
         W.check_control([{"name": "inspector", "state": "finished", "address": "s/1"}])
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
+    assert not alarm_keys(), alarm_keys()
+
+def credit_off():
+    """#5699: after the move the credit lane was off on the server with credit left, and nothing said so: the watchdog tick now tells the owner once per cycle."""
+    import owner_push
+    sent = []
+    owner_push.send = owner_push.phone_push = lambda text, *a, **k: (sent.append(text), 1)[1]
+    R.CFG["credit_review"] = {"enabled": False, "autoreload_off_confirmed": False, "credit_day": 29, "credit_monthly_usd": 200}
+    for _ in range(3):
+        W.credit_watch_tick(); CLOCK[0] += 3600
+    assert len([t for t in sent if "credit is left" in t]) == 1, sent
     assert not alarm_keys(), alarm_keys()
 
 globals()[sys.argv[1]]()
