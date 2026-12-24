@@ -1,5 +1,5 @@
 """#2274: `gh pr view --json commits,comments,files,statusCheckRollup` sends GraphQL that asks for up to 1,000,000 nodes (GitHub's limit is 500,000), so
-the merge reads of big PRs failed (230 a day). These fields are built here from REST instead, in the shape gh prints. Pure + one injected caller."""
+the merge reads of big PRs failed (230 a day). These fields are built here from REST instead (the PR itself by our own small GraphQL query while that budget has room, #5758), in the shape gh prints. Pure + one injected caller."""
 import json, re
 
 HEAVY = {"commits", "comments", "files", "statusCheckRollup"}
@@ -41,6 +41,33 @@ def _pages(call, path, key=None):
         if len(part) < 100: break
     return got
 
+_PR_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){number url title body state isDraft mergeable createdAt "
+         "updatedAt mergedAt closedAt changedFiles headRefName headRefOid baseRefName baseRefOid headRepository{nameWithOwner} baseRepository{nameWithOwner} "
+         "author{__typename login} labels(first:100){nodes{name}} commits{totalCount} comments{totalCount}}} rateLimit{cost remaining limit resetAt}}")
+
+def _pull_gql(call, repo, n):
+    """#5758: PR n by one GraphQL point, in the shape of REST `pulls/<n>`; None = no room there or any doubt: the caller reads REST.
+    Why: the REST answer carries the whole repo (last push, open issue count), so every push anywhere made it "changed" and it was paid again each time."""
+    import budget, ghcache
+    if not budget.graphql_room(): return None
+    o, _, r = repo.partition("/")
+    rc, out = call(["gh", "api", "graphql", "-f", f"query={_PR_Q}", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}"])
+    if rc: return None
+    try:
+        data = json.loads(out)["data"]; ghcache.observe_gql(data)
+        p = data["repository"]["pullRequest"]
+        if p["number"] != int(n) or not p["headRefOid"]: return None
+        a = p["author"] or {}
+        full = lambda k: {"full_name": p[k]["nameWithOwner"]} if p[k] else None
+        return {"number": p["number"], "html_url": p["url"], "title": p["title"], "body": p["body"], "state": "open" if p["state"] == "OPEN" else "closed",
+                "merged": p["state"] == "MERGED", "draft": p["isDraft"], "mergeable": {"MERGEABLE": True, "CONFLICTING": False}.get(p["mergeable"]),
+                "created_at": p["createdAt"], "updated_at": p["updatedAt"], "merged_at": p["mergedAt"], "closed_at": p["closedAt"], "changed_files": p["changedFiles"],
+                "head": {"ref": p["headRefName"], "sha": p["headRefOid"], "repo": full("headRepository")},
+                "base": {"ref": p["baseRefName"], "sha": p["baseRefOid"], "repo": full("baseRepository")},
+                "user": {"login": a.get("login", "") + ("[bot]" if a.get("__typename") == "Bot" else "")}, "labels": p["labels"]["nodes"],
+                "commits": p["commits"]["totalCount"], "comments": p["comments"]["totalCount"]}
+    except (ValueError, TypeError, KeyError, AttributeError): return None
+
 def _checks(call, repo, sha):
     names = {r.get("check_suite_id"): r.get("name", "") for r in _pages(call, f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")}
     out = []
@@ -53,7 +80,7 @@ def view(n, repo, fields, call, default_repo=None):
     """-> (rc, json text) like `gh pr view`; rc 1 and the reason when any REST read fails (the caller treats it as unreadable)."""
     try:
         repo = repo or default_repo or _default_repo()
-        pr = _json(call, f"repos/{repo}/pulls/{n}")
+        pr = _pull_gql(call, repo, n) or _json(call, f"repos/{repo}/pulls/{n}")
         sha = (pr.get("head") or {}).get("sha", "")
         mg = pr.get("mergeable")
         full = {"number": pr.get("number"), "url": pr.get("html_url", ""), "title": pr.get("title", ""), "body": pr.get("body") or "",
