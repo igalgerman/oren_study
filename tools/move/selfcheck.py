@@ -80,8 +80,7 @@ def updates(c, st):
 
 def logins(c, st):
     at = _mtime(c["runs"] / "harden_watch.json") or _mtime(c["root"] / MARK / "expected_logins") or 0
-    # lines the watch could not send anywhere (the orchestrator lives here): alarmed by this machine
-    found = {f"login-{e['key']}": e["text"].removeprefix("NEEDS YOU (#5335): ") for e in _json(c["runs"] / "harden_watch.json").get("local", [])}
+    found = {}      # the logins themselves are told by the watch (harden.py, #5605)
     if c["now"] - at > WATCH_LATE_S: found["login-watch"] = "the login watch is not running, so unexpected logins are not seen"
     return found
 

@@ -84,12 +84,6 @@ assert b.tick(2 * 60) == ["updates"] and "openssl" in b.got[0][1], b.got
 # unexpected logins: the login watch alarms them itself; here: it must be running
 b = Box(); b.tick(); assert b.tick(30, watch=False) == ["login-watch"], b.got
 
-# a login the watch could not send anywhere (the orchestrator lives on this machine) is alarmed here, once each
-b = Box(); b.state = {"local": [{"key": "1-root-203.0.113.9", "text": "NEEDS YOU (#5335): a login from 203.0.113.9"}]}
-assert b.tick() == ["login-1-root-203.0.113.9"] and b.tick() == ["login-1-root-203.0.113.9"], b.got
-assert "203.0.113.9" in b.got[0][1] and "NEEDS YOU" not in b.got[0][1]
-b.state["local"].append({"key": "2-root-x", "text": "another"}); assert b.tick()[-1] == "login-2-root-x", b.got
-
 # open ports: a listener to the outside that hardening did not record
 b = Box(); b.listen.append("0.0.0.0:8080"); assert b.tick() == ["port-8080"] and b.tick() == ["port-8080"], b.got
 

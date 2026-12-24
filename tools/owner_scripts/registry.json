@@ -639,6 +639,15 @@
    "secret": true,
    "added": "2026-12-24T12:00:00Z",
    "note": "#5520: a free Cloudflare cron Worker calls the silent-machine alarm every 5 min; needs the token permission Workers Scripts: Edit; --check changes nothing; --undo removes it"
+  },
+  {
+   "id": "5605",
+   "file": "5605_machines.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T09:00:00Z",
+   "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
   }
  ]
 }
