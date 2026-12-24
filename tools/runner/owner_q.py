@@ -834,10 +834,16 @@ _KEEP_WORDS = re.compile(r"money|paid|budget|\bUSD\b|\$|credit|limit|secret|\bke
 _PR_REF = re.compile(r"PR\s*#?\d+|/pull/\d+|#\d+", re.I)
 _RECO = re.compile(r"recommend|המלצ", re.I)
 
+_ASK_WHETHER = re.compile(      # #5721: a card that only asks whether to ask (or whether the agents should take the task back)
+    r"האם (?:לשאול|שאשאל|שנשאל) (?:אותך|את הבעלים)|(?:להחזיר|להעביר)[^.?!\n]{0,30}(?:לסוכנים|לבירור)|לא נרשמה שאלה"
+    r"|\b(?:should|shall|may|can) (?:i|we|the agents?) ask (?:you|the owner)\b|\bwant (?:me|us) to ask\b|\bno question (?:was |is )?recorded\b"
+    r"|\b(?:return|send|give) (?:it|this|the task|#\d+) back to the agents\b", re.I)
+
 def non_decision(question, window=""):
     """#2379: -> why this is no owner decision, or ''. Missing reviewer/worker text, bare placeholder text (the WHOLE question after 'QUESTION:'),
     and a cloud-worker QUESTION (window issue-N) that is not a KEEP kind or lacks a PR link or a recommendation: all go to the orchestrator."""
     q = re.sub(r"^\s*QUESTION:\s*", "", question or "").strip()
+    if _ASK_WHETHER.search(q): return "asks whether to ask (#5721)"
     if _MISSING_TEXT.search(q): return "missing reviewer/worker text"
     if q and _PLACEHOLDER.fullmatch(q): return "placeholder text"
     if q and WORKER_WINDOW.fullmatch(str(window or "")):     # an empty question is a permission prompt of the window (tail only): a different kind, unchanged
@@ -879,6 +885,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
     #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
     nd = non_decision(question, window)
+    if not nd and any(_ASK_WHETHER.search(str(v)) for v in (card or {}).values()): nd = "asks whether to ask (#5721)"
     if not nd and not _bare(question) and not (tail or "").strip(): nd = "no question text"   # #2589: a text-less card is never shown
     if nd:
         nd_alarm(f"#2379: no owner card for {window}: {nd}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
@@ -898,6 +905,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if (not release and not is_test_window(window) and key not in s.get("posted", []) and key not in queued_keys()
             and (old is None or old.get("held_until_round")) and _round_on()):
         # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
+        if old is None and (url := _add_if_open(window, question, gates, gh)): return url      # #5721: an open card of the topic takes it now, no round wait
         if old is None:
             pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
             s["pending"] = _cap_pending(pend); _save(s)
@@ -916,17 +924,6 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
     if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
     return r
-
-def post_not_gate(window, question, reason, gh=None, **kw):
-    """#5056: ask a question whose answer must never open a gate (a yes is no approval of a merge or a held step). The NOTGATE record of its key goes out BEFORE the card,
-    so the card is never a gate, not even for a minute; no record = no card (None: the caller tries again). -> like post()."""
-    key = key_of(window, question)
-    if key not in _state().get("never_gate", []):
-        with ghcache.quick(LONG_S):
-            n = find_issue(gh)
-            if not n or not post_app(n, notgate_body(key, reason), gh): return None
-        s = _state(); s["never_gate"] = (s.get("never_gate", []) + [key])[-500:]; _save(s)
-    return post(window, question, gh=gh, **kw)
 
 def _auto_apply(window, question, tail, keep, card, auto):
     """#4598: a card of an approved class (owner_auto.decide) is NOT asked: run its recommended answer and log it for the daily digest. -> True when applied.
@@ -1096,14 +1093,55 @@ def sweep(apply=False, gh=None):
         for q in bad: mark_answered(q["key"], "not an owner decision (#2379), sent to the orchestrator", gh)
     return [q["key"] for q in bad]
 
-def _same_decision(window, question, cs):
-    """#902: the open question of the SAME issue (any window, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
+def _topic(window, gates):
+    """#5721: the tasks a question is about: its own issue, else the issues it gates."""
     ref = issue_ref(window)
-    if not ref or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
-    tx = _state().get("texts", {})
+    return {int(ref[1:])} if ref else {int(g) for g in gates}
+
+def _same_decision(window, question, cs, gates=()):
+    """#902/#5721: the open question of the SAME topic (any window or session, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
+    want = _topic(window, gates)
+    if not want or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
+    tx, ng, qk = _state().get("texts", {}), notgate_keys(cs), queued_keys()
     for q in open_questions(cs):
-        if q["window"] == ref and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג") and q["key"] not in queued_keys(): return q
+        ref = issue_ref(q["window"])
+        if (want & (({int(ref[1:])} if ref else set()) | set(q["gates"])) and not q.get("mark") and q["key"] not in ng | qk
+                and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג")): return q
     return None
+
+def _add_to_open(card, question, he):
+    """#5721: the second question of a topic is added to the open card, once, in the private state only (#877: never on GitHub)."""
+    t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0])
+    text = " ".join(R.redact(t).split()); line = "שאלה נוספת: " + text
+    s = _state(); more = s.setdefault("more", {}); have = more.get(card["key"], [])
+    base = (s.get("texts", {}).get(card["key"]) or {}).get("text") or card["text"]
+    if line in have or text == " ".join(base.split()): return
+    more[card["key"]] = (have + [line])[-10:]
+    if len(more) > 300: s["more"] = dict(list(more.items())[-300:])
+    _save(s)
+
+def _add_if_open(window, question, gates, gh=None):
+    """#5721: -> the url of the open card of this topic after the question was added to it, else '' (also when GitHub cannot be read now)."""
+    if is_test_window(window): return ""
+    n = _state().get("issue")                              # read only: never creates or looks up the issue
+    with ghcache.quick(QUICK_S): cs = n and comments(n, gh or GH)
+    same = _same_decision(window, question, cs, gates) if cs else None
+    if not same: return ""
+    _add_to_open(same, question, hebrew_of(question))
+    return same["url"]
+
+def has_question(n):
+    """#5721: True when the question channel holds a question of task n (open, answered, held for the round or queued; a NOTGATE card is none). Unreadable -> OSError."""
+    with ghcache.quick(LONG_S):
+        q = find_issue()
+        cs = comments(q) if q else None
+    if cs is None: raise OSError("the questions issue could not be read")
+    if any(n in _topic(p["window"], p.get("gates") or ()) for p in _state().get("pending", [])): return True
+    ng = notgate_keys(cs)
+    for c in trust.only(cs):
+        b = c.get("body") or ""; m = KEY_RE.search(b)
+        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): return True
+    return False
 
 def _store_text(key, question, tail, he, window):
     t, en = shown_text(question, tail, he, window)
@@ -1145,8 +1183,9 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
-    same = _same_decision(window, question, cs)
-    if same:                                              # #902: one decision = one question: nothing new, print the existing url
+    same = _same_decision(window, question, cs, gates)
+    if same:                                              # #902/#5721: one question per topic: it is added to the open card, print that url
+        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he)
         return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
@@ -1191,9 +1230,11 @@ def open_list(gh=None):
     if cs is None: return None
     qk = queued_keys()                                # #897: answered, record queued: not open (no popup, no second ask)
     tx = _state().get("texts", {})                    # #877: the text is not on GitHub: it comes from the private local store (no entry: the pointer line stays)
+    more = _state().get("more") or {}                 # #5721: the questions added to an open card
     wy = _state().get("why") or {}                    # #3399: why / keep / why_you / blocks: private, from the local state
-    return [{**q, "issue": n, **({"text": tx[q["key"]]["text"], "en": tx[q["key"]].get("en", "")} if q["key"] in tx else {}), **(wy.get(q["key"]) or {})}
-            for q in open_questions(cs) if q["key"] not in qk]
+    out = [{**q, "issue": n, **({"text": tx[q["key"]]["text"], "en": tx[q["key"]].get("en", "")} if q["key"] in tx else {}), **(wy.get(q["key"]) or {})}
+           for q in open_questions(cs) if q["key"] not in qk]
+    return [{**q, "text": "\n".join([q["text"], *more[q["key"]]]), "more": more[q["key"]]} if q["key"] in more else q for q in out]
 
 def mark_answered(key, answer="", gh=None):
     """#800: the ANSWERED line is written by the App bot only (gh=None; a test passes a fake gh). True = posted now; False = queued
