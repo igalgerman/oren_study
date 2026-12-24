@@ -41,6 +41,7 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 |---|---|---|
 | `blocked` + `needs-orchestrator` | the orchestrator (unblocks, splits, or asks the owner only if it is truly his decision) | worker `RESULT: STUCK`, runner error, reviewer asked for fixes twice |
 | `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step the watchdog returns it to the agents, #5721) |
+| `blocked` + `auto-wait` | nobody: it ends by itself | #5830: a ready task whose file running work (or a waiting owner order) holds, or with an open `Blocked by` task. `auto_wait.py` (watchdog, each minute) swaps `ready-for-agent` for the pair, writes `Waits for #n ... (auto)` in the body, and swaps back when the wait ends. A `blocked` task held for the owner or the orchestrator with no written reason gets the same kind of line; never add or remove `auto-wait` by hand |
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
