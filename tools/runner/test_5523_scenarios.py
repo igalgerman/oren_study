@@ -5,7 +5,7 @@ Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all,
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits", "net_blip")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -305,6 +305,11 @@ def groom_waits():
     week.update(week_pct=40.0, week_projected=80.0)
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
     hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
+
+def net_blip():
+    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
+    R.record_refusal(701, "read ECONNRESET")
+    minutes(6); working("after one network reset")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
