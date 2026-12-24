@@ -70,7 +70,7 @@ t('3602: a tile never says no data while it ever had a value: a stale value or t
 t('3954: the header, then the six numbers in order, each with its line, tone and the section it jumps to', () => {
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'המפעל'); assert.equal(l.footer, null); assert.equal(l.headline, null)
-  assert.deepEqual(Object.keys(l.panel), ['head', 'tiles', 'workers', 'needs', 'laterOpen', 'folds', 'day', 'table'])
+  assert.deepEqual(Object.keys(l.panel), ['head', 'tiles', 'server', 'workers', 'needs', 'laterOpen', 'folds', 'day', 'table'])
   assert.deepEqual(l.panel.tiles.map(x => [x.label, x.value, x.sub, x.tone, x.to]), [['דורש אותך', '3', '3 להחליט, 0 לעשות', 'need', 'needs'], ['עובדים', '2/3', 'רצים', 'run', 'workers'], ['אפשר להתחיל', '7', 'משימות מוכנות', 'done', 'tasks'],
     ['הסתיימו היום', '9', 'אתמול 7', 'done', 'day'], ['בריאות', '1', 'בעיה אחת', 'stuck', 'health'], ['שבוע', '62%', 'מהתקציב נוצלו', 'text', 'budget']])
   assert.deepEqual(l.panel.folds.map(f => [f.id, f.title, f.open]), [['health', 'בריאות', false], ['tasks', 'כל המשימות', false], ['budget', 'תקציב', false]])
@@ -1028,14 +1028,30 @@ t('5272 + review of 3984: rows that only wait sit apart from the workers; the ti
 const SRV = { rows: [{ key: 'up', name: 'השרת', value: 'פועל 3 ימים 4 שעות', at: now - 30, max_s: 300, bad: false }, { key: 'svc-cron', name: 'cron', value: 'לא פועל', at: now - 7200, max_s: 300, bad: true },
   { key: 'watchdog', name: 'כלב השמירה', value: 'פועם', at: now - 900, max_s: 300, bad: false }, { key: 'jobq', name: 'תור הכתיבות', value: 'אין אות', at: null, max_s: 300, bad: true }],
   tasks: [{ n: 5665, title: 'Server section', where: 'local', value: 'רץ', at: now - 20, max_s: 300, bad: false }] }
+t('5849: the server line is closed by default; an open or closed choice of the owner is kept', () => {
+  const b = { ...full, server: SRV }
+  assert.equal(L(b).panel.server.open, false)
+  assert.equal(L(b, { open: { server: true } }).panel.server.open, true)
+  assert.equal(L(b, { open: { server: false } }).panel.server.open, false)
+  assert.ok(!L(b).panel.folds.some(f => f.id === 'server'), 'not among the folds under the lists')
+})
+const srow = (key, name, bad, value = 'x') => ({ key, name, value, at: now - 30, max_s: 300, bad })
+t('5849: the closed line: 0, 1 and 3 faults', () => {
+  const line = rows => L({ ...full, server: { rows: [srow('up', 'השרת', false), ...rows], tasks: [] } }).panel.server.summary
+  const txt = s => s.map(x => x.t).join('')
+  const none = line([srow('load', 'עומס', false)])
+  assert.equal(txt(none), 'הכול תקין · נראה לפני דקה'); assert.equal(none[0].tone, 'done')
+  const one = line([srow('load', 'עומס', true)])
+  assert.equal(txt(one), 'עומס גבוה · נראה לפני דקה'); assert.ok(one.every(x => x.tone === 'bad'), 'red')
+  const three = line([srow('load', 'עומס', true), srow('svc-cron', 'cron', true), srow('mem', 'זיכרון', true)])
+  assert.equal(txt(three), 'עומס גבוה, cron לא פועל ועוד תקלה אחת · נראה לפני דקה'); assert.ok(three.every(x => x.tone === 'bad'))
+  assert.equal(txt(line([srow('mem', 'זיכרון', true, 'לא נקרא')])), 'זיכרון לא נקרא · נראה לפני דקה')
+})
 t('5665: every server entry and owner task has a heartbeat; stale, down or never seen = red; no server = no section', () => {
-  assert.equal(fold(L(), 'server'), undefined)
-  const f = fold(L({ ...full, server: SRV }), 'server')
-  assert.equal(L({ ...full, server: SRV }).panel.folds[0].id, 'server', 'first'); assert.equal(f.open, true, 'open by default')
-  assert.equal(fold(L({ ...full, server: SRV }, { open: { server: false } }), 'server').open, false)
+  assert.equal(L().panel.server, null)
+  const f = L({ ...full, server: SRV }).panel.server
   assert.deepEqual(f.rows.map(r => r.red), [false, true, true, true], 'ok, down, too old, never seen')
   assert.deepEqual(f.rows.map(r => r.seen), ['נראה לפני דקה', 'נראה לפני 2 שעות', 'נראה לפני 15 דקות', 'מעולם לא נראה'])
-  assert.equal(sum(f).replace(/\s+/g, ' '), 'נראה לפני דקה ·  3 תקלות'.replace(/\s+/g, ' '))
   assert.deepEqual([f.tasks[0].ref, f.tasks[0].where, f.tasks[0].red], ['(#5665)', 'בשרת', false])
 })
 t('5665: a server that does not answer or stopped writing turns the whole section red and says so', () => {
@@ -1047,10 +1063,19 @@ t('5665: a server that does not answer or stopped writing turns the whole sectio
 })
 {
   const b = shift({ ...full, at: now - 5, server: SRV }), one = await mount({ board: JSON.stringify(b) })
+  one.v.render(); const order = one.v.order
+  assert.deepEqual(order.slice(order.indexOf('tiles'), order.indexOf('tiles') + 3), ['tiles', 'fold-server', 'workers'], 'directly under the tiles: ' + order.slice(0, 8))
+  const many = await mount({ board: JSON.stringify({ ...b, running: Array.from({ length: 31 }, (_, i) => ({ n: 200 + i, title: 'w' + i, url: '', state: 'running', pr: null, since: b.at - 60 })) }) })
+  many.v.render(); assert.deepEqual(many.v.order.slice(1, 4), ['tiles', 'fold-server', 'workers'], 'also with 31 workers')
+  assert.ok(!shown(one.v).includes('מעולם לא נראה'), 'closed by default')
+  tap(one.v, 'fold-server')
   const txt = shown(one.v)
-  for (const w of ['שרת', 'תקלות', 'כלב השמירה', 'תור הכתיבות', 'המשימות שלך שרצות (1)', 'Server section', 'מעולם לא נראה']) assert.ok(txt.includes(w), w + ' is drawn: ' + txt.slice(0, 400))
+  for (const w of ['שרת', 'כלב השמירה', 'תור הכתיבות', 'המשימות שלך שרצות (1)', 'Server section', 'מעולם לא נראה']) assert.ok(txt.includes(w), w + ' is drawn: ' + txt.slice(0, 400))
   tap(one.v, 'fold-server'); assert.ok(!shown(one.v).includes('מעולם לא נראה'), 'folds')
   const down = await mount({ board: JSON.stringify({ ...b, link_down: 'server' }) })
   assert.ok(shown(down.v).includes('השרת לא עונה'), 'the section stays when the server does not answer')
+  down.v.render(); assert.ok(down.v.order.includes('fold-server'))
+  assert.match(down.v.layoutNow().server.summary[0].t, /^השרת לא עונה · נראה /)
+  assert.equal(down.v.layoutNow().server.summary[0].tone, 'bad')
 }
 console.log(`${n} board tests passed`)
