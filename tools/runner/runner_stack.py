@@ -83,6 +83,11 @@ def stack_waits(n, info):
     """#5066: True while the only step left for issue n's open PR (`info`, resume_lookup) is the merge and its parent PR is unmerged: no run, no lane, no
     auto-resume. A conflict, a red check, a FIX or a missing review is still worked on. Released by the parent's merge (nothing is stored)."""
     if not info or not info.get("pr") or not stacked_on(n) or _R().resume_of(info)[0] != "merge": return False
+    prs = _R().cached_prs()
+    if prs is not None:      # #5857: a status line: the parent is open in the cached list and so is its PR; not kept for the pass, which reads live
+        open_prs = {p.get("number") for p in prs}
+        return bool(_R().stack_refusal([n], state=lambda b: "OPEN" if _R().blocker_open(b) else "CLOSED", labels=lambda b: [],
+                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and v["pr"] not in open_prs))
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n]))
     return bool(hit[1])
