@@ -188,6 +188,7 @@ import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
 import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
+import private_jobs   # #5516
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -289,7 +290,7 @@ def pin(t, on):
     """Pin a window that waits for the owner to the top of Herdr's agent lists (unpin when answered)."""
     if not t.get("address") or __import__("quiet").no_desktop("window pin", log): return      # #5318
     if Path(R.HERDR_APP).exists():
-        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)
+        R.run([R.HERDR_APP, "do", "terminal.pin", "--terminal", t["address"], "--pinned", "true" if on else "false"], timeout=30)      # herdr-only UI mod
 
 def needs_you_line(name, q, tail):
     """One console line for the orchestrator: `NEEDS YOU: #n <question>`."""
@@ -359,10 +360,14 @@ def _gov_file():
     try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def gov_stale(gv, now, startable=0):
-    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
+ZERO_RECHECK_S = 180      # #5498: a 0 with a newer usage reading than the decision is recomputed after this
+
+def gov_stale(gv, now, startable=0, read_at=None):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed.
+    #5498: or a 0 (lanes or stop) with a usage reading (`read_at`) newer than the decision, at most every ZERO_RECHECK_S."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        if read_at and (gv.get("stop") or (gv.get("lanes") or 0) <= 0) and read_at > float(gv["at"]) and now - float(gv["at"]) >= ZERO_RECHECK_S: return True
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
@@ -371,9 +376,29 @@ def refresh_governor(issues, now=None):
     """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
     meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
     now = time.time() if now is None else now
-    if not gov_stale(_gov_file(), now, R.ready_count(issues)): return None
+    try: read_at = R._ts(json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8")).get("at"))
+    except (OSError, ValueError, AttributeError): read_at = None
+    if not gov_stale(_gov_file(), now, R.ready_count(issues), read_at): return None
     busy = [i["number"] for i in R.lane_issues(issues) if "in-progress" in i["labels"]]      # #910
     return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues), waiting=R.waiting_count(issues))
+
+ZERO_ALARM_S = 300      # #5498: with the watchdog's loop this stays inside the 10 min of the issue
+
+def zero_lanes_tick(issues, now=None):
+    """#5498: 0 lanes while work is ready for ZERO_ALARM_S (PC-off time not counted) -> one alarm to the orchestrator that names the reason."""
+    now = time.time() if now is None else now
+    gv, p = _gov_file(), R.RUNS / "zero_lanes.json"
+    zero = bool(gv) and R.LOCAL_LANES == 0 and (gv.get("stop") or (gv.get("lanes") or 0) <= 0)
+    ready = R.ready_count(issues) if zero else 0
+    if not ready:
+        p.unlink(missing_ok=True); return
+    try: since = float(json.loads(p.read_text(encoding="utf-8"))["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        since = now; p.write_text(json.dumps({"since": now}), encoding="utf-8")
+    age = PD.up_age(since, now, PD.load())
+    if age < ZERO_ALARM_S: return
+    why = (R.zero_note(gv, now) or {}).get("text", "")
+    alarm("ZERO-LANES", "lanes", f"ALARM: 0 lanes for {age / 60:.0f} min with {ready} ready task(s). Reason: {why}. Rule: {gv.get('rule') or gv.get('why') or '?'}")
 
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
@@ -467,6 +492,7 @@ def check_lanes(ts):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
+    zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
         w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
@@ -1695,6 +1721,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
+    if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
     beat = (lambda *_: None) if fast else _beat_write
     now = now or time.time()
@@ -2477,7 +2504,7 @@ def orch_idle_tick(now=None, ts=None):
     elif act == "escalate":
         _orch["escalated"] = now
         try:
-            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
+            if not __import__("quiet").no_desktop("window pin", log): R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)      # herdr-only UI mod
         except Exception: pass
         tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
@@ -3306,7 +3333,8 @@ def _allowed_or_none():
     return lane_count.allowed_of(gv) if gv else None
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
+    #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
@@ -3315,6 +3343,11 @@ def owner_order_tick():
     import merge_ok
     done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now, allowed=_allowed_or_none(), asked=merge_ok.recorded))      # #5369
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
+    import eta, owner_push
+    def note(text):
+        if not owner_push.send(text): raise OSError("owner note not sent")
+    late = OO.late_tick(c, eta.read_log(R.RUNS / "eta.jsonl"), now, st, lambda t: _send_to("orchestrator", t), note)
+    if late: OO.save_state(st, f); log(f"owner_order_tick: past the given ETA: {', '.join('#' + str(n) for n in late)}")
 
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""

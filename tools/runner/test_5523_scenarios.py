@@ -1,21 +1,30 @@
 """#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
 Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
-Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, each in its own process with its own empty .runs)"""
+Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
 import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "runless_issue", "unreadable_list", "groom_waits")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "park_loop")
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
-    bad = [s for s in SCENARIOS if subprocess.run([sys.executable, __file__, s], timeout=600).returncode]
+    # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    for p in done: print(p.stdout + p.stderr, end="")
+    bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
-import calendar, contextlib, io, json, threading, time
+import calendar, contextlib, functools, io, json, pickle, threading, time, tomllib
+
+# the ticks re-read the same config files hundreds of times per scenario; parsing was most of this file's time on CI (FILE_BUDGET_S). Keyed by the text, a fresh copy per call.
+_loads = tomllib.loads
+_parsed = functools.lru_cache(maxsize=None)(lambda text: pickle.dumps(_loads(text)))
+tomllib.loads = tomllib._parser.loads = lambda text, **k: _loads(text, **k) if k else pickle.loads(_parsed(text))
 
 T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
 CLOCK = [T0]
@@ -255,6 +264,16 @@ def waiting_task():
     info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
     working("one waiting task does not stop the others")
 
+def stale_brake():
+    """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
+    for n in steady(): WORLD.finish(n)
+    WORLD.reader = False; CLOCK[0] += 20 * 60
+    (R.RUNS / "usage.json").write_text(json.dumps({"at": iso(CLOCK[0] - 20 * 60)}), encoding="utf-8")
+    (R.RUNS / "pace.json").write_text(json.dumps({"level": "far", "diff": 10, "far": 7, "target": 10, "at": CLOCK[0], "brake_until": CLOCK[0] + 3600}), encoding="utf-8")
+    (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w"}), encoding="utf-8")
+    W.check_lanes(WORLD.terms())
+    working("a stale reading with the brake on")
+
 def runless_issue():
     """#4587 (24 Dec): a run is gone, its issue stays in-progress with an open PR, and GitHub reads are slow: orphan_tick reads that one PR, not every open PR
     (it read them all on the main loop and hit its 240 s limit)."""
@@ -286,6 +305,25 @@ def unreadable_list():
     W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
     assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
 
+def owner_order_night():
+    """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
+    order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
+    import eta, owner_push
+    def task(n, files, *labels): WORLD.issues[n] = {**WORLD.issues[706], "number": n, "labels": ["ready-for-agent", "pack", *labels],
+                                                    "body": f"edit {files}\n\n## Acceptance\n- [ ] `x` ends with y\n"}
+    WORLD.issues = {706: {"number": 706, "labels": [], "title": "t", "body": "", "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "igalgerman"}}}
+    task(701, "tools/a.py"); task(702, "tools/a.py and tools/b.py", "owner-order"); task(703, "tools/b.py", "P0"); del WORLD.issues[706]
+    WORLD.add_run(701)
+    eta.log_eta({"issue": 702, "ts": CLOCK[0] + 1800, "ahead": 0, "chain": 0}, CLOCK[0], R.RUNS / "eta.jsonl")
+    told, notes = [], []
+    W._send_to, owner_push.send = lambda who, text: told.append(text), lambda text, **k: notes.append(text) or 1
+    minutes(40)
+    assert WORLD.workers() == [701], f"703 took a file the waiting order needs: {WORLD.workers()}"
+    for _ in range(3): W.owner_order_tick()
+    assert len([t for t in told if "ETA" in t and "#702" in t]) == 1 and len(notes) == 1 and "#702" in notes[0], (told, notes)
+    WORLD.finish(701); minutes(5)
+    assert WORLD.workers() == [702], f"the order starts first: {WORLD.workers()}"
+
 def groom_waits():
     """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
     no run ever finishes, it raises ONE."""
@@ -305,6 +343,23 @@ def groom_waits():
     week.update(week_pct=40.0, week_projected=80.0)
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
     hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
+
+def park_loop():
+    """#5575 (23 Dec): the day limit refuses the fix round of a task whose PR keeps going into conflict: it is parked ONCE, no pass releases it for a resolve step
+    (7 parks of one task in 6 h, then a false STUCK), and the other work goes on."""
+    steady()
+    n, parks = 799, []
+    starts.ON_DAY = lambda k, lim: parks.append(k)
+    starts._day_add(n, starts.day_limit())
+    for _ in range(6):
+        try: starts.take(n, f"remote-{n}"); raise AssertionError("the fix start was not refused")
+        except starts.LimitHit: pass
+        info = {"pr": 7, "sha": "ab" * 20, "mergeable": "CONFLICTING", "verdict": "VERDICT: FIX\n1. x (a.py:1)", "lane": n}
+        out = R.auto_resume([{"number": n, "labels": ["blocked", "manual"]}], lambda _: info, lambda *a, **k: None, lambda *a: None, lambda *a: None)
+        assert not out, f"released again: {out}"
+        minutes(5)
+    assert parks == [n], parks
+    working("one parked task does not stop the others")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
