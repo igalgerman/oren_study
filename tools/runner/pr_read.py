@@ -19,26 +19,12 @@ def _shape(p):
             "createdAt": p.get("created_at") or "", "updatedAt": p.get("updated_at") or "", "mergedAt": p.get("merged_at"), "closedAt": p.get("closed_at"),
             "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge")}
 
-def _commits(cm):
-    return [{"oid": x.get("sha", ""), "committedDate": ((x.get("commit") or {}).get("committer") or {}).get("date", ""),
-             "messageHeadline": ((x.get("commit") or {}).get("message") or "").split("\n")[0]} for x in cm]
-
 def _get(gh, path):
     rc, out = gh(["gh", "api", path])
     if rc: return rc, out
     if not (out or "").strip() and ("?" in path or path.endswith(("/comments", "/commits"))): return 0, []      # an empty answer to a list read = an empty list (as `gh ... --json` did)
     try: return 0, json.loads(out)
     except ValueError: return 2, f"pr_read: not JSON from {path}"
-
-def _pages(gh, path):
-    got = []
-    for pg in range(1, PAGES * 3 + 1):
-        rc, part = _get(gh, f"{path}{'&' if '?' in path else '?'}per_page=100&page={pg}")
-        if rc: return rc, part
-        if not isinstance(part, list): return 2, "pr_read: list expected"
-        got += part
-        if len(part) < 100: break
-    return 0, got
 
 def read(cmd, gh, default_repo):
     """-> (rc, json text), or None (REST cannot answer it, or answered with something that is not JSON: the old gh call then runs)."""
@@ -66,19 +52,19 @@ def _read(cmd, gh, default_repo):
     q = f"repos/{repo}/pulls?state={'open' if state == 'open' else 'all' if state in ('all', 'merged') else 'closed'}"
     head = (o.get("--head") or o.get("-H") or [""])[0]
     if head: q += "&head=" + urllib.parse.quote(head if ":" in head else f"{repo.split('/')[0]}:{head}", safe=":")
-    got = []
+    got, ends = [], {}
     for pg in range(1, PAGES + 1):
         rc, d = _get(gh, f"{q}&per_page=100&page={pg}&sort=created&direction=desc")
         if rc: return rc, d
         if not isinstance(d, list): return None
         got += [_shape(x) for x in d]
+        ends.update({x.get("number"): x for x in d})
         if len(d) < 100 or len(got) >= limit * (3 if state == "merged" else 1): break
     if state == "merged": got = [x for x in got if x["state"] == "MERGED"]
     elif state == "closed": got = [x for x in got if x["state"] != "OPEN"]
     got = got[:limit]
     if "commits" in fields:
         for x in got:
-            rc, cm = _pages(gh, f"repos/{repo}/pulls/{x['number']}/commits")
-            if rc: return rc, cm
-            x["commits"] = _commits(cm)
+            try: x["commits"] = pr_rest.kept_commits(gh, repo, ends[x["number"]])      # #5777: kept while head and base are the same
+            except (OSError, ValueError, TypeError, AttributeError, KeyError) as e: return 1, f"pr_read: {e}"
     return 0, json.dumps([{k: x[k] for k in fields} for x in got], ensure_ascii=False)

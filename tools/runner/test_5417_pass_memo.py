@@ -101,7 +101,7 @@ def find(k): return R.remote.find_pr_repo(k, gh, line="", repo=R.REPO)[0]
 def a_pass():
     OPEN[:] = [pr(1, "lane/7")]
     assert find(8) is None and find(9) is None and not heads(), f"no per-issue read: {heads()}"
-    assert find(7)["number"] == 1 and len(heads()) == 1, "an issue with a lane PR is read as before"
+    assert find(7)["number"] == 1 and not heads(), "#5777: an issue with a lane PR is found in the complete open list, no own read"
     OPEN[:] = [pr(100 + i, f"x/{i}") for i in range(100)] + [pr(1, "lane/7")]; READS.clear()
     find(8); assert len(heads()) == 1, "a full list may be cut: ask by branch"
     return 0

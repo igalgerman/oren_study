@@ -486,12 +486,14 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
-        if state != "open" or not ghcache.memo_on(): return False
-        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
-        prs = _json(rc, out, None) if rc == 0 else None
-        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
-    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def head_list(rp):     # #5417, #5777: the `--head` list is part of the open list, which a pass reads once for all issues: a complete one answers, no own read
+        if state == "open" and ghcache.memo_on():
+            rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fl.split(",") + ["headRefName"])))
+            prs = _json(rc, out, None) if rc == 0 else None
+            if isinstance(prs, list) and len(prs) < 100:
+                return [{k: v for k, v in p.items() if k in fl.split(",")} for p in prs if p.get("headRefName") == f"lane/{n}"]
+        return listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), [])
+    hits = [(p, rp) for rp in where for p in [next((p for p in head_list(rp) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
