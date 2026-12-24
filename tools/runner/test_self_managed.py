@@ -90,6 +90,7 @@ assert not R._approver_rerun(5496, H, [5488]) and mark.read_text() == "d" * 16, 
 # 4. the to-do list: one push a day, at the round hour; a new step is counted
 import owner_todo as T, console_mirror as CM, israel_time
 sent = []; rows = []
+question_items, T.question_items = T.question_items, lambda now: []
 T.fetch = lambda c, state="open": [dict(i) for i in rows]; T.seed = lambda c, ctx: {}; T.push = lambda c, it: True
 T.merge_ok_items = lambda project=None: []; T.merge_ok_cards_now = lambda: [{"pr": 1, "title": "t"}]; T.post_notice_seed = lambda c, st, now: False
 T.waits_pass = lambda c, items, now, st, ctx=None: {}
@@ -126,4 +127,21 @@ T.merge_ok_cards_now = lambda: []
 fresh()
 T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
 assert sent == [] and not T._st().get("weekly") and not T._st().get("daily_day"), ("nothing sent: the day is not done", T._st())
+# 7. #5654 one open non-urgent question and nothing else: exactly one text at the round, held or already posted; on Sunday too. An urgent one had its own push: not counted
+T.question_items = question_items
+OA.turn_on(HOME)
+def one_question(*more):
+    global g
+    fresh(); (HOME / "owner_auto" / "round.json").unlink(missing_ok=True)
+    OQ.STATE = Path(tempfile.mkdtemp()) / "owner_q.json"; g = FakeGH(); OQ.GH = g
+    rc, out = ask("Money for the server? Recommend: yes", "money", *more, w="intake-7"); assert rc == 0, out
+def rounds(d):
+    for t in (il(d, 9, 1), il(d, 11), il(d, 20)): T.tick(now=t, send=sent.append, ctx=T.Ctx(now=t), c=c, notices=[], unseen="")
+    return sent
+for d, want in ((24, "סה״כ 1"), (27, "שאלות פתוחות אצלך: 1")):
+    one_question(); assert not cards(), "held for the round"
+    assert len(rounds(d)) == 1 and want in sent[0], (d, "held", sent)
+    one_question(); OQ.flush_pending(now=il(d, 9)); assert len(cards()) == 1, "released and posted"
+    assert len(rounds(d)) == 1 and want in sent[0], (d, "posted", sent)
+    one_question("--urgent"); assert rounds(d) == [], (d, "urgent", sent)
 print("test_self_managed: ok (all)")
