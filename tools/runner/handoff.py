@@ -520,7 +520,7 @@ def _tick(d):
     overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
     hard_thr = int(cfg.get("handoff_hard_tokens", 250000))      # #1262
     force_on = cfg.get("handoff_overdue_force", True) is not False   # #1262 switch: false = the old behaviour
-    hard_gap_h = float(cfg.get("handoff_hard_min_gap_min", 20)) / 60  # #1383: over the hard size a refresh may follow the last one after this short gap (no loop)
+    hard_gap_h = float(cfg.get("handoff_hard_min_gap_min", 10)) / 60  # #1383: over the hard size a refresh may follow the last one after this short gap (no loop)
     hard_alarm_s = float(cfg.get("handoff_hard_alarm_min", 45)) * 60  # #1383: still not refreshed after this long over the hard size: one alarm with the reason
     hard_st = st.get("_hard") if isinstance(st.get("_hard"), dict) else {}
     nev_st = st.get("_never") if isinstance(st.get("_never"), dict) else {}      # #1654: role -> {sent_at}: the HANDOFF NOW of a never-idle session
