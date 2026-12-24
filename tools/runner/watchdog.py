@@ -593,7 +593,7 @@ def check_intake(ts):
     try: INTAKE_TRIED.parent.mkdir(parents=True, exist_ok=True); INTAKE_TRIED.write_text(json.dumps(tried), encoding="utf-8")
     except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
-    import recover
+    import recover, lean_start
     prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then write the result into #{n} (#5438): "
               f"#{n}'s body gets the '## Acceptance' section (3-7 checkable points + the tests that prove them) and 'Out of scope' (#186), #{n} stays open "
               f"and becomes ready-for-agent. One piece of work = no new ticket. If there are really separate parts, #{n} keeps the first part and /to-tickets "
@@ -603,7 +603,7 @@ def check_intake(ts):
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
     args = model_pins.pin(["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)])
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, *lean_start.flags("intake"), R.argv_prompt(name, prompt)])
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -1953,6 +1953,7 @@ def tick():
         bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
+        step("lean_start_report", lambda: __import__("lean_start").report_tick(R.gh))   # #5717: one comment 48 h after
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
         step("control_mismatch_tick", control_mismatch_tick, all_ts)  # #1208
@@ -3902,4 +3903,5 @@ def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budge
 FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick), ("jobq_kick", jobq_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     main()
