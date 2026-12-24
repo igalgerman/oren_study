@@ -4444,10 +4444,14 @@ def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
 # ---------- herdr terminals ----------
 HERDR_APP = CFG["herdr_app"]
 _SPACE = None
-def space_args():
+def space_args(name=""):
     """`--label herdr.space=<id>`: the terminal opens as a tab in that Herdr space, shows in the Agents panel and
-    gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space)."""
+    gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space).
+    #5510: a named session that show_sessions does not list runs in the background (no tab)."""
     global _SPACE
+    if name:
+        import recover
+        if not recover.shown(name, CFG): return []
     if _SPACE is None:
         _SPACE = ""
         try:
@@ -4495,7 +4499,7 @@ def parent_args():
 
 def worker_run_cmd(name, cwd, n, role):
     """#2885: the `hc run` head of a worker window. --no-notify: herdr types no exit note into the parent (the runner tracks the exit itself)."""
-    return [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(), *parent_args()]
+    return [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(name), *parent_args()]
 
 def pass_cmd(name, parent):
     """#279: hc command for a runner pass. Notify off (--no-parent: herdr sends no exit note); the pass itself tells

@@ -20,6 +20,7 @@ class Fake:
         self.world, self.name, self.runs = world, name, T / f"w{world.n}" / name / "runs"; self.runs.mkdir(parents=True)
         self.files = {"inspector_handoff": self.runs.parent / f"handoff-{name}.md"}
         self.terms, self.pids, self.bad, self.deaf, self.sick = [], set(), [], (), False
+        self.note = []
     def put(self, **files):
         for rel, text in files.items():
             p = self.runs / rel.replace("__", "/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
@@ -42,14 +43,17 @@ class Fake:
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
     def missing(self): return list(self.bad)
+    def notes(self): return list(self.note)
     def mirror(self): self.mirrored = True
+    def hc(self, *a): self.world.hc.append((self.name, a)); return 0, ""
 
 class World:
     n = 0
     def __init__(self, names=("pc", "server", "laptop")):
         World.n += 1; self.now, self.said, self.log, self.fail, self.cut, self.dead_on_start = 1_800_000_000.0, [], [], None, set(), ()
+        self.hc = []
         self.m = {n: Fake(self, n) for n in names}
-        self.cfgs = {n: {"this_machine": n, "machines": {k: {"switch": ["to", k]} for k in names}} for n in names}
+        self.cfgs = {n: {"this_machine": n, "machines": {k: {"switch": ["to", k], "herdr": k, "open": ["o", k]} for k in names}} for n in names}
         self.m["pc"].boot()
         self.m["pc"].put(**{"roles__inbox-state.md": "old", "governor.json": '{"lanes": 3}', "7__remote.json": '{"session": "s"}'})
         self.m["pc"].files["inspector_handoff"].write_text("the handoff")
@@ -81,6 +85,7 @@ class World:
 # ---- 1. there and back: state and handoffs go along both ways, work done over there comes home, what ended there does not come back to life
 w = World(); pc, srv = w.m["pc"], w.m["server"]
 assert w.to("server") == 0, w.text()
+assert ("pc", ("machine", "add", "server", "--label", "server")) in w.hc, "the server is in the PC's herdr"
 assert w.on() == ["server"] and F.moved(pc.runs) == "server" and not F.moved(srv.runs) and not F.is_frozen(srv.runs)
 assert (srv.runs / "governor.json").read_text() == '{"lanes": 3}' and (srv.runs / "7/remote.json").exists()
 assert (srv.runs / "roles/inbox-state.md").read_text() == "inbox saved by pc", "a fresh handoff, not the old one"
@@ -93,6 +98,10 @@ assert w.on() == ["pc"] and not F.moved(pc.runs) and not F.is_frozen(pc.runs) an
 assert (pc.runs / "governor.json").read_text() == '{"lanes": 5}' and (pc.runs / "8/where").exists() and not (pc.runs / "7/remote.json").exists()
 assert (pc.runs / "before_move/runs/7/remote.json").exists(), "what the copy replaced is kept once"
 srv.recover(); assert w.on() == ["pc"], "a restart of the server starts nothing"
+
+# ---- 1b. #5510: after the move the server restarts while the PC is off: its sessions start by themselves, nothing of the PC is asked
+w2 = World(); assert w2.to("server") == 0; s2 = w2.m["server"]; s2.terms, s2.pids = [], set(); w2.log.clear(); s2.recover()
+assert w2.on() == ["server"] and not w2.log, w2.log
 assert w.back() == 0 and "nothing to do" in w.text()
 
 # ---- 2. three machines: any of them can be the target; a wrong name lists the others; a move that went on is brought back one by one
@@ -111,6 +120,18 @@ w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.
 assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
+
+# ---- 3b. #5510: what the target cannot do is reported as missing, in the dry run and in the move, and does not stop the move
+w = World(); w.m["server"].note = ["show_sessions has no effect"]; line = "MISSING (the move does not wait for it): server: show_sessions has no effect"
+assert w.to("server", check=True) == 0 and line in w.said, w.text()
+assert w.to("server") == 0 and line in w.said and w.on() == ["server"], w.text()
+class Herdr:
+    HERDR_APP = "herdr-app"
+    def __init__(self, out): self.out = out
+    def run(self, argv, timeout=0): return 0, self.out
+note = S.Machine.notes(type("M", (), {"R": Herdr("")})())
+assert len(note) == 1 and "show_sessions" in note[0]
+assert S.Machine.notes(type("M", (), {"R": Herdr('{"spaces": [{"name": "main", "id": "1"}]}')})()) == []
 
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
