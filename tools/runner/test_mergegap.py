@@ -148,6 +148,26 @@ DIFFS[1] = (124, "skipped: quick budget spent")                                 
 acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)]); assert calls == [] and alarms == [], (calls, alarms)
 DIFFS.clear()
 print("ok #5691 the diff decides the tester level before a merge")
+# ---- #5736: named as held by 'tester', then TEST: PASS on the SAME head: a later pass merges it (told only blocks a repeat of the alarm) ----
+REFUSED = {1: (1, "REFUSED: PR #1: touches a merge-gate path")}
+for lv, diff in (("T2", None), ("T1", SYNC)):                                            # held by the reviewer's level, and held by the diff (#5691 'thead')
+    def one(test=None, state=True, labels=(), **k): return run_tick([pr(1, level=lv, files=GAME, test=test, labels=labels)], state=state, **k)
+    def named():                                                                         # pass 1 names it, a pass without a TEST: PASS stays silent
+        DIFFS.clear(); DIFFS.update({1: diff} if diff else {})
+        acts, calls, alarms, _ = one(state=None); assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (lv, calls, alarms)
+        for t in (None, "TEST: FAIL no sound"):
+            acts, calls, alarms, _ = one(t); assert calls == [] and alarms == [], (lv, t, calls, alarms)
+    named(); acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    # the guard refuses it after the TEST: PASS: the refusal (not the tester) is named once for the head, then not asked or named again
+    named(); acts, calls, alarms, path = one("TEST: PASS", merge_rc=REFUSED)
+    assert calls == ["1"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], (lv, calls, alarms)
+    assert reasons(path)[1].startswith("merge refused: "), reasons(path)
+    acts, calls, alarms, _ = one("TEST: PASS", merge_rc=REFUSED); assert calls == [] and alarms == [], (lv, calls, alarms)
+    # a `blocked` label in between adds no second alarm and does not lose the merge
+    named(); acts, calls, alarms, _ = one("TEST: PASS", labels=["blocked"]); assert calls == [] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+DIFFS.clear()
+print("ok #5736 a PR named as waiting for its tester merges after TEST: PASS on the same head")
 # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
 MERGE_RES = [(0, "merged")]
 MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh
