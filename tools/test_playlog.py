@@ -352,5 +352,23 @@ out4256 = "\n".join(P.summary(PM))
 ok("#4256 the summary has a marks section per activity", "parent marks (bored/lost/loved)" in out4256 and "act-a: bored 2, lost 1, loved 0" in out4256, out4256)
 ok("#4256 no pmark -> the report has no marks section", "parent marks" not in "\n".join(P.summary(KID)))
 
+# #5391 the user-agent says which script asks for the raw log and whether it has a local key (pc) or not (cloud): the server counts reads per caller
+import urllib.request
+P.http_get = _hg
+sent = []
+class _R:
+    def __enter__(s): return s
+    def __exit__(s, *a): return False
+    def read(s): return b'{"ev": [], "next": null}'
+_uo = urllib.request.urlopen; urllib.request.urlopen = lambda req, timeout=0: (sent.append(req.get_header("User-agent")), _R())[1]
+try:
+    for args in (("k",), ("",), ("k", "digest"), ("", "digest"), ("k", "health-tick")): P.http_get(*args)({"n": 1})
+finally: urllib.request.urlopen = _uo
+ok("#5391 the user-agent names the script and pc / cloud",
+   sent == ["game-playlog/pc", "game-playlog/cloud", "game-digest/pc", "game-digest/cloud", "game-health-tick/pc"], str(sent))
+_tools = Path(__file__).resolve().parent
+ok("#5391 parent_digest and game_health_tick say who they are",
+   'PL.http_get(key, "digest")' in (_tools / "parent_digest.py").read_text(encoding="utf-8") and 'playlog.http_get(key, "health-tick")' in (_tools / "runner" / "game_health_tick.py").read_text(encoding="utf-8"))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)

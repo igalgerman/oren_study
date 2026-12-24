@@ -16,7 +16,7 @@ From retro_hour on the watchdog looks for that issue (every RELAY_MIN) and only 
 after retro_hour -> one note to the orchestrator. "local" = the old headless run here.
 Usage: python tools/runner/nightly.py retro   (one local retro run now)
        python tools/runner/nightly.py post-retro <YYYY-MM-DD> <file>   (#4313: post the day's report as a comment on the standing 'Daily retro' issue; REST only)
-       python tools/runner/nightly.py dirty-prs   (#4817: dirty PRs with no resolve run = symptom; held on purpose = owner merge-OK / issue parked, own line)
+       python tools/runner/nightly.py dirty-prs   (#4817: dirty PRs with no resolve run = symptom; held on purpose = #5430's two skip reasons / issue parked, own line)
 """
 import atomic_io as AW
 import base64, calendar, json, re, shutil, subprocess, sys, threading, time
@@ -657,21 +657,22 @@ def game_line_now(now=None, prs=merged_prs):
         return "" if got is None else game_line(got, now or time.time())
     except Exception: return ""
 
-HELD_OWNER, HELD_PARKED = "waits for the owner's merge-OK", "issue parked"   # #4817: the two skip reasons that are held on purpose. conflicts.py never writes HELD_PARKED (#4870): dirty_split's parked-label check is what finds a parked issue
+HELD_PARKED = "issue parked"   # #4817: conflicts.py never writes it (#4870): dirty_split's parked-label check is what finds a parked issue
 PARKED_LABELS = NL.NO_LANE | {"later"}   # #282/#1028: an issue put aside on purpose
 
 def dirty_split(prs, skips, parked=()):
     """#4817, pure: dirty PRs -> (symptom PR numbers, [(PR number, reason)] held on purpose). skips = .runs/conflict_skips.json {key: reason} or None
-    (the cloud retro has no file: an owner-merge PR with no auto-merge is held, the same rule conflicts.decide writes); parked = issue numbers put aside
-    (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's)."""
+    (the cloud retro has no file); parked = issue numbers put aside (an infra issue as n, another repo's as (repo, n); a PR with a "repo" key is that repo's).
+    #5431: held only while the skip reason is one of #5430's two (waiting out the 3 hours, the owner said no / not now) or the issue is parked;
+    an owner label alone holds nothing."""
     import conflicts as C
     sym, held = [], []
     for p in prs:
         if not C.is_dirty(p): continue
         why = (skips or {}).get(C.key_of(p))
-        if why not in (HELD_OWNER, HELD_PARKED):
+        if why not in (C.SKIP_HELD_WAIT, C.SKIP_DECLINED, HELD_PARKED):
             ik = (p["repo"], C.issue_of(p)) if p.get("repo") else C.issue_of(p)      # #4870: parked is per repo: n = infra issue, (repo, n) = another repo's
-            why = HELD_PARKED if ik in set(parked) else HELD_OWNER if skips is None and C.waits_for_owner(p) else None
+            why = HELD_PARKED if ik in set(parked) else None
         (held.append((p["number"], why)) if why else sym.append(p["number"]))
     return sym, held
 

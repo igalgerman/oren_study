@@ -101,10 +101,11 @@ def fetch_new(get, frm, to, since):
     raise RuntimeError(f"more than {MAX_PAGES} pages")
 
 
-def http_get(key):
+def http_get(key, who="playlog"):
+    ua = f"game-{who}/{'pc' if key else 'cloud'}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
     def get(q):
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
-                                     headers=({"x-admin-key": key} if key else {}) | {"user-agent": "oren-playlog"})   # #1567 no key: the cloud proxy adds the network-secret header
+                                     headers=({"x-admin-key": key} if key else {}) | {"user-agent": ua})   # #1567 no key: the cloud proxy adds the network-secret header
         with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read().decode("utf-8"))
     return get
 
