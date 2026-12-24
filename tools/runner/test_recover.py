@@ -575,6 +575,20 @@ for _r in ("orchestrator", "inbox", "inspector"):
     _h = json.loads(_sa(_r)[_sa(_r).index("--settings") + 1])["hooks"]["PreToolUse"][0]
     assert _h["matcher"] == "Agent" and "executor_guard.py" in _h["hooks"][0]["command"] and _h["hooks"][0]["command"].endswith(" --fable-only"), (_r, _h)
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
+# #5702: the inspector starts in the parent folder of the checkout, so its settings carry the repo's hooks with absolute paths (matchers as .claude/settings.json)
+_repo = json.loads((Path(__file__).resolve().parents[2] / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
+_hooks = lambda role: json.loads(_sa(role, python="py")[_sa(role).index("--settings") + 1])["hooks"]
+def _of(hooks, event, script):
+    """-> (matcher, hook) of the script in the event's groups"""
+    return next((g.get("matcher"), h) for g in hooks[event] for h in g["hooks"] if script in h["command"])
+_ih = _hooks("inspector")
+for _ev, _script in (("PreToolUse", "guard.py"), ("UserPromptSubmit", "guard.py"), ("Stop", "ask_gate.py")):
+    _m, _h = _of(_ih, _ev, _script if _ev != "PreToolUse" else "hooks" + os.sep + _script)      # not executor_guard.py
+    _rm, _rh = _of(_repo, _ev, _script)
+    assert (_m, _h.get("timeout")) == (_rm, _rh.get("timeout")), (_ev, _m, _h)
+    assert _h["command"] == f'"py" "{Path("C:/m") / ".claude" / "hooks" / _script}"', (_ev, _h)
+for _r in ("orchestrator", "inbox", "executor"):      # they start in the checkout: .claude/settings.json already loads there, never twice
+    assert set(_hooks(_r)) == {"PreToolUse"} and [g["matcher"] for g in _hooks(_r)["PreToolUse"]] == ["Agent"], _r
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
 assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in the role file"

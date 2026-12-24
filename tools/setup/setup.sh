@@ -139,6 +139,15 @@ else
   done
 fi
 
+# #1824 #5702: the pre-push name check of .githooks runs only with core.hooksPath set; a relative path, so every worktree of the checkout has it
+if [ -d "$MAIN/.git" ]; then
+  if [ "$(git -C "$MAIN" config --local core.hooksPath)" = .githooks ]; then ok "git hooks (.githooks)"
+  elif [ "$CHECK" = 1 ]; then would "git hooks (.githooks)"
+  elif git -C "$MAIN" config --local core.hooksPath .githooks; then done_ "git hooks (.githooks)"
+  else missing "git hooks: git -C $MAIN config core.hooksPath .githooks"
+  fi
+fi
+
 # 4 settings file of this machine: every key of config.toml that holds a path. An existing file is the owner's: never overwritten.
 HC="$(hc_path)"
 template() {

@@ -4,7 +4,7 @@
 `stop_hook_active` (already continuing because of this hook) passes, so it can never loop. Output: {"decision": "block", "reason": ...}."""
 import json, os, sys
 from pathlib import Path
-ROOT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().parents[2])
+ROOT = Path(__file__).resolve().parents[2]      # #5702: never CLAUDE_PROJECT_DIR: for the inspector that is the parent folder of the checkout
 RUNNER = ROOT / "tools" / "runner"
 
 def role_of(ev):

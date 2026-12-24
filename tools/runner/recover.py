@@ -154,6 +154,11 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
         # #4841: the other control roles get only its Fable check (--fable-only): Fable only on the owner's Fable order (#4803).
         guard = f'"{python}" "{Path(mc) / "tools" / "runner" / "executor_guard.py"}"' + ("" if role == "executor" else " --fable-only")
         st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": guard}]}]}
+        if role == "inspector":      # #5702: it starts in the parent folder, where .claude/settings.json does not load: the repo's hooks with absolute paths (matchers and timeouts as there)
+            run = lambda script, **k: {"type": "command", "command": f'"{python}" "{Path(mc) / ".claude" / "hooks" / script}"', **k}
+            st["hooks"]["PreToolUse"].append({"matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task", "hooks": [run("guard.py")]})
+            st["hooks"]["UserPromptSubmit"] = [{"hooks": [run("guard.py", timeout=10)]}]
+            st["hooks"]["Stop"] = [{"hooks": [run("ask_gate.py", timeout=10)]}]
         sa = ["--settings", json.dumps(st)] if st else []
         dis = ["--disallowedTools", ",".join("mcp__" + m for m in UNUSED_MCP[role])] if UNUSED_MCP.get(role) else []   # #4841: before a -- flag (variadic)
         return model_pins.pin([claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), *dis, "--remote-control", rc_name(role), *rest])

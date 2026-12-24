@@ -110,6 +110,27 @@ if HOOK.exists():
     Hk = tempfile.mkdtemp(prefix="ledger-k-")
     check(G.decide({"hook_event_name": "Stop"}, role="inspector", home=Hk) is None, "no open items: reply passes")
 
+# 8. #5702: the hooks of the inspector's REAL start settings, run as Claude Code runs them for it: started in the parent folder of the checkout
+import json, recover
+H8 = tempfile.mkdtemp(prefix="ledger-5702-")
+_cwd, _argv = recover.control_argv("inspector", str(HERE.parent.parent), "/pd", python=sys.executable)
+_hooks = json.loads(_argv[_argv.index("--settings") + 1])["hooks"]
+_tp = Path(H8) / "transcript.jsonl"
+_tp.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": _argv[-1]}, "cwd": _cwd}) + "\n", encoding="utf-8")
+def hook(event, **ev):
+    """every command of the event that is not the Agent-only one -> [(exit code, stdout, stderr)]"""
+    cmds = [h["command"] for g in _hooks.get(event, []) if g.get("matcher") != "Agent" for h in g["hooks"]]
+    ev = {"hook_event_name": event, "session_id": f"t5702-{os.getpid()}", "transcript_path": str(_tp), "cwd": _cwd, **ev}
+    env = {**os.environ, "OREN_HOME": H8, "CLAUDE_PROJECT_DIR": _cwd, "LANE_A_MARKS": str(Path(H8) / "marks")}
+    runs = [subprocess.run(c, shell=True, cwd=_cwd, input=json.dumps(ev), capture_output=True, text=True, encoding="utf-8", env=env) for c in cmds]
+    return [(r.returncode, r.stdout, r.stderr) for r in runs]
+r = hook("UserPromptSubmit", prompt="make the map bigger")
+check([i["words"] for i in L.load(H8)["items"]] == ["make the map bigger"], f"a new owner message reaches the asks ledger: {r} {L.load(H8)}")
+r = hook("Stop")
+check(len(r) == 1 and '"block"' in r[0][1] and "asked 1" in r[0][1], f"the ask gate blocks the reply of the inspector: {r}")
+r = hook("PreToolUse", tool_name="Bash", tool_input={"command": "sleep 100"})
+check([c for c, _, _ in r] == [2] and "#5345" in r[0][2], f"the guard holds a slow foreground command of the inspector: {r}")
+
 # #3450 relayed messages and the Slack signature line are no owner asks; a typed ask still is
 H3 = tempfile.mkdtemp(prefix="ledger-3450-")
 check(L.add("ROY NACK a12 not allowed", home=H3, now=T0) == [] and L.add("Roy: please check PR 3593", home=H3, now=T0) == [], "relayed Roy text creates no item")
