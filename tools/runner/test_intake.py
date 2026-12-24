@@ -38,8 +38,8 @@ assert "A different bug" in p and "duplicate check" in p and "every new ticket" 
 assert "ready-for-agent" in p and "'Out of scope'" in p, p
 # #3521: a window that waits for the owner is told once, via the normal waiting line
 assert W.needs_you_line("intake-3", "QUESTION: which one?", "").startswith("NEEDS YOU: intake-3 which one?")
-# #29: every new ticket goes through the triage steps (mattpocock-skills:triage)
-for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
+# #29: every new ticket goes through the triage steps (mp-triage)
+for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
     assert step in c[-1], (step, c[-1])
 W.check_intake([{"name": "intake-3", "state": "live"}])
 assert len(runs) == 1
@@ -49,12 +49,12 @@ assert "שם בעברית: <short Hebrew title" in c[-1], c[-1]                 
 for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "[mission.subs.<key>]", "On EVERY new task also check whether a new project or sub-project is needed",
              "propose it to the owner", "Never create a project, a sub-project or an area: or sub: label on your own: only after his OK"):
     assert need in RC.INBOX_PROMPT, need                                                  # #3957
-for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
+for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
     assert step in RC.INBOX_PROMPT, (step, RC.INBOX_PROMPT)
 _cmds = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "commands")
 for f in ("task.md", "bug.md", "idea.md"):
     t = open(os.path.join(_cmds, f), encoding="utf-8").read()
-    for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "Blocked by", "One backlog, no duplicates"):
+    for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "Blocked by", "One backlog, no duplicates"):
         assert step in t, (f, step)
 print("ok intake")
 
