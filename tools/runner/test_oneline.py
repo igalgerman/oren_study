@@ -47,7 +47,7 @@ print("ok no phone push line")
 runs = []
 W.R.gh = lambda *a, **k: (0, '[{"number":3,"title":"t3","labels":[{"name":"needs-info"}],"createdAt":"2026-11-03"}]')
 W.R.run = lambda cmd, **k: (runs.append(cmd), (0, ""))[1]
-W.R.space_args = lambda: []
+W.R.space_args = lambda name="": []
 W.tell = W.log = lambda m: None
 W.check_intake([])
 assert runs; single(runs[0])

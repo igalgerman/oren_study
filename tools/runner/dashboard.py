@@ -34,10 +34,10 @@ def state_of(i, open_nums, bm=None, left=None):
     """One of the five groups of STATES."""
     l = set(i["labels"])
     if "in-progress" in l: return "running"
-    if l & {"ready-for-human", "needs-info"}: return "needs_you"
+    if "ready-for-human" in l: return "needs_you"
     if "blocked" in l or any(b != i["number"] and b in open_nums for b in R.blockers(i.get("body"))): return "waiting"
-    if "ready-for-agent" in l and not NL.no_lane(l) and "later" not in l: return "ready"
-    if PK.batch_safe((bm or {}).get(i["number"])): return "waiting"
+    if "ready-for-agent" in l and not NL.no_lane(l) and not l & {"later", "needs-info"}: return "ready"
+    if PK.batch_holds((bm or {}).get(i["number"]), open_nums): return "waiting"
     return "later"
 
 def why_of(i, state, open_nums, bm, left):
@@ -47,11 +47,12 @@ def why_of(i, state, open_nums, bm, left):
     if state == "waiting":
         bl = [b for b in R.blockers(i.get("body")) if b != n and b in open_nums]
         if bl: return "after #" + ", #".join(map(str, bl))
-        return f"waits inside batch #{bm[n]['number']}" if PK.batch_safe(bm.get(n)) else "marked blocked, no open blocker named"
+        return f"waits inside batch #{bm[n]['number']}" if PK.batch_holds(bm.get(n), open_nums) else "marked blocked, no open blocker named"
     if state == "later":
         if NL.is_owner_step(l): return "your manual step, no card yet"
         if NL.is_hand_work(l): return "hand work outside the lanes"
         if "later" in l: return "put off on purpose"
+        if "needs-info" in l: return "waits for more information"   # #5414: as on the board, not "waits for you"
         return "not triaged yet" if left is None or n in left else "put aside with a reason"
     return ""
 

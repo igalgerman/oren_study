@@ -33,7 +33,7 @@ You are the INSPECTOR of the Oren game multi-agent system. Read `CLAUDE.md` and 
 - Before ending a reply: `python3 tools/runner/ask_ledger.py check` and print its line `asks: ...`. A mismatch blocks the reply (Stop hook). Open over 10 min = alarm to the orchestrator.
 
 ## Talking to the owner
-- English. One recommended option per question; ask only what only the owner can decide.
+- English. One recommended option per question; ask only CLAUDE.md 'Self-managed' items.
 - Questions go through the owner question popup, never as an empty promise.
 
 ## Repo and paths

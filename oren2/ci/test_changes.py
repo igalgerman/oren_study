@@ -59,8 +59,8 @@ g = job("tests")
 assert re.search(r"^    needs: \[[^\]]*\bchanges\b[^\]]*\bshard\b|^    needs: \[[^\]]*\bshard\b[^\]]*\bchanges\b", g, re.M), "tests needs changes and shard"
 assert re.search(r"^    if: always\(\)", g, re.M), "tests must run even when a needed job fails or is skipped"
 script = re.search(r"run: \|\n((?:          .*\n)+)", g).group(1)
-def gate(**res):
-    s = script
+def gate(event="pull_request", **res):
+    s = script.replace("${{ github.event_name }}", event)
     for k, v in res.items(): s = s.replace("${{ needs.%s.result }}" % k.replace("__", "."), v).replace("${{ needs.%s }}" % k, v)
     s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true")).replace("${{ needs.reuse.outputs.reused }}", res.get("reused", "false"))
     assert "${{" not in s, s
@@ -76,6 +76,8 @@ assert gate(**{**ok, "changes": "cancelled", "shard": "skipped", "game": ""}) !=
 for k in ("tools", "console"):
     assert gate(**{**ok, k: "failure"}) != 0 and gate(**{**ok, k: "skipped"}) != 0, f"{k} must still gate"
 assert gate(**{**ok, "reuse": "failure"}) != 0, "a failed reuse job fails tests"
+assert gate(**{**ok, "reuse": "skipped"}) == 0, "#5547: on a PR the reuse job is skipped"
+assert gate("push", **{**ok, "reuse": "skipped"}) != 0, "on a push the reuse job must have run"
 assert gate(**{**ok, "reused": "true", "shard": "skipped", "tools": "skipped", "console": "skipped"}) == 0, "reused tree: green without running the jobs"
 assert gate(**{**ok, "reused": "true", "reuse": "failure"}) != 0, "reused needs the reuse job to succeed"
 print("ok tests.yml: shard if:, tests gate for every shard/changes combination")

@@ -973,12 +973,13 @@ def _blockers(body):
     return out
 
 def _batch_of(op):
-    """member number -> number of its batch: an open 'Batch:' issue that is ready or in progress lists its members as #n (parked.batch_map's rule)."""
+    """member number -> number of its batch: an open 'Batch:' issue that is ready, in progress or blocked lists its members as #n (parked.batch_holds's rule, #5435)."""
     out = {}
+    nums = {i.get("number") for i in op}
     for i in sorted(op, key=lambda i: i.get("number") or 0):
-        if str(i.get("title") or "").startswith("Batch:") and _names(i) & {"ready-for-agent", "in-progress"}:
+        if str(i.get("title") or "").startswith("Batch:") and (_names(i) & {"ready-for-agent", "in-progress", "blocked"} or nums & set(_blockers(i.get("body")))):
             for m in re.findall(r"#(\d+)", i.get("body") or ""):
-                if int(m) != i.get("number"): out[int(m)] = i["number"]
+                if int(m) != i.get("number") and int(m) not in _blockers(i.get("body")): out[int(m)] = i["number"]
     return out
 
 def _held_cards(runs):
@@ -1022,6 +1023,22 @@ def _carded_holder(n, gh, cards, runs):
             if b in cards: return b
             if b not in seen: seen.add(b); todo.append(b)
 
+def _real_holds(n, open_blk, gh, runs):
+    """#5458: the open blockers that hide issue n's missing card: those the runner holds it on. Not one that waits for the owner's merge OK (runner.owner_waiting and
+    _unchained: a merge_ok_hold that is not the approver's, on a blocker itself stacked on nothing open), and not one n is stacked on (runner_stack.stack_holders)."""
+    if not runs or not open_blk: return []
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import runner_stack
+    open_ = {i.get("number") for i in gh.get("open") or [] if isinstance(i, dict) and not BH.never_blocks(i)}
+    def read(b, name):
+        try: d = json.loads((Path(runs) / str(b) / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError): return {}
+        return d if isinstance(d, dict) else {}
+    def waits_owner(b):
+        h = read(b, "merge_ok_hold")
+        return bool(h.get("pr") and h.get("sha") and not h.get("model")) and not any(int(g) != b and int(g) in open_ for g in read(b, "stacked_on"))
+    stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs))
+    return [b for b in open_blk if b not in stacked and not waits_owner(b)]
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -1037,6 +1054,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     by = {i["number"]: i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)}; batch = _batch_of(op); held = held or {}; rv = BH.review(op)
     parts = {k: [] for k in PARTS}; no_card = []
     title = lambda n: str(by[n].get("title") or "")[:70]
+    waits_on = lambda bs: "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in bs[:2])
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n and not BH.never_blocks(by[b])]
@@ -1045,6 +1063,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
         elif n in set(held.get("owner") or []) and runs and (b := _carded_holder(n, gh, cards, runs)): k, why = "blocked", f"ה-PR שלה מחכה לאישור המיזוג של #{b}, הכרטיס שם"      # #5191: covered by that card
+        elif n in set(held.get("owner") or []) and (holds := _real_holds(n, open_blk, gh, runs)): k, why = "blocked", waits_on(holds)      # #5458: nothing to ask the owner yet
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "blocked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
@@ -1052,7 +1071,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif n in batch and not L & {"in-progress"}: k, why = "blocked", f"מחכה לאצווה #{batch[n]}, שהיא חלק ממנה"
         elif open_blk or "blocked" in L:
             k = "blocked"
-            why = "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
+            why = waits_on(open_blk) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
         elif NL.no_lane(L): k, why = "parked", "עבודה ידנית"
         elif "later" in L: k, why = "parked", "נדחתה בכוונה (later)"
         elif n in set(held.get("core") or []): k, why = "blocked", "מחכה שמשימת ליבה אחרת תסתיים"

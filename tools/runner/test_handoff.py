@@ -67,6 +67,13 @@ with tempfile.TemporaryDirectory() as t:
         def read(self, *a): self.stop.wait(30); return ""
     o = _Open(); t0 = time.time()
     assert H.piped_text(o) == "" and time.time() - t0 < 5; o.stop.set()
+    # #2723 note: a slow writer on a real pipe (data is waiting, no end of file within the read limit) is refused, not dropped
+    if os.name != "nt":
+        r_fd, w_fd = os.pipe(); os.write(w_fd, b"new notes\n")
+        slow = os.fdopen(r_fd, "r")
+        got = H.piped_text(slow)
+        assert got.strip() and H.save("inbox", deps(t), piped=got)[0] == 2, repr(got)
+        os.close(w_fd)
     assert H.save("inbox", deps(t), piped=H.piped_text(io.StringIO("new notes\n")))[0] == 2
     assert H.save("inbox", deps(t))[0] == 0
     assert "save inbox: saved locally" in (Path(t) / "runs" / "handoff.log").read_text()

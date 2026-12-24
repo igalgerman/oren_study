@@ -261,7 +261,7 @@ for f in (A.STATE,):
     try: (RUNS / f).unlink()
     except OSError: pass
 al = []; alarm3 = lambda *a: al.append(a)
-mid = lambda now: off(now)
+mid = lambda now: {**off(now), "reset": T + 200 * H}      # #5529: earlier than the last 3 days of the week (there a few hours are enough)
 A.tick(T, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T))
 A.tick(T + 20 * H, RUNS, {}, alarm3, spawn=lambda w: None, snap=mid(T + 20 * H))
 assert not [x for x in al if x[0] == "GOV-WORKERS-OFF"], al                                      # 20 h: no alarm yet

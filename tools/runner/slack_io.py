@@ -6,7 +6,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
                                                        the bridge refuses an item without it; text is filtered again and goes out AT ONCE (#1889: 1 per second, burst 10,
                                                        identical text once per 10 min); --topic dot = a top-level post in the dot channel)
         python3 slack_io.py dot --text X --as inspector              (a request for the dot in factory-to-dot: queued, posted top-level, rate limited; #1857)
-        python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
+        python3 slack_io.py dm --text X --as inspector               (the old direct-message command: since #3767 it posts the text as a top-level FACTORY INFO line in the dot channel, the Dot route; rate limited; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
@@ -96,7 +96,7 @@ class WS:
 def bridge_p0_open():
     """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
     try:
-        r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
+        with __import__("ghcache").waiting("gh issue list"): r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
         return r.returncode == 0 and any(re.search(r"slack.?bridge", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
     except Exception: return False
 
@@ -105,7 +105,7 @@ def api(method, token, **params):
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
+        with __import__("ghcache").waiting("http slack " + method), urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
     except Exception as e: raise RuntimeError(f"slack {method}: {type(e).__name__}") from None    # never include the URL or headers
     if not d.get("ok"): raise RuntimeError(f"slack {method}: {d.get('error', 'error')}")
     return d
@@ -394,10 +394,10 @@ def main(argv):
         a.text = a.text if a.text is not None else a.text_pos
         if a.text is None: print("refused: no text"); return 2
         if a.instant and a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
-        if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER with an owner mention in factory-from-dot
-            return queue_wait({"op": "post", "topic": "owner-ask", "text": a.text}, a.role)      # posted at once, top-level in factory-from-dot with the owner mention
+        if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER; since #3767 in the dot channel, no owner mention
+            return queue_wait({"op": "post", "topic": "owner-ask", "text": a.text}, a.role)      # posted at once, top-level in the dot channel (#3767: the Dot route, no mention)
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
-            return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel; a QUESTION FOR OWNER keeps its owner mention
+            return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel (#3767: no owner mention, a QUESTION FOR OWNER too)
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)

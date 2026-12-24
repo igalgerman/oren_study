@@ -3,14 +3,16 @@
 `ORCHESTRATOR.md` is the short start file. The detail below used to sit in it (#1466); nothing here is new.
 
 ## Where things are
-- Repo: `C:\work\Oren_study\a`. `origin` = **igalgerman/oren_study** (private), branch `main` = live. `old` = igalgerman/a (old history, never push there).
+- Settings named below are in tools/runner/config.toml, this machine's config.local.toml over it.
+- Repo: the main checkout (setting `main_checkout`). `origin` = **igalgerman/oren_study** (private), branch `main` = live. `old` = igalgerman/a (old history, never push there).
 - Rules: `CLAUDE.md`, `FLOW.md`. Owner guide: `HOWTO.md`.
 - Backlog: GitHub issues in igalgerman/oren_study. Labels: lane `core`/`pack`/`review`, `bug`, `ready-for-agent`, `ready-for-human`, `needs-triage`, `in-progress`, `blocked`. Dependencies as a `Blocked by: #n` line in the body.
 - Runner: `tools/runner/run.cmd <n>` (one issue) or `run.cmd` (one pass over the ready queue). Windows `run-<n>` -> `issue-<n>` (worker) -> `review-<n>` -> integrate (wait for green CI, squash-merge, ONE build + deploy; #74) -> pregen -> closes the issue. The `run-<n>` exit note lands in your terminal. Config: `tools/runner/config.toml`.
-- herdr CLI: `C:\Users\97254\AppData\Local\Programs\herdr-core\hc.exe` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
+- herdr CLI: the setting `hc` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
 - Panel mod: `tools/mods/oren-lanes` (loaded with --plugin-dir by `tools/orchestrator.cmd`; `/lanes` opens it).
-- PC notes: `python3` = `/c/work/Oren_study/bin` shim (export PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
-- Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude --model sonnet --effort medium "/grill-me"`.
+- PC notes: `python3` = the shim in the `extra_path` setting (put it on PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
+- Open the intake window: `hc run --bg --name intake --cwd "<main_checkout>" claude --model sonnet --effort medium "/grill-me"`.
+  Model pin (#5110): in the command above, replace `sonnet` with what `python3 tools/runner/model_pins.py sonnet` prints (the same word when unpinned).
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)
@@ -20,7 +22,7 @@
 
 ## Flow details
 - Bugs: label `bug`, no grilling, first in the queue, worker writes a failing test first. Clear tasks skip grilling; fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
-- Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run is retried by itself (`live_tries`, `live_retry_s`), then the issue stays open (`blocked` + `needs-orchestrator`) with ONE alarm to you (#1343; `LIVE: not checked` never closes a game issue); a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check.
+- Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run is retried by itself (`live_tries`, `live_retry_s`), then the issue stays open (`blocked` + `needs-orchestrator`) with ONE alarm to you (#1343; `LIVE: not checked` never closes a game issue); a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check. A game issue whose PR was merged outside a runner run (by hand, body says `Refs`) never gets its `LIVE:` line by itself: run `python3 tools/runner/close_gate.py <issue>` (no model; the same gate; refuses with an open PR, no merged PR or a non-game issue) (#5385).
 - Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues get their own lane (`express_lanes`), start first and may exceed max_core (#72).
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
@@ -33,7 +35,7 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Phone and push (owner, 26 Nov)
 - `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
-- PushNotification ONLY when the owner must act: a PURPLE question, a P0 (main red, deploy failed, live site or family saves broken), the PC restart test (#141), a decision only he can make. One line under 200 characters. Never for routine progress.
+- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; anything not urgent waits for the one daily round. One line under 200 characters. Never for routine progress.
 - Code Mode does not work with Remote Control: you run without it. Workers of every 3rd issue run with it (trial, `code_mode_every` in config.toml, 0 = off; `runner.code_mode`).
 
 ## Owner questions, the full path (#193)
@@ -63,7 +65,7 @@ Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You 
 
 ## Code changes
 - runner.py changes apply to the NEXT run; the watchdog reloads runner.py itself; a change in watchdog.py needs the `watchdog` window restarted at a quiet moment.
-- Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `C:\work\Oren_study\wt-integrate` (branch `integrate`).
+- Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `../wt-integrate` next to the main checkout (branch `integrate`).
 
 ## What the watchdog already watches (#1592)
 The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or session cron for these (a later check = a `Due:` line on the issue, #241). Each thing it used to watch itself is already covered:

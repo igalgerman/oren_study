@@ -59,7 +59,7 @@ def run(day, get=None, send=None):
     if get is None:
         key = PL.read_token()
         if not key: return "failed"
-        get = PL.http_get(key)
+        get = PL.http_get(key, "digest")
     try: ev = PL.fetch_day(get, day)[1]   # #5092 through the private copy of the day
     except (OSError, ValueError, RuntimeError): return "failed"
     skip = PL.automated(ev) | PL.adults(ev)                              # #1455 tour/preview/test sessions (and #3388 adult try-outs) never reach the parent's message

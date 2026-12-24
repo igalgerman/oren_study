@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, owner_order
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -56,9 +56,10 @@ def sh(cmd, env=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(cap or 600, left) if left is not None else cap or 600
         try:
-            p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               stdin=subprocess.DEVNULL, timeout=to,
-                               creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
+            with ghcache.waiting(f"{Path(cmd[0]).stem} {' '.join(cmd[1:3])}"[:80], ghcache.kind_of(cmd, HC)):   # #5638: time per kind in the step's line
+                p = subprocess.run(cmd, env=env_, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   stdin=subprocess.DEVNULL, timeout=to,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)   # #284: same as runner.no_window()
         except subprocess.TimeoutExpired:
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
@@ -83,7 +84,7 @@ def start_command(model=None, effort=None):
     """#778: the bash -c line of every cloud start ($0 = claude, $1 = task). The mode is explicit: without it the CLI forwards the
     owner's settings default ('auto') to the cloud session and the classifier's asks land on the owner's phone (many lanes = many asks).
     The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
-    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
+    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model_pins.model_id(model)} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
 def one_line(text):
@@ -337,9 +338,15 @@ def git_run(args, timeout=60):
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
 
-def branch_heads(pre, git=None):
-    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails."""
-    rc, out = (git or git_run)(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
+def branch_heads(pre, git=None, once=False):
+    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails.
+    once (#5417, the start checks): inside a pass or tick, ALL heads are read once (the 90 s memo) and filtered here, not one ls-remote per issue and prefix."""
+    g = git or git_run
+    if once and ghcache.memo_on():
+        every = ["ls-remote", "--heads", "origin"]
+        rc, out = ghcache.memoed((("git", *every), "app"), lambda: g(every))
+        out = out if rc != 0 else "".join(l + "\n" for l in out.splitlines() if l.partition("\t")[2].startswith(f"refs/heads/{pre}"))
+    else: rc, out = g(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
     if rc != 0: raise OSError(f"git ls-remote: {out[:100]}")
     heads = []
     for line in out.splitlines():
@@ -364,7 +371,7 @@ def branch_dates(n, run=sh, git=None):
     Raises OSError when git fails (`run` is kept for callers, unused)."""
     git = git or git_run; out = []
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
-        for ref, sha in branch_heads(pre, git):
+        for ref, sha in branch_heads(pre, git, once=True):
             name = ref.removeprefix("refs/heads/")
             rc, d = git(["show", "-s", "--format=%cI", sha])
             if rc != 0:
@@ -468,7 +475,12 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
+        if state != "open" or not ghcache.memo_on(): return False
+        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
+        prs = _json(rc, out, None) if rc == 0 else None
+        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
+    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged

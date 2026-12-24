@@ -25,25 +25,29 @@ def _log(runs, msg):
     except OSError: pass
 
 def _read_within(stream, secs):
-    """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
+    """#2719: stream.read() in a daemon thread, None if it does not finish in `secs` (an open pipe that never closes)."""
     import threading
     box = []
     def run():
         try: box.append(stream.read() or "")
         except (OSError, ValueError): box.append("")
     th = threading.Thread(target=run, daemon=True); th.start(); th.join(secs)
-    return box[0] if box else ""
+    return box[0] if box else None
 
 def piped_text(stream=None):
     """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
     stream = sys.stdin if stream is None else stream
+    ready = False
     try:
         if stream is None or stream.isatty(): return ""
         try:
             import select
             if not select.select([stream], [], [], 0.2)[0]: return ""
+            ready = True
         except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: select cannot poll it
-        return _read_within(stream, 0.5)
+        text = _read_within(stream, 0.5)
+        if text is None: return "(piped text not fully read)" if ready else ""   # #2723: data was waiting: save refuses it, never drops it
+        return text
     except (OSError, ValueError): return ""
 
 OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
@@ -355,6 +359,7 @@ NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard r
 # context falls back under, e.g. after a compaction) to update its progress file. #4964 (owner 20 Dec): then, once the file is saved AFTER the notice, the worker's turn
 # has ended and the owner is quiet, the tab is restarted fresh from the file (d["restart"]); no save within OWNER_TASK_RESAVE_S = the notice is sent again.
 # #5015: a failed restart is final for the tab (one alarm to the orchestrator, no more notices); a worker that said RESULT: DONE gets no notice.
+# #5200: the failed record holds the reason; a record without one (a bare time) was made by the full-path argv bug and is tried again.
 OWNER_TASK_TOKENS = 120000
 OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
 OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
@@ -365,7 +370,7 @@ def owner_task_progress(issue):
     import owner_task; return owner_task.progress_path(issue)
 
 def said_done(path):
-    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; the tab closes after 30 quiet minutes)."""
+    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; close_finished closes the tab, #5200)."""
     for o in reversed(_tail(path)):
         if o.get("type") != "assistant" or o.get("isSidechain"): continue
         c = (o.get("message") or {}).get("content")
@@ -373,6 +378,12 @@ def said_done(path):
         if not any(texts): continue
         return any(l.strip().startswith("RESULT: DONE") for t in texts for l in t.splitlines())
     return False
+
+def owner_window(path, now, back_s):
+    """#5200: what close_finished needs from a worker's transcript: {owner_s: seconds since the owner's newest message (inf: none within back_s), done: said RESULT: DONE}. None = no transcript."""
+    if not path: return None
+    oa = owner_last(path, now - back_s)
+    return {"owner_s": now - oa if oa is not None else float("inf"), "done": said_done(path)}
 
 def owner_task_tabs(ts):
     """#4839 pure: live herdr terminals -> {name: address} of the owner-task-<issue> workers."""
@@ -391,7 +402,7 @@ def owner_task_tick(d):
     failed = st.get("_ot_failed") if isinstance(st.get("_ot_failed"), dict) else {}
     keep, sent, kfail = {}, [], {}
     for name, addr in sorted((d.get("tabs") or {}).items()):
-        if name in failed: kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
+        if isinstance(failed.get(name), str): kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
         tp = d["find"](name)
         tokens = context_tokens(tp) if tp else None
         if tokens is None or tokens < thr: continue      # under the line (or unreadable): the episode is over, re-armed
@@ -411,7 +422,7 @@ def owner_task_tick(d):
                     keep[name] = d["now"]      # restarted: the next try waits for a save after this time
                     if ok: sent.append(name)
                     else:      # #5015: a failed restart is recorded once: no more notices for this tab, ONE alarm to the orchestrator (never the owner)
-                        del keep[name]; kfail[name] = d["now"]
+                        del keep[name]; kfail[name] = str(why)
                         try: d.get("alarm") and d["alarm"](f"owner-task tab {name} (#{issue}): the fresh restart at ~{int(tokens / 1000)}k failed ({why}); no more progress-file notices for it. "
                                                            f"Restart it by hand from {owner_task_progress(issue)} if the work goes on.")
                         except Exception as e: d["log"](f"handoff: alarm for {name} failed ({e!r})")

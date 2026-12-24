@@ -5,6 +5,7 @@ No fixed cap on the count; the governor only WARNS (once per crossing) when the 
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
 import localcfg, no_lane as NL
+import model_pins
 import term_adapter as TA
 import json, os, re, sys, time
 from pathlib import Path
@@ -28,7 +29,7 @@ def progress_note(issue):
     """#4830: appended to the worker's first message: the one progress file a restarted worker reads first."""
     return (f" Progress file {progress_path(issue)}: if it exists, read it FIRST and resume from it. Keep it (done, in progress, next, owner decisions) and update it after every step, "
             "and when your context reaches about 120k tokens (the watchdog notice, same as the control roles; after you update the file the watchdog restarts you fresh in this same tab and you resume from it, #4964). "
-            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 30 quiet minutes, unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
+            "When your work is merged and done, say RESULT: DONE; the watchdog then closes this tab after 10 quiet minutes (never within 30 minutes of the owner's last message), unless the owner says keep it open: then run python3 tools/runner/owner_task.py keep-open <issue>.")
 
 KEEP_GOING = (" Keep going until every Acceptance line is done and the PR is merged or handed to the merge gate (review PASS, CI green, card_now.py run). "
               "A summary is not a stopping point (nor a Next list): do the next item at once. Stop only for a real owner question (QUESTION: on the issue), RESULT: DONE, or the fresh restart at a context notice (update the progress file, then end the turn).")      # #5069; review of 5116: the ~120k restart needs the turn to end (handoff.py)
@@ -65,8 +66,8 @@ def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="med
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
-    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
-            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first]      # #4513: the exact model + effort of the request; #5108: always named
+    return model_pins.pin([hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first])      # #4513: the exact model + effort of the request; #5108: always named
 
 def _run(cmd, timeout=30):
     """#4996: the default command runner: a seam argv (term_adapter.CMD) goes to runner.hc, anything else (herdr-app) to runner.run. -> (rc, out)."""
@@ -417,22 +418,28 @@ def tab_idle(t, limit):
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
 
 CONTINUE = "You are idle and your progress file has open items. Go on with them now; stop only when the work is merged, or ask a real owner question through owner_q."      # sent by stuck_wire (the stuck ladder)
-KEEP_S = 1800       # #4821: a tab with ANY activity in the last 30 min (#4964: was 60; herdr's idle time: the owner typing, the worker's own output) is never closed by close_finished
+KEEP_S = 1800       # #4821, #5200: a finished tab is never closed within 30 min of the owner's last message; without RESULT: DONE (or a readable transcript) it also needs 30 min idle (#4964: was 60)
+DONE_S = 600        # #5200: a finished worker that said RESULT: DONE waits only this long, so the tab closes within 30 min of its last merge (the owner's last message still holds it KEEP_S)
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
-def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text):
+def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text, window=lambda n: None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
     PR-open workers keep the tab; terminals None (herdr unknown) = nothing. #4821: a tab idle under KEEP_S (or idle time unknown) is kept, so the owner's open
     conversation is never cut; the log line names the rule. #4910: never closed while work remains (a parent issue still open, or the progress file
-    lists open items: progress(issue)->text or None) or the owner marked it keep-open (label, `owner_task.py keep-open <n> [--off]`). close(cmd)->rc. -> the issues closed."""
+    lists open items: progress(issue)->text or None) or the owner marked it keep-open (label, `owner_task.py keep-open <n> [--off]`). close(cmd)->rc. -> the issues closed.
+    #5200: window(issue) -> handoff.owner_window of the tab's transcript, or None (unreadable). The owner wrote under KEEP_S ago = kept; else, when the worker said
+    RESULT: DONE (in the window or on the issue), DONE_S quiet is enough. Without a readable window the wait stays KEEP_S."""
     out = []
     for w in workers:
         n = w["issue"]
         if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
         t = terminals[term_name(n)] or {}
-        if not tab_idle(t, KEEP_S) or w.get("keep") or w.get("parents_open") or open_items(progress(n)): continue
+        if not tab_idle(t, DONE_S) or w.get("keep") or w.get("parents_open") or open_items(progress(n)): continue
+        win = window(n)
+        wait = DONE_S if win and (win["done"] or w.get("reported_done")) else KEEP_S
+        if (win and win["owner_s"] < KEEP_S) or not tab_idle(t, wait): continue
         for c in close_cmds(hc, n): close(c)
-        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={KEEP_S // 60}min"), logpath)
+        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={wait // 60}min"), logpath)
         out.append(n)
     return out
 
@@ -444,7 +451,7 @@ def orphan_tabs(workers, terminals, seen):
     known = {term_name(w["issue"]) for w in workers or []}
     keep = [n for n in seen or [] if n in terminals]
     out = []
-    for name in sorted(terminals):
+    for name in sorted(filter(None, terminals)):      # #5200: a live terminal may have no name
         m = re.fullmatch(r"owner-task-(\d+)", name)
         if not m or name in known or name in keep or not tab_idle(terminals[name], KEEP_S): continue
         keep.append(name)
@@ -462,8 +469,8 @@ def resume_cmd(hc, issue, row, cwd):
     None when the old argv is missing or holds no claude start (a restart never changes a named model or effort)."""
     import recover
     argv = recover._argv(row or {})
-    if "claude" not in argv: return None
-    model, effort = _flag(argv, "--model"), _flag(argv, "--effort")
+    if not any(re.split(r"[\\/]", w)[-1].lower() in ("claude", "claude.exe", "claude.cmd") for w in argv): return None      # #5200: the foreground argv names claude by its full path
+    model, effort = model_pins.short(_flag(argv, "--model")), _flag(argv, "--effort")      # #5110: a pinned id back to its name, so an unpin holds
     if not model: model, effort = label_pick(issue)
     return spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
                     "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
@@ -475,7 +482,7 @@ def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     if not cmd: return False, "model of the old terminal unknown"
     for c in close_cmds(hc, issue): run(c)
     rc = run(cmd)
-    if rc == 0: note_who(issue, _flag(cmd, "--model"), _flag(cmd, "--effort"), logpath)
+    if rc == 0: note_who(issue, model_pins.short(_flag(cmd, "--model")), _flag(cmd, "--effort"), logpath)
     write_log(log_line("-", now or time.strftime("%Y-%m-%d %H:%M"), "owner worker", "local", issue, None, "restarted" if rc == 0 else f"restart-failed rc={rc}", rule="restart:120k"), logpath)
     return rc == 0, "" if rc == 0 else f"start rc={rc}"
 
@@ -634,7 +641,7 @@ def main(argv=None):
         run = _run
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run, request=request_from_args(o.model, o.effort, o.urgency, o.task),
-                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab and Path(R.HERDR_APP).exists(),      # #5660: a server has no herdr app, so no tab to name
                       label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
