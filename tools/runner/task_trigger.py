@@ -13,6 +13,7 @@ Runs from watchdog.due_tick (the PC watchdog, also while the cloud runner is fre
 import atomic_io as AW
 import json, os, re, sys, time
 import no_lane as NL
+import trust
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -83,7 +84,7 @@ def _events(issues, cfg, now, done=(), open_only=False):
         ev.append(("final", None, "FINAL report: every watched group is closed. Per task one plain line, merged or closed, any quality issue." + _how("final", cfg)))
     import due
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
@@ -117,7 +118,7 @@ def hand_pick(issues, st, now, workers=()):
         L = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
         n = i["number"]
         stop = HAND_STOP - {"owner-now"} if NL.private_report(i.get("title"), i.get("body")) else HAND_STOP      # #5945: owner-now does not keep a private report from the executor
-        if i.get("state", "OPEN") != "OPEN" or NL.HAND not in L or "ready-for-agent" not in L or L & stop or str(n) in sent or n in set(workers): continue
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or NL.HAND not in L or "ready-for-agent" not in L or L & stop or str(n) in sent or n in set(workers): continue
         if DUE_ANY.search(i.get("body") or "") or any(state.get(b) == "OPEN" for b in BH.in_line(i.get("body")) if b != n): continue
         ok.append((pri(L), n, i.get("title", ""), _private_how(i)))
     if not ok: return None
@@ -153,7 +154,7 @@ def _pass(gh, send, alarm, now, cfg, st, issues=False):
     if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
     shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
     if not shared:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels,author")
         if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
         issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False

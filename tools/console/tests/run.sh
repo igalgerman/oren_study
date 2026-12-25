@@ -17,10 +17,10 @@ for s in "${SUITES[@]}"; do f="${s%% *}"; a=""; [ "$s" != "$f" ] && a="${s#* }";
   ( timeout 120 node "$f.test.js" $a >".tmp/logs/$k.log" 2>&1; echo $? >".tmp/logs/$k.code" ) &
 done
 wait
-# a suite that CRASHED (no RESULT line: the browser or the page did not come up in time, seen on a loaded runner with three browsers at once) is run once more, alone;
+# a suite that CRASHED (no RESULT line, or the suites' own 'FAIL crashed' line, which comes with a RESULT line, #2293: the browser or the page did not come up in time, seen on a loaded runner with three browsers at once) is run once more, alone;
 # a suite that ran and has a failing check is never retried (a real failure stays red)
 for s in "${SUITES[@]}"; do f="${s%% *}"; a=""; [ "$s" != "$f" ] && a="${s#* }"; k="${s// /-}"
-  if ! grep -q '^RESULT' ".tmp/logs/$k.log"; then
+  if ! grep -q '^RESULT' ".tmp/logs/$k.log" || grep -q '^FAIL crashed' ".tmp/logs/$k.log"; then
     echo "retrying crashed suite $k (once): $(bash crash_where.sh ".tmp/logs/$k.log")"; cp ".tmp/logs/$k.log" ".tmp/logs/$k.crash1.log"
     timeout 120 node "$f.test.js" $a >".tmp/logs/$k.log" 2>&1; echo $? >".tmp/logs/$k.code"
   fi
