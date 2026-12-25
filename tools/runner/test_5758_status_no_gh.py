@@ -36,6 +36,10 @@ assert R.due_hold(3, f"Due: {when}").startswith("waits: its Due time") and asked
 asked.clear(); (R.RUNS / "due_skip.json").write_text("not json", encoding="utf-8")
 assert RH.owner_line_cached(cache=cache).startswith("4 issues can run now of") and not asked, asked
 assert getattr(R._OPEN_LIST, "v", None) is None
+# #5562: a saved after-merge hold (no Due) is answered from the cache too; a saved Due hold whose time passed holds nothing
+(R.RUNS / "due_skip.json").write_text(json.dumps({"1": "waits for the after-merge step: its reviewed PR #88 is merged (#5562)", "2": "waits for its live check (#5455)"}), encoding="utf-8")
+with R.answers_from_cache(cache["open"]):
+    assert R.due_hold(1, "").endswith("(#5562)") and R.due_hold(2, "") == "" and not asked, asked
 
 # #5857: a ready task whose own PR is stacked, and one over its token ceiling, are answered from the cached PR list too
 def pr(num, n): return {"number": num, "state": "OPEN", "headRefName": f"lane/{n}", "headRefOid": "c" * 40, "body": "", "labels": []}
