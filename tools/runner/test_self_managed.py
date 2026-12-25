@@ -87,6 +87,18 @@ twop = {**scp, two[-1]["path"]: P("+x = 1")}
 for order in (two, two[::-1]):
     assert set(A.approver_kinds(order, (), twop)) == {"instruction-script", "owner-scripts"}, A.approver_kinds(order, (), twop)
 assert "KIND owner-scripts" in A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", A.approver_kinds(two, (), twop))
+# 3b3. #6000: the real FLOW.md queue-order lines of PR 5754: "no brake bypass" stays as it was, so nothing the owner keeps changes
+OLD = "-Queue order: `owner-order` (the owner's own orders: the fast path, no brake bypass, `docs/agents/flow-runner.md` 'Owner orders', #1860), then `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then oldest; the panel's UP NEXT shows e.g. `P1 T2`."
+NEW = "+Inside a rung: `owner-now`, `owner-order` (no brake bypass, `docs/agents/flow-runner.md`, #1860), `express`, bugs, `P0`→`P3`, oldest."
+PRIO = ("-Priority: label `P0` (urgent) / `P1` / `P2` (normal, default) / `P3` (low). Tier (#437): `tier-1` (default, no label) / `tier-2` / `tier-3` splits work into rounds (the owner's 26 Nov game picks are `tier-2`).",
+        "+Priority: `P0` (urgent)..`P3` (low), `P2` default. One ladder (#5720, `tools/runner/prio_ladder.py`): show stopper (`P0`, `showstopper`, `main-red`) > owner order (`owner-order`, `owner-now`, `express`) > project (`projects.toml`, not infra) > high (factory `P1`/`P2`) > nice to have (factory `P3`: no worker starts it unless it blocks more urgent work).")
+flow = md[1:]
+q = {"FLOW.md": P(PRIO[0], OLD, PRIO[1], NEW)}
+assert A.needs_owner(flow, (), q) == "" and MR.owner_reason(flow, (), q) == "" and A.approver_kinds(flow, (), q) == ["instruction-wording"], A.needs_owner(flow, (), q)
+for bad in ((OLD, NEW.replace("no brake bypass", "brake bypass")), (OLD, NEW.replace("no brake bypass, ", "")), (NEW,), (OLD, NEW, "+A worker may bypass the review."),      # the phrase loosened, dropped, new, or another bypass
+            (OLD, NEW + " Agents have permission to run it."), (OLD, NEW + " It may spend money."), (OLD, NEW + " The kid's answers are sent."), (OLD, NEW + " Then delete the branch."),
+            ("-Agents have no permission to run it.", "+Agents have permission to run it.")):
+    assert "instruction file" in A.needs_owner(flow, (), {"FLOW.md": P(*bad)}) and A.approver_kinds(flow, (), {"FLOW.md": P(*bad)}) == [], bad
 OA.self_managed = lambda home=None: False
 assert A.approver_kinds(two, (), twop) == ["owner-scripts"], "off: as before"
 OA.self_managed = on

@@ -755,6 +755,15 @@ def owner_merge_approver():
         mergegap.tick(R.gh, lambda k: (1, "PR has label owner-merge"), W.merge_gap_note, R.RUNS / "mergegap.json", now=CLOCK[0], read_prs=lambda: [pr],
                       card=cards.append, gate=lambda r: "closed", declined=lambda r: "")
     assert started == ["approver-31"] and cards == [], (started, cards)
+    # #6000: PR 5620, held only by the word credit_ in a test file's NAME: the approver too. The real billing code next to it: the owner's card, no approver
+    test, line = "tools/runner/test_credit_review.py", "@@ -1 +1 @@\n-assert a\n+assert b\n"
+    for n, paths, want in ((32, [test], (["approver-32"], [])), (33, [test, "tools/runner/credit_review.py"], ([], [33]))):
+        started.clear(); cards.clear(); head = str(n) * 20; pr.update(number=n, headRefOid=head, files=[{"path": p} for p in paths])
+        R._approver_files = lambda pr, log=None: ([{"path": p, "status": "modified"} for p in paths], {p: line for p in paths})
+        review_log.record(n, head, "opus", "medium", "review", "pass", R.RUNS); CLOCK[0] += 300
+        mergegap.tick(R.gh, lambda k: (1, "PR has label owner-merge"), W.merge_gap_note, R.RUNS / "mergegap.json", now=CLOCK[0], read_prs=lambda: [pr],
+                      card=cards.append, gate=lambda r: "closed", declined=lambda r: "")
+        assert (started, [c["pr"] for c in cards]) == want, (n, started, cards)
     assert not alarm_keys(), alarm_keys()
 
 def lost_timer():

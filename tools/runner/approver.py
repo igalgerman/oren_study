@@ -118,6 +118,19 @@ def comment_only(path, patch):
         if r[0] == "code": (new if l[0] == "+" else old).append(r[1])
     return close() and n > 0
 
+# #6000: a test file whose NAME has a money word (test_credit_review.py) is no billing code. Money words only: a key / login word in the name stays the owner's.
+MONEY_WORDS = ("api_credit", "credit_", "budget", "paid", "billing")
+RE_TEST_FILE = re.compile(r"(^|/)(test_[\w-]+\.py|[\w.-]+\.test\.(js|mjs|cjs|ts|tsx|sh))$")
+
+def money_test_file(f, patches):
+    """Pure (#6000): True for a new or modified test file (no rename, no delete) whose only KEEP_WORDS are money words, with a readable patch that adds no secret-looking text."""
+    if not isinstance(f, dict) or f.get("status") not in (None, "added", "modified", "changed"): return False
+    p = _p(f.get("path"))
+    if not RE_TEST_FILE.search(p) or (f.get("previous") and _p(f["previous"]) != p): return False
+    if any(w in p.lower() for w in KEEP_WORDS if w not in MONEY_WORDS): return False
+    ch = _changed((patches or {}).get(f["path"]))
+    return ch is not None and not any(_secret_like(x) for x in ch[0])
+
 def comment_only_file(f, patches):
     """Pure (#2781): a file row {path, previous?, status?} whose patch is comment-only AND which is a plain modification (no rename, delete or new file)."""
     if not isinstance(f, dict) or not f.get("path"): return False
@@ -279,11 +292,16 @@ SWITCH_KINDS = {"instruction-wording", "instruction-script"}
 RE_INSTRUCTION_NAME = re.compile(r"\bCLAUDE\.md\b")
 KIND_HE.update({"instruction-wording": "ניסוח בקובצי ההוראות", "instruction-script": "סקריפט לשינוי ניסוח בהוראות"})
 
+RE_NO_BYPASS = re.compile(r"\bno brake bypass\b", re.I)      # #6000: the queue-order rule says orders do NOT bypass the brakes
+
 def _owner_words(patch):
-    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...)."""
+    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...).
+    #6000: the phrase "no brake bypass" is no hit when the old and the new lines have it equally often (the rule stays); dropped, added or without its "no" it is."""
     from wording_gate import OWNER_ONLY
     ch = _changed(patch)
-    return ch is not None and any(OWNER_ONLY.search(x) for x in ch[0] + ch[1])
+    if ch is None: return False
+    new, old = (sum(len(RE_NO_BYPASS.findall(x)) for x in side) for side in ch[:2])
+    return any(OWNER_ONLY.search(RE_NO_BYPASS.sub("", x) if new == old else x) for x in ch[0] + ch[1])
 
 def instruction_kinds(files, patches=None):
     """Pure (#5487): {path: kind} of the instruction-wording files of a PR, {} while the switch is off. No patch, a new name, a delete, or an owner-only word on a changed line of CLAUDE.md / FLOW.md (#5655) = no kind."""
@@ -372,7 +390,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
         for q in (p, _p(f.get("previous") if isinstance(f, dict) else "")):     # a rename: the old path counts too
             if not q: continue
             if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening", "instruction-wording"): return f"changes the approval rules ({q})"
-            if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, keys, logins or money ({q})"
+            if keep_word_path(q, narrow) and not (narrow and (comment_only_file(f, patches) or money_test_file(f, patches))): return f"touches secrets, keys, logins or money ({q})"
         if p in INSTRUCTION_FILES and _self_managed() and _owner_words(patches.get(f.get("path"))):      # #5655: FLOW.md would else reach the approver as 'working-rules'
             return f"a permission, money, privacy or delete line in an instruction file ({p})"
         if _deletes(f) and not _self_managed():
