@@ -129,3 +129,4 @@ levelup-desktop 150         # #3394 a synthetic right-and-fast player through ev
 fuzz 90                     # #3601 random-tap fuzz: determinism + clean run + 4 injected-fault builds (~35 s)
 fit 150                      # #5271 every screen at 3 more browser zoom levels (measured at 100% and zoomed) on top of the #3389 window/zoom walk; 104 s in a cloud box
 voice-move 60              # #5789 worker bundle on a fake D1: ~3 s
+blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
