@@ -41,6 +41,8 @@ assert A.decide(card("harmless words", keep="judgment", cls="design"), GOOD, ena
 assert A.excluded("make the phone screen button bigger for the kid") is None
 # a path list that touches an instruction or settings file
 assert not A.decide(card("harmless", cls="tuning", paths=["CLAUDE.md"]), GOOD, enabled=True)["apply"]
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/script_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py", ".githooks/pre-push", ".github/workflows/deploy.yml"):   # #5924
+    assert not A.decide(card("harmless", cls="tuning", paths=[p]), GOOD, enabled=True)["apply"], p
 assert not A.decide(card("harmless", cls="tuning", paths=[".claude/settings.json"]), GOOD, enabled=True)["apply"]
 assert A.excluded("rename the star") is None and A.excluded("") is None
 
