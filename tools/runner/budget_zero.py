@@ -1,4 +1,5 @@
-"""#3501 budget 0: the governor may set 0 workers for at most 1 hour (BRAKE_S, #4035; then the floor worker runs to the next Israel midnight) when the weekly allowance would run out before the reset, and
+"""#3501 budget 0: the governor may set 0 workers for at most 1 hour (BRAKE_S, #4035; then the floor worker runs to the next Israel midnight, or until the forecast
+has room or an owner boost rule lifts it, #5995) when the weekly allowance would run out before the reset, and
 raises the count again by itself as soon as the forecast has room. Goal: the week lands at about 100 % right at the reset, not earlier, not left unused.
 It changes the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a brake of up to 1 hour or at the safety stop); #4035 restores the 1 h limit.
   forecast at the floor  f = week now + (base burn + cost x floor workers) x hours left + the owner's kept points   (forecast.project, the weekly view's own numbers)
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 ON_SHARE = 0.45                 # #3541: worker off -> starts when the share (spare / one worker's cost for all hours left) reaches this
 OFF_SHARE = 0.30                # #3541: worker on -> no new starts below this share (the gap is the hysteresis)
-BRAKE_S = 3600                  # #4035 (owner: floor of 1 worker; 0 only for a brake of at most 1 h or a safety stop): a budget 0 holds at most this long, then the floor worker runs for the rest of the Israel day
+BRAKE_S = 3600                  # #4035 (owner: floor of 1 worker; 0 only for a brake of at most 1 h or a safety stop): a budget 0 holds at most this long, then the floor worker runs for the rest of the Israel day, unless lifted (after_brake, #5995)
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
 
 def next_day(now):
@@ -84,23 +85,36 @@ def text_of(f, target, until, enough, share=None):
             f"expected next start {when}, by itself")
 
 def braked(mem, now):
-    """pure (#4035): True when the 1 h brake is used up: a budget 0 has held since `mem["since"]` for BRAKE_S (or the cap was set earlier today: mem["capped"]), so the floor worker runs
-    until the next Israel midnight. mem = {"since", "capped"} from the last governor decision."""
+    """pure (#4035): True when the 1 h brake is used up: a budget 0 has held since `mem["since"]` for BRAKE_S (or the cap was set earlier today: mem["capped"]), so after_brake sets the
+    count until the next Israel midnight. mem = {"since", "capped"} from the last governor decision."""
     try:
         mem = mem or {}
         if same_day(mem.get("capped"), now): return True
         return mem.get("since") is not None and now - float(mem["since"]) >= BRAKE_S and same_day(mem["since"], now)
     except (TypeError, ValueError): return False
 
-def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None) -> GovernorState:
+def after_brake(gv: GovernorState, now, target, floor=1, owner_boost=0):
+    """pure (#5995): (most lanes or None = no limit, why) once the 1 h brake is used up. The week can pay one worker nonstop (share >= 1, the normal rule's line): no limit.
+    Below that an owner boost rule of N allows N, else the floor. No measured rates, no week reading or an ended week: the floor (never a guess)."""
+    if gv.get("rates") and gv.get("week_pct") is not None and gv.get("week_reset") and gv["week_reset"] > now:
+        share, spare, _ = share_of(gv, now, target, floor)
+        if spare > 0 and share >= 1.0: return None, f"floor lifted after the budget 0 brake: the forecast has room (share {share:.2f})"
+        if owner_boost > floor: return owner_boost, f"floor lifted after the budget 0 brake: owner boost {owner_boost} (share {share:.2f})"
+    return floor, "floor 1: the budget 0 brake (1 h) is used up, one worker runs until the forecast has room, an owner boost or the next day"
+
+def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None, owner_boost=0) -> GovernorState:
     """pure: the governor decision -> the same with 0 lanes and `budget_zero` while the worker is off, else unchanged (an old `budget_zero` key is dropped).
     share >= 1: the normal rule. Worker off (prev_zero) and share >= on: start. Worker on and share < off: no new starts. In between: keep what it was.
-    No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
+    The 1 h brake used up today: after_brake decides (owner_boost = the lanes of the active owner boost rule, 0 = none). No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
     try:
         if not isinstance(gv, dict): return gv
         out: GovernorState = {k: v for k, v in gv.items() if k != "budget_zero"}      # type: ignore[assignment, misc]
-        if not gv.get("stop") and braked(mem, now):      # #4035 the floor wins over the day limit / week budget: once the 1 h brake is used up, one worker runs to the next Israel midnight on EVERY path (a share back above `on` does not lift it: FLOW.md names no recovery lift); only the week stop keeps its own rule
-            return {**out, "lanes": min(int(out.get("lanes", floor)), floor), "budget_zero_capped": (mem or {}).get("capped") or now, "why": f"floor 1: the budget 0 brake (1 h) is used up, one worker runs until the next day; {out.get('why', '')}"}
+        if braked(mem, now):      # #4035 no second 0 today on EVERY path (the mark stays after a lift or a stop, #5995); only ever lowers the count of the earlier steps
+            out["budget_zero_capped"] = (mem or {}).get("capped") or now
+            if gv.get("stop"): return out      # the week stop keeps its own rule
+            most, why = after_brake(gv, now, target, floor, owner_boost)
+            lanes = int(out.get("lanes", floor))
+            return {**out, "lanes": lanes if most is None else min(lanes, most), "why": f"{why}; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
         carried = gv["rates"].get("source") == "carried"      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
         # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.

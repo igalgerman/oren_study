@@ -56,6 +56,10 @@ def prune(st: GovernorRules, now) -> GovernorRules:
 def active(st: GovernorRules, now) -> list[GovernorRule]:
     return [r for r in st["rules"] if r.get("kind") in KINDS and r.get("start", 0) <= now < r.get("end", 0)]
 
+def owner_boost(now, runs=None):
+    """#5995: the lanes of the active owner boost rule, 0 = none (a boost by the governor agent does not count)."""
+    return max((r["lanes"] for r in active(load(runs), now) if r["kind"] == "boost" and r.get("by") == OWNER), default=0)
+
 def _end(now, hours, by, week_reset):
     end = now + hours * 3600
     return min(end, week_reset) if by == GOVERNOR and week_reset and week_reset > now else end
