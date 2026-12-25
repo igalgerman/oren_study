@@ -244,7 +244,8 @@ def harmless_path(path):
     if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
     if "/" not in p or b.endswith("CLAUDE.md") or any(part.startswith(".") for part in p.split("/")): return False   # root rule files (ORCHESTRATOR.md, ...), any CLAUDE.md copy, hidden files
     if p.startswith("tools/") and b.endswith((".md", ".rst")): return False      # #4731: an .md under tools/ is an agent prompt (a rule), not a doc
-    is_test = b.startswith("test_") or ".test." in b      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
+    scenario = p.startswith("tools/runner/scenarios_5523/") and b.endswith(".py")      # #3557: a factory scenario is a test
+    is_test = b.startswith("test_") or ".test." in b or scenario      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
     is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
     return is_test or is_doc
 

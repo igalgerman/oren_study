@@ -105,7 +105,7 @@ def needs_refs(labels, body):
 
 # #5282: the size and proof rules. Pure text rules, no model.
 MAX_FILES = 10
-TEST_PATH = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.m?js$)")
+TEST_PATH = re.compile(r"(^|/)(tests?/|scenarios_5523/|test_[^/]*$|[^/]*\.test\.m?js$)")      # #3557: a factory scenario file is a test
 DOC_PATH = re.compile(r"(^|/)(docs|reports)/|\.md$")
 CANNOT_SPLIT = re.compile(r"(?im)^[ \t>*-]*Cannot split:\**[ \t]*[^\s*]")
 PROOF = re.compile(r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1)\b|\btest_\w+|LIVE-PROOF:")   # a test or a file
@@ -188,8 +188,8 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
         why = needs_refs(info.get("labels"), info.get("body")) if info else ""
         if not link(r"fix(?:es)?|close[sd]?|resolve[sd]?|refs?|part\s+of"): out.append(f"the PR body has no `Fixes #{issue}` line")
         elif why and link(r"fix(?:es|ed)?|close[sd]?|resolve[sd]?"): out.append(f"the PR body closes #{issue} but {why}: write `Refs #{issue}` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)")
-    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
-    if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
+    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not TEST_PATH.search(p)]
+    if code and not any(TEST_PATH.search(p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     if new == "on": out += new_fails(pr, info)

@@ -1,8 +1,8 @@
 """#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
 Rule: a fix for a live factory failure adds its scenario as a NEW file tools/runner/scenarios_5523/<name>.py with one `def scenario():` (docs/agents/worker-sheet.md
-point 2); its first line
-after the docstring is `global <the names it takes from this file>` (else the names check #5724 fails). This file is only the shared world: nothing is listed or appended here per scenario, so two fix PRs never collide on it (#3557).
+point 2); its first line after the docstring is `global <the names it takes from this file>` (else the names check #5724 fails). This file is only the shared
+world: nothing is listed or appended here per scenario, so two fix PRs never collide on it (#3557).
 Run: python3 tools/runner/test_5523_scenarios.py [<name> | --list]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
 import ast, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
