@@ -458,6 +458,15 @@ async function ui(variant) {
   const rec = await p.evaluate(() => Object.entries(window.OREN.save.lrn.k).filter(([k, v]) => v.n > 0 && !/^a:/.test(k)).map(([k, v]) => k + ':' + v.n));
   ok(rec.length >= 1, V + 'answers recorded per skill', rec.join(' '));
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
+  // #6049 the hundred board: the whole skip button is above the ground strip at the bottom, at every level (desktop 1366x768 and phone)
+  { const low = []; for (let lv = 1; lv <= 6; lv++) {
+      await p.evaluate(lv => { const C = window.LEARN, g = C.gen; C.gen = () => g('mm-pv', lv); try { C.run('ln-math', window.OREN.showMap); } finally { C.gen = g; } }, lv); await sleep(250);
+      if (lv === 1) await shot(p, '4-hundred-board-skip');
+      const m = await p.evaluate(() => { const b = document.querySelector('#sTal .skipbtn'), g = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null); if (!b || !document.querySelector('#sTal .lnhc') || !g) return { missing: 1 };
+        const r = b.getBoundingClientRect(), end = Math.min(innerHeight, g.getBoundingClientRect().top), at = y => { const e = document.elementFromPoint((r.left + r.right) / 2, y); return !!e && b.contains(e); };
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), end: Math.round(end), seen: r.height >= 44 && r.top >= 0 && r.bottom <= end && at(r.top + 3) && at(r.bottom - 3) }; });
+      if (!m.seen) low.push(lv + ':' + JSON.stringify(m)); }
+    ok(!low.length, V + '#6049 the hundred board: the skip button is fully visible', low.join(' ')); }
   // the day path
   const plan = await p.evaluate(() => window.LEARN.plan('math', 3));
   ok(plan.length === 3 && plan.includes('math') && plan.includes('ln-paper'), V + 'math path: journey step + paper task (first path of the day)', plan.join(','));

@@ -4961,6 +4961,8 @@ svg.tl{width:60px;height:60px;display:block}
  .lnpaper .lnbig{font-size:24px}.lnpaper .lnbig.lnnum{font-size:38px}.lnkeys{grid-template-columns:repeat(3,60px)}.lnk{height:50px}
  .lnhc{font-size:11px}.lnchk{font-size:18px}.lnsol .lncol{font-size:24px}
 }
+/* #6049 a laptop-height screen: lower chart rows, so the skip button under the help button stays above the ground strip */
+@media (min-width:761px) and (max-height:800px){.lnhc span{padding:1px 0}}
 /* answer options: a row of 2–3, or 2×2 — never 3+1 */
 .lnr .chs{display:grid;grid-template-columns:repeat(2,minmax(96px,auto));justify-content:center}
 .lnr .chs:not(:has(>.chb:nth-child(4))){grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(96px,auto)}
@@ -5492,8 +5494,13 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const heroStart=()=>{hero=2;window.__heroLeave=()=>heroEnd();/* #1550 the kid leaves midway: the round is logged with what was done so far */hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
+  /* #6049 the questions are drawn again on a reopen: the one that was on the screen comes back to its place, the ones already asked go before it, so none is asked twice in one round */
+  const qk=q=>q.key||(q.pr+'|'+q.ans),shown=bk&&Array.isArray(bk.ks)?bk.ks.slice(0,i+1):[];
+  if(shown.length){const was=new Set(shown.slice(0,i));let c=qs.find(q=>qk(q)===shown[i]);
+    for(let j=0;!c&&j<200;j++){const q=o.gen(j%o.n);if(qk(q)===shown[i])c=fit(pb&&!q.bank&&q.key!=null?Object.assign(q,{bank:pb}):q);}
+    const r=qs.filter(q=>q!==c),a=[...r.filter(q=>was.has(qk(q))),...r.filter(q=>!was.has(qk(q)))];if(c)a.splice(i,0,c);qs.splice(0,qs.length,...a.slice(0,qs.length));}
   const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);const hd=hidePic(qs.length,bk&&bk.hd);window.__hide=hd;/* #1008 */if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
-  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,q.key||(q.pr+'|'+q.ans));tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems,hd:hd.snap()});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id,lv:lv|0});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
+  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,qk(q));shown[i]=qk(q);tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems,hd:hd.snap(),ks:shown});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id,lv:lv|0});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
     O.sayNow=(q.say||spoken(q.pr))+(ra||(!q.say&&tOps.length===q.opts.length&&!(O.readHelp&&!O.readHelp().ans)?'. '+tOps.join(', '):''));
     wrap.innerHTML='';wrap.appendChild(hd.el);const card=h('div','prq tqc',q.pr);if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
@@ -16328,8 +16335,8 @@ const ASKM='כַּמָּה נְקֻדּוֹת יֵשׁ בְּסַךְ הַכֹּ
 const LOOKM='כִּמְעַט! נִסְפֹּר שׁוּרָה אַחַר שׁוּרָה, וּנְנַסֶּה שׁוּב.',LOOKS='כִּמְעַט! נַחֲלֹק כּוֹכָב לְכָל קְבוּצָה, וּנְנַסֶּה שׁוּב.';
 const OKM='יָפֶה! כָּל הַשּׁוּרוֹת שָׁווֹת.',OKS='יָפֶה! כָּל הַקְּבוּצוֹת שָׁווֹת.',OKL='מַה שֶּׁנִּשְׁאַר בַּצַּד, זֶה בְּסֵדֶר גָּמוּר!';
 const DONE='כָּל הַתַּרְגִּילִים מְסֻדָּרִים! הַשּׁוּרוֹת וְהַקְּבוּצוֹת שָׁווֹת.',TITLE='שׁוּרוֹת וּקְבוּצוֹת',BTN='בְּדֹק';
-const HC='סְפֹר שׁוּרָה אַחַר שׁוּרָה.',HNM='כָּל שׁוּרָה שָׁווָה, אֶפְשָׁר לִסְפֹּר בִּדְלוּגִים.',HNS='נוֹתְנִים כּוֹכָב לְכָל קְבוּצָה, שׁוּב וָשׁוּב, עַד שֶׁאִי אֶפְשָׁר.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HNM,HNS]);
+const HC='סְפֹר שׁוּרָה אַחַר שׁוּרָה.',HCS='בְּכָל קְבוּצָה צָרִיךְ לִהְיוֹת אוֹתוֹ מִסְפַּר כּוֹכָבִים.',HNM='כָּל שׁוּרָה שָׁווָה, אֶפְשָׁר לִסְפֹּר בִּדְלוּגִים.',HNS='נוֹתְנִים כּוֹכָב לְכָל קְבוּצָה, שׁוּב וָשׁוּב, עַד שֶׁאִי אֶפְשָׁר.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HCS,HNM,HNS]);
 const TOT='בְּסַךְ הַכֹּל',EACHG='בְּכָל קְבוּצָה',LEFT='נִשְׁאֲרוּ';
 const rand=(a,b)=>O.rand(a,b);
 function one(lv,r,idx){
@@ -16356,7 +16363,7 @@ function shareH(groups,each,left){let s='<span class="argroups">';
   for(let g=0;g<groups;g++){s+='<span class="argroup">';for(let k=0;k<each;k++)s+=dot('');s+='</span>';}
   s+='</span>';if(left){s+='<span class="arleft">';for(let k=0;k<left;k++)s+=dot(' left');s+='</span>';}return s;}
 const sayN=n=>n+'.';
-const says=()=>[INTRO,ROWS,EACHROW,SHARE,GROUPS,ASKM,ASKS,ASKL,HOW,LOOKM,LOOKS,OKM,OKS,OKL,DONE,TITLE,BTN,HC,HNM,HNS,TOT,EACHG,LEFT,...Array.from({length:100},(_,k)=>sayN(k))];
+const says=()=>[INTRO,ROWS,EACHROW,SHARE,GROUPS,ASKM,ASKS,ASKL,HOW,LOOKM,LOOKS,OKM,OKS,OKL,DONE,TITLE,BTN,HC,HCS,HNM,HNS,TOT,EACHG,LEFT,...Array.from({length:100},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const sums=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),tv=0,ov=0;
@@ -16383,7 +16390,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     const ask=c.op==='×'?ASKM:needLeft()?ASKL:ASKS;
     O.sayNow=(first?INTRO+SEP:'')+sayN(c.a)+SEP+(c.op==='×'?ROWS+SEP+sayN(c.b)+SEP+EACHROW:SHARE+SEP+sayN(c.b)+SEP+GROUPS)+SEP+ask+SEP+HOW;};
   const stage=n=>{const z=st();show.dataset.stage=String(n);show.dataset.kind=z.kind;show.innerHTML=picture(z);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>cur().op==='×'?HC:HCS,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   wrap.querySelectorAll('.arstep').forEach(x=>{const d=x.dataset.k==='t'?(a=>setV(tv+a,ov)):(a=>setV(tv,ov+a));x.querySelector('.arminus').onclick=()=>{if(!lock)d(-1);};x.querySelector('.arplus').onclick=()=>{if(!lock)d(1);};});
