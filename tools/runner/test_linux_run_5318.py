@@ -26,11 +26,13 @@ elif a[:2] == ["api", "graphql"]:      # the watchdog's one read of GitHub: one 
     print(json.dumps({{"data": {{"rateLimit": {{"cost": 1}}, "repository": {{"open": page(iss), "closed": page(), "prs": page(), "openPrs": {{"totalCount": 0}}, "refs": page()}}}}}}))
 elif a[:1] == ["api"] or "--json" in a: print("[]")
 """
+# watchdog_max_live_steps: on a loaded machine the cap (#5847, tested in test_5847_overload.py) skips steps, also the one that sends the alarm checked below
 for name in ("gh", "hc", "claude"): f = b / name; f.write_text(FAKE); f.chmod(f.stat().st_mode | stat.S_IEXEC)
 (repo / "tools/runner/config.local.toml").write_text("\n".join(f"{k} = {json.dumps(v)}" for k, v in {
     "hc": str(b / "hc"), "herdr_app": str(b / "no-app"), "bash": "/bin/bash", "extra_path": str(b), "main_checkout": str(repo), "worktree_prefix": str(T / "wt-"),
     "shots_dir": str(T / "shots"), "reports_dir": str(T / "reports"), "owner_python": sys.executable,
-    "executor_queue": str(T / "executor_queue.md"), "inspector_handoff": str(T / "INSPECTOR_HANDOFF.md"), "github_app_key": ""}.items()) + "\n")
+    "executor_queue": str(T / "executor_queue.md"), "inspector_handoff": str(T / "INSPECTOR_HANDOFF.md"), "github_app_key": "",
+    "watchdog_max_live_steps": 99}.items()) + "\n")
 env = {"PATH": f"{b}:/usr/local/bin:/usr/bin:/bin", "HOME": str(T / "home"), "OREN_HOME": str(T / "home/private"), "LANG": "C.UTF-8", "PYTHONUTF8": "1", "GIT_TERMINAL_PROMPT": "0",
        "GIT_CONFIG_GLOBAL": str(T / "gitconfig"), **{k: "http://127.0.0.1:9" for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}}
 (T / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n")
