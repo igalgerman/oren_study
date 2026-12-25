@@ -190,7 +190,11 @@ WRITES = [("Write", {"file_path": "x.txt", "content": "x"}), ("Edit", {"file_pat
           ("Bash", {"command": "git push origin lane/1860"}), ("Bash", {"command": "git commit -am x"}), ("Bash", {"command": "echo x > f.txt"}),
           ("Bash", {"command": "python3 -c 'open(\"f\",\"w\")'"}), ("Bash", {"command": "gh pr create --title x"}), ("Bash", {"command": "gh issue edit 5 --body x"})]
 READS = [("Read", {"file_path": "CLAUDE.md"}), ("Bash", {"command": "git log -3"}), ("Bash", {"command": "gh issue view 1860"}),
-         ("Bash", {"command": "gh issue comment 1860 --repo a/b --body 'findings: the queue is fine'"})]
+         ("Bash", {"command": f"gh issue comment 1860 --repo {r.REPO} --body 'findings: the queue is fine'"})]
+# #5924: lane A comments on its own order only
+own = ("a/b", 1860)
+assert not O.refuses_write("Bash(gh issue comment 1860 --repo a/b --body x)", own)
+assert O.refuses_write("Bash(gh issue comment 5 --repo a/b --body x)", own) and O.refuses_write("Bash(gh issue comment 1860 --repo other/repo --body x)", own)
 # a normal session (no mark): the guard lets writes through as before
 for tool, inp in WRITES[:3] + [("Bash", {"command": "git push origin lane/1860"})]: assert pre("normal-1", tool, inp)[0] == 0, (tool, inp)
 assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "normal-1", "prompt": "Fix round. " + "x" * 900 + O.LANE_A_MARK})[0] == 0
