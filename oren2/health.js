@@ -223,8 +223,8 @@ function showTopic(dm){const r=day(),d=DOM(dm);r.sug[dm]=1;O.persist();
   return chooser('',dm,topicHead(d),TOPSUB);}
 const TOPSUB='רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?';
 function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!':`עָשִׂינוּ הַמּוֹן ${d.w} הַיּוֹם!`;}
-/* #266 the chooser's fixed clips, for pregen */
-T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
+/* #266 the chooser's fixed clips, for pregen; #6013 a free topic is never suggested (topicDue), so it has no line */
+T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.filter(d=>!d.free).map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
