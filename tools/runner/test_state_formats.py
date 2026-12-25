@@ -168,6 +168,12 @@ def _selfcheck():
     C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
     assert "disk" not in sent, sent
 
+def _placement():
+    """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
+    P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
+    try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
+    finally: P.local_error = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -302,6 +308,7 @@ STATE_FILES = {
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
     "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
+    "placement.json": _placement,      # #5323
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
