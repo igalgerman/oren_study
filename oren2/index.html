@@ -8138,7 +8138,16 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
-  const tt=T.plainHe(target.textContent.replace(/🔊/g,'')).replace(/\s+/g,' ').trim();if(tt&&O.sayNow){const ns=T.plainHe(O.sayNow).replace(/\s+/g,' ').split(tt).join(' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
+  const text=target.textContent.replace(/🔊/g,'');
+  const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
+  if(tt&&O.sayNow){
+    let ns=T.plainHe(O.sayNow).replace(/\s+/g,' ');
+    // The quiz can already have converted its prompt to full spelling.
+    const full=fs(text).trim();
+    if(full&&full!==tt)ns=ns.split(full).join(' ');
+    ns=ns.split(tt).join(' ').trim();
+    O.sayNow=/[א-ת]/.test(ns)?ns:'';
+  }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
   if(lv===2&&btn)btn.classList.add('pulse');
