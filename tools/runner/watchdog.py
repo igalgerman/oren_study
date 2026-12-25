@@ -3701,7 +3701,7 @@ def health_tick():
     health_act.run(alarm=alarm)
 
 def d1_meter_tick():
-    """#2623: D1 rows_read meter (read-only token, hourly gate inside, one alarm per level per day through alarm()); no token = one named `unknown` line a day. ZERO tokens."""
+    """#2623: D1 rows_read meter, #5818 rows written too (read-only token, hourly gate inside, one alarm per level per day through alarm()); no token = one named `unknown` line a day. ZERO tokens."""
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
