@@ -15,64 +15,18 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || github.run_id }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
   cancel-in-progress: false
 jobs:
-  local:
-    # game-tree-ok (#1378): every step that needs the game is skipped where there is no game tree
+  probe:     # TEMPORARY (#5761): which model files exist, their licence and the symbols they answer with; prints no sentence and no sounds
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - id: game
-        run: test ! -f oren2/cf/tools/voicelocal.py || echo "here=1" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        if: steps.game.outputs.here
-        with:
-          node-version: 22
       - uses: actions/setup-python@v5
-        if: steps.game.outputs.here
         with:
-          python-version: '3.12'      # phonikud needs < 3.13
-      - name: Install playwright
-        if: steps.game.outputs.here
-        uses: ./.github/actions/playwright
-      - name: Install the phoneme tool and the speech engine
-        if: steps.game.outputs.here
-        run: timeout 300 pip install -q phonikud==0.4.1 faster-whisper==1.2.1
-      - name: Load the speech model (a wrong or missing model fails here, before the long collect)
-        if: steps.game.outputs.here
-        run: cd oren2/cf/tools && timeout 900 python3 -c "import voicelocal as v; v.load(); print('model ready')"
-      - name: Build
-        if: steps.game.outputs.here
-        working-directory: oren2
-        env:
-          KID_NAME: ${{ secrets.KID_NAME }}          # #791: the check needs the real-name build; no secret = the build stops
-          KID_NAME_REQUIRED: '1'
-        run: python3 build_talents.py
-      - name: Restore voice check state (#405)
-        id: vcstate
-        if: steps.game.outputs.here
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/oren-voicecheck
-          key: voicecheck-state-${{ github.run_id }}
-          restore-keys: voicecheck-state-
-      - name: Collect the sentences and their nikud
-        if: steps.game.outputs.here
-        env:
-          KID_NAME: ${{ secrets.KID_NAME }}
-        run: node oren2/cf/tools/pregen.js --collect
-      - name: Measure only (a branch never writes to the site)
-        if: steps.game.outputs.here && github.ref != 'refs/heads/main'
-        run: node oren2/cf/tools/voicecheck.js --local --measure
-      - name: Local pronunciation check
-        if: steps.game.outputs.here && github.ref == 'refs/heads/main'
-        env:
-          MAX_MIN: 90
-          WRITES: 150
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # changed audio = +1 on the audio version, like the voicecheck job; header only
-        run: node oren2/cf/tools/voicecheck.js --local
-      - name: Save voice check state
-        if: always() && steps.vcstate.outcome == 'success' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/oren-voicecheck
-          key: voicecheck-state-${{ github.run_id }}-${{ github.run_attempt }}
+          python-version: '3.12'
+      - run: |
+          for m in renikud/whisper-he-ipa notmax123/whisper-heb-ipa thewh1teagle/whisper-large-v3-turbo-he-ipa; do
+            echo "== $m"; curl -s "https://huggingface.co/api/models/$m?blobs=true" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('error'), d.get('sha'), d.get('gated'), d.get('lastModified'), (d.get('cardData') or {})); [print(' ', f['rfilename'], f.get('size')) for f in d.get('siblings', [])]"
+            curl -sL "https://huggingface.co/$m/raw/main/README.md" | head -120
+          done
+          curl -s "https://huggingface.co/api/models?search=he-ipa" | python3 -c "import json,sys; [print(x['id']) for x in json.load(sys.stdin)]"
+          curl -s "https://huggingface.co/api/models?search=heb-ipa" | python3 -c "import json,sys; [print(x['id']) for x in json.load(sys.stdin)]"
