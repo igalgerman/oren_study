@@ -1,5 +1,5 @@
 # Owner questions to almost zero (#4594)
-Code: `tools/runner/owner_auto.py`; test: `tools/runner/test_owner_auto.py`. Nothing here is on until the owner approves THIS class list (`owner_q.py gate #4594` OPEN, then `owner_auto.py approve`, or his script of #5487, see `owner-asks.md`); a changed list needs his word again (digest).
+Code: `tools/runner/owner_auto.py`; test: `tools/runner/test_owner_auto.py`. Nothing here is on until the owner approves THIS class list (`owner_q.py gate '#4594' --yes` OPEN, then `owner_auto.py approve`, or his script of #5487, see `owner-asks.md`); a changed list needs his word again (digest).
 
 ## Class list (the owner approves it)
 A card whose recommendation goes ahead WITHOUT a question, when it is in one class AND has a recommendation AND the review is PASS by an Opus approver AND CI is green AND the head is unchanged since the review:
