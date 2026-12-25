@@ -615,6 +615,7 @@ assert "RESULT: DONE" in p and "QUESTION:" in p and "diagnosing-bugs" in p
 assert "diagnosing-bugs" not in r.remote_worker_prompt(7, "core")
 # #297: the cloud prompt ENDS with the mandatory RESULT comment step
 assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("gh pr create"), p
+assert p.index(r.TOKEN_NOTE) < p.index("LAST STEP (mandatory)")
 # #219: Batch:/spec issues follow implement-spec (local and cloud prompts)
 assert "implement-spec.md" in r.remote_worker_prompt(7, "core") and "Batch:" in r.remote_worker_prompt(7, "core") and "spec" in r.worker_prompt(7, "core")
 assert "implement-spec.md" in r.worker_prompt(7, "core")
@@ -686,7 +687,7 @@ _sl, _n = [], [0]
 def _flaky(n, t, c):
     _n[0] += 1
     return {"ok": False, "error": "Cloud session create failed: timeout of 15000ms exceeded"} if _n[0] == 1 else _st(n, t, c)
-rv, v = r.remote_review(7, 9, "", _flaky, lambda: {"state": "done", "line": "VERDICT: PASS", "body": ""}, _sl.append, lambda: 0, 60, 30)
+rv, v = r.remote_review(7, 9, "", _flaky, lambda: {"state": "done", "line": "VERDICT: PASS", "body": "VERDICT: PASS\nTOKENS: input=7 output=2 cache_read=30"}, _sl.append, lambda: 0, 60, 30)
 assert v == "VERDICT: PASS" and _n[0] == 2 and _sl == [60], (rv, v, _n, _sl)     # fails once, then succeeds -> review runs
 _sl, _n = [], [0]
 def _dead(n, t, c): _n[0] += 1; return {"ok": False, "error": "timeout of 15000ms exceeded"}
@@ -1072,7 +1073,7 @@ _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"])') < _proc.index("ci_integrate(")
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("ci_integrate(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
@@ -2422,7 +2423,7 @@ _old_log = r.log_line; r.log_line = lambda l: _lg.append(l)
 def _tstart2(n, t, c, name=None, model=None): _ts2.append((n, name, model)); return {"ok": True, "url": f"https://x/session_{len(_ts2)}", "session": f"session_{len(_ts2)}"}
 _seen = []
 def _poll():                                  # called every poll: the waiting marker must exist while the tester runs
-    _seen.append(r.remote.waiting_core(7, r.RUNS, "tester_wait")); return {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"} if len(_seen) > 2 else {"state": "working"}
+    _seen.append(r.remote.waiting_core(7, r.RUNS, "tester_wait")); return {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS\nTOKENS: input=7 output=2 cache_read=30"} if len(_seen) > 2 else {"state": "working"}
 rv, v = r.remote_tester(7, 9, "T2", _tstart2, _poll, lambda s: None, lambda: 0, 60, 30, comment=_cm.append)
 assert v == "TEST: PASS" and len(_seen) == 3 and all(_seen), _seen
 assert not r.remote.waiting_core(7, r.RUNS, "tester_wait"), "the marker is removed when the wait ends"

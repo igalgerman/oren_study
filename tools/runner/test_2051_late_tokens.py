@@ -88,4 +88,14 @@ def resolving():
 R.remote_task(11, "resolve", ok_start, resolving, sleep, lambda: clock[0], timeout_s=0)
 R.stat(11, "pack", "resolve_done", where="remote")
 assert last()["input"] == 94, last()
+
+for n, timing, outcome in (
+    (13, {"timeout_s": 0}, "wall cap"),
+    (14, {"poll_s": 60, "life": lambda: "unchanged", "dead_s": 60}, "stopped"),
+):
+    result = R.remote_fix(n, "", "1. fix the button", ok_start, ok_start, resolving,
+                          sleep, lambda: clock[0], **timing)
+    assert result.startswith("RESULT: STUCK") and outcome in result, result
+    R.stat(n, "pack", "fix_done", where="remote")
+    assert tuple(last()[key] for key in ("input", "output", "cache_read")) == (94, 17, 455), last()
 print("ok")
