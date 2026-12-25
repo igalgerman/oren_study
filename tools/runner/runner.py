@@ -1749,9 +1749,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
     off = functools.lru_cache(maxsize=None)(off)      # #5504: once per issue and call: off starts `tasklist` on the PC, and every selection round asked again for every running issue
-    import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
-    hand = [n for n in lane_count.hand_started(issues, lane_count.stale_owner(RUNS, time.time())) if n not in busy and not off(n)]      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
-    busy = sorted(set(busy) | set(hand))
+    import lane_count; busy = lane_count.holders(issues, RUNS, time.time(), off, CANARY_SLOT > 0)      # #3574: the one count of the pass, its log and health C1; #910: a running canary in its own slot is no busy lane
+    hand = lane_count.hand_started([i for i in issues if i["number"] in busy])      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
     rbusy = remote_count(busy, where, off)
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
@@ -5948,9 +5947,9 @@ def start_waits(issue):
 
 def process(issue, where="local"):
     """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
-    wait = start_waits(issue)
-    if wait: return wait
-    res = process_one(issue, where)
+    ended = functools.partial(__import__("lane_count").note_end, RUNS, issue["number"])      # #3574: the pass log names a started run that ended
+    if wait := ended(start_waits(issue)): return wait
+    res = ended(process_one(issue, where))
     if fast_ok(issue.get("labels", [])):
         try:
             out = fast_path.finish(issue["number"], res, issue["labels"], MAIN_CHECKOUT, fast_files(issue["number"]))
@@ -6908,7 +6907,8 @@ def run_pass():
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: the canary slot is outside the governor count; #3062: the one lane definition
     with PL.step("governor"):
         gv = governor_pass(remote_busy(busy), ready=ready_saved(issues), waiting=waiting_count(issues), models=busy_models(issues), stages=stage_runs(issues), running=running_info(issues, busy))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
-    if isinstance(gv.get("lanes"), int): PL.note(f"lanes: {gv['lanes']} allowed, {len(busy)} busy, {max(0, gv['lanes'] - len(busy))} free")
+    if not DRY: name_gone(issues)      # #3574: an earlier pass's starts that hold no lane any more
+    if isinstance(gv.get("lanes"), int): PL.note(f"lanes: {gv['lanes']} allowed, {(_b := len(held_lanes(issues)))} busy, {max(0, gv['lanes'] - _b)} free")
     dw = dead_why(dead_state(), time.time())      # #841: dead cloud sessions pause cloud starts
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
     pw = pause_why(refusal_state(), time.time())      # #1364: say a cloud refusal pause, with reason and end time
@@ -6964,26 +6964,24 @@ def run_pass():
         return 0
     if lanes.queued(RUNS) and not any(wmap.get(c["number"]) == "remote" for c in chosen):
         spawn_lanes()                                         # #289: cloud picks still queued (the poller had just exited): start it again
-    started = started_count(results, chosen)
-    if isinstance(gv.get("lanes"), int): PL.note(f"lanes: filled {started}, free {max(0, gv['lanes'] - len(busy) - started)}")
+    held, results = after_fill(issues, results); started = started_count(results, chosen)      # #3574
+    if isinstance(gv.get("lanes"), int): PL.note(f"lanes: filled {started}, free {max(0, gv['lanes'] - len(held))}")
     for n, why in {**pick_drops, **dropped}.items(): PL.note(f"held #{n}: {why}")
     end_fill()
-    with PL.step("report"): report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck, busy, dw, pw)
+    with PL.step("report"): report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck, held, dw, pw)
     housekeeping(issues, gv, refused, stuck)
     PL.end()
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 
-def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck, busy, dw, pw):
-    """The pass's result: the runner.log line, pass.json (the alarms read it) and the note to the orchestrator."""
+def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck, lbusy, dw, pw):
+    """lbusy = the lanes held after the fill (after_fill). The pass's result: the runner.log line, pass.json (the alarms read it) and the note to the orchestrator."""
     import lane_count
     started = started_count(results, chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     rs = {}
     import reason, ready_hold
-    _fx, _fin = lane_fix_state(issues)                           # #4098: the lane state's count (lane_count.running): off-lane and finished runs hold no lane, a live fix round does
-    lbusy = reason.lane_busy(sorted(set(busy) | set(_fx)), lambda n: (off_lane(n) or bool(_fin and _fin(n))) and n not in _fx)
-    free = max(0, gv["lanes"] - len(lbusy) - started) if isinstance(gv.get("lanes"), int) else None
+    free = max(0, gv["lanes"] - len(lbusy)) if isinstance(gv.get("lanes"), int) else None
     if not started or free:                                  # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it. #5486: also when a lane stays free
         rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
@@ -6991,7 +6989,7 @@ def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck,
         except Exception: nstart = None
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
                              dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
-                             busy=len(lbusy) + started, started=started, picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, timed=list(TIMED), busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
+                             busy=len(lbusy), started=started, picked=picked, dropped=dropped, results=results, step=PICK_WHY[0] if PICK_WHY else "", startable=nstart, timed=list(TIMED), busy_list=lane_count.busy_kinds(lbusy, issues, RUNS, time.time()) if lbusy and all(isinstance(n, int) for n in lbusy) else None)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | {'a lane stays free' if started else 'starts nothing'}: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not started: dropped = reason.log_drops({**pick_drops, **dropped}, lambda t: log_line(f"{now()} {t}"))      # #5293: why each pick was dropped
