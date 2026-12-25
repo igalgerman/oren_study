@@ -454,3 +454,41 @@ R.gh = lambda *a, **k: (0, json.dumps({"comments": []})) if a[:2] == ("pr", "vie
 R._approved_for(7, HF, [31])
 assert not [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == HF]   # no verdict yet: no row
 print("ok #4840 approver tokens")
+
+# #5713: the merge gate lives in merge.py. runner.py only re-exports it: it holds no merge or arm call and neither defines nor rebinds a gate name (the moved code reads
+# its helpers through the runner, so a second definition there would replace the gate). The one part still in runner.py is the local fallback for `ci_merge = false`
+# (the integrate() closure in process_locked, tools/integrate.sh): LOCAL_FALLBACK allows exactly that one use.
+import ast, pathlib
+LOCAL_FALLBACK = 1
+def gate_in_runner(src, names):
+    """[(line, what)]: the merge-gate code found in the source text `src` of runner.py."""
+    out, fallback = [], 0
+    for node in ast.walk(ast.parse(src)):
+        bound = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)): bound = [node.name]
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)): bound = [node.id]
+        elif isinstance(node, ast.Global): bound = node.names
+        elif isinstance(node, (ast.Import, ast.ImportFrom)): bound = [(a.asname or a.name).split(".")[0] for a in node.names]
+        out += [(node.lineno, f"defines {b}") for b in bound if b in names]
+        if isinstance(node, ast.Call):
+            words = [a.value for a in ast.walk(node) if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if ("pr", "merge") in zip(words, words[1:]): out.append((node.lineno, "a merge or arm call"))
+            fallback += any(isinstance(e, ast.Constant) and e.value == "tools/integrate.sh" for a in node.args for e in getattr(a, "elts", [a]))
+    if fallback > LOCAL_FALLBACK: out.append((0, f"{fallback} local merge calls (tools/integrate.sh), {LOCAL_FALLBACK} allowed"))
+    return sorted(set(out))
+_names = set(MG.__all__)
+assert {"merge_block", "merge_ok_wait", "ci_integrate", "effective_labels", "tier_r_files", "APPROVER_OK", "MERGE_OK"} <= _names
+for bad, what in (("def merge_block(pr): return ''", "defines merge_block"), ("APPROVER_OK = lambda *a: True", "defines APPROVER_OK"), ("def f():\n    global MERGE_OK\n    MERGE_OK = 1", "defines MERGE_OK"),
+                  ("from x import y as merge_ok_wait", "defines merge_ok_wait"), ("gh('pr', 'merge', str(pr))", "a merge or arm call"), ("run(['gh', 'pr', 'merge', n])", "a merge or arm call"),
+                  ("run([BASH, 'tools/integrate.sh'])\nrun([BASH, 'tools/integrate.sh'])", "2 local merge calls")):
+    assert any(what in w for _, w in gate_in_runner(bad, _names)), bad
+assert gate_in_runner("from merge import *\nx = merge_block(5)\nrun(['git', 'merge', '--abort'])\nrun([BASH, 'tools/integrate.sh'])", _names) == []
+_here = pathlib.Path(__file__).parent
+_found = gate_in_runner((_here / "runner.py").read_text(encoding="utf-8"), _names)
+assert not _found, "merge-gate code belongs in merge.py (#5713), runner.py has:\n  " + "\n  ".join(f"line {l}: {w}" for l, w in _found)
+for _m in sorted(_here.glob("runner_*.py")):      # a later `from runner_x import *` must not replace a gate name either
+    _t = next((ast.literal_eval(n.value) for n in ast.parse(_m.read_text(encoding="utf-8")).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "__all__"), [])
+    assert not _names & set(_t), f"{_m.name} exports merge-gate names of merge.py: {sorted(_names & set(_t))}"
+assert not [n for n in ast.parse((_here / "merge.py").read_text(encoding="utf-8")).body if isinstance(n, ast.Import) and any(a.name == "runner" for a in n.names)], \
+    "merge.py: no top-level `import runner` (watchdog.dep_order would reload runner.py with the old merge.py)"
+print("ok #5713 merge gate only in merge.py")
