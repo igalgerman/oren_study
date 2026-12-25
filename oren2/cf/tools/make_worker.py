@@ -28,7 +28,8 @@ button{font:inherit;border:0;border-radius:14px;cursor:pointer;color:#fff}button
 .done{text-align:center;font-size:21px;padding:30px 0}.top{background:#fff3c4;border-radius:10px;padding:6px 10px;font-size:15px;color:#555}
 .var .half{background:#f5a623;font-size:16px;padding:13px 10px}.var .half.on{background:#b36b00}.hint{background:#e8f3fb;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:16px}
 textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid #ccc;border-radius:10px;padding:8px;margin-top:10px;min-height:56px}
-.nx{background:#888;font-size:18px;padding:13px;width:100%;margin-top:8px}</style><main id="m">טוען…</main>
+.nx{background:#888;font-size:18px;padding:13px;width:100%;margin-top:8px}
+.vs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.v{background:#3a8fc4;font-size:17px;padding:12px 2px;min-height:58px}.v.h{background:#7fb3d3}.v.cur{outline:4px solid #f5a623}.best{background:#eee;color:#222;font-size:18px;padding:13px;width:100%;margin-top:8px}.best.on{background:#ffd34d}.go{font-size:18px;padding:13px;width:100%;margin-top:8px}.er{color:#c0392b;font-size:16px;min-height:22px;margin-top:6px}</style><main id="m">טוען…</main>
 <script>
 const m=document.getElementById('m');let D,a,mode,ci=0,si=0,marks=[],bad=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -67,7 +68,27 @@ function sample(auto){const L=D.sample||[],x=L[si];
     document.getElementById('nx').onclick=()=>mark(x,false);}
   else{document.getElementById('g').onclick=()=>mark(x,true);document.getElementById('b').onclick=()=>{bad=new Set();sample(false);};}}
 function mark(x,ok){const nt=document.getElementById('nt');marks.push({t:x.t,v:x.v,r:x.r,ok,w:bad?[...bad]:[],note:nt?nt.value.trim().slice(0,300):''});bad=null;si++;LS.si=si;keep();if(marks.length>=5)flush();sample(true);}
-load().catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
+/* #5759 the blind listening test (?b=<the test's key>, made by cf/tools/blindtest.js): one sentence, every voice under a number, no names.
+   A voice counts as heard once its clip really started; next is closed until all were heard; the marks of a sentence are sent before the page moves on. */
+const BK=new URLSearchParams(location.search).get('b'),BU='/api/tts/listen/blind';let B,bi=0,R;
+const keepB=()=>{try{localStorage.setItem('blind',JSON.stringify({k:BK,i:bi}));}catch(e){}};
+async function blind(){const q=await fetch(BU+'?k='+encodeURIComponent(BK));if(!q.ok)throw 0;B=await q.json();
+  try{const o=JSON.parse(localStorage.getItem('blind')||'{}');if(o.k===BK)bi=+o.i||0;}catch(e){}blindNew();}
+function blindNew(){const x=B.s[bi];if(a)a.pause();if(!x){m.innerHTML='<div class="done">סיימת, תודה!<br><small>'+B.s.length+' משפטים · אפשר לסגור את הדף</small></div>';return;}
+  R={x,c:x.c.map(n=>({n,w:[]})),h:new Set(),best:null,cur:-1,er:''};blindDraw();}
+function blindDraw(){const r=R,c=r.c[r.cur],left=r.c.length-r.h.size;
+  m.innerHTML='<div class="top">משפט '+(bi+1)+' מתוך '+B.s.length+'</div><h1>איזה קול אומר את זה נכון?</h1><div class="pr">להשמיע כל קול. מילה שנשמעה לא נכון: לגעת בה.</div><div class="card"><div class="vs">'+
+   r.c.map((y,i)=>'<button class="v'+(r.h.has(i)?' h':'')+(i===r.cur?' cur':'')+'" data-i="'+i+'">▶ '+(i+1)+(r.best===y.n?' ★':'')+(y.w.length?'<br><small>✗ '+y.w.length+'</small>':'')+'</button>').join('')+'</div><div class="er" id="er">'+r.er+'</div>'+
+   '<div class="sent">'+r.x.t.split(' ').map((w,i)=>c?'<span class="w'+(c.w.includes(i)?' on':'')+'" data-i="'+i+'">'+esc(w)+'</span>':esc(w)).join(' ')+'</div>'+
+   (c?'<button class="best'+(r.best===c.n?' on':'')+'" id="best">★ קול '+(r.cur+1)+' הכי נעים</button>':'')+
+   '<button class="ok go" id="nx"'+(left?' disabled':'')+'>'+(left?'נשארו '+left+' קולות לשמוע':'המשפט הבא')+'</button></div>';
+  m.querySelectorAll('.v').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(a)a.pause();r.cur=i;r.er='';blindDraw();a=new Audio(BU+'/clip?k='+BK+'&n='+r.c[i].n);
+    a.play().then(()=>{r.h.add(i);if(R===r)blindDraw();}).catch(e=>{if(R===r&&r.cur===i&&!(e&&e.name==='AbortError')){r.er='ההקלטה לא התנגנה. נסו שוב.';blindDraw();}});});
+  m.querySelectorAll('.w').forEach(s=>s.onclick=()=>{const i=+s.dataset.i;c.w=c.w.includes(i)?c.w.filter(j=>j!==i):[...c.w,i];blindDraw();});
+  if(c)document.getElementById('best').onclick=()=>{r.best=r.best===c.n?null:c.n;blindDraw();};
+  document.getElementById('nx').onclick=async e=>{e.target.disabled=true;let k=false;try{k=(await fetch(BU+'/mark',{method:'POST',body:JSON.stringify({k:BK,i:bi,c:r.c,best:r.best})})).ok;}catch(x){}
+    if(k){bi++;keepB();blindNew();}else{r.er='לא נשמר. נסו שוב.';blindDraw();}};}
+(BK?blind():load()).catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
 </script></html>'''
 NUMJS=r'''/* Numbers in Hebrew words for the Hebrew voice (Chirp reads digits badly and without gender agreement).
    A number before a noun agrees with it (NG: m/f), "2" before a noun is שני/שתי; a bare number, a list or arithmetic uses
@@ -625,9 +646,29 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
 async function tryTts(env,t,v,rt){
  const bin=await synth(env,v,rt,t);if(!bin.length)return synthFail(bin);
  return new Response(bin,{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});}
+/* #5759 /api/tts/listen/blind: the blind listening test on the listening page (?b=<k>). cf/tools/blindtest.js uploads the clips and the set (parent key DIAG_KEY);
+   the page reads and marks with the test's own key k. A clip is a bare number: which voice it is, only the script's private folder knows.
+   'ttsblind' = {k,s:[{t,c:[clip numbers]}]}, 'ttsblind:<i>' = the marks of sentence i {k,i,c:[{n,w:[word places]}],best}. The next test writes over all of it. */
+const blindClip=async n=>'tts:'+await sha('blind|'+n);
+async function blind(req,env,u,p){const post=req.method==='POST',n=+(u.searchParams.get('n')||NaN),okN=x=>Number.isInteger(x)&&x>=0&&x<1000,bad=()=>J({error:'bad request'},400);
+ const get=async k=>{try{return JSON.parse(await kvGet(env,k));}catch(e){return null;}};
+ if(p==='/results'||p==='/set'||(p==='/clip'&&post)){if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);
+  if(p==='/clip'){const b=await req.arrayBuffer();if(!okN(n)||!b.byteLength||b.byteLength>1500000)return bad();const k=await blindClip(n);if(await storeFull(env,k))return noClip('full');await kvPut(env,k,b);return J({ok:true});}
+  if(p==='/set'){let b;try{b=await req.json();}catch(e){}if(!post||!b||!/^[a-f0-9]{32}$/.test(b.k)||!Array.isArray(b.s)||!b.s.length||b.s.length>60||!b.s.every(x=>x&&typeof x.t==='string'&&x.t.length<=400&&Array.isArray(x.c)&&x.c.length<=12&&x.c.every(okN)))return bad();
+   await kvPut(env,'ttsblind',JSON.stringify({k:b.k,s:b.s.map(x=>({t:x.t,c:x.c}))}));return J({ok:true});}
+  const S=await get('ttsblind');if(!S)return J({error:'no test'},404);
+  const M=await Promise.all(S.s.map((x,i)=>get('ttsblind:'+i)));return J({k:S.k,marks:M.filter(x=>x&&x.k===S.k)});}
+ const S=await get('ttsblind');let b=null;if(p==='/mark'&&post){try{b=await req.json();}catch(e){}if(!b)return bad();}
+ if(!S||(b?b.k:u.searchParams.get('k'))!==S.k)return J({error:'not found'},404);
+ if(p===''&&!post)return J({s:S.s});
+ if(p==='/clip'){const a=S.s.some(x=>x.c.includes(n))?await kvGet(env,await blindClip(n),'arrayBuffer'):null;if(!a)return J({error:'not found'},404);
+  return new Response(a,{headers:{'content-type':String.fromCharCode(...new Uint8Array(a).subarray(0,4))==='RIFF'?'audio/wav':'audio/mpeg','cache-control':'private, max-age=86400'}});}
+ if(b){const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;if(!x||!Array.isArray(c)||c.length!==x.c.length||!c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||!(b.best===null||x.c.includes(b.best)))return bad();
+  await kvPut(env,'ttsblind:'+b.i,JSON.stringify({k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best}));return J({ok:true});}
+ return J({error:'not found'},404);}
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
-async function listen(req,env,u){const p=u.pathname;
+async function listen(req,env,u){const p=u.pathname;if(p.startsWith('/api/tts/listen/blind'))return blind(req,env,u,p.slice(21));
  const get=async k=>{try{return JSON.parse(await kvGet(env,k));}catch(e){return null;}};
  if(p==='/api/tts/listen')return new Response(LISTEN,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
  if(p==='/api/tts/listen/data'){const q=await get('ttslisten')||{};return J({choose:q.choose||[],sample:q.sample||[],sid:q.sid||'',votes:await get('ttsvote')||{},marks:u.searchParams.has('marks')?(await get('ttsmarks')||[]):undefined});}
