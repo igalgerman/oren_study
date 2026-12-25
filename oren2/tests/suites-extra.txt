@@ -43,5 +43,8 @@ polish5119
 clockday
 nikud
 voice-move
+leave
+resetsync
 blindtest
 voicelocal
+sfx

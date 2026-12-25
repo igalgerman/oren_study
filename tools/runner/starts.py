@@ -164,7 +164,7 @@ def _pr_step(k, d, what, head, runs, now):
         if int(steps.get(key, 0)) >= STEP_MAX:
             first = key not in d.get("step_told", [])
             d["step_told"] = (d.get("step_told", []) + [key])[-20:] if first else d["step_told"]
-            d["step_blocked"] = head
+            d["step_blocked"], d["step_blocked_pr"] = head, step_pr(what)      # #5857: the PR it is about; None = the task's own
             _write(k, d, runs)
             if ON_STEP:
                 try: ON_STEP(k, step, head, first)

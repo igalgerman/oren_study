@@ -116,5 +116,5 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 5. Not speech
 
-- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`);
+- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`); Six feedback sounds (`sfx.ok`, `no`, `pop`, `yes`, `star`, `win`) are files in `cf/public/sfx/` on the website, with the tones as the fallback (#5766).
   `duck()` `index.html:1558` lowers the music while a voice speaks.

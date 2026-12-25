@@ -89,19 +89,19 @@ function run(back,screen){
       if(guided){err++;setText(TEXT.nope);}else if(mustSet().size){err++;setText(TEXT.must);}else setText(TEXT.blocked);}}
   function doMove(m){st.busy=true;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
     if(p.t==='b')kidMoves++;
-    setTimeout(()=>{st.busy=false;after(m);},D(450));}
-  function after(m){if(!bd.isConnected)return;
-    if(guided){if(id==='cap1'){return setTimeout(()=>bd.isConnected&&run(back,'cap2'),D(500));}
-      return setTimeout(()=>bd.isConnected&&run(back,'game'),D(500));}
+    if(!guided&&id!=='demo'){const stuck=status(p)==='stuck';if(stuck||kidMoves>=24)return finish(stuck&&p.t==='b',D(450));}
+    T.stay(bd,()=>{st.busy=false;after();},D(450));}
+  function after(){
+    if(guided){if(id==='cap1'){return T.stay(bd,()=>run(back,'cap2'),D(500));}
+      return T.stay(bd,()=>run(back,'game'),D(500));}
     if(id==='demo')return;
-    if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
-    if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
+    if(p.t==='b'){setText(TEXT.wait);st.busy=true;T.stay(bd,()=>{st.busy=false;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
     else{setText(mustSet().size?TEXT.must:TEXT.game);}}
-  function finish(won){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
-    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
+  function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
+    T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
     const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
-    setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
+    T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
 }

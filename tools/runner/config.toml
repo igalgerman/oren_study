@@ -36,6 +36,7 @@ usage_pace_limit = 100          # #1337: owner alert when the week is on course 
 usage_review = true             # #1483: weekly usage review by ONE Opus-medium cloud agent (usage_review.py), first run usage_review_first (2026-12-03), every usage_review_every_days (7) at usage_review_hour (9); false = off
 owner_round_week_min = 30      # #1079: weekly time cap (minutes) for the owner's judgment round in the console (voice, stories/texts, screens, weekly report); what does not fit waits for next week (owner_round.py)
 merge_ok_slots = "9,13,17,21"   # #2469: Israel hours at which ONE list of every open owner merge-OK card is sent (owner_todo.py); the gate itself is unchanged
+owner_asks_day_max = 1   # #5723: more owner asks than this in one Israel day = one alarm to the agents, never to him (owner_count.py)
 usage_report = true             # #1333: one daily usage line (week points vs 14, per busy hour, control share, start-up prompt, local per point); report only, false = off
 factory_max_pct = 100          # #4788 (owner 19 Dec: "all the tasks equal by prio"): 100 = NO cap, game and factory work are picked by priority only; set 40 to bring the old cap back. Was 40: #3766 (owner 12 Dec, replaces game_share/queue_split #1228): at most this % of the NEWLY STARTED normal work is factory (infra) work, counted over the starts of the last 7 days; a factory issue waits only while a game issue can take the lane (#4458: a free lane with no startable game issue goes to factory work). Owner order / express / P0 / canary / fast path start at once and are not counted. 100 = no cap
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
@@ -75,7 +76,7 @@ stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
 # watchdog_step_timeout_seconds = 120     # #1871: a watchdog tick step running longer is abandoned (one log line; the loop goes on)
 # watchdog_step_hung_exit_seconds = 900   # #1871: an abandoned step still running this long = hung for good: the loop exits, beatcheck restarts it
-# watchdog_max_live_steps = 4             # #5847: with this many step threads live, a step is left out of the tick (never the merge / review / fast steps)
+# watchdog_max_live_steps = 4             # #5847: with this many step threads live, a step is left out of the tick (never the merge / review / fast / health steps)
 # watchdog_max_rss_mb = 800               # #5847: the watchdog over this twice in a row (no merge lock held) exits 3; beatcheck restarts it
 # poller_max_rss_mb = 600                 # #5847: a lanes poller over this takes no new pick, ends once its lanes finish, and the overload alarm names it
 usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
