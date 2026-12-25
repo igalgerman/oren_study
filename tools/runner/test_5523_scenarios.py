@@ -6,7 +6,9 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge")
+
+SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -281,6 +283,34 @@ def waiting_task():
     info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
     working("one waiting task does not stop the others")
 
+def merged_outside():
+    """#5562 (23 Dec, task 5475): review PASS, the run waited for the merge-OK, the PR was merged outside any run: the next pass runs the after-merge step
+    (live check, close); no worker is started, no lane taken, no model start counted."""
+    import review_log
+    for n in (702, 703, 704, 705, 706): WORLD.finish(n)
+    closed, gh0 = [], WORLD.gh
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view") and int(a[2]) in WORLD.issues:
+            return 0, json.dumps({"labels": [{"name": l} for l in WORLD.issues[int(a[2])]["labels"]], "comments": [], "state": "OPEN"})
+        if a[:2] == ("issue", "close"): closed.append(int(a[2])); WORLD.issues.pop(int(a[2]), None)
+        return gh0(*a, **k)
+    R.gh = gh
+    merged = {"number": 88, "mergedAt": iso(CLOCK[0] - 600)}
+    R.remote.pr_for = lambda n, *a, **k: (None, None)
+    R.remote.find_pr_repo = lambda n, *a, **k: (merged, R.REPO) if n == 701 else (None, None)
+    R.reopened_at = lambda *a, **k: ""
+    R.merged_is_game, R.merged_proof = (lambda n: False), (lambda n: "")
+    R.pr_live_check = lambda n: (True, "LIVE: LIVE-CHECK ok on main")
+    R.live_proof_retry = lambda: (None, "")
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    (R.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 701, "ts": CLOCK[0] - 3600}) + "\n", encoding="utf-8")
+    review_log.record(88, "a" * 40, "opus", "medium", "review", "pass", R.RUNS)
+    minutes(5)
+    assert not (R.RUNS / "701").exists() or not (R.RUNS / "701" / "worker1.out").exists(), "a worker was started for merged work"
+    assert not WORLD.workers(), WORLD.workers()
+    assert closed == [701], f"the after-merge step did not close it: {closed}; {alarm_keys()} {WORLD.notes}"
+    assert not R.starts.count(701)
+
 def stale_brake():
     """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
     for n in steady(): WORLD.finish(n)
@@ -409,6 +439,18 @@ def park_loop():
         minutes(5)
     assert parks == [n], parks
     working("one parked task does not stop the others")
+
+def moot_fix_round():
+    """#5600 (24 Dec): a tool test ran over its time limit once, the pre-check asked for a fix, the fix round had nothing to change and the task was marked STUCK.
+    With CI green on the same head the run goes to review; with CI still red it does not."""
+    R.head_oid_live = lambda pr: "a" * 40
+    R.wait_tools_green = lambda *a, **k: "green"
+    R.cur_repo = lambda: "o/r"
+    for ci, want in (("SUCCESS", True), ("FAILURE", False)):
+        R.pr_rest.view = lambda *a, ci=ci, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
+        got = R.fix_moot(706, 9, R.precheck.verdict_text(["CI check failed: tools"]), "RESULT: DONE", "", "a" * 40)
+        assert got is want, (ci, got)
+    steady(); working("the other work goes on")
 
 def red_main_same_file():
     """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""

@@ -106,6 +106,25 @@ res = [remote.start(402, "t", "/tmp", run=no_session, name="review-402", sleep=l
 check(all(not r["ok"] and not r.get("limit") for r in res), f"a start with no session is never refused by the brake, got {res}")
 check(not told and launch(402, "review-402")["ok"], f"a start with no session does not use up the brake, told {told}")
 
+# ---------- 2a. #5857: a task with several PRs: each review counts on the head of the PR it reads, never on the task's first PR
+check([starts.step_pr(w) for w in ("approver-99", "review-12-pr99", "review-12-sec-pr99", "review-12", "review-12-2", "resolve-12-1")] == [99, 99, 99, None, None, None], "the PR a step name carries")
+check([starts.step_name(w) for w in ("review-12-pr99", "review-12-sec-pr99", "review-12-2")] == ["review", "review-sec", "review"], "the PR number is no part of the step")
+real, mine = R.starts.HEAD_OF, {501: "e" * 40, 502: "f" * 40}
+keep = R.head_oid, R.find_pr, os.environ.pop("OREN_TEST")
+R.head_oid, R.find_pr = lambda pr: mine.get(pr, ""), lambda n: 501
+starts.HEAD_OF = R.step_head
+views = lambda pr: {"number": pr, "headRefName": "lane/404-b", "body": "Fixes #404", "headRefOid": mine[pr], "labels": []}
+def begin(n, t, cwd, model=None, effort=None, take_as=None): return remote.launch(n, t, "/tmp", run=fake_run, name=f"review-{n}", take_as=take_as)
+def hand(pr): return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+try:
+    del told[:]
+    got = [hand(501), hand(502), hand(502)]
+    check(all(g.startswith("started") for g in got) and not told, f"one review of the first PR and two of the second: no brake, got {got}, told {told}")
+    check(starts._read(404, RUNS)["steps"] == {"review@" + "e" * 12: 1, "review@" + "f" * 12: 2}, f"each PR has its own count, got {starts._read(404, RUNS)['steps']}")
+    check("LIMIT" in hand(502) and told == [(404, "review")] and hand(501).startswith("started"), f"the brake holds the PR that used it up and only that one, told {told}")
+finally:
+    R.head_oid, R.find_pr, os.environ["OREN_TEST"] = keep; starts.HEAD_OF = real
+
 # ---------- 2b. #5342: a limit refusal on a RETRY of the review start stops at once, as on the first try (no "start failed" block)
 answers = [{"ok": False, "error": "timeout"}, {"ok": False, "limit": True, "error": "LIMIT: #403"}, {"ok": False, "error": "asked again"}]
 asked = []
