@@ -44,6 +44,7 @@ def with_defaults(lab, paths, given=None):
     if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
     if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
     is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if set(LANES) & set(given or ()): lab = [l for l in lab if l not in LANES or l in given]   # #5795: a lane the caller named replaces the project's standard one (one lane label)
     if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
     if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
     return lab

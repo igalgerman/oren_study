@@ -79,6 +79,11 @@ for f, kind in (("bug.md", "bug"), ("task.md", "")):
     assert rc == 0 and out.getvalue().startswith("{"), (f, rc, err.getvalue())                    # the value gate (#5716) would drop it without --creator owner
     d = _json.loads(out.getvalue())
     assert {"ready-for-agent", "pack", "P2", "area:factory", "creator:owner"} <= set(d["labels"]) and ("bug" in d["labels"]) == bool(kind), (f, d["labels"])
+    for path, lane in (("oren2/reading.js", "core"), ("oren2/talents.js", "review"), ("oren2/packs/x.js", "pack")):   # game-tree-ok: path text only. One lane label: the named lane replaces the game's standard `pack`
+        sample.update(file=path, lane=lane, key="game"); argv = shlex.split(re.sub(r"<([^>]+)>", lambda m: sample[m[1]], cmd[0]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()): rc = FILE.main([*argv, "--dry-run"])
+        assert rc == 0 and [l for l in _json.loads(out.getvalue())["labels"] if l in FILE.LANES] == [lane], (f, path, lane, out.getvalue())
 _bug = open(os.path.join(_cmds, "bug.md"), encoding="utf-8").read()
 assert "FLOW.md 'Lanes'" in _bug and "`index.html` is a build output" in _bug and "index.html/talents.js" not in _bug, _bug
 # #5795: /to-tickets is person-only: every intake prompt says what to follow instead (idea.md: inside the window's own prompt, a double-quoted shell text)
