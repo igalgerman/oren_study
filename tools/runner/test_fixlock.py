@@ -123,7 +123,7 @@ import datetime, lane_count as L
 head[0] = "6" * 40
 assert not r.fix_lock(C, PR, "run-c")[0]()[0]                         # B's hand round still counts as running
 later = datetime.datetime.fromtimestamp(__import__("time").time() + 60, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-assert B in L.sweep_fix_locks(r.RUNS, 0, lambda n: [{"author": {"login": "oren-study-bot[bot]"}, "body": "RESULT: DONE x", "createdAt": later}] if n == B else [])
+assert B in L.sweep_fix_locks(r.RUNS, 0, lambda n: [{"body": "RESULT: DONE x", "createdAt": later, "author": {"login": r.trust.OWNER}}] if n == B else [])
 assert r.fix_lock(C, PR, "run-c")[0]()[0]
 # the run's review-fix and CI-red rounds both wait first
 import inspect
