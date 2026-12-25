@@ -288,7 +288,9 @@ def auto_carry_live(pr, head, qcs):
     _TRIED.add(tried)
     pending = []       # #4719: the approver or CI is not ready yet: a later check must try again (the head is not marked as tried)
     def _ready(f):
-        r = f(); (r or pending.append(1)); return r
+        try: r = f()
+        except R.pr_rest.ChecksUnread as e: R.log_line(f"[merge-ok] PR #{pr}: the owner's yes is not carried now, the next check tries again: {e}"); r = False   # #5949
+        (r or pending.append(1)); return r
     try:
         import runner as R
         root, err = R.mech_root()
@@ -301,7 +303,7 @@ def auto_carry_live(pr, head, qcs):
         if not auto_carry(pr, head, qcs, git, main):
             issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
             if not soft_carry(pr, head, qcs, git, main, lambda: _ready(lambda: R._approved_for(pr, head, issues)),
-                              lambda: _ready(lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]")))):
+                              lambda: _ready(lambda: R.checks_green(R.read_checks(pr)))):
                 if pending: _TRIED.discard(tried)
                 return False
         old = chain(pr, head, carry_map())[1]
@@ -681,13 +683,13 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
     return out
 
 def closed_stale(card, cs):
-    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:`, never an owner answer).
+    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:` written by the App bot, trust.answer_ok #3913; never an owner answer).
     Such a card is gone from the owner's list, so it is not the carried card of a later head: ensure_item posts a fresh one."""
     import owner_q as OQ
     m = OQ.KEY_RE.search(card.get("body") or "")
     if not m: return False
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
-    if any(pat.search(c.get("body") or "") for c in trust.only(cs)): return True
+    if any(pat.search(c.get("body") or "") for c in trust.only(cs) if trust.answer_ok(c)): return True     # #3913: only the App bot writes a closing line (trust.answer_ok), never the owner login
     return any(pat.search(x.get("text") or "") for x in OQ._state().get("pending_answers", []))     # a closing line still queued (post_or_queue) counts too
 
 _POST_LOCK = threading.Lock()
