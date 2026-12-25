@@ -126,7 +126,7 @@ def open_pr_checker():
     def has_pr(n):
         if "l" not in box:
             try:
-                rc, out = _R().remote.rest(_R().run, "pr", "list", "--repo", _R().cur_repo(), "--state", "open", "--limit", "100", "--json", "number,headRefName,createdAt,body")
+                rc, out = _R().remote.rest(_R().run, "pr", "list", "--repo", _R().cur_repo(), "--state", "open", "--limit", "100", "--json", "number,headRefName,createdAt,body,isCrossRepository")
                 box["l"] = json.loads(out) if rc == 0 else None
             except (Exception, SystemExit): box["l"] = None
         if box["l"] is None: return True

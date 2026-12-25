@@ -108,7 +108,8 @@ For each sentence the queue picks ONE voice, in this order:
 - Voice stats: `voiceLog` / `voiceFlush` `index.html:1628-1631` send counts to `/api/tts/stats` (no audio).
 - Server (Cloudflare worker, built by `cf/tools/make_worker.py`): `tts()` `cf/tools/make_worker.py:284`, Google synth
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
-- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/voicecheck.js`
+- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/blindtest.js` (the blind listening test that chooses the voice, #5759),
+  `cf/tools/voicecheck.js`
   (pronunciation check), `cf/tools/voicemissing.js` (missing-recording report).
 
 ## 5. Not speech

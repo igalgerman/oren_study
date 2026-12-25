@@ -42,3 +42,4 @@ restoreui
 polish5119
 clockday
 voice-move
+blindtest
