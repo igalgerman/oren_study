@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("no_p_label",)      # #5711
@@ -281,7 +281,7 @@ def busy_ci_queue():
     n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
     R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
     R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
-    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"headRefOid": sha, "statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
     R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
     held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
     for _ in range(5):
@@ -541,6 +541,25 @@ def credit_off():
         W.credit_watch_tick(); CLOCK[0] += 3600
     assert len([t for t in sent if "credit is left" in t]) == 1, sent
 
+def sweep_no_log():
+    """#5314 (22 and 24 Dec, canary #653): the sweep in GitHub Actions has no review log, called every arming "not an Opus review" and took it off: green reviewed PRs waited for a hand merge."""
+    import merge as MG
+    log = R.RUNS / "review_log.jsonl"; assert not log.exists()
+    head, off = "a" * 40, []
+    pr = {"number": 7, "state": "OPEN", "isDraft": False, "labels": [], "headRefOid": head, "headRefName": "lane/701", "body": "Fixes #701", "mergeable": "MERGEABLE", "files": [{"path": "tools/x.py"}],
+          "commits": [{"committedDate": "2026-12-01T00:00:00Z"}], "autoMergeRequest": {"enabledAt": iso(T0), "enabledBy": {"login": "app/oren-study-bot"}}, "statusCheckRollup": [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}],
+          "comments": [{"body": "ok\nTEST: T0\nVERDICT: PASS", "createdAt": "2026-12-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
+    def gh(*a, **k):
+        if "--disable-auto" in a: off.append(a)
+        if a[:2] == ("pr", "list"): return 0, json.dumps([{"number": 7}])
+        if a[:2] == ("pr", "view"): return 0, json.dumps(pr)
+        return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n" if a[:2] == ("pr", "diff") else ""
+    R.gh, R.GATE, R.MERGE_OK, R.ISSUE_LABELS, R.merge_rules_where_pc = gh, lambda n: "none", lambda *a: "closed", lambda n, log=None: [], lambda: True
+    got = MG.sweep_armed(); assert got == (0, []) and not off, f"the sweep took off an arming it cannot judge: {got}"
+    assert "Opus" in R.merge_block(7, sha=head), "the merge itself still needs the Opus review"
+    pr["comments"] = []; MG.sweep_armed(); assert off, "no review PASS on the head: disarmed, log or no log"
+
+
 def hot_reload():
     """#5690 (24 Dec): a step that imports a module for the first time made the next tick reload every module (20 full reloads in 45 min, one more gap-check thread each)."""
     steady(); logs = []
@@ -563,6 +582,7 @@ def no_p_label():
     ob.snapshot = lambda now=None, st=None: sn
     ob.run_once(now=CLOCK[0])
     assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
+
 
 def play_jobs_off():
     """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""

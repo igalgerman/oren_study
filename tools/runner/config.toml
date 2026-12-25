@@ -70,6 +70,7 @@ reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owne
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
 show_sessions = ["inspector"]    # #5510: the sessions that get a tab in the owner's herdr (names or patterns: "orchestrator", "issue-*"); the rest run in the background: `hc attach <name>`; on a server without the herdr app the listed ones get a fixed herdr.space label (#5660)
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
+worker_machines = []            # #5325: names of [machines] that may get an owner-task worker, e.g. ["server"]; [] = none, all as before (a worker still there is looked after until it ends or `owner_task.py move-to <issue> local`)
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
@@ -243,6 +244,7 @@ owner_weekly_push = true
 #   switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]      # #5326: to move the whole factory there and back
 #   herdr = "factory"                            # #5510, on the PC: the server's ssh host, added to the herdr app (tools/move/window.py)
 #   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
+# #5325 owner-task workers elsewhere: the names in worker_machines (above) are the machines that may get one (`owner_task.py start --where <machine>`, `move-to`; tools/runner/worker_place.py).
 [machines.pc]
 sessions = []
 

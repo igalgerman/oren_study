@@ -267,6 +267,13 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   const rd = await p.evaluate(() => { const R = window.HEALTH.readyMsgs(), L = new Set(window.TAL.choiceList()), sp = window.TAL.spk; return { R, nik: R.every(x => /[ְ-ּ]/.test(x)), pre: R.filter(x => !L.has(sp(x))) }; });
   ok('#413 six ready messages, Hebrew with nikud', rd.R.length === 6 && rd.nik && rd.R.includes('אַבָּא גֵּאֶה בְּךָ!') && rd.R.includes('עוֹד מְעַט אוֹכֶל!'), JSON.stringify(rd.R));
   ok('#413 every ready message is in the pregen list (audio made in advance)', !rd.pre.length, JSON.stringify(rd.pre));
+  // ---------- #6013: the topic suggestions in the pregen list: one line per topic that can be suggested, none for a free topic (calm) ----------
+  const LINES = ['עָשִׂינוּ הַמּוֹן חֶשְׁבּוֹן הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן קְרִיאָה הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן אַנְגְּלִית הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן חֲשִׁיבָה הַיּוֹם!',
+    'עָשִׂינוּ הַמּוֹן מַדָּע הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן יְצִירָה הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן מוּזִיקָה הַיּוֹם!', 'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!'].map(x => x + ' רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?');
+  const tl = await p.evaluate(X => { const T = window.TAL, D = window.HEALTH.DOMS, want = X.map(T.spk), sub = T.spk('רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?'), got = T.choiceList().filter(x => x.endsWith(sub) && x !== sub);
+    return { free: D.filter(d => d.free).map(d => d.id), can: D.filter(d => !d.free).length, lost: want.filter(x => !got.includes(x)), extra: got.filter(x => !want.includes(x)) }; }, LINES);
+  ok('#6013 the voice list has no topic suggestion for a free topic (calm)', tl.free.includes('calm') && !tl.extra.length, JSON.stringify(tl));
+  ok('#6013 every topic that can be suggested has its line in the voice list, same text', tl.can === LINES.length && !tl.lost.length, JSON.stringify(tl));
   if (BUILT) {
     await p.evaluate(() => { window.TAL.S().set.rem = null; window.TAL.parentPanel('rem'); }); await sleep(300);
     const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
