@@ -12,5 +12,4 @@ private = "~/.oren/"                                                 # private s
 config = "/path/to/checkout/tools/runner/config.local.toml"         # the owner's config
 handoff = "/path/to/INSPECTOR_HANDOFF.md"                           # config.toml: inspector_handoff
 reports = "/path/to/reports"
-executor_queue = "/path/to/executor_queue.md"                       # config.toml: executor_queue
 claude = "~/.claude"                                                # only settings, agents, commands, skills, hooks and memory are taken
