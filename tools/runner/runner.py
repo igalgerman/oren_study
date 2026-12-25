@@ -569,18 +569,19 @@ def _approver_reject_carried(pr, head, issues, cs=None, log=None):
         done = _approver_rcarry_of(pr, head, issues)
         if done: return done
         mark = _approver_mark(pr, head, issues)
-        if time.time() - _CARRY_MISS.get(("r", pr, head), 0) < 600: return ""
         codes = [c for c in (f.read_text(encoding="utf-8").strip() for f in sorted(mark.parent.glob("approver_*"))
                  if re.fullmatch(r"approver_(lost_)?[0-9a-f]{12}", f.name) and not f.name.endswith(head[:12])) if c]
         if not codes: return ""
         if cs is None: cs = _pr_comments(pr, log)
         if cs is None: return ""
+        miss_at, miss_comments = _CARRY_MISS.get(("r", pr, head), (0, None))
+        if time.time() - miss_at < 600 and cs == miss_comments: return ""
         git = []
         def same(old, new):
             if not git: git.append(_pr_git(pr, log))
             return mechsync.only_main_moved(git[0], old, new, f"{REMOTE}/{BRANCH}")
         old = approver.rejected_from(pr, head, cs, codes, same, _trusted)
-        if not old: _CARRY_MISS[("r", pr, head)] = time.time(); return ""
+        if not old: _CARRY_MISS[("r", pr, head)] = (time.time(), cs); return ""
         f = _approver_rcarry(pr, head, issues); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(old, encoding="utf-8")
         review_log.approver_reject_carry(pr, old, head, RUNS)
         msg = f"#4962: PR #{pr} head {head[:7]}: only main moved since head {old[:7]}, whose OWNER-ONLY approver REJECT stands: no new approver run, the owner card says so"
@@ -3470,8 +3471,7 @@ def merge_rules_where_pc():
     import merge_rules; return merge_rules.where(CFG) == "pc"
 
 class MergeOkWaiting(GateUnreadable):
-    """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, never BLOCKED.
-    #1259: a readable wait is held for that head (merge_ok_hold); only an unreadable gate is retried next pass."""
+    """#904/#1259: hold a Tier R PR for a readable merge-OK wait, or retry on the next pass if the gate is unreadable."""
     def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False, kind="", equivalent_wait=False):
         super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable, self.model, self.kind = pr, sha, list(issues), unreadable, model, kind
         self.equivalent_wait = equivalent_wait  # #4611: waiting on a different head

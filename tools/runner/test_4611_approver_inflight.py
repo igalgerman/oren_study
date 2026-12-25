@@ -49,7 +49,10 @@ with patch.object(R, "REVIEW_OK", return_value=False), patch.object(R, "MERGE_OK
         assert wait.model and R.merge_ok_hold(issues[0], wait)
     else:
         raise AssertionError("an equivalent pending approval must hold the merge")
-assert R.held_merge_ok(issues[0], {"sha": merges[-1]})
+with patch.object(R, "_pr_git", wraps=R._pr_git) as fetch:
+    for _ in range(2):
+        assert R.held_merge_ok(issues[0], {"sha": merges[-1]})
+    fetch.assert_not_called()
 assert "no new approver run" in R.approver_not_started_why(pr, merges[-1], issues)
 
 # An own change can start immediately, even while the old approver is pending.
@@ -75,5 +78,25 @@ for other_pr, verdict in [(72, "REJECT"), (73, "")]:
         started = R._approver_mark(other_pr, old, [other_pr]).stat().st_mtime
         with patch.object(R.time, "time", return_value=started + R.APPROVER_ANSWER_MIN * 60 + 1):
             assert R._approver_ask(other_pr, merges[0], [other_pr], d), "a silent run must not suppress starts indefinitely"
+
+comments.clear()
+reject_pr = 74
+assert R._approver_ask(reject_pr, old, [reject_pr], d)
+assert not R._approver_ask(reject_pr, merges[0], [reject_pr], d)
+code = R._approver_code(reject_pr, old, [reject_pr])
+count = R.remote.start.call_count
+comments.append({"body": f"approver PR #{reject_pr} head {old} REJECT {code}\nOWNER-ONLY: yes\nTEST: FAIL"})
+assert not R._approver_ask(reject_pr, merges[0], [reject_pr], d)
+assert R.remote.start.call_count == count
+assert R._approver_rcarry_of(reject_pr, merges[0], [reject_pr]) == old
+
+# An unreadable history comparison is logged without exposing the exception text.
+with patch.object(R, "_pr_git", side_effect=OSError("private detail")), patch.object(R, "log_line") as log:
+    assert not __import__("approver").pending_equivalent(R, reject_pr, edited, [reject_pr])  # answered
+    comments.clear()
+    assert not __import__("approver").pending_equivalent(R, reject_pr, edited, [reject_pr])
+    log.assert_called_once()
+    assert "pending approver check failed (OSError)" in log.call_args.args[0]
+    assert "private detail" not in log.call_args.args[0]
 
 print("ok #4611 waits for the equivalent head's approver")
