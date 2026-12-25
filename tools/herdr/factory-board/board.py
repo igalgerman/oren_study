@@ -1122,7 +1122,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     p = _pass(runs)
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
     if w is not None and a is not None and cs:
-        since = f": מאז {_when(p['at'], now)}" if p else ""
+        since = f" (נכון ל־{_when(p['at'], now)})" if p else ""      # #5260: the time of the last runner pass, not since when a worker is missing
         return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
     if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."

@@ -1676,7 +1676,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("הנתיבים פנויים", w({"working": 0, "allowed": 24, "can_start": 40}))
         self.assertNotIn("עדיין לא ידועה", w({"working": 0, "allowed": 24, "can_start": 40}))
         (d / "pass.json").write_text(json.dumps({"at": NOW - 3600, "ready": 40, "idle_cause": ""}), encoding="utf-8")
-        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertIn("מאז", r); self.assertIn(B._hhmm(NOW - 3600), r)
+        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertIn("נכון ל־", r); self.assertNotIn("מאז", r); self.assertIn(B._hhmm(NOW - 3600), r)
         (d / "pass.json").write_text(json.dumps({"at": NOW, "ready": 3, "idle_cause": "some odd english cause"}), encoding="utf-8")
         r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertNotRegex(r, "[A-Za-z]")
         os.remove(d / "pass.json")
