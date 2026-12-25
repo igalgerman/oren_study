@@ -1345,7 +1345,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
     for i in issues:
         h = _age_min(i.get("updatedAt"), now) / 60
-        if "blocked" in i["labels"] and "later" not in i["labels"] and h >= BLOCKED_HOURS and i["number"] not in parked:   # #1410: parked on purpose
+        if "blocked" in i["labels"] and not {"later", "auto-wait"} & set(i["labels"]) and h >= BLOCKED_HOURS and i["number"] not in parked:   # #1410: parked on purpose
             out.append((f"bl{i['number']}", f"#{i['number']} blocked for {h:.1f} h" + (" (waits for the owner)" if "ready-for-human" in i["labels"] else "")))
     return out
 
@@ -1936,6 +1936,18 @@ def start_pass_lock():
     if any(t.name == PASS_LOCK_THREAD for t in threading.enumerate()): return
     threading.Thread(target=_pass_lock_loop, name=PASS_LOCK_THREAD, daemon=True).start()
 
+def temp_override_tick(now=None, here=None):
+    """#5858: end the temporary config.local.toml overrides that are past their end time (localcfg.temp_tick; a file under .runs, so a restart loses nothing).
+    The keys with a record are read again into this process's settings, so a new or an ended override counts without a restart."""
+    import localcfg
+    here = here or HERE
+    keys = localcfg.temp_tick(now or time.time(), here, R.RUNS, tell, alarm=lambda subject, text: alarm("TEMP-OVERRIDE", subject, text))
+    if not keys: return
+    new = __import__("providers").for_machine(localcfg.load(here))
+    for k in keys:
+        if k in new: R.CFG[k] = new[k]
+        else: R.CFG.pop(k, None)
+
 def owner_q_steps(ts):
     """#4587: the two owner-question steps on ONE background thread, one after the other: they work on the same state and must never run beside each other. Each keeps its own step() limit, log line and alarms."""
     step("answers_tick", lambda: OQ.answers_tick(tell, alarm=lambda t: alarm("OWNER-ANSWER", "late", t)))
@@ -2008,6 +2020,7 @@ def tick():
         step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())   # #4156: a Codex PR with a review FIX, failed check, tester FAIL or conflict is fixed by itself (within the plan limits)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
+        step("temp_override_tick", temp_override_tick)   # #5858: before every step that reads the settings
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
@@ -2069,7 +2082,8 @@ def resolve_start(a, launch=None):
         a["why"] = err
         return False
     model, effort = R.resolver_pick(a["round"])      # #5108
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
+    with R.starts.for_pr(a.get("pr"), repo or R.REPO):      # #5885: counted on the head of the PR it resolves
+        s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote", model=model, effort=effort)
     else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
@@ -2705,7 +2719,8 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+            with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
+                s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
@@ -3242,9 +3257,36 @@ def blockers_tick():
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
+    if r is not None and full and not R.DRY:
+        try: auto_wait_pass(c, read, log)
+        except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
+
+def auto_wait_pass(c, read, log):
+    """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
+    import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
+    issues = [{**i, "labels": sorted({l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []})} for i in c["open"]]
+    prs, game = c.get("prs"), ready_hold.game_prs(c)
+    def edit(n, add, remove, body):
+        if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
+        args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
+        if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
+        if body is None: return R.gh(*args)[0] == 0
+        with tempfile.TemporaryDirectory(prefix="autowait-") as d:
+            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+            return R.gh(*args, "--body-file", str(f))[0] == 0
+    held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
+    # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
+    seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
+    ready = R.ready_issues(R.gate(seen)[0], R.pending_nums(seen))
+    no_start = {n for n, line in held.items() if line != AW.CORE} | {i["number"] for i in ready if R.run_cap.refused(i["number"], i["labels"])}
+    import pace, fast_path
+    hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
+    AW.tick(issues, read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
+            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit)
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the

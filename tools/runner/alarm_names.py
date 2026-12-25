@@ -108,6 +108,7 @@ RULE_HE = {
     "SYNC": "סנכרון הענף הראשי",
     "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה",
     "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים",
+    "TEMP-OVERRIDE": "מתג זמני לא הוחזר",
     "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
     "TICK": "סבב איטי",
     "TILE-STALE": "נתון ישן בלוח",

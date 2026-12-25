@@ -31,6 +31,23 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  for(const lv of [3,4]){await open(lv);await sleep(250);
   const Q=await p.evaluate(()=>{const n=s=>(s.match(/קְ?בוּצוֹת/g)||[]).length,t=document.querySelector('#sTal .arr .arq').textContent,v=window.OREN.sayNow;return {shown:n(t),spoken:n(v),phrase:v.split('\u2063').map(x=>x.trim()).join(' ').includes('כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין '+window.__arr.b+'. קְבוּצוֹת'),t,v};});
   ok('level '+lv+': the sharing question says "groups" once on screen and once in the voice, with nikud',Q.shown===1&&Q.spoken===1&&Q.phrase,JSON.stringify(Q));}
+ // #5966 the parts of the question and the message line read right to left, the sum stays left to right (phone and desktop)
+ const order=()=>p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),bad=[];
+  const ch=(el,i)=>{const r=document.createRange(),t=el.firstChild;r.setStart(t,i);r.setEnd(t,i+1);return r.getBoundingClientRect();};
+  const after=(a,b)=>b.top>=a.bottom-1||b.right<=a.left+1;/* the next part: on a lower line, or to the left */
+  const parts=[...w.querySelectorAll('.arq > *')],R=parts.map(x=>x.getBoundingClientRect());
+  for(let i=1;i<R.length;i++)if(!after(R[i-1],R[i]))bad.push('question: "'+parts[i].textContent+'" is not after "'+parts[i-1].textContent+'"');
+  const say=w.querySelector('.arsay'),t=say.textContent,z=window.__arr;
+  if(!/[!.]$/.test(t)||!after(ch(say,0),ch(say,t.length-1)))bad.push('message: the end mark of "'+t+'" is not at its end');
+  const q=w.querySelector('.areq'),e=q.textContent;
+  if(e!==z.a+' '+z.op+' '+z.b)bad.push('sum text '+e);
+  const x=[0,e.indexOf(z.op),e.length-1].map(i=>ch(q,i).left);if(!(x[0]<x[1]&&x[1]<x[2]))bad.push('sum: '+e+' is not left to right');
+  return bad;});
+ const vp0=p.viewportSize();
+ for(const [width,height] of [[390,844],[1366,768]]){await p.setViewportSize({width,height});
+  for(const lv of [2,3]){await open(lv);await sleep(250);const B=await order();
+   ok(width+'x'+height+' level '+lv+': the question and the message line read right to left, the sum left to right',!B.length,B.join('; '));}}
+ await p.setViewportSize(vp0);
  const setT=(k,n)=>p.evaluate(([k,n])=>{const st=document.querySelector('#sTal .arr [data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}},[k,n]);
  const answer=z=>setT('t',z.op==='×'?z.res:z.res).then(()=>z.needLeft?setT('o',z.left):0);
  await open(4);await sleep(250);

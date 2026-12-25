@@ -162,6 +162,9 @@ def _harden():
     assert sent == [], sent
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
+def _temp_overrides():
+    L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
+
 STATE_FILES = {
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
     "act.json": lambda: m("health_act").load_act(RUNS),
@@ -338,6 +341,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "stuck.json": call("stuck", "_load"),
     "sweep_seen.json": _sweep,
+    "temp_overrides.json": _temp_overrides,      # #5858
     "three_repos.json": _three,
     "ticket_groom.json": call("ticket_groom", "_load", RUNS),      # #2783
     "topics.json": call("topics", "_load"),
@@ -391,6 +395,7 @@ OTHER["askback.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick
 OTHER["asked.jsonl"] = "#4594: append-only log of cards put to the owner (distinct keys per day = the questions metric), readers skip a bad line; a missing file means 0 asked"
 OTHER["audit.jsonl"] = APPEND_LOG
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
+OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
 OTHER["bench_issues.json"] = STATIC_DATA
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
