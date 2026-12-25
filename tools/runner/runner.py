@@ -6457,9 +6457,8 @@ def process_locked(issue, where="local"):
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
-            if (_np := follow_open_pr(n, pr, log)) != pr:      # #4686: the PR was closed and redone while the review ran: review the new PR, no fix round for the closed one
+            if (_np := follow_open_pr(n, pr, log)) != pr or shared_fix_wait(n, _np, log, over):      # #4686: closed and redone while reviewed: review the new PR; #5913: waited for a shared PR's fix run: review again
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
-            if shared_fix_wait(n, pr, log, over): rnd -= 1; step = "review"; tfail0 = False; continue      # #5913: one fix run per head of a shared PR
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
             hold_rules.reviewed(n, rv, text); clear_pass(n)                          # #1219: a fix is worker time again
@@ -6535,9 +6534,8 @@ def process_locked(issue, where="local"):
                 return rc, out
         rounds = [0]
         def resolve(files):
-            if shared_fix_wait(n, pr, log, over): return True      # #5913: another issue of this PR fixes this head: merge again after its push
             r0 = rounds[0]
-            try: return ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files)      # #3894: a CI-red round waits for a lane like a review fix round
+            try: return shared_fix_wait(n, pr, log, over) or (ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files))      # #5913: a shared PR: wait, then merge again; #3894: a CI-red round waits for a lane like a review fix round
             finally: __import__("fixlock").end(pr, n); rounds[0] != r0 and stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)   # #4870: a lane wait that ended ran none: no line
         def resolve_round(files):
             rounds[0] += 1

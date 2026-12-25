@@ -128,5 +128,5 @@ assert r.fix_lock(C, PR, "run-c")[0]()[0]
 # the run's review-fix and CI-red rounds both wait first
 import inspect
 src = inspect.getsource(r)
-assert src.count("shared_fix_wait(n, pr, log, over)") == 2
+assert "shared_fix_wait(n, _np, log, over)" in src and "shared_fix_wait(n, pr, log, over) or (ci_fix_round(" in src
 print("ok #5913 one fix run per head of a shared PR")
