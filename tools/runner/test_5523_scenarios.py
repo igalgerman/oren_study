@@ -9,6 +9,7 @@ from pathlib import Path
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
@@ -686,6 +687,24 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def lost_timer():
+    """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
+    that starts long after it (nothing in memory) puts the value back in the file and in its own settings, once."""
+    import localcfg, tomllib
+    h = Path(tempfile.mkdtemp(prefix="tmpo-"))
+    (h / "config.toml").write_text("budget_zero = true\n", encoding="utf-8")
+    localcfg.temp_set("budget_zero", False, CLOCK[0] + 600, h, R.RUNS, now=CLOCK[0])
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert R.CFG["budget_zero"] is False, "a new override must reach the running watchdog"
+    CLOCK[0] += 7200
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert tomllib.loads((h / "config.local.toml").read_text(encoding="utf-8")) == {} and R.CFG["budget_zero"] is True, R.CFG.get("budget_zero")
+    W.temp_override_tick(CLOCK[0] + 60, here=h)
+    assert len([n for n in WORLD.notes if "#5858" in n]) == 1 and not alarm_keys(), (WORLD.notes, alarm_keys())
+    import inspect
+    assert 'step("temp_override_tick", temp_override_tick)' in inspect.getsource(sys.modules["watchdog"].tick)
+
 
 def old_gh_checks():
     """#5949 (25 Dec): the server's gh 2.45.0 has no --json on `pr checks`: a finished test run was read as 'no checks' and the task ended STUCK with 'CI timed out'.
