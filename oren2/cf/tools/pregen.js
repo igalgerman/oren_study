@@ -223,6 +223,7 @@ async function upload(L, key) {
     made += n; st.newToday += n; used = j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
+    if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
     if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
       capAlarm(st, save, used, j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }

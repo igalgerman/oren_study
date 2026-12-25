@@ -59,6 +59,11 @@ assert "round:voice min:5" in b.split("**שאלה:**")[0] and "round:" not in b.
 oq = Q.open_questions([{"body": b, "createdAt": "2026-01-01T00:00:00Z", "author": {"login": Q.trust.OWNER}, "authorAssociation": "OWNER"}]) or Q.open_questions([{"body": b}])
 assert oq and O.kind_of(oq[0]) == ("voice", 5), oq
 assert [i["key"] for i in O.collect(oq, lambda q, pr, rp: {"text_he": q["text"], "options": ["A", "B"], "recommended": "A", "asked_at": 1})] == [oq[0]["key"]]                 # comes out of collect
+# #5748: with a payload built by question_payload the plan lists the recommended option once, first
+for mark in ("(מומלץ)", "(recommended)"):
+    real = O.collect([{"key": "abcdef012345", "text": f"Which voice? 1) B 2) A {mark}", "round": O.marker("voice", 5), "at": "2026-01-01T00:00:00Z"}], CM.question_payload, "game")   # the shape of open_questions(): the marker apart
+    got = O.plan(real, 0, cfg)["round"][0]["options"]
+    assert got == [f"A {mark}", "B"], got
 plain = Q.body("abcdef012346", "#7", "QUESTION: money?"); assert "round:" not in plain
 assert Q.split_round("x? " + O.marker("screen")) == ("x?", "<!-- round:screen -->") and Q.split_round("x?") == ("x?", "")
 # file.py question --round appends the marker to the issue body (dry run); a bad kind or a non-question is refused (exit 2)
