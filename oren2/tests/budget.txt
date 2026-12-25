@@ -133,3 +133,4 @@ leave 60                    # #5928 20 activities x 3 walks (leave, leave after 
 resetsync 90                # #5928 a parent reset over two synced devices, four orders: ~30 s
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
 nikud 220                   # #5760 static lists twice (this build and main) + one walk of ~480 screens on a fake clock: ~110 s alone in a cloud box, more under load
+sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load
