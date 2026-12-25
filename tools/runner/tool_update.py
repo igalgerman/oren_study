@@ -226,7 +226,8 @@ class Sys:
     def download(self, url):
         import urllib.request
         try:
-            with urllib.request.urlopen(url, timeout=600) as r: return r.read()
+            request = urllib.request.Request(url, headers={"User-Agent": "tool-updater"})
+            with urllib.request.urlopen(request, timeout=600) as r: return r.read()
         except Exception as e: print(f"tool_update: download failed: {e!r}"[:200], file=sys.stderr); return None
     def fetch_exe(self, i, version):
         """#4953 the release program saved as codex-<version>.exe next to the old one (same folder = same rights for the Codex user); #5997 on Linux

@@ -1020,7 +1020,7 @@ def alive_tick():
     alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
 
 def backup_tick():
-    """#5321: the daily encrypted backup to Google Drive, its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
+    """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
         import drive; importlib.reload(drive)
@@ -1646,13 +1646,21 @@ def _mtime(m):
     try: return Path(m.__file__).stat().st_mtime
     except (OSError, TypeError, AttributeError): return None
 
+# #5690: the time of the previous fresh() pass (before the first: when this process first loaded the watchdog). On `sys`, so it survives reload_self
+# (also the first one, where a __main__ loop imports a new 'watchdog' module).
+_fresh_at = sys.__dict__.setdefault("_runner_fresh_at", {"t": time.time()})
+
 def fresh(log, here=None, keep=KEEP):
-    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file (or never stamped)
-    -> reload_all. In the tick, not only in loop(): a running loop() never picks up its own new code, so a watchdog
-    started before a fix kept stale stats/remote forever. -> the names reloaded."""
-    if all(getattr(sys.modules[n], "_loaded_mtime", None) == _mtime(sys.modules[n])
-           for n in local_modules(here) if n not in keep): return []
-    return reload_all(log, here, keep)
+    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file -> reload_all. In the tick, not only in loop(): a running loop()
+    never picks up its own new code, so a watchdog started before a fix kept stale stats/remote forever. #5690: a module seen for the first time is only stamped,
+    unless its file changed after the previous pass (then it may hold the old code). -> the names reloaded."""
+    prev, _fresh_at["t"], stale = _fresh_at["t"], time.time(), False
+    for n in local_modules(here):
+        if n in keep: continue
+        m = sys.modules[n]; t = _mtime(m)
+        if not hasattr(m, "_loaded_mtime"): m._loaded_mtime = None if (t or 0) > prev else t   # None stays stale until a reload works
+        stale |= m._loaded_mtime != t
+    return reload_all(log, here, keep) if stale else []
 
 def stamps(here=None):
     """#300: mtime of every .py in tools/runner (a merge touches several at once)."""
@@ -2058,7 +2066,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
-        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
+        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (the size of the to-do item walks all files); #6017: the daily upload is its own process
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         step("lean_start_report", lambda: __import__("lean_start").report_tick(R.gh))   # #5717: one comment 48 h after

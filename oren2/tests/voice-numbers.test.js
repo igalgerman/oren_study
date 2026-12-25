@@ -1,13 +1,14 @@
 // #122: numbers sent to the voice are Hebrew words (digits stay on screen); prefixes joined, gender by the next word.
 const L = require('./lib');
 const {chromium}=require('playwright');
+const fs=require('fs'),path=require('path');
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext(L.VIEWPORT);
  await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(L.URL);await L.noCoach(p);
  const S=s=>p.evaluate(x=>window.__fullSpell(x),s);
- const N=(n,f)=>p.evaluate(([a,b])=>window.__numWords(a,b),[n,f]);
- const exp={0:'אפס',1:'אחת',2:'שתיים',3:'שלוש',7:'שבע',10:'עשר',11:'אחת עשרה',12:'שתים עשרה',14:'ארבע עשרה',20:'עשרים',21:'עשרים ואחת',37:'שלושים ושבע',48:'ארבעים ושמונה',99:'תשעים ותשע',100:'מאה',101:'מאה ואחת',120:'מאה ועשרים',200:'מאתיים',305:'שלוש מאות וחמש'};
+ const N=(n,f)=>p.evaluate(([a,b])=>window.__num.words(a,!b),[n,f]);
+ const exp={0:'אפס',1:'אחת',2:'שתיים',3:'שלוש',7:'שבע',10:'עשר',11:'אחת עשרה',12:'שתים עשרה',14:'ארבע עשרה',20:'עשרים',21:'עשרים ואחת',37:'שלושים ושבע',48:'ארבעים ושמונה',99:'תשעים ותשע',100:'מאה',101:'מאה ואחת',120:'מאה ועשרים',121:'מאה עשרים ואחת',200:'מאתיים',305:'שלוש מאות וחמש',1000:'אלף',1250:'אלף מאתיים וחמישים',3000:'שלושת אלפים',12345:'שנים עשר אלף שלוש מאות ארבעים וחמש'};
  for(const k in exp){const g=await N(+k,true);ok('fem '+k,g===exp[k],g);}
  const m={1:'אחד',2:'שניים',3:'שלושה',10:'עשרה',11:'אחד עשר',12:'שנים עשר',15:'חמישה עשר',22:'עשרים ושניים'};
  for(const k in m){const g=await N(+k,false);ok('masc '+k,g===m[k],g);}
@@ -16,6 +17,41 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const a2=await S('טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת');ok('#86: the real help.js hint (add-cross) has no digits in the voice',a2.includes('עשר אחדות')&&!/\d/.test(a2),a2);
  const c=await S('כָּל מִסְפָּר דּוּ-סִפְרָתִי בָּנוּי מֵעֲשָׂרוֹת וַאֲחָדוֹת: 47 הוּא 4 עֲשָׂרוֹת וְ-7 אֲחָדוֹת.');ok('47 / 4 עשרות / ו-7',c.includes('ארבעים ושבע הוא ארבע עשרות ושבע אחדות')&&!/\d/.test(c),c);
  const d=await S('יֵשׁ 2 כַּדּוּרִים וְ-8 עֲשָׂרוֹת. הַשְׁלָמָה לְ-100');ok('masc/fem by next word, prefix',d.includes('שני כדורים')&&d.includes('ושמונה עשרות')&&d.endsWith('למאה'),d);
- const e=await S('הַשָּׁעָה 3:45 וְ-1.5');ok('times/decimals left alone',e.includes('3:45')&&e.includes('1.5'),e);
+ const e=await S('הַשָּׁעָה 3:45 וְ-1.5');ok('#5765 times and decimals are words too',e==='השעה שלוש וארבעים וחמש ואחת נקודה חמש',e);
+ // #5765 gender by the noun, not by its ending; signs between numbers; big numbers
+ for(const [t,want] of [['3 פְּעָמִים','שלוש פעמים'],['2 מִלִּים','שתי מילים'],['5 שָׁנִים','חמש שנים'],['4 בֵּיצִים','ארבע ביצים'],['3 שֵׁמוֹת','שלושה שמות'],['8 עֶפְרוֹנוֹת','שמונה עפרונות'],['12 שִׁנַּיִם','שתים עשרה שיניים'],['3 כַּדּוּרִים','שלושה כדורים'],['11 יוֹם','אחד עשר יום'],
+   ['8 + 2 = 10','שמונה ועוד שתיים שווה עשר'],['‎12 : 3 = 4','שתים עשרה חלקי שלוש שווה ארבע'],['1,250 שְׁקָלִים','אלף מאתיים וחמישים שקלים'],['ב- 5 שְׁקָלִים','בחמישה שקלים'],['הַשָּׁעָה 7:30','השעה שבע וחצי']]){
+  const g=await S(t);ok('#5765 '+want,g===want,g);}
+ // the nikud form: known spellings, and the same words as the plain form for every number and gender
+ const NK=(t)=>p.evaluate(x=>window.__num.text(x,true,window.__fullSpell),t);
+ for(const [t,want] of [['3 כַּדּוּרִים','שְׁלוֹשָׁה כַּדּוּרִים'],['3 בָּנוֹת','שָׁלוֹשׁ בָּנוֹת'],['22 בָּנוֹת','עֶשְׂרִים וּשְׁתַּיִם בָּנוֹת'],['25 יְלָדִים','עֶשְׂרִים וַחֲמִשָּׁה יְלָדִים'],['לְ-10','לְעֶשֶׂר'],['בְּ-8','בִּשְׁמוֹנֶה'],['לְ-5 יְלָדִים','לַחֲמִשָּׁה יְלָדִים'],['וְ-2 בָּנוֹת','וּשְׁתֵּי בָּנוֹת']]){
+  const g=await NK(t);ok('#5765 nikud '+t,g===want.normalize('NFC')||g.normalize('NFC')===want.normalize('NFC'),g);}
+ const diff=await p.evaluate(()=>{const o=[];for(let n=0;n<=12000;n=n<1200?n+1:n+37)for(const m of [true,false]){const k=window.__num.words(n,m,false,true),pl=window.__num.words(n,m);if(window.__fullSpell(k)!==pl||/[֑-ׇ]/.test(pl)||k.split(' ').some(w=>!/[ְ-ׇ]/.test(w)))o.push(n+':'+k+'/'+pl);}return o;});
+ ok('#5765 every number has full nikud, and spells to the plain words',!diff.length,diff.slice(0,5).join(' | '));
+ // מִ- before a number: מֵ before א ה ח ע ר, else a dagesh in the next letter, so the voice never gets an extra yod (מישבע)
+ for(const [t,want] of [['מִ-7','מִשֶּׁבַע'],['מִ-100','מִמֵּאָה'],['מִ-15','מֵחֲמֵשׁ עֶשְׂרֵה'],['מִ-10','מֵעֶשֶׂר'],['וּמִ-3','וּמִשָּׁלוֹשׁ']]){const g=await NK(t);ok('#5765 nikud '+t,g.normalize('NFC')===want.normalize('NFC'),g);}
+ const mi=await p.evaluate(()=>{const o=[];for(let n=0;n<=120;n++){const g=window.__fullSpell('מִ-'+n),w='מ'+window.__num.words(n,false);if(g!==w)o.push(n+':'+g+'/'+w);}return o;});
+ ok('#5765 מִ- before every number 0-120 is spelled מ + the word',!mi.length,mi.slice(0,5).join(' | '));
+ // one place: the page, the help and the site's worker use numbers.js, no second table of number words
+ const src=f=>fs.readFileSync(path.join(L.ROOT,f),'utf8');
+ const tables=['core.html','help.js','talents.js','cf/tools/make_worker.py'].filter(f=>/['"]שלושים['"]|['"]שְׁלוֹשִׁים['"]/.test(src(f)));
+ ok('#5765 number words live only in numbers.js',!tables.length,tables.join(', '));
+ const worker=src('cf/dist/_worker.js');
+ ok('#5765 the worker bundle holds numbers.js',worker.includes(src('numbers.js').trim().slice(-200)));
+ const hs=await p.evaluate(()=>{return window.HELP._speech('יֵשׁ 3 כַּדּוּרִים. 1250');});
+ ok('#5765 help: the noun gives the gender, thousands are complete (#5876)',(await S(hs))==='יש שלושה כדורים. אלף מאתיים וחמישים',hs);
+ // Latin words inside a Hebrew line: their own clip in the English voice
+ const cut=t=>p.evaluate(x=>window.__ttsParts(window.__fullSpell(x)).map(y=>(window.__partEn(y)?'en:':'he:')+y),t);
+ const eq=(n,g,w)=>ok('#5765 '+n,JSON.stringify(g)===JSON.stringify(w),g.join(' | '));
+ eq('a Latin word is an English clip',await cut('הִיא אָמְרָה: thank you! וְנָתְנָה לָנוּ 2 כַּדּוּרִים.'),['he:היא אמרה:','en:thank you','he:ונתנה לנו שני כדורים.']);
+ eq('at the start and at the end',await cut('apple זֶה תַּפּוּחַ, לֹא red.'),['en:apple','he:זה תפוח, לא','en:red']);
+ eq('an English answer after a Hebrew question',await cut('מָה זֶה?\u2063cat'),['he:מה זה?','en:cat']);
+ ok('#5765 a pure English line is not cut',JSON.stringify(await p.evaluate(()=>window.__ttsParts('Thank you, Tom. Good night!')))==='["Thank you, Tom. Good night!"]');
+ eq('tags are not words',await p.evaluate(()=>window.__ttsParts('יֵשׁ <b>3</b> כַּדּוּרִים').map(x=>(window.__partEn(x)?'en:':'he:')+x)),['he:יֵשׁ <b>3</b> כַּדּוּרִים']);
+ // the real path: say() asks the site for each clip in the right voice
+ const urls=await p.evaluate(async()=>{const O=window.OREN,out=[];window.Audio=function(u){out.push(u);const a=this;a.pause=()=>{};a.play=()=>{setTimeout(()=>{a.onplaying&&a.onplaying();a.onended&&a.onended();},5);return Promise.resolve();};};
+  window.__fast=false;window.__noAuto=true;window.__gv.ok=true;window.__gv.pending=false;O.hush();out.length=0;O.say('הִיא אָמְרָה: island! יֵשׁ 3 כַּדּוּרִים.');await new Promise(r=>setTimeout(r,500));O.hush();
+  return out.map(u=>{const q=new URLSearchParams(u.split('?')[1]);return q.get('v')+'|'+q.get('t');});});
+ eq('say() plays the Hebrew parts in the game voice and the word in the English voice',urls,['he-IL-Chirp3-HD-Kore|היא אמרה:','en-US-Chirp3-HD-Despina|island','he-IL-Chirp3-HD-Kore|יש שלושה כדורים.']);
  ok('no page errors',errs.length===0,errs.join('|'));
  await b.close();L.finish('voice-numbers',res);})();
