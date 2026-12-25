@@ -15,15 +15,13 @@ card). The run says MISSING when the factory user's Claude settings lack the pho
 is still on the PC), the line also waits for the PC (link.py #5322; the PC's [machines.server] needs `open`: 5605_machines.py writes it).
 With the factory on this server, a line that only waits for the PC is not told yet (the PC may be off): the push is tried again every minute.
 Do NOT list `orchestrator` under a machine's `sessions` for this: the roles live where the factory is.
-#5520: a run also sets root's weekly re-check (a root-owned copy of this file, `--drift`); the server's self-check (selfcheck.py)
-alarms what it reports. After harden.py changes, run it again so the copy is new.
 Test with fakes: tools/move/test_harden.py"""
-import argparse, base64, binascii, contextlib, hashlib, io, json, os, re, shlex, socket, subprocess, sys, time
+import argparse, base64, binascii, hashlib, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "runner"))
-# atomic_io, freeze and link are imported where used: the weekly re-check runs a lone root-owned copy of this file (#5520)
+import atomic_io, freeze, link
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE.parent / "runner" / ".runs")
 STATE = "harden_watch.json"
@@ -34,9 +32,6 @@ SSHD = ("PasswordAuthentication no", "KbdInteractiveAuthentication no", "PubkeyA
 UPDATES = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
 PACKAGES = ("ufw", "unattended-upgrades", "cron")
 AUTO = "etc/apt/apt.conf.d/20auto-upgrades"
-PORTS = "etc/factory-harden/open_ports"      # #5520: what selfcheck.py accepts as open
-LIB = "usr/local/lib/factory-harden/harden.py"
-DRIFT = "etc/factory-harden/drift"
 BACKUP = "etc/factory-harden/20auto-upgrades.before"
 GUARDED = {"passwordauthentication": ("no",), "kbdinteractiveauthentication": ("no",), "challengeresponseauthentication": ("no",),
            # what a Match block may set: nothing here lets a password in
@@ -70,9 +65,8 @@ def fingerprints(text):
 class Failed(Exception): pass
 
 class Hardening:
-    def __init__(self, user, check, run, root, tools=HERE):
+    def __init__(self, user, check, run, root):
         self.user, self.check, self._run, self.root, self.changed, self.undo = user, check, run, Path(root), 0, []
-        self.tools = Path(tools)
 
     def ok(self, argv):
         rc, out = self._run(argv)
@@ -92,7 +86,6 @@ class Hardening:
         except FileNotFoundError: return None
 
     def write(self, rel, text):
-        import atomic_io
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
         atomic_io.write_text(p, text); p.chmod(0o644)
 
@@ -159,23 +152,6 @@ class Hardening:
         listen = [w[1].rsplit(":", 1)[1] for w in lines if len(w) > 1 and w[0] == "listenaddress" and ":" in w[1]]
         return list(dict.fromkeys(listen or [w[1] for w in lines if len(w) > 1 and w[0] == "port"])) or ["22"]
 
-    def rule_ports(self, rule):
-        """One `ufw show added` allow / limit rule -> the destination ports and ranges it opens ("80", "6000:6007")."""
-        spec = re.sub(r"\s+comment\s.*$", "", rule).split(None, 2)[2]
-        spec = re.sub(r"^(?:in|out)\s+(?:on\s+\S+\s+)?", "", spec)
-        to = re.search(r"\bto\s+\S+.*?\bport\s+(\S+)", spec)
-        app = re.search(r"""\bapp\s+('[^']+'|"[^"]+"|\S+)""", spec)
-        name = (to[1] if to else app[1] if app else spec).strip("'\"")
-        found = [name]
-        if not re.fullmatch(r"[\d,:]+(?:/(?:tcp|udp))?", name):
-            if re.match(r"(?:from|to|proto)\s", name): return []      # no destination port named
-            rc, out = self._run(["ufw", "app", "info", name])
-            found = re.findall(r"^\s+([\d,:]+(?:/(?:tcp|udp))?)\s*$", out, re.M) if rc == 0 else []
-            if not found:
-                try: found = [str(socket.getservbyname(name.split("/")[0]))]
-                except OSError: return []
-        return [p for f in found for p in f.split("/")[0].split(",") if re.fullmatch(r"\d+(?::\d+)?", p)]
-
     def firewall(self):
         ssh = [f"ufw allow {p}/tcp" for p in self.ports()]
         added = self._run(["ufw", "show", "added"])[1].splitlines()
@@ -186,11 +162,6 @@ class Hardening:
         for rule in added:
             if rule.startswith(("ufw allow", "ufw limit")) and rule not in ssh:
                 print(f"NOTE also open, an older rule that is kept: {rule}")
-        kept = [r for r in added if r.startswith(("ufw allow", "ufw limit"))]
-        opened = dict.fromkeys([*self.ports(), *(p for r in kept for p in self.rule_ports(r))])
-        # the older rules as comments too: a new rule with no port in it still shows as drift
-        ports = "".join(f"{p}\n" for p in opened) + "".join(f"# {r}\n" for r in kept if r not in ssh)
-        self.file(PORTS, ports, "expected open ports")
         status = self._run(["ufw", "status", "verbose"])[1]
         if "Status: active" in status and "deny (incoming)" in status: return
         self.do("ufw: on, incoming closed except what ufw allows (SSH and any rule listed above)",
@@ -247,13 +218,8 @@ class Hardening:
         if "systemd-journal" not in self.ok(["id", "-nG", self.user]).split():
             self.do(f"{self.user} may read the login log", ["usermod", "-aG", "systemd-journal", self.user])
             self.undo.append(f"sudo gpasswd -d {self.user} systemd-journal")
-        watch = f"{shlex.quote(sys.executable or '/usr/bin/python3')} {shlex.quote(str(self.tools / 'harden.py'))} --watch 2>&1 | logger -t factory-login-watch"
+        watch = f"{shlex.quote(sys.executable or '/usr/bin/python3')} {shlex.quote(str(HERE / 'harden.py'))} --watch 2>&1 | logger -t factory-login-watch"
         self.file("etc/cron.d/factory-login-watch", f"# written by tools/move/harden.py\n* * * * * {self.user} {watch}\n", "login watch: every minute")
-        # root's weekly re-check runs a root-owned copy: root never runs a file the factory user can change
-        self.file(LIB, Path(__file__).read_text(encoding="utf-8"), "weekly security re-check: root's copy")
-        weekly = (f"# written by tools/move/harden.py\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
-                  f"17 4 * * 0 root /usr/bin/python3 -I /{LIB} --drift --user {self.user} --tools {shlex.quote(str(self.tools))}\n")
-        self.file("etc/cron.d/factory-drift-check", weekly, "weekly security re-check: Sundays")
 
 # ---------- the login watch ----------
 def _phone(text):
@@ -267,7 +233,6 @@ def _card(text):
 def send(text, cfg=None, runs=None, phone=_phone, card=_card):
     """One alarm line for the owner -> True when his phone or console got it from here, or, with the factory not on this machine, it is stored
     for the PC. False = try again."""
-    import freeze, link
     got = {}
     for name, way in (("phone", phone), ("card", card)):
         try: got[name] = bool(way(text))
@@ -293,7 +258,6 @@ def send(text, cfg=None, runs=None, phone=_phone, card=_card):
 
 def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=None):
     """Read the sshd log since the last look; one line per unexpected login. -> 0 all read and told, 1 try again."""
-    import atomic_io
     now = time.time() if now is None else now; state = Path(state or RUNS / STATE)
     try: st = json.loads(state.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
@@ -337,26 +301,11 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
     save(since=read, fails=0)
     return code
 
-def drift(user, run, root, tools):
-    """#5520: the --check run, written to a report that selfcheck.py reads (it cannot read root's settings itself)."""
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        h = Hardening(user, True, run, root, tools)
-        try:
-            h.apply()
-            if not h.changed: print("nothing to change")
-        except Exception as e: print(f"FAILED {e}")
-    path = Path(root) / DRIFT; path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(out.getvalue(), encoding="utf-8"); path.chmod(0o644)
-    return 0
-
 def main(argv, run=_run, root="/", euid=None):
     ap = argparse.ArgumentParser(prog="harden.py", allow_abbrev=False, description="harden a factory server")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
     mode.add_argument("--watch", action="store_true", help="tell the owner about logins that are not expected (cron)")
-    mode.add_argument("--drift", action="store_true", help="the --check run, written to /etc/factory-harden/drift (root's weekly cron)")
-    ap.add_argument("--tools", default=str(HERE), help="the checkout's tools/move folder (for --drift)")
     ap.add_argument("--user", default=os.environ.get("SUDO_USER"), help="the factory user (default: who ran sudo)")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
@@ -364,7 +313,6 @@ def main(argv, run=_run, root="/", euid=None):
     if (os.geteuid() if euid is None else euid) != 0: print("run it with sudo (also --check: it reads root's settings)"); return 1
     if not a.user or a.user == "root" or not re.fullmatch(r"[a-z_][a-z0-9_-]*", a.user):
         print("which user is the factory? run with sudo from that user, or add --user NAME (not root)"); return 1
-    if a.drift: return drift(a.user, run, root, a.tools)
     h = Hardening(a.user, a.check, run, root)
     try: h.apply()
     except Failed as e: print(f"FAILED {e}"); return 1
