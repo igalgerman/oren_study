@@ -31,6 +31,7 @@ FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIR
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
 DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+CONFLICT_POINT = "the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push"   # game-tree-ok: message text only
 
 def tests_pending(pr):
     """Pure (#2061, #3676): True while any test check of the head (TEST_CHECKS) has not finished (queued or running). A red one is not pending: review_gate sends it back at once."""
@@ -175,7 +176,7 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
     out = []
     bad = failed_names(pr)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {REPRODUCE.get(b.split(' (')[0], GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
-    if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
+    if pr.get("mergeable") == "CONFLICTING": out.append(CONFLICT_POINT)
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
     if max_lines and lines > max_lines: out.append(f"PR too big: {lines} changed lines (cap {max_lines}); split it")
@@ -215,11 +216,13 @@ def verdict_text(fails):
 CONFLICT_RE = re.compile(r"conflicts? with (?:origin/)?main|merge conflict|\bmerge (?:origin/)?main\b", re.I)
 
 def conflict_only(text):
-    """Pure (#5829): is a conflict with main the ONLY point of this FIX (a pre-check or a reviewer)? Every `;` / sentence part of its VERDICT line and every blocking finding must name it."""
+    """Pure (#5829, #6056): every point in the FIX verdict and its blocking findings must name a conflict with main."""
     line = next((l.strip() for l in (text or "").splitlines() if re.match(r"\s*(?:VERDICT:\s*)?FIX\b", l)), "")
     pts = re.sub(r"^(?:VERDICT:\s*)?FIX\b(?: pre-check \(no review was started\))?[:\s-]*", "", line)
-    parts = [p for p in re.split(r";\s*|\.\s+|,?\s+(?:and|also) (?=(?:add|fix|remove|change|write|test|update)\b)", pts) if p.strip()]
-    parts += [f["text"] for f in severity.blockers(severity.parse_findings(text or ""))]
+    points = [pts.replace(CONFLICT_POINT, "the PR conflicts with main")]
+    points.extend(f["text"] for f in severity.blockers(severity.parse_findings(text or "")))
+    separators = r"[,;]|:(?!\d|//)|\.\s+|\s+(?:and|also) (?=(?:add|fix|remove|change|write|test|update)\b)"
+    parts = [p for point in points for p in re.split(separators, point) if p.strip()]
     return bool(parts) and all(CONFLICT_RE.search(p) for p in parts)
 
 BOUNCE_FREE = 5     # #3230: pre-check bounces per run that do not count as fix rounds (a pre-check that never passes still ends in the BLOCKED line)
