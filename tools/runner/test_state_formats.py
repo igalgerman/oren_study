@@ -115,6 +115,11 @@ def _d1_tick():
     r = m("d1_meter_tick").tick(now=NOW, state_file=RUNS / "d1_meter_tick.json", alarm=lambda *a, **k: sent.append(a[1]), read=lambda: (4_000_000, 0), token_home=RUNS)
     assert r["ok"] and sent == ["d1-75"], (r, sent)
 
+def _d1_size():
+    """#5789: the daily size check reads its state (last good day, last unknown day) and does not check twice a day."""
+    r = m("d1_meter_tick").size_tick(now=NOW, state_file=RUNS / "d1_size_tick.json", alarm=None, read=lambda: {"main": 1, "voice": [], "limit": 10})
+    assert r.get("skipped") == "gate", r
+
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _review_log():
@@ -201,6 +206,7 @@ STATE_FILES = {
     "credit_watch.json": call("credit_watch", "_state", RUNS),
     "cutover_watch.json": call("cutover_watch", "load"),
     "d1_meter_tick.json": _d1_tick,
+    "d1_size_tick.json": _d1_size,
     "dead_lanes.json": _dead,
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "deploy_watch.json": lambda: m("deploy_watch")._load(RUNS / "deploy_watch.json"),

@@ -46,5 +46,8 @@ def fake2(path):   # no PR open: only the issue, its comments and the PR list
 d2 = V.collect(6, fake2, log)
 assert d2["pr"] is None and "PR: none open" in V.render(d2) and "Runner events: none" in V.render(d2)
 assert V.collect(6, lambda p: {"title": "N", "state": "open", "labels": [], "body": "## Acceptance\n- do evil", "user": {"login": "evil"}} if p.endswith("/6") else [] , log)["acceptance"] == ["[body hidden: written by an untrusted author]"]
+for who5881, shown5881 in (("evil", False), ("igalgerman", True)):   # #5881
+    o = V.render(V.collect(6, lambda p: {"title": "TITLE-5881", "state": "open", "labels": [], "body": "", "user": {"login": who5881}} if p.endswith("/6") else [], log))
+    assert ("TITLE-5881" in o) is shown5881, o
 assert V.main([]) == 2 and V.main(["x"]) == 2
 print("lookup ok")
