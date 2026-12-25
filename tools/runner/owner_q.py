@@ -596,11 +596,14 @@ def _save(s):
 
 def find_issue(gh=None):
     """Number of the open 'Questions for the owner' issue; created (assigned to the owner, pinned) when missing. 0 if gh fails."""
+    global LAST_WHY
     gh = _g(gh)
     s = _state()
     if s.get("issue"): return s["issue"]
     rc, out = gh("issue", "list", "--state", "open", "--search", f'"{TITLE}" in:title', "--json", "number,title")
-    if rc: return 0
+    if rc:
+        LAST_WHY = ghcache.short_error(out)
+        return 0
     n = next((i["number"] for i in json.loads(out or "[]") if i["title"] == TITLE), 0)
     if not n:
         gh("label", "create", creator.label("owner"), "--color", "ededed", "--force"); gh("label", "create", NL.MAILBOX, "--color", "ededed", "--force")
@@ -608,7 +611,9 @@ def find_issue(gh=None):
                      "כל שאלה שמחכה לך מופיעה כאן כתגובה (מכל חלון). ענה בתגובה; האורקסטרטור מעביר את התשובה.\n\n"
                      "(#193: the runner ignores this issue: a pinned mailbox, label `standing` (#5068).)")
         m = re.search(r"/issues/(\d+)", out or "")
-        if rc or not m: return 0
+        if rc or not m:
+            LAST_WHY = ghcache.short_error(out if rc else "no issue URL returned")
+            return 0
         n = int(m[1])
         gh("issue", "pin", str(n))
     s["issue"] = n; _save(s)
@@ -958,8 +963,13 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     elif key in s.get("posted", []) or (old is None and key in queued_keys()): he = None      # already posted: nothing to translate
     elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
     else: he = hebrew_of(question)
+    global LAST_WHY
+    LAST_WHY = ""
     with ghcache.quick(QUICK_S):
         r = _post(window, question, tail, gh, gates, he)
+    if r is None:
+        reason = ghcache.short_error(LAST_WHY or "could not read the owner questions issue")
+        _log(f"post pending {key} ({window}): {R.redact(reason)}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
@@ -1057,20 +1067,24 @@ def _release_held(now):
             _save(s)
 
 def _flush_one(gh=None, now=None):
+    import merge_ok as MO
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
-      for p in list(_state().get("pending", [])):
-        if p.get("held_until_round"): continue                # #4597: waits for the round
-        ref = issue_ref(p["window"])
-        if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
-        import merge_ok as MO                                 # #1389: a queued merge-OK question is checked again now: PR open and head unchanged, else dropped (unreadable: stays queued)
-        why = MO.pending_stale(p["question"])
-        if why is None: continue
-        if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
-        if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):      # #3935: a queued card is posted AFTER the owner may have answered its head (chat, console, GitHub record): then it is dropped, never posted
-            a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
-            if a is None: continue
-            if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
-        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
+        # #5993: give worker questions first use of the shared budget.
+        pending = sorted(_state().get("pending", []), key=lambda p: MO.is_merge_ok(p["question"]))
+        for p in pending:
+            if not ghcache.quick_left(): break
+            if p.get("held_until_round"): continue            # #4597: waits for the round
+            ref = issue_ref(p["window"])
+            if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
+            why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
+            if why is None: continue
+            if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
+            if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):  # #3935: a head already answered is never posted again
+                a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
+                if a is None: continue
+                if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
+            if not ghcache.quick_left(): break
+            post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
     flush_answers(gh)
 
 def flush_answers(gh=None, keys=None):
