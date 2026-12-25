@@ -3710,7 +3710,7 @@ def precheck_text(n, pr, log=None):
         if CFG.get("precheck", True) is False: return None
         rc, out = pr_rest.view(pr, cur_repo(), ["state", "isDraft", "labels", "body", "files", "statusCheckRollup", "mergeable"], lambda c: gh(*c[1:], log=log))   # #4275: a live REST read in the PR's own repo; the shared snapshot (`pr view`, up to 180 s old, a worker's `gh pr edit` never marks it dirty) would judge the old body/labels
         if rc or not (out or "").strip(): return None
-        d = json.loads(out)
+        d = {**json.loads(out), "project": pr_project()}      # #5832: an added project's PR has its own file rules
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
         if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
             try: res = flaky_rerun(n, pr, names, log)

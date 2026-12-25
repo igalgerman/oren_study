@@ -9,7 +9,7 @@ python3 tools/add_project.py <name> <owner/repo> --test "<test command>"
 
 It checks write access, makes the labels (`project:<name>`, `pack`), clones the repo next to the main checkout (or `--checkout DIR`) and appends one block to `projects.toml`. Then commit that file on a lane branch and open a PR: the runner reads it from main.
 
-Other options: `--path <prefix>/` (default `<name>/`, used by `file.py --path`). The repo's default branch must be `main`. A failed label or clone takes everything back (exit 1).
+Other options: `--path <prefix>/` (default `<name>/`, used by `file.py --path`). The repo's default branch must be `main`, and a repo that is registered already (the factory's and the game's too) is refused: one project per repo. A failed label or clone takes everything back (exit 1).
 
 ## The owner's steps
 The command reads the state first and prints a yes/no line only for what is missing: write access to the repo, and the Claude GitHub App on it (cloud workers need it).

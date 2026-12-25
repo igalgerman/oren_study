@@ -56,6 +56,8 @@ def add(name, o):
     if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", name): return refuse(f"name {name!r}: small letters, digits and '-', starting with a letter")
     if name in reg["project"]: return refuse(f"project {name!r} exists already")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", o.repo): return refuse(f"repo {o.repo!r}: write owner/name")
+    taken = {p["repo"].lower(): n for n, p in reg["project"].items()} | {r.lower(): "the factory's own" for r in (repos.INFRA, repos.GAME) if r}
+    if o.repo.lower() in taken: return refuse(f"repo {o.repo} is registered already ({taken[o.repo.lower()]}): one project per repo")
     o.path = o.path or f"{name}/"
     if not o.path.endswith("/"): o.path += "/"
     clash = [(n, x) for n, p in reg["project"].items() for x in p.get("paths", []) if x.startswith(o.path) or o.path.startswith(x)]
@@ -66,12 +68,10 @@ def add(name, o):
         return refuse(f"no write access to {o.repo}", 3)
     if info.get("default_branch") != localcfg.load()["branch"]:
         return refuse(f"the default branch of {o.repo} is {info.get('default_branch')!r}; the factory works on {localcfg.load()['branch']!r} only: rename it there first")
-    want = [(repos.INFRA, P.tag(name)), *([(o.repo, P.tag(name)), (o.repo, "pack")] if o.repo != repos.INFRA else [])]
+    want = [(repos.INFRA, P.tag(name)), (o.repo, P.tag(name)), (o.repo, "pack")]
     missing = [(r, l) for r, l in want if not api(f"repos/{r}/labels/{l}")[0]]
-    clone = ""
-    if o.repo not in (repos.INFRA, repos.GAME):
-        folder = repos.project_folder(o.repo, o.checkout)
-        if not Path(folder).is_dir(): clone = folder
+    folder = repos.project_folder(o.repo, o.checkout)
+    clone = "" if Path(folder).is_dir() else folder
     if o.check:
         for r, l in missing: print(f"would create label {l} in {r}")
         if clone: print(f"would clone {o.repo} into {clone}")
@@ -88,7 +88,7 @@ def add(name, o):
     tomllib.loads(registry().read_text(encoding="utf-8"))
     print(f"added project {name} ({o.repo}), labels made: {', '.join(l for _, l in created) or 'none'}")
     if not o.test: print("no test command: add it with --undo and a new add with --test, or edit `test` in projects.toml")
-    on = True if o.repo == repos.INFRA else app_on(o.repo)
+    on = app_on(o.repo)
     if on is False: print(f"OWNER (yes/no): put the Claude GitHub App on {o.repo}? Cloud workers need it: {APP_URL}")
     if on is None: print(f"the Claude GitHub App on {o.repo} could not be checked from here (recorded: All repositories, docs/agents/remote.md)")
     print(f"next: commit {registry().name} on a lane branch and open a PR (the runner reads it from main)")

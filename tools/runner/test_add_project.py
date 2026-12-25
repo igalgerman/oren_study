@@ -70,7 +70,8 @@ print("ok #5832 --check is a dry run")
 
 # ---- refusals change nothing
 for bad, why in ((("tally", "acme/nothing"), "access"), (("tally", "acme/readonly"), "access"), (("game", NEW), "exists"), (("Bad Name", NEW), "name"),
-                 (("tally", "not-a-repo"), "owner/name"), (("tally", NEW, "--path", "tools/x/"), "path")):
+                 (("tally", "not-a-repo"), "owner/name"), (("tally", NEW, "--path", "tools/x/"), "path"),
+                 *(((("tally", x), "registered") for x in {INFRA, repos.GAME or INFRA, P.repo_for("game"), INFRA.upper()}))):
     rc, out = cli(*bad)
     assert rc != 0 and why in out and REG.read_bytes() == BEFORE and not gh.writes, (bad, rc, out)
 rc, out = cli("tally", "acme/nothing")
@@ -103,6 +104,11 @@ assert "project:tally" in gh.labels[INFRA] and {"project:tally", "pack"} <= gh.l
 assert "OWNER (yes/no)" in out, "the App is missing on the repo: the owner's step: " + out
 assert P.project_for_path("tally/a.py") == ("tally", "") and P.project_for_path("tools/file.py") == ("infra", "")
 assert cli(*ADD)[0] != 0, "a second add is refused"
+now, labels = REG.read_bytes(), json.dumps({k: sorted(v) for k, v in gh.labels.items()})
+for same in (NEW, NEW.upper()):
+    rc, out = cli("tally2", same)
+    assert rc == 2 and "registered" in out and REG.read_bytes() == now and json.dumps({k: sorted(v) for k, v in gh.labels.items()}) == labels, ("a second project on one repo", rc, out)
+assert repos.route(["project:tally"]) == NEW, "the first project's tasks still go to its repo"
 print("ok #5832 one command adds and prepares the project")
 
 # ---- file: the task is filed in the backlog the runner reads, tagged with the project; its PR in the project's repo
@@ -201,6 +207,20 @@ r.find_pr, RU.trust.ok, r.pr_where = real_find, real_trust, real_where
 print("ok #5832 approver and LIVE-CHECK look at the project's repo")
 
 # ---- merge: the PR is found, gated and merged in the project's repo
+def pre(*paths):
+    view = {"state": "OPEN", "body": f"Fixes {INFRA}#7", "labels": [], "statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+            "files": [{"path": p, "additions": 1, "deletions": 0} for p in paths]}
+    keep, keep_gh = RU.pr_rest.view, RU.gh
+    RU.pr_rest.view, RU.gh = (lambda *a, **k: (0, json.dumps(view))), (lambda *a, **k: (0, "[]"))
+    try: return RU.precheck_text(7, 9) or ""
+    finally: RU.pr_rest.view, RU.gh = keep, keep_gh
+JS = ("package.json", "package-lock.json", "src/total.js")
+with RU.in_repo(NEW):
+    for t in ("src/__tests__/total.js", "src/total.spec.js", "src/total.spec.ts", "src/total.test.tsx", "tests/total.js", "test_total.py"):
+        assert pre(*JS, t) == "", (t, pre(*JS, t))
+    assert "no test in the PR" in pre(*JS) and "must not be committed" in pre("node_modules/x/y.js", "tests/a.js")
+assert "package.json" in pre("package.json", "tests/a.js") and "no test in the PR" in pre("src/total.js", "src/total.spec.js"), "a factory PR as before"
+print("ok #5832 the pre-check passes a normal PR of an added project")
 url = f"https://github.com/{NEW}/pull/9"
 with RU.in_repo(NEW):
     assert RU.fixes_ref(7) == f"{INFRA}#7" and RU.mech_root()[0] is None, "never rebuilt from the factory checkout"
