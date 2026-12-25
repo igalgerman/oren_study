@@ -11,6 +11,7 @@ SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_do
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("empty_branch_read",)      # #5851
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -667,6 +668,26 @@ def old_gh_checks():
     rc, out = ends("completed", "unreadable")
     assert rc == 7 and out.startswith("CI checks could not be read") and "HTTP 500" in R.integrate_failure(rc, out), (rc, out)
     assert "cannot read the checks of PR #9" in log.read_text(encoding="utf-8")
+
+def empty_branch_read():
+    """#5851 (25 Dec): two tasks were blocked at the fix round with 'the head branch of PR #n is unreadable'; a read a moment later worked. GitHub answers once with an empty body:
+    the retry must reach GitHub, not the empty answer kept by the pass memo or the ETag store."""
+    asked, healthy = [], []
+    def fake(argv, *a, **k):
+        a_, done = [str(x) for x in argv], lambda rc, out="", err="": subprocess.CompletedProcess(argv, rc, out, err)
+        if a_[0] != "gh" or not any(x.endswith("/pulls/9") for x in a_): return done(1, "", "no processes in tests")
+        asked.append(a_); head = "" if "-i" not in a_ else 'HTTP/2.0 200 OK\nEtag: W/"x"\r\n\r\n'
+        if any(x.startswith("If-None-Match") for x in a_): return done(1, 'HTTP/2.0 304 Not Modified\nEtag: W/"x"\r\n\r\n', "gh: HTTP 304\n")
+        return done(0, head + ("lane/701\n" if len(asked) > 1 and healthy else ""))
+    subprocess.run, R.gh, R.run = fake, REAL_GH, REAL_RUN
+    R.remote._sleep = lambda s: None
+    with ghcache.pass_memo():
+        try: R.run_branch(701, 9); assert False, "no branch was read"
+        except R.remote.ReadRefused as e: assert R.is_transient(e)
+        assert len(asked) == R.remote.RETRIES, asked
+        asked.clear(); healthy.append(1)
+        assert R.run_branch(701, 9) == "lane/701", asked
+    assert "PR #9" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
