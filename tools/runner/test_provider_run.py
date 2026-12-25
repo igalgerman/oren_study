@@ -5,7 +5,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import providers as P, provider_run as X
+import codex_task, providers as P, provider_run as X
 
 fails = []
 def check(ok, what):
@@ -22,7 +22,8 @@ def tmp(): return Path(tempfile.mkdtemp())
 for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 60%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 51% (no new task from 50%): refused", "limit"),
                       (1, "RESULT: FAILED another Codex run is going: one at a time", "busy"), (1, "RESULT: FAILED the Codex user check fails: codex login", "login"), (None, "", "timeout"), (1, "Traceback", "error"),
                       (1, "RESULT: FAILED codex exit 1: stream disconnected", "outage"), (1, "RESULT: FAILED the Codex user check fails: a run starts with its sandbox on", "error"),
-                      (1, "RESULT: FAILED Codex reported DONE but changed nothing", "task"), (1, "QUESTION: which login?", "task"), (1, "RESULT: DONE x", "task")):
+                      (1, "RESULT: FAILED Codex reported DONE but changed nothing", "task"), (1, "QUESTION: which login?", "task"), (1, "RESULT: DONE x", "task"),
+                      (1, f"unfinished\nRESULT: FAILED {codex_task.NO_HOST}", "error"), (1, "RESULT: FAILED the Codex user check fails: code mode host", "error")):      # #5997: blocks the provider
     check(X.kind_of(rc, out)[0] == want, f"{out[-60:]!r} -> {X.kind_of(rc, out)[0]}, want {want}")
 
 def go(answer, labels=OPUS, runs=None, **k):
@@ -47,7 +48,7 @@ got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a t
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
 # the pass, off and with Claude stopped (#5061)
-def iss(n, *l): return {"number": n, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
+def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
 asked = []
 def one(issues, g): asked.append(g); return [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]

@@ -19,6 +19,9 @@ SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
+SCENARIOS += ("held_pr_file_taken",)      # #5830
+SCENARIOS += ("budget_brake_lifted",)      # #5995
+SCENARIOS += ("codex_no_host",)      # #5997
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -111,6 +114,7 @@ def run(cmd, *a, **k):
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
 REAL_GH, REAL_RUN = R.gh, R.run
+REAL_WAITS = R.pr_waits, R.held_refuse
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -824,6 +828,60 @@ def empty_branch_read():
         asked.clear(); healthy.append(1)
         assert R.run_branch(701, 9) == "lane/701", asked
     assert "PR #9" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
+
+def held_pr_file_taken():
+    """#5830 (25 Dec): a task whose PR waited for the merge OK read ready, blocked, ready four times in 90 min: a run that took one of its files, or one unread gate, ended its mark.
+    The real watchdog pass, pick rules and pr_waits: the mark stays through both and goes when the gate opens."""
+    import watchdog as W
+    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x"}}
+    pr = {"number": 9, "state": "OPEN", "headRefName": "lane/702", "labels": [], "body": ""}
+    def gh(*a):
+        if a[0] == "label": return 0, ""
+        i = by[int(a[2])]
+        for flag, val in zip(a[3::2], a[4::2]):
+            if flag == "--add-label": i["labels"].append(val)
+            elif flag == "--remove-label": i["labels"].remove(val)
+            else: i["body"] = Path(val).read_text(encoding="utf-8")
+        return 0, ""
+    R.gh, R.MERGE_OK, R.MERGE_OK_POST, R._mark_refused = gh, lambda *a: gate[0], lambda *a: None, lambda *a: None
+    R.pr_waits, R.held_refuse = REAL_WAITS
+    R.resume_lookup = lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": sha, "review": "", "test": "", "ci_red": []} if n == 702 else None
+    hold = R.RUNS / "702" / "merge_ok_hold"; hold.parent.mkdir(parents=True, exist_ok=True)
+    def one(state):
+        gate[0] = state; hold.write_text(json.dumps({"pr": 9, "sha": sha}), encoding="utf-8"); (R.RUNS / "auto_wait_pr.json").unlink(missing_ok=True)
+        W.auto_wait_pass({"open": json.loads(json.dumps(list(by.values()))), "prs": [pr]}, by.get, lambda t: None)
+        return set(by[702]["labels"])
+    held = {"blocked", "auto-wait"}
+    assert one("closed") == held, by
+    by[703] = {"number": 703, "state": "OPEN", "labels": ["in-progress"], "body": "Files: tools/a.py"}
+    assert one("closed") == held, "a run took its file: still held for the merge OK"
+    del by[703]
+    assert one("error") == held, "one unread gate ends no wait"
+    assert one("open") == {"ready-for-agent"}, by
+
+def budget_brake_lifted():
+    """#5995 (25 Dec 12:33): the 1 h budget-0 brake was used up, the forecast had room again, and one worker ran until midnight while 6 to 7 tasks were startable."""
+    R.measured_rates = lambda hist, now: {"base_h": 0.1, "cost": 0.3, "busy": 1.0, "source": "measured"}
+    brake = lambda: (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w", "budget_zero_capped": CLOCK[0] - 1800}), encoding="utf-8")
+    WORLD.week = 85.0; brake(); minutes(30)
+    assert len(WORLD.workers()) == 1, f"no room in the week: the floor worker only: {WORLD.workers()}"
+    WORLD.week = 20.0; minutes(30)
+    assert len(WORLD.workers()) > 1, f"the forecast has room: {WORLD.workers()} {(R.RUNS / 'governor.json').read_text(encoding='utf-8')[:600]}"
+
+def codex_no_host():
+    """#5997 (24-25 Dec): the server's Codex had no code-mode host: 37 runs did nothing, each ended as a failure of its task, and the next task started. The run's
+    real event lines -> the result line -> the router: the provider is blocked after the first one, and the extra slot starts no second task on it."""
+    import codex_task as T, provider_run as X, providers as P
+    host = "Code Mode is unavailable because failed to spawn code-mode host /opt/codex/codex-code-mode-host: host executable was not found."
+    out = "\n".join(json.dumps(e) for e in ({"type": "thread.started", "thread_id": "a-1"}, {"type": "item.completed", "item": {"type": "error", "message": host}},
+                                            {"type": "item.completed", "item": {"type": "agent_message", "text": "RESULT: FAILED the workspace cannot be edited"}}, {"type": "turn.completed"}))
+    ran, now = [], 1_800_000_000.0
+    def run(n, e, c): ran.append(n); return 1, "RESULT: FAILED " + T.parse(out, "", 0, False)["why"]
+    c = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")); c["role_routing"] = {r: "router" for r in P.ROLES}
+    use = {"claude": {"pct": 30, "reset": now + 3e5}, "codex": {"pct": 0, "reset": now + 3e5}}
+    for n in (701, 702): assert "wait" in X.worker(n, ["pack", "model:opus", "effort:medium"], c, runs=R.RUNS, now=lambda: now, run={"codex": run}, usage=use, only="extra"), n
+    assert ran == [701], f"a second task started on the broken Codex: {ran}"
+    assert [b["kind"] for b in P.state(R.RUNS)["blocks"].values()] == ["error"], P.state(R.RUNS)
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
