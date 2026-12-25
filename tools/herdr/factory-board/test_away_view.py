@@ -51,6 +51,18 @@ assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("q
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
 
+# #5925 a file name from the other machine never leaves the view folder
+def hostile(argv, request):
+    got = remote(argv, request)
+    if isinstance(got, dict):
+        def walk(d):
+            if "files" in d: d["files"].update({"..\\..\\evil.txt": "x", "../evil2.txt": "x", str(T / "evil3.txt"): "x", "C:evil4.txt": "x", "sub/ok.txt": "fine"})
+            else: [walk(v) for v in d.values() if isinstance(v, dict)]
+        walk(got)
+    return got
+assert A.pull(pc, CFG, hostile) == "ok" and view("sub/ok.txt") == "fine"
+assert not list(T.rglob("*evil*")), list(T.rglob("*evil*"))
+
 # 2. #5749: a short gap: one missed fetch while the data is a few minutes old marks nothing (the panel keeps it, with its age; the pane too)
 for age in (30, 120, 300):
     assert A.pull(pc, CFG, down, clock=lambda: AT + age) == "down"
