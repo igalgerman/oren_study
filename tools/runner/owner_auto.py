@@ -1,5 +1,5 @@
 """#4594 owner questions to almost zero: his recommendation applies by itself when it is safe.
-Written class list (docs/agents/owner-auto.md; the owner approves THIS list once, `owner_q.py gate #4594` OPEN, then `approve`):
+Written class list (docs/agents/owner-auto.md; the owner approves THIS list once, `owner_q.py gate '#4594' --yes` OPEN, then `approve`):
   CLASSES: design (reversible kid-facing choice), tuning (lanes, max_core, governor numbers inside the config bounds), groom (close/merge/re-prioritise proposals of the groomer; closing an issue is reversible).
   A card in a class is applied WITHOUT a question only when: it has a recommendation, the review is PASS by an Opus approver, CI is green, the head is unchanged since the review, and nothing in EXCLUDED matches.
   EXCLUDED (always asked): settings/permissions, CLAUDE.md/FLOW.md/HOWTO.md, secrets/keys/logins, money, irreversible deletes, force pushes, stable release, hardware, external sends (+ the kid's privacy).
@@ -118,7 +118,7 @@ def turn_off(home=None):
     for name in ("self_managed.json", "approved.json"): (_dir(home) / name).unlink(missing_ok=True)
 
 def gate_open():
-    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}", "--yes"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
 def log_applied(home, key, cls, what, why, undo, now):

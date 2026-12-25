@@ -43,7 +43,9 @@ def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     """'' when a worker may start, else why not. A request without the owner's own quote is refused (#608); the Dot relay rules are fast_path.owner_order_ok."""
     import fast_path as F
     if not (task or "").strip(): return "no task text"
-    if where not in WHERES: return f"where must be local or cloud, not {where!r}"
+    if where not in WHERES:
+        import worker_place
+        if not worker_place.known(where): return f"where must be local or cloud (or a machine of [machines] in the settings), not {where!r}"
     s = dict(src or {}); s["task"] = task; s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
     return F.owner_order_ok(s, owner_id)
 
@@ -75,6 +77,14 @@ def _run(cmd, timeout=30):
     """#4996: the default command runner: a seam argv (term_adapter.CMD) goes to runner.hc, anything else (herdr-app) to runner.run. -> (rc, out)."""
     import runner as R
     return R.hc(*cmd[1:], timeout=timeout) if cmd[:1] == [TA.CMD] else R.run(cmd, timeout=timeout)
+
+def deliver(cmd, timeout=30):
+    """#5325: _run for a `send` to a worker: one that runs on another machine gets the text over the link. -> (rc, why)."""
+    import worker_place as WP
+    n = cmd[2].rpartition("-")[2]; there = WP.place(n)
+    if not there: return _run(cmd, timeout)
+    a = WP.order(there, "send", issue=int(n), text=cmd[3])
+    return (0, "") if a and a["ok"] else (1, a.get("why") if a else f"machine {there} does not answer; it is not known whether the worker got it")
 
 def find_tab(ls_json, issue):
     """The tab ({id, name, ...}) of `herdr-app ls` that holds the worker's terminal, or None. ValueError when the text is not that list."""
@@ -181,14 +191,30 @@ def warn(proj, base_proj, state, line=WARN_LINE):
     return "", state
 
 _STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)", "finished": "finished (PR merged, no owner step)", "gone": "not running (its tab is gone, the issue is open)", "resumed": "finished (a later RESUME task ended it)"}
+def mark_away(workers, looks, now):
+    """#5325: a worker on another machine: `at` = its tab was last seen there; no answer from that machine = `unreachable` (seconds). Its state stays: nothing says it stopped."""
+    out = []
+    for w in workers:
+        d = (looks or {}).get(w.get("where"))
+        w = {k: v for k, v in w.items() if k not in ("unreachable", "at")}
+        if d and d["tabs"] is None: w = {**w, "at": int(now - d["down_s"]), "unreachable": int(d["down_s"]), "why": d["why"]}
+        elif d and term_name(w["issue"]) in d["tabs"]: w["at"] = int(now)
+        out.append(w)
+    return out
+
+def _away(w): return w.get("where") not in (None, *WHERES)
+def _where_note(w):
+    """What a screen adds to the title of a worker that is on another machine."""
+    return "" if not _away(w) else f" [{w['where']}: unreachable]" if w.get("unreachable") is not None else f" [{w['where']}]"
+
 def state_line(workers):
     """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
     if not workers: return "owner workers: none"
-    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {_STATE_TXT.get(w.get('state'), w.get('state', 'running'))}{': ' + w['step'] if w.get('step') and w.get('state') == 'waiting-owner' else ''})" for w in workers)
+    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {_STATE_TXT.get(w.get('state'), w.get('state', 'running'))}{': ' + w['step'] if w.get('step') and w.get('state') == 'waiting-owner' else ''}{f", unreachable: {w['where']} gave no answer for {w['unreachable'] // 60} min, it keeps running there" if w.get('unreachable') is not None else ''})" for w in workers)
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
-    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or ""), "blocked": bool(w.get("blocked")), "reported_done": bool(w.get("reported_done")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running"), "title": str(w.get("title") or "") + _where_note(w), **({"at": w.get("at"), "unreachable": w.get("unreachable") is not None} if _away(w) else {}), "blocked": bool(w.get("blocked")), "reported_done": bool(w.get("reported_done")), **({"step": w["step"]} if w.get("step") else {})} for w in workers]
 
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
@@ -267,13 +293,20 @@ def mark_resumed(workers):
                 if old in by and old < n and by[old]["state"] not in ENDED: by[old]["state"] = "resumed"
     return [by[w["issue"]] for w in workers]
 
-def mark_gone(workers, terminals, before=()):
+def tabs_for(w, terminals, looks=None):
+    """#5325: the tabs of the machine this worker is on: here `terminals`, else that machine's last look. None = not known (also: cloud, no tabs; a worker that look did not ask about)."""
+    if not _away(w): return terminals if w.get("where") != "cloud" else None
+    d = (looks or {}).get(w["where"]) or {}
+    return d.get("tabs") if w["issue"] in (d.get("asked") or ()) else None
+
+def mark_gone(workers, terminals, before=(), looks=None):
     """#5068: a local worker with no herdr tab is not running, whatever its issue says. terminals None (herdr unknown) = the last known answer stays (`before` = the saved workers); a tab that is back = running."""
     was = {w.get("issue") for w in before or [] if w.get("state") == "gone"}
     out = []
     for w in workers:
-        if w.get("where") == "local" and w["state"] in (*WORKING, "gone"):
-            gone = w["issue"] in was if terminals is None else term_name(w["issue"]) not in terminals
+        if w.get("where") != "cloud" and w["state"] in (*WORKING, "gone"):
+            tabs = tabs_for(w, terminals, looks)
+            gone = w["issue"] in was if tabs is None else term_name(w["issue"]) not in tabs
             w = {**w, "state": "gone" if gone else "running" if w["state"] == "gone" else w["state"]}
         out.append(w)
     return out
@@ -281,6 +314,7 @@ def mark_gone(workers, terminals, before=()):
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> (or, while open, lane/<issue>-*) or that says Fixes #<issue>."""
+    import worker_place      # #5325
     gh = gh or {}; out = []
     open_nums = {i.get("number") for i in gh.get("open") or []}
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
@@ -302,7 +336,7 @@ def workers_of(gh, runs=None):
         if st == "running" and pr is None and said_done: st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else worker_place.place(n, runs) or "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
                     "keep": KEEP_LABEL in ls, "reported_done": said_done, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
@@ -311,9 +345,10 @@ def mark_waiting(workers, asked):
     """#3022: a running worker whose issue (or its PR's issue) has an open owner question (asked = issue numbers) is 'waiting' (for the owner), not idle."""
     return [{**w, "state": "waiting"} if w["state"] == "running" and w["issue"] in set(asked or ()) else w for w in workers]
 
-def reconcile(workers, terminals, now, idle_s=IDLE_S):
+def reconcile(workers, terminals, now, idle_s=IDLE_S, looks=None):
     """Alarms for the workers that are not moving: parked (issue waits), stale (local, the herdr tab is gone), idle (tab idle over idle_s).
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
+    import worker_place
     out = []
     for w in workers:
         if w["state"] in ENDED: continue
@@ -323,9 +358,12 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
             if w["state"] == "running" and not w.get("record") and w.get("created") and now - w["created"] >= IDLE_S:
                 out.append({"issue": n, "kind": "never-started", "text": f"owner worker #{n} runs in the cloud but has no run record {int((now - w['created']) // 60)} min after its start (never started)"})
             continue
-        if w.get("where") != "local" or terminals is None: continue
-        t = (terminals or {}).get(name)
-        if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
+        if (w.get("unreachable") or 0) >= worker_place.ALARM_S:      # #5325
+            out.append({"issue": n, "kind": "unreachable", "text": f"owner worker #{n} runs on machine {w['where']}, which gives no usable answer for {w['unreachable'] // 60} min ({w.get('why')}). It keeps running there; nothing was started in its place. Check the link or that machine"})
+        tabs = tabs_for(w, terminals, looks)
+        if "where" not in w or tabs is None: continue
+        t = tabs.get(name)
+        if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone" + (f" on machine {w['where']} (stale: close the issue, or start it fresh: owner_task.py move-to {n} {w['where']})" if _away(w) else " (stale: close the issue or restart the worker)")})
         elif w["state"] == "waiting": continue      # #3022: an open owner question on its issue/PR: it waits for the owner, not idle (a gone tab above still alarms)
         elif tab_idle(t, idle_s):
             out.append({"issue": n, "kind": "idle", "text": f"owner worker #{n} has been idle for {int(float(t.get('idle_s') or 0) // 60)} min with its issue open"})
@@ -415,6 +453,39 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
+def idle_terms(live, runs, now):
+    """{name: {status, idle_s}} of the live tabs {name: row}. #5200: {tab: idle since} is on disk (owner_task_idle.json), so a watchdog restart does not start the clock again."""
+    f = Path(runs) / "owner_task_idle.json"
+    try: saved = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): saved = {}
+    if not isinstance(saved, dict): saved = {}
+    idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")}
+    if idle != saved: f.write_text(json.dumps(idle), encoding="utf-8")
+    return {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()}
+
+def _transcript(name, now, **k):
+    import handoff, runner as R, usage_entities as UE
+    return handoff.find_transcript(name, {}, UE.projects_root(), R.CFG.get("main_checkout", str(R.ROOT)), now, UE.known_prompts(), UE.classify, **k)
+
+def window(issue, now):
+    """#5200: the worker's transcript on this machine: the owner talking, RESULT: DONE (handoff.owner_window)."""
+    import handoff
+    return handoff.owner_window(_transcript(term_name(issue), now, window_s=86400), now, KEEP_S)
+
+def context_pass(ts, now, send, log, alarm):
+    """The context check of the owner workers among the terminals `ts` of this machine: #4839 ONE progress-file notice at ~120k; #4964 then the restart fresh from the progress file."""
+    import handoff, runner as R
+    def restart(name, addr, issue):
+        row = R.hc_json("get", addr, "--json") or {}
+        row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
+        return restart_tab(TA.CMD, issue, row, lambda c: R.hc(*c[1:], timeout=60)[0])
+    def saved(issue):
+        try: return os.path.getmtime(progress_path(issue))
+        except OSError: return None
+    status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
+    return handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send, log=log, state_file=R.RUNS / "handoff.json",
+        find=lambda name: _transcript(name, now), restart=restart, saved=saved, status=lambda name: status.get(name), alarm=alarm))
+
 def tab_idle(t, limit):
     """#4870: the one 'idle/done tab, idle for at least `limit` s' check (reconcile's idle alarm and close_finished's keep rule)."""
     return str((t or {}).get("status")) in ("idle", "done") and float((t or {}).get("idle_s") or 0) >= limit
@@ -423,25 +494,33 @@ CONTINUE = "You are idle and your progress file has open items. Go on with them 
 KEEP_S = 1800       # #4821, #5200: a finished tab is never closed within 30 min of the owner's last message; without RESULT: DONE (or a readable transcript) it also needs 30 min idle (#4964: was 60)
 DONE_S = 600        # #5200: a finished worker that said RESULT: DONE waits only this long, so the tab closes within 30 min of its last merge (the owner's last message still holds it KEEP_S)
 _OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged", "finished": "merged"}
-def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text, window=lambda n: None):
+def close_finished(workers, terminals, close, hc, now, logpath=None, progress=_progress_text, window=lambda n: None, looks=None, close_away=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
     PR-open workers keep the tab; terminals None (herdr unknown) = nothing. #4821: a tab idle under KEEP_S (or idle time unknown) is kept, so the owner's open
     conversation is never cut; the log line names the rule. #4910: never closed while work remains (a parent issue still open, or the progress file
     lists open items: progress(issue)->text or None) or the owner marked it keep-open (label, `owner_task.py keep-open <n> [--off]`). close(cmd)->rc. -> the issues closed.
     #5200: window(issue) -> handoff.owner_window of the tab's transcript, or None (unreadable). The owner wrote under KEEP_S ago = kept; else, when the worker said
-    RESULT: DONE (in the window or on the issue), DONE_S quiet is enough. Without a readable window the wait stays KEEP_S."""
+    RESULT: DONE (in the window or on the issue), DONE_S quiet is enough. Without a readable window the wait stays KEEP_S.
+    #5325: a worker on another machine: the same rules on what that machine said (looks); close_away(machine, issue) -> True when it is closed there."""
     out = []
     for w in workers:
         n = w["issue"]
-        if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
-        t = terminals[term_name(n)] or {}
-        if not tab_idle(t, DONE_S) or w.get("keep") or w.get("parents_open") or open_items(progress(n)): continue
-        win = window(n)
+        tabs, away = tabs_for(w, terminals, looks), _away(w)
+        if w["state"] not in _OUTCOME or tabs is None: continue
+        if term_name(n) not in tabs:
+            if away: import worker_place; worker_place.forget(n, RUNS)      # ended and its tab is gone there: that machine needs no more looks for it
+            continue
+        t = tabs[term_name(n)] or {}
+        if not tab_idle(t, DONE_S) or w.get("keep") or w.get("parents_open") or (t.get("open") if away else open_items(progress(n))): continue
+        win = window(n) if not away else t.get("window") and {**t["window"], "owner_s": float("inf") if t["window"].get("owner_s") is None else t["window"]["owner_s"]}
         wait = DONE_S if win and (win["done"] or w.get("reported_done")) else KEEP_S
         if (win and win["owner_s"] < KEEP_S) or not tab_idle(t, wait): continue
-        for c in close_cmds(hc, n): close(c)
-        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={wait // 60}min"), logpath)
+        if away:
+            if not close_away(w["where"], n): continue
+        else:
+            for c in close_cmds(hc, n): close(c)
+        write_log(log_line("-", now, "owner worker", w.get("where") or "local", n, w.get("pr"), _OUTCOME[w["state"]], rule=f"close_finished:idle>={wait // 60}min"), logpath)
         out.append(n)
     return out
 
@@ -465,6 +544,8 @@ def _flag(argv, name):
     """The value after `--name` in an argv list, '' when there is none."""
     return next((argv[i + 1] for i, x in enumerate(argv[:-1]) if x == name), "")
 
+def resume_task(issue, why=""): return f"resume of issue #{issue} in a fresh context{why}: your progress file is the hand-over, read it first and go on from it"
+
 def resume_cmd(hc, issue, row, cwd):
     """#4964: the herdr command of the fresh worker that replaces the tab of `issue` at ~120k context: the same tab name, space, model and effort as the old terminal `row` (hc get),
     first message = resume from the progress file. An old tab that was started with no --model gets the model of the issue's labels (#5108: no start on the PC default).
@@ -474,19 +555,22 @@ def resume_cmd(hc, issue, row, cwd):
     if not any(re.split(r"[\\/]", w)[-1].lower() in ("claude", "claude.exe", "claude.cmd") for w in argv): return None      # #5200: the foreground argv names claude by its full path
     model, effort = model_pins.short(_flag(argv, "--model")), _flag(argv, "--effort")      # #5110: a pinned id back to its name, so an unpin holds
     if not model: model, effort = label_pick(issue)
-    return spawn_cmd(hc, issue, f"resume of issue #{issue} in a fresh context (restarted at about 120k tokens): your progress file is the hand-over, read it first and go on from it",
-                    "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
+    return spawn_cmd(hc, issue, resume_task(issue, " (restarted at about 120k tokens)"), "local", cwd, recover._labels(row).get("herdr.space", ""), model, effort)
 
-def not_here():
-    """#5323: '' = this machine holds the owner-task workers, else why not. A cloud worker is on no machine."""
-    import placement; return placement.why_not("owner_tasks", RUNS)
+def not_here(issue=None):
+    """#5323: '' = this machine holds the owner-task workers, else why not. A cloud worker is on no machine.
+    #5325: also '' for the worker of `issue` that the holder ordered to run on this machine."""
+    import placement, worker_place as WP
+    why = placement.why_not("owner_tasks", RUNS)
+    return WP.refused(h) if why and issue and (h := WP.home(issue, RUNS)) else why
 
 def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     """#4964: close the worker's tab and start the fresh one under the same name (run(cmd)->rc). -> (ok, why). Not started when the new command cannot be built
     (the old window stays). The log line says `restarted`."""
-    if why := not_here(): return False, why      # #5323: before the old tab is closed
+    if why := not_here(issue): return False, why      # #5323: before the old tab is closed
     cmd = resume_cmd(hc, issue, row, cwd or HERE.parent.parent)
     if not cmd: return False, "model of the old terminal unknown"
+    import worker_place; cmd[-1] += worker_place.tell_line(issue, RUNS)      # #5325
     for c in close_cmds(hc, issue): run(c)
     rc = run(cmd)
     if rc == 0: note_who(issue, model_pins.short(_flag(cmd, "--model")), _flag(cmd, "--effort"), logpath)
@@ -526,6 +610,10 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     out = (finish or F.finish)(issue, result, labels, checkout)
     if out in (None, "waiting"): return "waiting"
     now = now or time.strftime("%Y-%m-%d %H:%M")
+    import worker_place as WP
+    if where == "local" and (there := WP.place(issue)):      # #5325: its tab is on another machine; no answer = close_finished tries again
+        if KEEP_LABEL not in (labels or []): WP.close(there, issue)
+        where = there
     if where == "local" and KEEP_LABEL not in (labels or []):
         import runner as R
         for c in close_cmds(hc or TA.CMD, issue): (close or (lambda c: (R.hc(*c[1:], timeout=30) if c[:1] == [TA.CMD] else R.run(c, timeout=30))[0]))(c)
@@ -568,6 +656,10 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
     title = "Owner task: " + " ".join(task.split())[:70]
+    away = where not in WHERES
+    if away:      # #5325: asked before the issue is made
+        import worker_place as WP
+        if why := WP.cannot(where): return False, f"refused: {why}"
     named = [f"model:{model}", f"effort:{effort}"] if where == "cloud" and model else []      # #5130: the runner starts a cloud order from the labels
     n = make_issue(title, issue_body(task, quote, where, requested.replace("REQUESTED ", "", 1) if requested else "").replace("{term}", "owner-task-<issue>"), [*LABELS, *named])
     if where == "cloud":
@@ -576,6 +668,7 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
     if not model: model, effort = label_pick(n)      # #5108: no model named by the owner = the inbox's choice, never the PC default
+    if away: return _start_away(where, n, task, model, effort, now, logpath, label)
     cmd = spawn_cmd(TA.CMD, n, task, where, HERE.parent.parent, space, model, effort)
     res = spawn(cmd) if spawn else 1
     rc, said = res if isinstance(res, tuple) else (res, "")
@@ -595,10 +688,22 @@ def _start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=N
     if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)} ({model} {effort})"
     return True, f"owner worker #{n} started: herdr tab {term_name(n)} ({model} {effort})"
 
+def _start_away(where, n, task, model, effort, now, logpath, label):
+    """#5325: the start of issue n on another machine. No answer = it may run there: the issue is marked like a started one, so no lane builds it a second time."""
+    import worker_place as WP
+    ok, why = WP.start(where, n, task=task, model=model, effort=effort, asker=os.environ.get("OREN_ROLE") or "inspector")
+    if ok is not False and label: label(n, [NL.HAND])
+    if ok: note_who(n, model, effort, logpath)
+    write_log(log_line(now, now if ok is False else None, task, where, n, None, "started" if ok else "start-unknown" if ok is None else "spawn-failed"), logpath)
+    if ok: return True, f"owner worker #{n} started on machine {where}: terminal {term_name(n)} there ({model} {effort})"
+    if ok is None: return False, f"issue #{n} made, but {why} to the start: not known whether the worker runs on {where}. Nothing was started elsewhere; the watchdog says it as soon as {where} answers"
+    return False, f"issue #{n} made but the worker did not start on {where} ({_one(why)}); the runner picks it up as a normal fast task"
+
 def main(argv=None):
-    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
+    """owner_task.py start [--where local|cloud|<machine>] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed --relay-switch] TASK
     owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
     owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
+    owner_task.py move-to <issue> local|<machine>   (#5325: stop the worker where it is and start it fresh there from its progress file; its own place = only a fresh start)
     owner_task.py usage [--day|--week]   (no flag = today)
     owner_task.py keep-open <issue> [--off]   (#4910: the owner says keep this worker's tab open; --off = he says close, the watchdog may close it when done)"""
     import argparse
@@ -613,8 +718,8 @@ def main(argv=None):
         dry = "--dry" in a
         text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
         if dry: print("would send:", follow_up_cmd("hc", a[1], text)[-1]); return 0      # follow_up_cmd adds the keep-going rule (once)
-        rc = _run(follow_up_cmd(TA.CMD, a[1], text))[0]
-        print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
+        rc, why = deliver(follow_up_cmd(TA.CMD, a[1], text))
+        print("sent" if rc == 0 else f"hc send failed rc={rc}: {_one(why)}"); return 0 if rc == 0 else 2
     if a and a[0] == "keep-open":      # #4910
         if len(a) not in (2, 3) or not a[1].isdigit() or (len(a) == 3 and a[2] != "--off"): print("usage: owner_task.py keep-open <issue> [--off]"); return 2
         import runner as R
@@ -625,16 +730,26 @@ def main(argv=None):
     if a and a[0] == "move":      # #2916
         if len(a) != 3 or not all(x.isdigit() for x in a[1:]): print("usage: owner_task.py move <running-issue> <new-issue>"); return 2
         import runner as R
-        rc, line = move(int(a[1]), int(a[2]), TA.CMD, lambda c: _run(c)[0],
+        rc, line = move(int(a[1]), int(a[2]), TA.CMD, lambda c: deliver(c)[0],
                         lambda n, t: R.gh("issue", "comment", str(n), "--body", t))
         print(line); return rc
+    if a and a[0] == "move-to":      # #5325
+        import link, worker_place as WP
+        if len(a) != 3 or not a[1].isdigit() or a[2] == "cloud": print("usage: owner_task.py move-to <issue> local|<machine>"); return 2
+        if why := not_here(): print(f"refused: {why}"); return 2
+        frm = WP.place(a[1]); to = "" if a[2] in ("local", link.load_cfg().get("this_machine")) else a[2]
+        ok, line = WP.move(int(a[1]), to)
+        if ok: write_log(log_line(time.strftime("%Y-%m-%d %H:%M"), None, "owner worker", to or "local", a[1], None, f"moved-from-{frm or 'local'}"))
+        print(line); return 0 if ok else 2
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread", "model", "effort", "urgency"): ap.add_argument("--" + k, default="")      # #4513: --model/--effort/--urgency = a request that is kept exactly
         for k in ("from-owner", "unsure", "confirmed", "no-tab", "relay-switch"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
-        if o.where == "local" and (why := not_here()): print(f"refused: {why}"); return 2      # #5323: before the issue is made
+        import link
+        if o.where not in WHERES and o.where == link.load_cfg().get("this_machine"): o.where = "local"      # #5325: this machine's own name
+        if o.where != "cloud" and (why := not_here()): print(f"refused: {why}"); return 2      # #5323: before the issue is made
         import runner as R, fast_path as F
         def mk(title, body, labels):
             rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra", "--creator", "owner", "--wait",
