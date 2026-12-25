@@ -45,6 +45,11 @@ def _down(runs, to, now):
     if old.get("at") and now - old["at"] <= GAP_S: return
     _board(runs, {**old, "link_down": to}); _meta(runs, to, False, old.get("at") or 0)
 
+def _inside(view, name):
+    """#5925 a file name from the other machine stays inside the view folder, on Windows too (no backslash, no drive)."""
+    if "\\" in name or ":" in name: return False
+    return view.resolve() in (view / name).resolve().parents
+
 def pull(runs, cfg, call=_call, clock=time.time):
     """One round -> 'off' (the factory is here: nothing written) | 'ok' | 'down'."""
     runs = Path(runs); to = F.moved(runs)
@@ -65,7 +70,7 @@ def pull(runs, cfg, call=_call, clock=time.time):
     for p in [*view.glob("*.json*"), *view.glob("*.toml"), *view.glob("*/where")]:
         if p.name != "meta.json" and p.relative_to(view).as_posix() not in kept: p.unlink(missing_ok=True)
     for name, text in files.items():
-        if ".." not in name.split("/") and not Path(name).is_absolute(): _write(view / name, text)
+        if _inside(view, name): _write(view / name, text)
     try: b = json.loads(got.get("board") or "")
     except ValueError: b = None
     at = b.get("at") if isinstance(b, dict) else None
