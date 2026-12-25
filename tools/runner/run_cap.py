@@ -389,7 +389,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             if "blocked" in labels and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d, d.get("why", ""), now, runs, late=True)
             if "blocked" not in labels and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
-        if "blocked" in labels or labels & SKIP: continue
+        if ("blocked" in labels and "auto-wait" not in labels) or labels & SKIP: continue      # #5830: a wait mark is no hold: a task at the cap is still parked
         if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"

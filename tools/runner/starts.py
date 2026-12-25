@@ -13,7 +13,7 @@ A park the orchestrator confirmed (`python3 tools/runner/starts.py confirm <n>`)
 At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
-import json, os, re, sys, time
+import contextlib, json, os, re, sys, threading, time
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
 
@@ -25,6 +25,30 @@ FREE = ("plan-",)          # #4311: a planner run is logged, never counted (a pa
 STEP_MAX = 2               # #5279: starts of one PR step on one head
 HEAD_OF = None             # runner.py sets it: head_of(n, what) -> the head sha of the PR the step works on ('' = unknown: no brake)
 ON_STEP = None             # runner.py sets it: on_step(n, step, head, first) blocks the task; first = tell the orchestrator (once per step and head)
+_RUN = threading.local()
+
+@contextlib.contextmanager
+def for_pr(pr, repo=None):
+    """#5885: the starts of this thread inside the block are for PR `pr` (in `repo`; None = the thread's PR repo): HEAD_OF reads that PR's head,
+    never the issue's default PR's (an issue may have two open PRs). pr None = no PR named: as outside the block."""
+    prev = run_pr()
+    if pr: _RUN.pr = (int(pr), repo)
+    try: yield
+    finally: _RUN.pr = prev
+
+def run_pr():
+    """(pr, repo) of the for_pr block this thread is in, else (None, None)."""
+    return getattr(_RUN, "pr", (None, None))
+
+def step_head(R, n, what):
+    """#5279 (HEAD_OF; R = the runner module): the head of the PR a resolve / review / approver / test start works on ('' = unreadable)."""
+    if os.environ.get("OREN_TEST") == "1": return ""      # a test never reads GitHub for this
+    named, repo = run_pr()                                 # #5885: the PR the run is for, before the issue's default PR
+    try: pr = step_pr(what) or named or R.find_pr(n)              # #5857: else the PR the step name carries
+    except SystemExit: return ""
+    import repos
+    with repos.in_repo(repo or repos.pr_repo()):
+        return R.head_oid(pr) if pr else ""                # unreadable: '' = no brake, never another PR's head
 
 def limit():
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
@@ -120,8 +144,13 @@ def take(n, what, head="", runs=None, lim=None, now=None, day_lim=None):
 
 # ---------- #5279: the steps of an open PR and their own brake.
 def step_name(what):
-    """'review-12-2' -> 'review', 'review-12-sec1' -> 'review-sec', 'approver-99' -> 'approver'."""
-    return re.sub(r"-?\d+", "", what)
+    """'review-12-2' -> 'review', 'review-12-sec1' -> 'review-sec', 'approver-99' -> 'approver', 'review-12-pr99' -> 'review'."""
+    return re.sub(r"-pr\d+$|-?\d+", "", what)
+
+def step_pr(what):
+    """The PR a step name carries ('approver-99', 'review-12-pr99' -> 99), else None: then it is the task's own PR. A task may have several PRs (#5857)."""
+    m = re.search(r"^approver-(\d+)$|-pr(\d+)$", what)
+    return int(m[1] or m[2]) if m else None
 
 def _pr_step(k, d, what, head, runs, now):
     """Log one start of a PR step (never counted). The third start of the same step on the same head: ON_STEP, LimitHit, nothing started."""
@@ -135,7 +164,7 @@ def _pr_step(k, d, what, head, runs, now):
         if int(steps.get(key, 0)) >= STEP_MAX:
             first = key not in d.get("step_told", [])
             d["step_told"] = (d.get("step_told", []) + [key])[-20:] if first else d["step_told"]
-            d["step_blocked"] = head
+            d["step_blocked"], d["step_blocked_pr"] = head, step_pr(what)      # #5857: the PR it is about; None = the task's own
             _write(k, d, runs)
             if ON_STEP:
                 try: ON_STEP(k, step, head, first)

@@ -2,14 +2,14 @@
 """Owner script (#5755, part of #5676): set up the Codex user on the server, so Codex runs there as it did on the PC (docs/agents/codex.md, "On Linux").
 Run ONCE, as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/5755_codex_server.py
 It makes: the user `codex` and the group `factory-codex` (tools/setup/server_users.py), bubblewrap and its AppArmor profile, the work folder
-/srv/codex-work, the Codex program in /opt/codex, the sudo rule factory -> codex, and codex.json in the factory user's private data folder. It shows one login address and code:
+/srv/codex-work, the Codex program and its code-mode host in /opt/codex/<version> (#5997), the sudo rule factory -> codex, and codex.json in the factory user's private data folder. It shows one login address and code:
 open it in your browser and sign in with the Codex account. The settings file goes into place only after the launcher's `check` says PASS; then the
 workers go to the provider router (Claude + Codex, as on the PC: owner script 5061) and the factory is restarted once if it lacks the new group.
 It stores no key and no password. A second run does only what is missing. Test with fakes: tools/test_owner_script_5755.py
   --check   dry run: changes nothing, prints what a run would do (needs root to look; without root it only says so)
   --undo    takes back the sudo rule, the settings and the router switch; the work folder is renamed aside; the users and programs stay
 Any other flag stops with exit code 2 before any change."""
-import argparse, json, os, subprocess, sys, time, urllib.request
+import argparse, json, os, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,7 +17,8 @@ ROOT = HERE.parents[1]
 for p in (ROOT / "tools" / "setup", ROOT / "tools" / "runner"): sys.path.insert(0, str(p))
 
 FACTORY, CODEX, SHARED = "factory", "codex", "factory-codex"
-WORK, BIN = "/srv/codex-work", "/opt/codex/codex"
+WORK, BIN = "/srv/codex-work", "/opt/codex"
+PAIR = ("codex-code-mode-host", "codex")      # #5997: one release, one folder; Codex starts the host from its own folder
 SUDOERS = "etc/sudoers.d/factory-codex"
 RULE = f"{FACTORY} ALL=({CODEX}) NOPASSWD: ALL\n"
 STATE = "etc/factory-codex-setup.json"
@@ -41,19 +42,25 @@ def _run(argv, show=False):
     except (OSError, subprocess.TimeoutExpired): return 127, ""
     return p.returncode, (p.stdout or b"").decode("utf-8", "replace")
 
-def fetch(version, machine):
-    """The Codex program of that release (None = the latest), from its maker's release page."""
+def _web(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "factory-setup"}), timeout=600) as r: return r.read()
+
+def fetch(version, machine, get=_web):
+    """-> (version, {name: program}): Codex and its host of that release (None = the latest), from its maker's release page."""
     import tool_update as TU
-    def get(url):
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "factory-setup"}), timeout=600) as r: return r.read()
     try:
         if not version: version = json.loads(get("https://api.github.com/repos/openai/codex/releases/latest"))["tag_name"].removeprefix("rust-v")
-        return TU.unpack(get(TU.DOWNLOADS.format(v=version) + TU.LINUX_ASSET.format(arch=TU.LINUX_ARCH[machine])), True)
+        got = {}
+        for name, asset in zip(PAIR, (TU.HOST_ASSET, TU.LINUX_ASSET)):
+            got[name] = TU.unpack(get(TU.DOWNLOADS.format(v=version) + asset.format(arch=TU.LINUX_ARCH[machine])), True, name)
+            if not got[name]: raise Failed(f"the downloaded release holds no {name}")
+        return version, got
     except (OSError, ValueError, KeyError) as e: raise Failed(f"the Codex download failed ({type(e).__name__}: {e})")
 
 class Setup:
     def __init__(self, check, run, root, get):
         self.check, self.run, self.root, self.get, self.changed = check, run, Path(root), get, 0
+        self.exe = ""      # the Codex program the settings name (program() sets it)
 
     def path(self, p): return self.root / str(p).lstrip("/")
 
@@ -106,7 +113,7 @@ class Setup:
         self.note("profile")
 
     def work(self):
-        for p, owner, mode in ((WORK, SHARED, "2770"), (WORK + "/ws", SHARED, "2770"), (str(Path(BIN).parent), FACTORY, "755")):
+        for p, owner, mode in ((WORK, SHARED, "2770"), (WORK + "/ws", SHARED, "2770"), (BIN, FACTORY, "755")):
             if self.path(p).is_dir(): continue
             self.say(f"the folder {p}")
             if not self.check:
@@ -118,16 +125,36 @@ class Setup:
         try: return json.loads((self.path(home) / ".local/lib/node_modules/@openai/codex/package.json").read_text(encoding="utf-8"))["version"].split("-")[0]
         except (OSError, ValueError, KeyError): return None
 
+    def settings_file(self):
+        return self.path((self.user(FACTORY) or (None, "/home/factory"))[1]) / private() / "codex.json"
+
+    def have(self):
+        """The settings in place ({} = none yet)."""
+        f = self.settings_file()
+        if not f.is_file(): return {}
+        try: return dict(json.loads(f.read_text(encoding="utf-8-sig")))
+        except (ValueError, TypeError): raise Failed(f"{f} is not readable as settings: not touched")
+
+    def whole(self, exe): return all(self.path(exe).with_name(n).is_file() for n in PAIR)
+
     def program(self):
-        exe = self.path(BIN)
-        if exe.is_file(): return
-        v = self.version()
-        self.say(f"the Codex program {v or '(latest)'} in {BIN}")
+        """#5997 Codex and its host, in the folder of their version. A program without its host (an older install) gets the pair of its own version."""
+        cur = str(self.have().get("codex") or "")
+        done = [cur] if cur else [f"{BIN}/{d.name}/codex" for d in sorted(self.path(BIN).glob("*.*.*"), key=lambda d: d.stat().st_mtime, reverse=True)]
+        self.exe = next((e for e in done if self.whole(e)), "")
+        if self.exe: return
+        named = re.search(r"\d+\.\d+\.\d+", cur)
+        v = named.group() if named else self.version()
+        self.say(f"the Codex program and its code-mode host {v or '(latest)'} in {BIN}/{v or '<version>'}")
+        self.exe = f"{BIN}/{v or '<version>'}/codex"
         if self.check: return
-        data = self.get(v, os.uname().machine.lower())
-        if not data: raise Failed("the downloaded release holds no Codex program")
-        part = exe.with_name("codex.part"); part.write_bytes(data); os.chmod(part, 0o755); os.replace(part, exe)
-        self.ok(["chown", f"{FACTORY}:{FACTORY}", str(exe)])
+        v, got = self.get(v, os.uname().machine.lower())
+        self.exe = f"{BIN}/{v}/codex"
+        folder = self.path(self.exe).parent
+        self.ok(["install", "-d", "-o", FACTORY, "-g", FACTORY, "-m", "755", str(folder)])
+        for name in PAIR:
+            part = folder / f"{name}.part"; part.write_bytes(got[name]); os.chmod(part, 0o755); os.replace(part, folder / name)
+            self.ok(["chown", f"{FACTORY}:{FACTORY}", str(folder / name)])
 
     def foreign_rule(self):
         f = self.path(SUDOERS)
@@ -146,11 +173,11 @@ class Setup:
 
     def settings(self):
         home = (self.user(FACTORY) or (None, "/home/factory"))[1]
-        real = self.path(home) / private() / "codex.json"
-        if real.is_file(): return
+        real, old = self.settings_file(), self.have()
+        if old and old.get("codex") == self.exe: return
         deny = [home, f"{home}/{private()}", f"{home}/.claude", str(ROOT), "/root"]
         if self.path("/home/keeper").is_dir(): deny.append("/home/keeper")
-        cfg = {"user": CODEX, "codex": BIN, "work": WORK, "deny": [d for d in deny if d == "/root" or self.path(d).is_dir()]}
+        cfg = {"user": CODEX, "work": WORK, "deny": [d for d in deny if d == "/root" or self.path(d).is_dir()], **old, "codex": self.exe}
         self.say("log in to Codex, run the launcher's check, and only on PASS write codex.json in the private data folder")
         if self.check: return
         new = real.with_name("codex.json.new")
@@ -159,7 +186,7 @@ class Setup:
         self.ok(["chown", f"{FACTORY}:{FACTORY}", str(new)])
         launcher = [sys.executable, "-B", str(ROOT / "tools" / "runner" / "codex_launch.py")]
         env = (f"CODEX_SETTINGS={new}",)
-        rc, _ = self.as_factory(["sudo", "-n", "-H", "-u", CODEX, BIN, "login", "status", "-c", "cli_auth_credentials_store=file"])
+        rc, _ = self.as_factory(["sudo", "-n", "-H", "-u", CODEX, self.exe, "login", "status", "-c", "cli_auth_credentials_store=file"])
         if rc != 0:
             print("\nSign in to Codex now: open the address below in your browser and type the code.\n", flush=True)
             if self.as_factory([*launcher, "login"], env, show=True)[0] != 0: raise Failed("the Codex login did not finish: run the same command again")
@@ -167,7 +194,8 @@ class Setup:
             import codex_launch
             try: why = (real.parent / codex_launch.CHECK_LOG).read_text(encoding="utf-8", errors="replace").strip().splitlines()[-10:]
             except OSError: why = []
-            raise Failed("the launcher's check says FAIL: Codex stays off. Nothing uses it; send these lines to the inspector" + "".join(f"\n  {l}" for l in why))
+            raise Failed("the launcher's check says FAIL: " + ("the settings stay as they were" if old else "Codex stays off. Nothing uses it") + "; send these lines to the inspector" + "".join(f"\n  {l}" for l in why))
+        if old: real.with_name("codex.json.bak").write_text(real.read_text(encoding="utf-8-sig"), encoding="utf-8"); self.ok(["chown", f"{FACTORY}:{FACTORY}", f"{real}.bak"])
         os.replace(new, real); self.note("settings", str(real))
 
     def routing(self):

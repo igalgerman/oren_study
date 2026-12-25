@@ -21,15 +21,18 @@ A copied file that names the kid stays on its machine. Exception, the owner's de
 ## Who updates what (#5715)
 | What | Server (the factory) | PC (the factory moved away) |
 |---|---|---|
-| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: one `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
+| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: `git ls-remote` for main only; when main moved, `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
 | Claude Code | `tool_update.py` daily, from the watchdog. Role sessions always run, so the new version is installed beside the old one (`~/.local/share/factory-claude/<version>`) and only `~/.local/bin/claude` moves; running sessions keep the old files, the next start takes the new | `tool_update.py` daily, from `away_care.py`; skipped while Claude Code runs |
 | Codex | `tool_update.py` (only the Codex user's program) | `tool_update.py`; skipped while it runs |
-| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
+| herdr-core (`hc`) | `tool_update.py`: `hc update`; with `herdr_update_live = false` (config.toml) only when no local terminal runs. The role sessions always run there, so while it is false expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
 | git, gh and other system packages | unattended-upgrades (Ubuntu) | the owner's Windows, not the factory |
 
-`hc update` has not been tried with running terminals, so it is never run while one runs. The latest herdr-core version is read from the releases of `herdrdev/herdr-core` (not tried live; if unreadable, `TOOL-UNREADABLE` after 3 days).
+`hc update` has not been tried with running terminals, so `herdr_update_live` is false and it is never run while one runs. Its own help says "terminals keep running". The live test, once, on the PC (never first on the server): start a throwaway terminal that writes the time to a file every second (`hc run --bg --name upd-test ...`), run `hc update --version <an older release>` and then `hc update`; after each, `hc --version` must have changed, `hc ls --all --json` must still show `upd-test` running and the file must still grow. Passed: note it on #5715 and set `herdr_update_live = true` in config.toml by PR. Failed: leave it false; the hold and the alarm stay. The latest herdr-core version is the field `version` of `https://releases.herdr.dev/core/latest.json` (no login; if unreadable, `TOOL-UNREADABLE` after 3 days). A tool that was never checked on a machine is checked at the next watchdog tick, not a day later.
 
 On the PC the beatcheck timer (every 5 min) starts `away_care.py`; no watchdog, runner, model or staying loop. Each check is one child process: hidden, below-normal priority, never two at once, a hard limit (code 3 min, tools 30 min) that also ends its child processes. Log with run time and CPU seconds: `.runs/away_care.log`; by hand: `python3 tools/runner/away_care.py measure`. Tool status: `python3 tools/runner/tool_update.py status` on each machine.
+
+## Later actions
+No `systemd-run` for something that must happen later (a restart deletes it): use `python3 tools/runner/localcfg.py temp KEY VALUE --until "YYYY-MM-DD HH:MM"` (Israel time; the watchdog ends it), or a unit file with `Persistent=true`.
 
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
@@ -52,15 +55,15 @@ The runner, watchdog, role sessions, workers, their timers and the daily backup 
 
 ## The play log moves to the server, apart from the factory (#5516, owner 23 Dec)
 The play log and its review jobs run on the server, so they run with the PC off. They are the game project's private data, not the factory's:
-- **Its own user `play-data`**, with a folder only it can open (`/home/play-data`, mode 0700), its own read key (`/home/play-data/private/read.env`), its own copy of the code and its own Claude login. The factory user, the roles and the workers cannot read any of it.
+- **Its own user `play-data`**, with a folder only it can open (`/home/play-data`, mode 0700), its own read key (`/home/play-data/private/read.env`), the parent key (`/home/play-data/private/diag.key`, it writes the health page on the site), its own copy of the code and its own Claude login. The factory user, the roles and the workers cannot read any of it.
 - **Its own timers** (systemd, Israel time): the daily archive 06:10, the parent digest 06:25, the game health check every hour, the play review 23:30, the weekly health review Sunday 20:30. Each one is `tools/move/data_jobs.py <job>`.
 - **Nothing leaves that folder:** what a job prints and the reports stay in `/home/play-data/private/logs` and `.../reports`; the system journal gets one line per job (ok or failed). That user has no GitHub login.
-- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line, no alarm, and no missing-report alarm.
+- **The factory's watchdog there skips these jobs** (any machine whose `this_machine` is not `pc`): one log line and no missing-report alarm. While a `play-data-*.timer` there is not enabled, one `PLAY-JOBS-OFF` alarm a day goes to the orchestrator (watchdog step `play_jobs_tick`, #5698).
 
-Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key and the Claude login, each with its command.
+Setup, once, on the server from the factory's checkout: `sudo python3 tools/move/data_user.py --check`, then without `--check`. It prints as MISSING what only the owner puts in: the read key, the parent key (for the health page on the site) and the Claude login, each with its command. The factory user has no sudo, so from the PC: `ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory` (`--check` first). The owner's to-do card for it (#5698) closes by itself when the timers are enabled and the hourly health job has succeeded (that job counts as failed while the parent key or the Claude login is missing).
 It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
 
-Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), the weekly page on the site is not updated (it needs the parent key, which is not there), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
 When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly}.timer`).
 
 ## What does not work after the first move
@@ -124,7 +127,6 @@ Right after the switch:
 - [ ] One phone push arrives: ask the orchestrator to send one test push, and see it on the phone.
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
 - [ ] `hc machine ls` on the PC shows the server, and the PC herdr shows its live sessions: type into the inspector and see it answer. (The `hc machine` commands follow herdr 0.1.23's schema and were never tried on a real server: if they differ, fix `tools/move/window.py`.)
-- [ ] Which sessions show on the PC and the phone herdr: after the inspector's next automatic restart on the server, `hc get inspector` there shows `herdr.space=factory`, and the PC and the phone list it (above). `hc attach <name>` opens a background one.
 - [ ] `hc ls --all --json` on the PC: note whether it lists the server's terminals, and that such a row has a `machine` field (the factory leaves those out by it).
 - [ ] After the switch, and again after a restart of the server, the roles and watchdog run without anyone logging in (`loginctl enable-linger` done).
 - [ ] `msg.py`: one message role to role on the server; one from a PC session to a server role, and its reply arrives.

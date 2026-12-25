@@ -288,7 +288,9 @@ def auto_carry_live(pr, head, qcs):
     _TRIED.add(tried)
     pending = []       # #4719: the approver or CI is not ready yet: a later check must try again (the head is not marked as tried)
     def _ready(f):
-        r = f(); (r or pending.append(1)); return r
+        try: r = f()
+        except R.pr_rest.ChecksUnread as e: R.log_line(f"[merge-ok] PR #{pr}: the owner's yes is not carried now, the next check tries again: {e}"); r = False   # #5949
+        (r or pending.append(1)); return r
     try:
         import runner as R
         root, err = R.mech_root()
@@ -301,7 +303,7 @@ def auto_carry_live(pr, head, qcs):
         if not auto_carry(pr, head, qcs, git, main):
             issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
             if not soft_carry(pr, head, qcs, git, main, lambda: _ready(lambda: R._approved_for(pr, head, issues)),
-                              lambda: _ready(lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]")))):
+                              lambda: _ready(lambda: R.checks_green(R.read_checks(pr)))):
                 if pending: _TRIED.discard(tried)
                 return False
         old = chain(pr, head, carry_map())[1]
@@ -461,12 +463,71 @@ def gate_state(pr, head, issues, read=None):
     if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
     return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
 
+_CHANGED = {}      # #5685: (pr, head he answered on, head now) -> changed? (a fact about two commits: never read twice)
+
+def changed_after_no(pr, head, issues, read=None):
+    """#5685: True when the merge gate of an issue is closed ONLY by the owner's 'no' (e.g. to one option of a design question) and the PR's own work changed after that answer:
+    `head` is new work he did not judge, so it gets one merge card. The gate itself stays closed until he says yes on that card. False: no such 'no', another question of his is still
+    open (he has that card), he said 'not now' on this head's own card, or only main was merged in since. None = unreadable (decide nothing, ask again).
+    An answer with no readable time counts as older than the work: a card, never a silent wait."""
+    import json, owner_q as OQ, runner as R
+    try:
+        r = _reads(pr, head, issues, read)
+        if r is None: return None
+        ics, qcs, ans, local = r
+        times = []
+        for n in issues:
+            if OQ.merge_state(n, ics[n], qcs, local, approver_ok=True, pr=pr, head=head) != "closed": continue
+            got = OQ.gate_timed(n, ics[n], qcs, local)
+            if not got or not OQ.refusal(got[-1][1]) or refused(n, ics[n], cards_of(pr, head, qcs, carry_map()), ans): return False
+            waiting = {q["key"] for q in OQ.open_questions(qcs) if n in q["gates"] and not q.get("mark")}
+            if any(OQ.KEY_RE.search(c.get("body") or "")[1] in waiting and not ans(n, ics[n], [c]) for c in gated_on(n, pr, qcs)): return False
+            times.append(got[-1][0])
+        if not times: return False
+        if 0 in times: return True
+        rc, out = R.gh("pr", "view", str(pr), "--json", "commits")
+        if rc: return None
+        rows = json.loads(out)["commits"]
+        seen = [c["oid"] for c in rows if OQ._iso(c.get("committedDate")) <= max(times)]
+        if not seen: return bool(rows)            # every commit is newer than his answer
+        old = seen[-1]
+        if old == head: return False
+        k = (pr, old, head)
+        if k not in _CHANGED:
+            git = R._pr_git(pr)
+            if any(git(["cat-file", "-e", h + "^{commit}"])[0] for h in (old, head)): return None
+            _CHANGED[k] = not R.held_main_only_rule(git, old, head, f"{R.REMOTE}/{R.BRANCH}")
+        return _CHANGED[k]
+    except Exception: return None
+
+AFTER_NO = "approved after his no"      # runner.approver_first_stuck's state (one of CARD_STUCK)
+UNREAD = "unreadable now"               # #5685: runner.approver_first_stuck's state when the approval or changed_after_no could not be read: no card, no retire, no release; the next pass reads again
+WHY_AFTER_NO = "העבודה השתנתה אחרי שענית ״לא״ על גרסה קודמת"
+
+def after_no(pr, head, issues):
+    """#5685: AFTER_NO when the Opus approver approved this head but the owner's 'no' to an older version holds the gate (changed_after_no), UNREAD when one of the two
+    could not be read (never the same as '' = the approver works on this head), else ''. Never raises."""
+    import runner as R
+    try:
+        ok = R._approved_for(pr, head, issues)
+        if ok is not None and not ok: return ""
+        new = changed_after_no(pr, head, issues) if ok else None
+        return UNREAD if new is None else AFTER_NO if new else ""
+    except Exception: return UNREAD
+
+def no_card_yet(st, pr, unread=None):
+    """#5685: True when approver_first_stuck's state `st` gives PR `pr` no owner card now (merge_ok_sweep); a failed read (UNREAD) puts the PR in the caller's `unread` list: never 'the approver has this head'."""
+    import runner as R
+    if st == UNREAD and unread is not None: unread.append(pr)
+    return st not in R.CARD_STUCK
+
 def refused_gate(pr, head, issues, read=None):
-    """#4408: True when the owner's latest answer on a card gated on one of the issues is a 'no' / 'not now' (nothing to ask until the head moves); False when unreadable."""
+    """#4408: True when the owner's latest answer on a card gated on one of the issues is a 'no' / 'not now' (nothing to ask until the head moves); False when unreadable,
+    and (#5685) when the work changed after his 'no' (or that is not readable now): that head gets a card."""
     r = _reads(pr, head, issues, read)
     if r is None: return False
     ics, qcs, ans, _ = r
-    return any(refused(n, ics[n], gated_on(n, pr, qcs), ans) for n in issues)
+    return any(refused(n, ics[n], gated_on(n, pr, qcs), ans) for n in issues) and changed_after_no(pr, head, issues, read) is False
 
 def declined(pr, head, issues, read=None):
     """#3451: True when the owner's LATEST answer on a merge card of exactly this head (or the head it was carried from) is a 'no' / 'not now', on any issue of the PR
@@ -681,13 +742,13 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
     return out
 
 def closed_stale(card, cs):
-    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:`, never an owner answer).
+    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:` written by the App bot, trust.answer_ok #3913; never an owner answer).
     Such a card is gone from the owner's list, so it is not the carried card of a later head: ensure_item posts a fresh one."""
     import owner_q as OQ
     m = OQ.KEY_RE.search(card.get("body") or "")
     if not m: return False
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
-    if any(pat.search(c.get("body") or "") for c in trust.only(cs)): return True
+    if any(pat.search(c.get("body") or "") for c in trust.only(cs) if trust.answer_ok(c)): return True     # #3913: only the App bot writes a closing line (trust.answer_ok), never the owner login
     return any(pat.search(x.get("text") or "") for x in OQ._state().get("pending_answers", []))     # a closing line still queued (post_or_queue) counts too
 
 _POST_LOCK = threading.Lock()
@@ -811,7 +872,8 @@ REJECT_FIX = reject_to_fix          # tests swap in a fake (#4850)
 
 def approver_working(pr, head, issues=None, repo=None):
     """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
-    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays).
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays);
+    None (falsy: the card stays too) when the approver state or his 'no' could not be read now (#5685, UNREAD): _ensure_locked then posts no new card either.
     #4587: inside pass_reads() the body and labels pr_live just read for this card's PR (`repo` = the card's repo, the same key pr_live stored it under) are used (no second `gh pr view`)."""
     try:
         import json, runner as R
@@ -822,8 +884,10 @@ def approver_working(pr, head, issues=None, repo=None):
             if rc != 0: return False
             d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
-        if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
-        return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
+        kind = R.APPROVER_FIRST(pr, d.get("labels") or [])
+        if not kind or (kind == "owner-label" and not R._approver_code(pr, head, [int(n) for n in issues])): return False      # #5937: the PR's own labels miss a keep-owner on the issue: moot only while a run of ours works
+        st = R.approver_first_stuck(pr, head, [int(n) for n in issues])
+        return None if st == UNREAD else st in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
     except Exception: return False
 
 def log_verdict(pr, head, runs=None):
@@ -916,6 +980,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         if a is None: return None
         if a: return ""
         w = (working or (lambda: approver_working(pr, head, issues) if post is None else False))()      # #4963: the cards were retired as 'rerouted to the Opus approver' (retire_stale) and the approver still works on / has approved this head: a new card would be retired again by the next owner_q pass and posted again by the next sweep (35 posts for one head on 20 Dec)
+        if w is None: return None      # #5685: unreadable now: the next pass reads again
         if w: OQ._log(f"merge-OK card for PR #{pr} head {head[:7]} not re-posted: the Opus approver works on this head, its earlier cards were retired (#4963)"); return ""
     mine_cs = [c for c in trust.only(cs) if mark_of(c.get("body")) == mine]
     known = None if gone else (OQ._state().get("merge_ok") or {}).get(rec)   # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
@@ -924,11 +989,12 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    if why is None and post is None:                                # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
+    after = why == WHY_AFTER_NO
+    if (why is None or after) and post is None:                     # #2644: the card names the area; #3737: and says in plain Hebrew what the change does
         state, area, plain = card_info(pr)
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
         _read_ok(pr, head)
-        why_text = area
+        why_text = ". ".join(x for x in (WHY_AFTER_NO, area) if x) if after or changed_after_no(pr, head, issues) else area      # #5685: the card says why he is asked after a 'no', and why this kind of PR is his
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
     if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
         fin = FINAL(pr, head)
