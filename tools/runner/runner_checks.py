@@ -1,6 +1,5 @@
 """#5949: the one reader of a PR's checks and the failing checks of a fix round (code beside runner.py; runner's names are read through _R() at call time)."""
 import json, re, sys
-import pr_rest
 
 def _R(): return sys.modules["runner"]
 
@@ -11,7 +10,7 @@ def read_checks(pr, log=None):
     rc, out = _R().gh("pr", "checks", str(pr), "--json", "name,bucket,link", log=log)
     try: got = json.loads(out) if rc == 0 else None
     except (ValueError, TypeError): got = None
-    if not isinstance(got, list): raise pr_rest.ChecksUnread(f"cannot read the checks of PR #{pr}: gh exit {rc}: {re.sub(r'^pr_rest: repos/[^ ]+: ', '', ' '.join((out or '').split()))[:120] or 'no output'}")
+    if not isinstance(got, list): raise _R().pr_rest.ChecksUnread(f"cannot read the checks of PR #{pr}: gh exit {rc}: {re.sub(r'^pr_rest: repos/[^ ]+: ', '', ' '.join((out or '').split()))[:120] or 'no output'}")
     return got
 
 def failing_check_points(pr, log=None):
