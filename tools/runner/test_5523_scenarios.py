@@ -8,6 +8,7 @@ from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
+SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("lost_timer",)      # #5858
@@ -22,6 +23,7 @@ SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
 SCENARIOS += ("codex_no_host",)      # #5997
+SCENARIOS += ("backup_dies",)      # #6017
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -516,6 +518,19 @@ def server_tab():
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
 
+def no_p_label():
+    """#5711 (24 Dec): 7 open tasks had no P label: nothing added one at filing, and the observer backstop skipped `hand` / `manual` ones."""
+    import observer as ob
+    added = []
+    R.set_labels = lambda n, add=(), remove=(): added.append((n, list(add), list(remove)))
+    R.gh = lambda *a, **k: (0, "")
+    iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": "", "label_times": {}, "touched_min_ago": 99, "no_run_min": 99}
+    sn = {"issues": [iss(901, "hand", "in-progress"), iss(902, "manual", "ready-for-human"), iss(903, "bug")], "orchestrator": "busy",
+          "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+    ob.snapshot = lambda now=None, st=None: sn
+    ob.run_once(now=CLOCK[0])
+    assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
+
 def play_jobs_off():
     """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
     import private_jobs
@@ -564,6 +579,7 @@ def rebuilt_from_main():
     for n in WORLD.workers(): WORLD.finish(n)
     minutes(5)
     assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
+
 
 def cut_prompt():
     """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
@@ -882,6 +898,22 @@ def codex_no_host():
     for n in (701, 702): assert "wait" in X.worker(n, ["pack", "model:opus", "effort:medium"], c, runs=R.RUNS, now=lambda: now, run={"codex": run}, usage=use, only="extra"), n
     assert ran == [701], f"a second task started on the broken Codex: {ran}"
     assert [b["kind"] for b in P.state(R.RUNS)["blocks"].values()] == ["error"], P.state(R.RUNS)
+
+def backup_dies():
+    """#6017 (25 Dec 17:35-19:38): the Drive upload ran inside the watchdog, passed its memory limit and died with it every hour, with no error. Now the watchdog only starts
+    a process; one that dies each time is started again every hour, and the outage is exactly one alarm that says why."""
+    begun = []
+    class Dies:      # started, then killed before it could say anything
+        def __init__(self, cmd, *a, **k): begun.append((CLOCK[0], cmd[2:], k.get("start_new_session"))); self.pid = 1 << 30
+    subprocess.Popen = Dies
+    home = Path(os.environ["OREN_HOME"]); (home / "drive_token.json").write_text('{"daily": true}', encoding="utf-8"); R.RUNS.mkdir(parents=True, exist_ok=True)
+    raised, lines = [], []; W.alarm = lambda rule, subject, text, **k: raised.append(text) or "told"; W.log = lines.append
+    for _ in range(28 * 12): CLOCK[0] += 300; W.backup_tick()
+    state = R.RUNS / "backup_drive.json"
+    assert all(c == ["upload", "--state", str(state)] and (own or os.name == "nt") for _, c, own in begun), begun[:2]
+    assert len(begun) == 28 and all(b[0] - a[0] == 3600 for a, b in zip(begun, begun[1:])), begun
+    assert len(raised) == 1 and "BACKUP" in raised[0] and "died without a result" in raised[0], raised
+    assert sum(x.startswith("backup to Drive failed: ") for x in lines) == 28, lines
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

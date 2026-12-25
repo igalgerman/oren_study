@@ -67,7 +67,9 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
 const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
-  const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...window.__ttsParts(window.__fullSpell(s))); } };   // #401: the same parts the game asks for
+  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (no __partEn = an older page, tests/nikud.test.js compares with main) */
+  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 } : v ? { t, v, r: 0.9 } : t);
+  const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...cut(s)); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
   O.WORLDS.forEach(w => { (w.intro || []).forEach(add); (w.outro || []).forEach(add); add(w.say); });
   (T.TOG || []).forEach(a => add(sp(typeof a.kid === 'function' ? a.kid('') : a.kid))); Object.values(T.RW || {}).forEach(r => add(sp(r.t))); (T.ASK || []).forEach(a => add(sp(a.t)));
@@ -86,11 +88,11 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.CHESS.speakList().forEach(s => add(sp(s))));   /* #2466 the start line of a game against the friend */
   tryf(() => W.EXPLORE2.kidTexts().forEach(s => add(sp(s))));
   tryf(() => { const fv = new Set(W.FRIEND.voiceList ? W.FRIEND.voiceList() : []); W.FRIEND.speakList().filter(s => !fv.has(s)).forEach(s => add(sp(s))); });   /* #53 the friend's own lines: below, in his voice */
-  tryf(() => W.FRIEND.voiceList().forEach(s => { s = sp(s); if (/[א-ת]/.test(s)) { log(s, W.FRIEND.VOICE); window.__ttsParts(window.__fullSpell(s)).forEach(t => out.push({ t, v: W.FRIEND.VOICE, r: 0.9 })); } }));   /* #53 the friend's own voice */
+  tryf(() => W.FRIEND.voiceList().forEach(s => { s = sp(s); if (/[א-ת]/.test(s)) { log(s, W.FRIEND.VOICE); out.push(...cut(s, W.FRIEND.VOICE)); } }));   /* #53 the friend's own voice */
   tryf(() => W.OREN.WARD_SAY.forEach(s => add(sp(s))));   /* the wardrobe lines (#662) */
   tryf(() => (window.OREN.friendTexts()).forEach(s => add(sp(s))));   /* #661 the friend's names, ages and lock hints */
   tryf(() => window.OREN.FNAME.forEach(n => window.OREN.FAGE.forEach(a => add(sp(n + ', גִּיל ' + a[1])))));
-  tryf(() => W.TRIO.lines().forEach(({ t, v }) => { const s = sp(t); if (/[א-ת]/.test(s)) { log(s, v); window.__ttsParts(window.__fullSpell(s)).forEach(x => out.push({ t: x, v, r: 0.9 })); } }));   /* #1558 the block trio: each in its own voice */
+  tryf(() => W.TRIO.lines().forEach(({ t, v }) => { const s = sp(t); if (/[א-ת]/.test(s)) { log(s, v); out.push(...cut(s, v)); } }));   /* #1558 the block trio: each in its own voice */
   tryf(() => W.BW.speakList().forEach(s => add(sp(s))));   /* the building world (#64) */
   tryf(() => W.HELP.allTexts().forEach(s => add(sp(s))));
   tryf(() => W.LESSONS.speakList().forEach(s => add(sp(s))));

@@ -1,7 +1,8 @@
 /* #5760 the author's nikud stays next to every sentence the voice says, and one word list holds the pronunciation overrides.
    1. pairs: every clip the game asks for on any screen, and every static list, has a pair whose nikud text gives exactly the sent text;
    2. the sent texts are the same as on main (the count of differences is printed; it must be 0 in the change that moved the word list);
-   3. a sentence with a word without nikud (also one letter), a number or a Latin word, and no word-list entry, must be in tests/nikud-baseline.txt:
+   3. #5765 no clip in a Hebrew voice has a digit or a Latin letter: numbers.js says every number, the English voice says every Latin word;
+   4. a sentence with a word without nikud (also one letter) and no word-list entry must be in tests/nikud-baseline.txt:
       a new one fails, and a baseline line that no longer fails fails too. node tests/nikud.test.js --update rewrites the file.
    The parent's own words are never in a pair, the baseline or this output.
    Usage (CI / cloud session): node tests/nikud.test.js [--update] */
@@ -62,7 +63,9 @@ function mainPage() {
 (async () => {
   const list = NK.listed(WORDS);
   // the rule itself, on made-up sentences
-  ok('self-check: a bare sentence is a guessed one; one bare letter, a number and a Latin word too', ['בוא נשחק', 'הַיּוֹם ו', 'יֵשׁ 3 כַּדּוּרִים', 'זֶה Minecraft'].every(s => NK.guessed(s, list)));
+  ok('self-check: a bare sentence is a guessed one; one bare letter, a number with no words and a bug value too', ['בוא נשחק', 'הַיּוֹם ו', 'יֵשׁ 3000000 כַּדּוּרִים', 'הַמּוֹן undefined'].every(s => NK.guessed(s, list)));
+  ok('self-check #5765: a number and a Latin word have a spoken form; a digit or a Latin letter left in a Hebrew clip is found', !NK.guessed('יֵשׁ 3 כַּדּוּרִים', list) && !NK.guessed('זֶה Minecraft', list)
+    && NK.unspoken('יש 3 כדורים') && NK.unspoken('זה Minecraft') && !NK.unspoken('יש שלושה כדורים'));
   ok('self-check: a letter said by its name passes, the same letter as a loose word does not (#5800)',
     ['ב', 'אוֹ מ', 'כְּתֹב מִלָּה בְּ-ב.', 'אֶת הָאוֹת מ חָמֵשׁ', 'יֵשׁ ם סוֹפִית', 'ס״מ', 'ט״וּ בִּשְׁבָט', 'גִּ׳ינְגִ׳י'].every(s => !NK.guessed(s, list))
     && ['הַיּוֹם ב', 'יֵשׁ ב-', 'כַּמָּה יֵשׁ ל שָׁבוּעוֹת', 'ד״ש'].every(s => NK.guessed(s, list)));
@@ -85,7 +88,7 @@ function mainPage() {
     console.log(`sent texts vs main: ${before.size} before, ${now.size} now, ${gone} gone, ${added} new`);
     // later changes may change what is sent on purpose; the change that moved the words into the list may not
     if (!main.listOnMain) ok('the sent-text list is identical to main (static lists and math set)', before.size > 500 && !gone && !added, `${gone} gone, ${added} new`);
-  } else ok('main is readable for the before/after comparison', process.env.GITHUB_ACTIONS !== 'true', 'no origin/main');
+  } else ok('main is readable for the before/after comparison', process.env.GITHUB_ACTIONS !== 'true' || !fs.existsSync(path.join(L.ROOT, '..', '.git')), 'no origin/main');   // the game-only workflow runs a tree with no git (#5260)
 
   // walk every screen, on a stopped clock: each screen gets the same game time on a fast and on a loaded machine, so the same lines every run
   await p.clock.pauseAt(new Date('2026-03-02T11:00:00'));
@@ -119,6 +122,10 @@ function mainPage() {
   ok('every collected sentence has a pair (walk and static lists)', clips.length > 100 && pairs.length > 1000 && !lost.length, `${clips.length} clips, ${pairs.length} pairs, without a pair: ${lost.slice(0, 5).join(' | ')}`);
   const wrong = await p.evaluate(L => L.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n, window.__nikGives(x.n, /^en-/.test(x.v || ""))])), pairs);
   ok("each pair's nikud text gives exactly the sent text", !wrong.length, `${wrong.length}: ${wrong.slice(0, 5).join(' | ')}`);
+  // #5765 every sentence with a digit or a Latin word (as the author wrote it) reached the voice in a spoken form
+  const he = x => /^he-/.test(x.v || PG.GV), num = pairs.filter(x => /\d/.test(NK.unmark(x.n))).length, eng = pairs.filter(x => !he(x)).length;
+  const mute = [...new Set(pairs.concat(clips).filter(x => he(x) && NK.unspoken(x.t)).map(x => x.t))];
+  ok(`every number and Latin word has a spoken form (${num} clips with a number, ${eng} English clips)`, num > 50 && eng > 100 && !mute.length, `${mute.length} with no spoken form:\n  ` + mute.join('\n  '));
   const kept = await p.evaluate(() => { window.__nikRaw.length = 0; const q = 'שְׁנֵי ספרים'; const src = 'סְפָרִים אֲדֻמִּים'; window.__nikKeep('ספרים אדומים', src, '\u2064');
     window.__nikLog(q + '. ספרים אדומים', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs()[0]; });
   ok('a caller that stripped the nikud early still gives a pair with it', /[\u05B0-\u05BC]/.test(NK.unmark(kept.n).split('.')[1] || ''), NK.unmark(kept.n));
@@ -147,9 +154,7 @@ function mainPage() {
   const base = new Set(fs.existsSync(BASE) ? fs.readFileSync(BASE, 'utf8').split('\n').filter(Boolean) : []);
   const fresh = found.filter(x => !base.has(x)), fixed = [...base].filter(x => !found.includes(x));
   ok(`no new sentence the voice has to guess (${found.length} known)`, !fresh.length, `${fresh.length} without full nikud or a voice-words.json entry:\n  ` + fresh.join('\n  '));
-  // #5800 only a number or a Latin word may keep a line in the baseline (#5765 gives those their spoken form)
-  const left = [...base].filter(x => NK.guessed(x.replace(/#|[A-Za-z]+/g, ' '), list) || !/#|[A-Za-z]/.test(x));
-  ok('the baseline holds only sentences with a number or a Latin word, every Hebrew word in them has nikud or an entry', !left.length, `${left.length}:\n  ` + left.slice(0, 40).join('\n  '));
+  ok('the baseline is empty: every sentence has full nikud or a voice-words.json entry (#5800)', !base.size, `${base.size}:\n  ` + [...base].slice(0, 40).join('\n  '));
   ok('no baseline line that no longer fails (remove it from tests/nikud-baseline.txt)', !fixed.length, `${fixed.length}:\n  ` + fixed.join('\n  '));
   L.finish('nikud', res);
 })();
