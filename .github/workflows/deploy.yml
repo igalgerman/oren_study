@@ -194,7 +194,7 @@ jobs:
       group: voice-move
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4   # game-tree-ok (#1378): runs only after a game deploy
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): runs only after a game deploy
         with:
           ref: ${{ needs.plan.outputs.sha }}
           sparse-checkout: oren2/ci
