@@ -106,7 +106,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)

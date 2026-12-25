@@ -5,7 +5,9 @@ import json, os, re, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover as rc
-_rn = rc.rc_name; rc.rc_name = lambda role, now=None: _rn(role, 1796990400 if now is None else now)   # #3554: pinned clock
+def pin_title_clock():   # #3554: the title holds the minute; pinned, so a minute change between two reads never fails a test
+    real = rc.rc_name; rc.rc_name = lambda role, now=None: real(role, 1796990400 if now is None else now)
+pin_title_clock()
 
 def I(n, labels=()): return {"number": n, "labels": list(labels)}
 def T(name, state, addr): return {"name": name, "state": state, "address": addr}
@@ -484,6 +486,7 @@ print("ok")
 # #944: the REAL start_control (used by recover and the watchdog restart) passes tools/mods/oren-model to inspector/inbox/executor
 import importlib, tempfile, types
 _rc2 = importlib.reload(importlib.import_module("recover"))
+pin_title_clock()   # the reload put the real rc_name back (#5777)
 sys.modules["gitid"] = types.SimpleNamespace(set_email=lambda mc, run: None)
 _rc2.ensure_handoff = lambda live, tpl: False
 for _role in ("inspector", "inbox", "executor", "orchestrator"):
