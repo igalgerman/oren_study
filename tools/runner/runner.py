@@ -299,11 +299,10 @@ def pr_issues(body):
     return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_status(body, check, pr=None, head=None):
-    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). (n, status) of the first owner-gated issue of the PR whose gate is not none/open, else None."""
-    for n in pr_issues(body):
-        st = check(n) if pr is None else check(n, pr, head)     # #3520: the approver gate needs the PR and head
-        if st not in ("none", "open"): return n, st
-    return None
+    """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). (n, status) of the first owner-gated issue of the PR whose gate is not none/open (#5314: a closed one before an unreadable one), else None."""
+    read = lambda n: (n, check(n) if pr is None else check(n, pr, head))     # #3520: the approver gate needs the PR and head
+    bad = [r for r in map(read, pr_issues(body)) if r[1] not in ("none", "open")]
+    return next((r for r in bad if r[1] == "closed"), bad[0] if bad else None)
 
 def gate_refusal(body, check, pr=None, head=None):
     """Pure (#636): '' = fine; else the refusal of gate_status."""
@@ -640,10 +639,10 @@ def owner_question_open_or_answered(issues):
     then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
     return any(GATE(n) != "none" for n in issues)
 
-def _merge_block(pr, log=None, repo=None, sha=""):
+def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
-    refused after it (tools/split/guards.py)."""
+    refused after it (tools/split/guards.py). #5314: no_log=True (only the disarm sweep where no review log exists, never a merge) skips the Opus review rule of a PR with no Tier R label (#2644); a closed gate is not read a second time."""
     if repo and repo != REPO:
         js = remote.rest(run, "pr", "view", pr, "--repo", repo, "--json", "isDraft,labels,isCrossRepository")[1]
         why = merge_refusal(js)
@@ -665,7 +664,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
         allow, by_approver, why = owner_allow(pr, sha or d.get("headRefOid") or "", d, body)
         if why: return why
-    elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
+    elif not no_log and merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
@@ -675,7 +674,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if plain: OQ.carry_first(pr, head, pr_issues(body))      # #5559: a session's own merge of main carries first, so the reject check and the card drop see the older head
     why = stack_refusal(pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
     if why: return why
-    bad = head_gate(pr, head, body, body, by_approver, plain)
+    bad = head_gate(pr, head, body, body, by_approver, plain, no_log)
     return gate_message(*bad, pr, head) if bad else ""
 
 def checks_green(checks):
