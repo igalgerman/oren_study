@@ -38,7 +38,7 @@ r.gh = lambda *a, **k: (0, "lane/7-waiting\n") if a[:1] == ("api",) and "pulls/8
 r.branch_of = lambda n: "lane/7"            # a second PR appeared mid-run: the issue-number lookup now answers the wrong branch
 assert r.run_branch(7, 82) == "lane/7-waiting"          # the resolve / ci-fix / integrate.sh rounds use run_branch(n, pr)
 assert r.run_branch(7, None) == "lane/7"                # no PR: as today
-r.gh = lambda *a, **k: (1, "refused")        # an unreadable PR: blocked, never the issue-number branch
+r.gh = lambda *a, **k: (1, "gh: Not Found (HTTP 404)")        # no such PR: blocked, never the issue-number branch
 try: r.run_branch(7, 82); assert False, "must block"
 except r.Blocked: pass
 # #5829: a read the budget guard refused is tried again after the time it names; still refused = a transient ReadRefused (retried next pass), never Blocked
@@ -50,9 +50,33 @@ for refusal in ((1, GUARD), (1, "gh: API rate limit exceeded (HTTP 403)"), (124,
     r.gh = lambda *a, **k: refusal
     try: r.run_branch(7, 82); assert False, "must not go on without a branch"
     except remote.ReadRefused as e: assert r.is_transient(e) and "PR #82" in str(e), e
-r.gh = lambda *a, **k: (1, "gh: Not Found (HTTP 404)")      # a PR that is really not readable stays blocked
-try: r.run_branch(7, 82); assert False, "must block"
-except r.Blocked: pass
+# #5851: only 'PR not found' and 'no access' block, at once; every other failure (an empty answer with exit 0 too) is retried, then tried again next pass. Each failed read is logged
+logged = []; real_log, r.log_line = r.log_line, logged.append
+def failing(answer):
+    calls = []; logged.clear()
+    def gh(*a, **k):
+        calls.append(a)
+        if isinstance(answer, Exception): raise answer
+        return answer
+    r.gh = gh
+    try: r.run_branch(7, 82)
+    except (r.Blocked, remote.ReadRefused) as e: return e, len(calls)
+    assert False, "must not go on without a branch"
+for answer, code, text in (((0, ""), "exit 0", "''"), ((0, "\n"), "exit 0", "\\n"), ((1, ""), "exit 1", "''"), ((1, "gh: Server Error (HTTP 500)"), "exit 1", "HTTP 500"), ((1, "gh: Bad credentials (HTTP 401)"), "exit 1", "HTTP 401"),
+                           ((1, "error connecting to api.github.com"), "exit 1", "error connecting"), ((1, "PR 404 of the list: connection reset"), "exit 1", "connection reset"),
+                           ((1, "gh: You have exceeded a secondary rate limit (HTTP 403)"), "exit 1", "secondary rate"), (OSError(11, "Resource temporarily unavailable"), "exit 1", "temporarily unavailable"),
+                           (ValueError("bad answer"), "exit 1", "bad answer")):
+    e, tries = failing(answer)
+    assert r.is_transient(e) and tries == remote.RETRIES == len(logged), (answer, e, tries, logged)
+    assert all("PR #82" in l and code in l and text in l for l in logged), (answer, logged)
+for answer in ((1, "gh: Not Found (HTTP 404)"), (1, '{"message":"Not Found","status":"404"}gh: Not Found (HTTP 404)'), (1, "gh: Resource not accessible by integration (HTTP 403)")):
+    e, tries = failing(answer)
+    assert isinstance(e, r.Blocked) and tries == 1 and len(logged) == 1 and "exit 1" in logged[0] and answer[1][-10:] in logged[0], (answer, e, tries, logged)
+answers = iter([(0, ""), (0, "lane/7-waiting\n")]); r.gh = lambda *a, **k: next(answers); logged.clear()
+assert r.run_branch(7, 82) == "lane/7-waiting" and len(logged) == 1, logged      # the retry gets the branch
+r.gh = lambda *a, **k: (0, "lane/7-waiting\n"); logged.clear()
+assert r.run_branch(7, 82) == "lane/7-waiting" and not logged, logged           # a good read logs nothing
+r.log_line = real_log
 # the run loop code of every round names run_branch, and none looks the branch up by issue number any more
 import re as _re
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")).read()

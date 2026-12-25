@@ -31,6 +31,9 @@ A copied file that names the kid stays on its machine. Exception, the owner's de
 
 On the PC the beatcheck timer (every 5 min) starts `away_care.py`; no watchdog, runner, model or staying loop. Each check is one child process: hidden, below-normal priority, never two at once, a hard limit (code 3 min, tools 30 min) that also ends its child processes. Log with run time and CPU seconds: `.runs/away_care.log`; by hand: `python3 tools/runner/away_care.py measure`. Tool status: `python3 tools/runner/tool_update.py status` on each machine.
 
+## Later actions
+No `systemd-run` for something that must happen later (a restart deletes it): use `python3 tools/runner/localcfg.py temp KEY VALUE --until "YYYY-MM-DD HH:MM"` (Israel time; the watchdog ends it), or a unit file with `Persistent=true`.
+
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:
 

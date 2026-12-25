@@ -1362,6 +1362,15 @@ _le = G.last_error(); assert "RESOURCE_LIMITS" in _le and len(_le) <= 200 and "V
 # the query itself stays light: PR comments last:10, files first:50
 assert "comments(last:10)" in G._PRS and "files(first:50)" in G._PRS, G._PRS
 print("ok #3643 RESOURCE_LIMITS_EXCEEDED answer shape")
+# #5892: refused comments of a PR that changed since: the kept copy is old, so it is marked cut (readers ask GitHub); unchanged = served as before
+for _upd, _cut in (("2026-12-24T21:00:00Z", True), ("2026-12-24T19:00:00Z", None)):
+    _h = G._heal([G._flat({"number": 5, "updatedAt": _upd, "comments": None})], [{"number": 5, "updatedAt": "2026-12-24T19:00:00Z", "comments": [{"body": "old"}]}])[0]
+    assert _h["comments"] == [{"body": "old"}] and _h.get("comments_cut") is _cut, _h
+    assert (G._pick([_h], ["comments"]) is None) == bool(_cut)
+# a PR always has a commit: refused commits are unknown, never "no commit" (then every old verdict counted for the current head)
+for _c in (None, {"nodes": None}, {"nodes": [None]}): assert G._pick([G._flat({"number": 5, "commits": _c})], ["number", "commits"]) is None, _c
+assert G._pick([G._flat({"number": 5, "commits": None})], ["number"]) == [{"number": 5}]
+print("ok #5892 refused PR comments / commits are never served as current")
 
 # #3643 review: a null entry INSIDE comments.nodes never reaches the cache (readers call .get on every comment)
 _fc = G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T10:50:00Z", "author": {"login": "o"}}]}})
