@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 ROOT = TOOLS.parent
 RUNNER, GUARD = "tools/runner/runner.py", "tools/runner/test_runner_split.py"
-CEILING = 6482          # runner.py lines after move 1 (runner_rungs.py), #4870 (runner_grace.py), the stack rules (runner_stack.py, #5066), the spent-budget start checks (runner_spent.py, #5047), pr_resume_info (runner_resume.py, #5149) and auto_resume, orphan_resumes (same module, #5418), the cloud skill check (runner_skills.py, #5390), the cloud start pause (runner_pause.py, #5596) and move 2, the pick code (runner_picks.py, #5675), the CI wait (runner_ci.py, #5829) and the owner gate and the tests hold (runner_ownerok.py, runner_tests_hold.py, #5593) and plan move 6, the governor rules (runner_gov.py, #5738); the last move sets 2000
+CEILING = 6478          # runner.py lines after move 1 (runner_rungs.py), #4870 (runner_grace.py), the stack rules (runner_stack.py, #5066), the spent-budget start checks (runner_spent.py, #5047), pr_resume_info (runner_resume.py, #5149) and auto_resume, orphan_resumes (same module, #5418), the cloud skill check (runner_skills.py, #5390), the cloud start pause (runner_pause.py, #5596) and move 2, the pick code (runner_picks.py, #5675), the CI wait (runner_ci.py, #5829) and the owner gate and the tests hold (runner_ownerok.py, runner_tests_hold.py, #5593) and plan move 6, the governor rules (runner_gov.py, #5738); the last move sets 2000
 
 def _git(root, *a):
     return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
