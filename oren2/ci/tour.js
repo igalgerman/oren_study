@@ -41,12 +41,12 @@ async function open(b, vp, tid, parent) {
   if (!parent) await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); O.showMap(); });
   return p;
 }
-// run one check: fn returns true, or a short reason (string/false) / throws; `steps` = how to repeat it by hand
+// fn returns true or a log-safe reason (string/false). Filter page details before returning a reason.
 async function check(id, vp, page, steps, fn) {
-  let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = e; }
+  let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = hush(e); }
   if (SHOTS && page) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${id}-${vp}.png`) }).catch(() => {}); }
   if (r === true) lines.push(`PASS ${id} ${vp}`);
-  else { const rep = steps + (r ? ` (${hush(r)})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
+  else { const rep = steps + (r ? ` (${r})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
   console.log(lines[lines.length - 1]);
 }
 const home = p => p.evaluate(() => { document.querySelectorAll('.tlock,.hlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); const o = document.querySelector('#ov'); if (o) o.hidden = true; window.OREN.showMap(); });
@@ -67,13 +67,10 @@ async function tour(b, vp) {
   await check('voice-question', vp, K, 'open a reading question (read-first), hear it, tap help, hear the help', async () => {
     await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0; K.ttsBad.length = 0;
     if (!await until(K, () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => x.offsetParent).length >= 2)) return 'no question';
-    const q = await K.evaluate(() => window.TAL.plainHe(document.querySelector('#sTal .qq').textContent).replace(/🔊/g, '').trim());
     /* #1922: the one live miss had the line waiting (sayNow set) but never started: ask the screen's auto-read check once more (as #1528), then judge */
     let said = await until(K, () => window.__spk.length > 0, null, 12000);
     if (!said) { await K.evaluate(() => { if (window.OREN.autoAgain) window.OREN.autoAgain(); }); said = await until(K, () => window.__spk.length > 0, null, 20000); }
-    if (!said) return 'question not spoken ' + await K.evaluate(() => { const O = window.OREN, q = window.__sq, st = O.save.set || {};   /* #1588 name the cause */
-      return JSON.stringify({ sayNow: String(O.sayNow || '').slice(0, 30), noAuto: window.__noAuto || 0, hud: document.querySelector('#hud').hidden ? 'hidden' : 'shown', autoRead: st.autoRead === 0 ? 0 : 1, fast: !!window.__fast,
-        autoSaid: window.__autoSaid ? Date.now() - window.__autoSaid : null, sq: q ? (q.cur ? 1 : 0) + q.list.length : -1, gv: window.__gv ? window.__gv.ok + '/' + window.__gv.pending : '' }); });
+    if (!said) return 'question not spoken';
     for (let i = 0; i < 100 && !K.tts.length; i++) await sleep(200);   /* #1540: just after a deploy the clips may still be generating on demand: wait for them */
     if (!K.tts.length) return 'no /api/tts request for the question';
     if (K.ttsBad.length) console.log(`note voice-question ${vp}: the site gave no clip (HTTP ${[...new Set(K.ttsBad)].join(',')}): the game asked for it, so not a game fail`);
@@ -81,18 +78,18 @@ async function tour(b, vp) {
     await K.locator('.helpbtn:visible').first().click();
     let ok = await until(K, n => window.__spk.length > n, n, 20000);
     if (!ok) { await K.locator('.helpbtn:visible').first().click(); ok = await until(K, n => window.__spk.length > n, n, 20000); }   // #1540: one retry
-    await K.evaluate(() => { window.__fast = true; }); return ok || `help not spoken (question: ${q.slice(0, 30)})`; });
+    await K.evaluate(() => { window.__fast = true; }); return ok || 'help not spoken'; });
 
   await check('sound-button', vp, K, 'home, tap the music button: music off; tap again: music back on', async () => {
     await home(K); const tap = () => K.locator('#btnMusic').click();
     const st = () => K.evaluate(() => ({ s: window.OREN.save.snd | 0, g: window.OREN.A ? window.OREN.A.musicBus.gain.value : -1 }));
     for (let i = 0; i < 3 && (await st()).s !== 2; i++) await tap();
-    if (!await until(K, () => window.OREN.A && window.OREN.A.musicBus.gain.value > 0.01)) return 'music not playing at start ' + JSON.stringify(await st());
+    if (!await until(K, () => window.OREN.A && window.OREN.A.musicBus.gain.value > 0.01)) return 'music not playing at start ' + hush(await st());
     await tap(); if ((await st()).s === 2) return 'state did not change';
     /* #3020: wait up to 30 s; the gain was seen to settle at 0.0054 on a loaded runner (3 live deploys), so "off" = under 0.02 (music plays at 0.16-0.45); music that keeps playing stays high and still fails */
-    if (!await until(K, () => window.OREN.A.musicBus.gain.value < 0.02, null, 30000)) return 'music did not stop ' + JSON.stringify(await st());
+    if (!await until(K, () => window.OREN.A.musicBus.gain.value < 0.02, null, 30000)) return 'music did not stop ' + hush(await st());
     for (let i = 0; i < 3 && (await st()).s !== 2; i++) await tap();
-    return await until(K, () => window.OREN.save.snd === 2 && window.OREN.A.musicBus.gain.value > 0.01) || 'music not back on ' + JSON.stringify(await st()); });
+    return await until(K, () => window.OREN.save.snd === 2 && window.OREN.A.musicBus.gain.value > 0.01) || 'music not back on ' + hush(await st()); });
 
   await check('story', vp, K, 'open a story (story-0), tap "to the questions", see a question', async () => {
     await home(K); await K.evaluate(() => window.TAL.ACT['story-0'].run(() => {}));
@@ -112,7 +109,7 @@ async function tour(b, vp) {
     /* #621: "playing now" and "not played yet today" never on the screen together (checked on every poll) */
     if (!await until(P, id => { const t = document.querySelector('#sPar').textContent; if (/משחק עכשיו/.test(t) && /עוד לא שיחק היום/.test(t)) window.__both = 1; const n = (window.OREN.realSave || window.OREN.save).now; return /משחק עכשיו/.test(t) && !!n && n.id === id; }, id, 20000)) return 'day view did not update';
     await sleep(1500); const both = await P.evaluate(() => { const t = document.querySelector('#sPar').textContent; return !!window.__both || (/משחק עכשיו/.test(t) && /עוד לא שיחק היום/.test(t)); });
-    return !both || 'day view shows "משחק עכשיו" and "עוד לא שיחק היום" together'; });
+    return !both || 'day view shows playing and not-yet-played statuses together'; });
 
   await check('parent-message', vp, K, `parent (${other}) taps "now" + a ready message; the kid's home (${vp}) shows it`, async () => {
     await K.evaluate(() => { window.__health = true; }); await home(K);   // health.js (reminders, messages) is off under automation unless __health
@@ -121,7 +118,7 @@ async function tour(b, vp) {
     for (let i = 0; i < 6; i++) {   // the kid's device pulls the family save itself (~12-60 s); nudge the same pull to keep the tour short
       if (await until(K, t => { const e = document.querySelector('.hlock.hmsg'); return !!e && e.textContent.includes(t); }, txt, 3000)) return true;
       await K.evaluate(() => window.OREN.famPull()); }
-    return 'message not shown: ' + txt; });
+    return 'message not shown: ' + hush(txt); });
 
   await check('time-limit', vp, K, `kid (${vp}) at a 5-min limit with 10 played: locked; parent (${other}) taps the grant button: kid unlocks`, async () => {
     await K.evaluate(() => { window.__health = false; }); await home(K); await K.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().time[O.today()] = 600; const st = T.S().set; st.lim = Object.assign(st.lim || {}, { daily: 5, today: null }); O.persist(); O.famNow(); T.limCheck(); });
@@ -137,7 +134,12 @@ async function tour(b, vp) {
   const t0 = Date.now(), b = await require('playwright').chromium.launch();
   for (const vp of Object.keys(VPS)) {
     try { await tour(b, vp); }
-    catch (e) { fails.push(`tour ${vp}: ${hush(e)}`); break; }
+    catch (e) {
+      const reason = `tour ${vp}: ${hush(e)}`;
+      console.log(`FAIL ${reason}`);
+      fails.push(reason);
+      break;
+    }
   }
   // clean up the throwaway saves (the site deletes only saves marked smoke)
   let gone = 0; try { const c = await b.newContext(); const p = await c.newPage(); await p.goto(BASE + '/api/tts/status').catch(() => {});

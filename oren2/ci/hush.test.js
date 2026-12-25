@@ -55,7 +55,10 @@ async function checkTour() {
         setDefaultTimeout() {},
         on(event, handler) { if (event === 'pageerror') handler(new Error(dummy)); },
         goto: noop,
-        waitForFunction: async () => false,
+        click: async () => { throw new Error(dummy); },
+        async waitForFunction(fn) {
+          if (!/window\.OREN &&|\.chb|__spk/.test(String(fn))) throw new Error('mock timeout');
+        },
         evaluate: noop,
         context: () => ctx,
       });
@@ -71,20 +74,23 @@ async function checkTour() {
       require: name => name === 'playwright' ? { chromium: { launch: async () => browser } } : load(name),
       console: { log: line => lines.push(line), error: line => lines.push(line) },
       process: { argv: [], env: {}, exit: resolve },
-      setTimeout: () => {}, // The tour's watchdog does not need to fire in this test.
+      setTimeout: (fn, ms) => ms >= 90000 ? undefined : setImmediate(fn),
     }, { filename });
   });
   assert.equal(code, 1);
-  assert.ok(lines.some(line => /^FAIL daily-path desktop .*\(…\)$/.test(line)));
+  assert.ok(lines.some(line => /^FAIL daily-path desktop .*\(no level map\)$/.test(line)));
   assert.ok(lines.includes('note desktop: page errors (2): …'));
-  assert.ok(lines.some(line => /^TOUR: FAIL .*tour phone: …$/.test(line)));
+  assert.ok(lines.some(line => /^FAIL voice-question desktop .*\(no \/api\/tts request for the question\)$/.test(line)));
+  assert.ok(lines.some(line => /^FAIL parent-live desktop .*\(…\)$/.test(line)));
+  assert.ok(lines.includes('FAIL tour phone: …'));
   assert.ok(lines.every(line => !line.includes(dummy) && !line.includes(encodeURIComponent(dummy))));
 }
 
 module.exports = Promise.all([checkCanary(), checkTour()]);
 if (require.main === module) {
-  module.exports.catch(error => {
-    console.error(error);
-    process.exitCode = 1;
-  });
+  process.exitCode = 1;
+  module.exports.then(() => {
+    process.exitCode = 0;
+    console.log('Live-check privacy tests passed');
+  }, error => console.error(error));
 }
