@@ -9,7 +9,8 @@ Usage: python3 tools/name_guard.py [--check] [--hook] [--strict] [RANGE]    RANG
        as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
 No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
 #5254: a kid's-name finding in a commit that origin's copy of the current branch holds now (asked live) is printed but does not block (same
-range as the pre-push hook); --strict blocks on the whole range. Private project names block on the whole range either way.
+range as the pre-push hook); --strict blocks on the whole range. This command blocks on private project names in the whole range;
+the pre-push hook reads only the commits not yet on the remote branch.
 Exit 0 clean, 1 name found, 2 unknown flag."""
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -48,7 +49,7 @@ def known_forms(env=None, names=None, strict=False):
     return (he, en) if he or en else None
 
 def scan_log(log, hes, ens, count=None):
-    """`git log -p -U0 --format=COMMIT %h%n%B` text -> [(commit, path, n)]; path '<message>' for the message."""
+    """git_log() text -> [(commit, path, n)]; path '<message>' for the message. #5260: the header and the end of a message carry a NUL, which a message cannot hold, so no line of a message is read as a header."""
     if count is None:
         sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))   # game-tree-ok: only when counter_available() (main checks)
         from kidname_check import count_forms as count
@@ -57,17 +58,18 @@ def scan_log(log, hes, ens, count=None):
         n = count("\n".join(buf), hes, ens) if buf else 0
         if n: out.append((commit, path, n))
         buf.clear()
-    for line in log.splitlines():
-        if line.startswith("COMMIT "): flush(); commit, path = line[7:].strip(), "<message>"
+    msg = False
+    for line in log.split("\n"):
+        if line.startswith("\0COMMIT "): flush(); commit, path, msg = line[8:].strip(), "<message>", True
+        elif msg: buf.append(line.rstrip("\0")); msg = not line.endswith("\0")
         elif line.startswith("diff --git "): flush(); path = line.split(" b/", 1)[-1]
         elif line.startswith("+++ ") or line.startswith("--- "): continue
         elif line.startswith("+"): buf.append(line[1:])
-        elif path == "<message>": buf.append(line)
     flush()
     return out
 
 def git_log(rng, cwd=ROOT):
-    r = subprocess.run(["git", "log", "-p", "-U0", "--no-color", "--format=COMMIT %h%n%B", rng], cwd=cwd,
+    r = subprocess.run(["git", "log", "-p", "-U0", "--no-color", "--format=%x00COMMIT %h%n%B%x00", rng], cwd=cwd,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
     if r.returncode: raise RuntimeError("git log failed for " + rng)
     return r.stdout
@@ -139,7 +141,7 @@ def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None, proj
     for c, p, n in pbad: print(f"{c} {p}: {n} (private project name)")
     if pbad: print(f"name_guard: a private project name is in {len(pbad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing")
     print(f"name_guard: the real name is in {len(bad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing" if bad
-          else "name_guard: ok, the pushed commits hold no real name" if not pbad else "name_guard: no real name, but see the private project names above")
+          else "name_guard: ok, the commits to push hold no real name" if not pbad else "name_guard: no real name, but see the private project names above")
     return 1 if bad or pbad else 0
 
 if __name__ == "__main__":
