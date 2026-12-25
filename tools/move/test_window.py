@@ -26,20 +26,20 @@ class Hc:
 
 # ---- 1. register: add once; the dry run says what is missing and changes nothing
 hc, said = Hc(), []
-assert W.register(CFG, hc, said.append, check=True) == ["server: not in the herdr app yet: hc machine add factory --name server"] and hc.calls == [("machine", "ls")]
-hc = Hc(); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1] == ("machine", "add", "factory", "--name", "server")
+assert W.register(CFG, hc, said.append, check=True) == ([], ["server: not in the herdr app yet: hc machine add factory --name server"]) and hc.calls == [("machine", "ls")]
+hc = Hc(); assert W.register(CFG, hc, said.append) == ([], []) and hc.calls[-1] == ("machine", "add", "factory", "--name", "server")
 for text in (ls("server"), json.dumps(json.loads(ls("other", "server")), indent=2), "warning: old core\n" + ls("server")):
-    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == [] and hc.calls == [("machine", "ls")], text
+    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == ([], []) and hc.calls == [("machine", "ls")], text
 for text in (ls(), ls("server-2"), ls("factory")):      # another name, or only the ssh host: not this server
-    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == [] and hc.calls[-1][:2] == ("machine", "add"), text
-for text in ("", "No server added yet.", '{"terminals": []}'):      # not the list: say so, never add blindly
-    hc = Hc(listed=text); bad = W.register(CFG, hc, said.append)
-    assert len(bad) == 1 and "hc machine ls" in bad[0] and hc.calls == [("machine", "ls")], text
-assert "failed" in W.register(CFG, lambda *a: (1, "down"), said.append)[0]
-assert "failed" in W.register(CFG, Hc(rc=1), said.append)[0]
+    hc = Hc(listed=text); assert W.register(CFG, hc, said.append) == ([], []) and hc.calls[-1][:2] == ("machine", "add"), text
+for text in ("", "No server added yet.", '{"terminals": []}', '{"machines": [{"id": 1}]}', '{"machines": ["server"]}'):      # not the list: say so, never add blindly
+    hc = Hc(listed=text); bad, todo = W.register(CFG, hc, said.append, check=text != "")
+    assert not todo and len(bad) == 1 and "hc machine ls" in bad[0] and hc.calls == [("machine", "ls")], text
+assert "failed" in W.register(CFG, lambda *a: (1, "down"), said.append)[0][0]
+assert "failed" in W.register(CFG, Hc(rc=1), said.append)[0][0]
 bare = {"this_machine": "pc", "machines": {"pc": {}, "server": {"switch": ["x"]}}}
 assert len(W.missing(bare)) == 2 and "herdr" in W.missing(bare)[0] and "open" in W.missing(bare)[1]
-assert W.register({"this_machine": "pc", "machines": {"pc": {}}}, Hc(), said.append) == []
+assert W.register({"this_machine": "pc", "machines": {"pc": {}}}, Hc(), said.append) == ([], [])
 
 # ---- 2. msg.py after the move: a role lives where the factory is; PC session -> server role and the reply
 runs, srv = T / "pc-runs", T / "srv-runs"; runs.mkdir(); srv.mkdir()

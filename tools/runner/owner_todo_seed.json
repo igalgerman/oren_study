@@ -31,7 +31,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -44,7 +44,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set --game",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -241,7 +241,7 @@
   "issue": 1586,
   "title_he": "להפעיל התראות קונסולה: שני מפתחות הדחיפה (#879)",
   "steps_he": [
-   "לפתוח PowerShell ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell) ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],

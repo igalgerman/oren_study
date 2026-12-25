@@ -16,7 +16,7 @@ JOBS = ("archive", "digest", "health", "review", "weekly")
 
 class Server:
     def __init__(self):
-        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.claude = True
+        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = self.codex_sudo = ""; self.claude = True
         self.changes, self.owner, self.enabled = [], {}, set()
     def p(self, path): return self.root / str(path).lstrip("/")
     def put(self, path, text, mode=0o644):
@@ -26,7 +26,7 @@ class Server:
     def run(self, argv):
         line = " ".join(argv)
         if argv[:2] == ["id", "-nG"]: return (0, " ".join(sorted(self.users[argv[2]]))) if argv[2] in self.users else (1, "no such user")
-        if argv[:2] == ["sudo", "-n"]: return 0, self.sudo
+        if argv[:4] == ["sudo", "-n", "-l", "-U"]: return 0, self.sudo if argv[4] == "factory" else self.codex_sudo
         if argv[0] == "useradd": self.users[argv[-1]] = {argv[-1]}; self.changes.append(line); return 0, ""
         if argv[0] == "install":      # install -d -o U -g U -m MODE path
             p = self.p(argv[-1]); p.mkdir(parents=True, exist_ok=True); p.chmod(int(argv[-2], 8)); self.owner[argv[-1]] = argv[3]; self.changes.append(line); return 0, ""
@@ -69,9 +69,21 @@ assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
 # 4. every way the factory user could read it: refused, nothing changed
 for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "group"),
                     (lambda s: setattr(s, "sudo", "(ALL) NOPASSWD: ALL"), "sudo"),
-                    (lambda s: s.users.__setitem__("factory", {"factory", "root"}), "group")):
+                    (lambda s: s.users.__setitem__("factory", {"factory", "root"}), "group"),
+                    (lambda s: s.users.__setitem__("factory", {"factory", "docker"}), "docker"),      # #5260: both give root
+                    (lambda s: s.users.__setitem__("factory", {"factory", "lxd"}), "lxd")):
     s = Server(); spoil(s); out = s.setup(code=1)
     assert "FAILED" in out and word in out and s.changes == [] and s.files() == {}, out
+# #5260: the Codex rule (codex.md: start programs as the Codex user only) is fine; anything wider, or a Codex user that could read the data itself, is not
+TOP = "Matching Defaults entries for factory on box:\n    env_reset\n\nUser factory may run the following commands on box:\n"
+RULE = "    (codex) NOPASSWD: ALL\n"
+def codex(sudo, groups=("codex",), codex_sudo=""):
+    s = Server(); s.users["codex"] = set(groups); s.sudo, s.codex_sudo = TOP + sudo, codex_sudo; return s
+s = codex(RULE); s.setup(code=1); assert U in s.users, "set up; exit 1 = the owner's key is still missing"
+for bad in (codex(RULE + "    (root) NOPASSWD: ALL\n"), codex("    (codex) NOPASSWD: ALL, (root) ALL\n"), codex("    (codex) NOPASSWD: ALL,\n        (root) ALL\n"), codex("    (codex, root) NOPASSWD: ALL\n"),
+            codex("    (codex : root) NOPASSWD: ALL\n"), codex("    (ALL) NOPASSWD: ALL\n"), codex(RULE, ("codex", "docker")), codex(RULE, ("codex", U)), codex(RULE, codex_sudo="    (ALL) NOPASSWD: ALL\n"),
+            codex(RULE, codex_sudo=RULE)):
+    out = bad.setup(code=1); assert "FAILED" in out and bad.changes == [] and bad.files() == {}, (bad.sudo, bad.codex_sudo, out)
 s = Server(); out = io.StringIO()
 with contextlib.redirect_stdout(out): assert D.main(["--factory", U], run=s.run, root=s.root, euid=0, url="x") == 1
 assert s.changes == []
@@ -106,9 +118,11 @@ def boom(*a, **k): raise OSError(SECRET)
 out = io.StringIO()
 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): assert J.main(["archive"], run=boom, now=1_800_000_000.0) == 1
 assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
-# 9. the days: the archive and the digest take yesterday, the review takes today
+# 9. the days: the archive and the digest take yesterday, the review takes the day of its 23:30 slot, also when it runs late (#5260)
 del calls[:]; job("archive"); job("digest"); job("review")
 import time
 today, yday = (time.strftime("%Y-%m-%d", time.localtime(1_800_000_000.0 - d)) for d in (0, 86400))
-assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and today in calls[2][1], calls
+assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and yday in calls[2][1] and today not in calls[2][1], calls
+import game_retro
+slot = game_retro.slot_ts(1_800_000_000.0); assert f"{yday}" in J.command("review", slot + 5)[1] and J.command("review", slot + 9 * 3600)[2] == game_retro.drop_name(yday), "on time and nine hours late: the same day"
 print("ok jobs")

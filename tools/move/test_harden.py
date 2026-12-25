@@ -2,7 +2,7 @@
 """#5335: harden.py on a fake server (a temp root folder and fake commands): a dry run changes nothing, a run prints what it
 changed, a second run changes nothing; an unexpected login sends ONE alarm line that the PC collects.
 Run: python3 tools/move/test_harden.py"""
-import base64, contextlib, hashlib, io, os, sys, tempfile
+import base64, contextlib, hashlib, io, os, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
@@ -102,6 +102,7 @@ for none in (None, "# none"):
     s = Server(root_keys=none)
     out = s.harden(code=1)
     assert "MISSING root has no SSH key" in out and "root access" in out, out
+    assert "delete /etc/factory-harden/expected_logins and run this again" in out, "#5260: the way out is in the line itself"
     conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
     assert "PasswordAuthentication no" in conf and "PermitRootLogin prohibit-password" in conf, conf
     assert "MISSING root has no SSH key" in s.harden("--check", code=1)
@@ -152,7 +153,7 @@ s = Server(); s.put(H.AUTO, "old\n")
 out = s.harden(); assert s.files()[H.BACKUP] == "old\n" and f"UNDO: sudo cp /{H.BACKUP} /{H.AUTO}" in out, out
 
 # #5605: the alarm must reach the owner's phone from the server itself (PC off): a missing step is named, and it is not a success
-out = Server(push=False).harden(code=1); assert "MISSING" in out and "5514_claude_user.py" in out, out
+out = Server(push=False).harden(code=1); assert "MISSING" in out and "`python tools/owner_scripts/5514_claude_user.py`" in out, out      # `python`: the PC's python3 may be the Store alias (#5260)
 out = Server(remote=False).harden("--check", code=1); assert "MISSING" in out and "/remote-control" in out, out
 assert "MISSING" not in Server().harden()
 
@@ -186,6 +187,7 @@ assert watch() == 0 and got == [], (got, "an expected key, and what happened bef
 
 log.append(accepted(T + 2, ip="203.0.113.9", fp="SHA256:stranger"))
 assert watch() == 0 and len(got) == 1, got
+assert "ask the owner" not in got[0] and "not you" in got[0], "#5260: the line goes to the owner's own phone"
 assert "\n" not in got[0] and all(w in got[0] for w in ("factory", "203.0.113.9", "SHA256:stranger")), got
 assert watch() == 0 and len(got) == 1, "the same login is not told twice"
 log.append(accepted(T + 3, ip="203.0.113.9", fp="SHA256:stranger"))
@@ -241,6 +243,19 @@ assert H.send("y", cfg=server_cfg, runs=runs, phone=no, card=yes) is True and wa
 assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=no, card=no) is False
 def boom(text): raise OSError("no herdr")
 assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=boom, card=boom) is False
+
+# #5260: the same text again a day later is a new alarm for the PC, which remembers each id for 30 days
+runs, pc = Path(tempfile.mkdtemp(prefix="link-")), Path(tempfile.mkdtemp(prefix="pc-")); pc_cfg = {**CFG, "this_machine": "pc"}
+def collected():
+    """What the PC takes from the server now, as its link does."""
+    give = link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]
+    link.serve({"from": "pc", "to": "server", "got": link.store(give, "server", pc, pc_cfg)}, runs=runs, cfg=server_cfg)
+    typed = []; link._deliver(pc, time.time(), deliver=lambda env: typed.append(env["text"]) or True); return typed
+def fails(): return H.send("the login watch fails", cfg=server_cfg, runs=runs, phone=no, card=no)
+assert fails() and collected() == ["the login watch fails"]
+assert fails() and collected() == [], "the same day: one copy"
+for mark in (runs / "link" / "alarmed").iterdir(): os.utime(mark, (mark.stat().st_mtime - H.AGAIN_S - 1,) * 2)
+assert fails() and collected() == ["the login watch fails"], "the next day"
 
 # the factory is on this server and the PC is off: a line that only waits for the PC is not told; the push is tried until it works
 runs = Path(tempfile.mkdtemp(prefix="link-")); (runs / "watchdog.beat").write_text("1")
