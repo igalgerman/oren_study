@@ -355,7 +355,7 @@ def gate_child_cmd(n):
     return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
 
 def yes_gate(n):
-    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer.
+    """#1381: the one gate for irreversible owner-approved tools (move_to_data): open only on a real yes for issue n, not on any answer.
     #1679: the child is read as UTF-8 (a Hebrew answer is not decodable in cp1255); a read failure is printed and raises GateUnreadable, never a silent CLOSED."""
     try:
         r = subprocess.run(gate_child_cmd(n), capture_output=True, text=True, encoding="utf-8", errors="replace",
