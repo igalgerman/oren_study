@@ -166,6 +166,7 @@ print("ok #594 prompts say rebuild after merging main")
 # and start->merge minutes are logged
 import json, time
 def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py", n=1137):
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every flow is its own world, all on PR 9
     seen = []
     class Tester:
         def gate(self, *a, **k): return "merge", "T0", ""
@@ -221,6 +222,7 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
 def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False, premerge=None, gh=None, bounce=0, ci=None, fixres="RESULT: DONE"):
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every flow is its own world, all on PR 9
     seen = []
     open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
     cur = lambda: 10 if redo and 9 not in open_prs else 9
