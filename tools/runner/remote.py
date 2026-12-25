@@ -12,10 +12,11 @@ start needs a TTY (`claude --cloud` refuses piped output), so it runs inside a h
 The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 on cloud);
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
-import json, os, re, shutil, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
+from claude_path import claude
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -35,12 +36,6 @@ def cfg():
     global _CFG
     if _CFG is None: _CFG = localcfg.load(HERE)
     return _CFG
-
-def claude():
-    """Resolve after runner initializes PATH, including when invoked from the standalone CLI."""
-    import runner
-    return shutil.which("claude") or "claude"
-
 
 def sh(cmd, env=None):
     if cmd[:1] == [TA.CMD]: return __import__("runner").hc(*cmd[1:])      # #4997: terminal calls go through the seam (#4647)
