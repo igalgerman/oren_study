@@ -398,6 +398,13 @@ for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nF
 print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
 print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")
+# #5851: the head-branch read before the fix round answers nothing (exit 0): the run ends as 'retry next pass', the issue is not blocked and no fix starts; no such PR = blocked as before
+_nobr = lambda ans: lambda *a, **k: ans if a[:1] == ("api",) and str(a[1]).endswith("/pulls/9") else (0, "{}")
+out, seen = flow1219([FIX], n=5851, gh=_nobr((0, "")))
+assert out.startswith("RETRY next pass") and seen == [("review", True)], (out, seen)
+out, seen = flow1219([FIX], n=5852, gh=_nobr((1, "gh: Not Found (HTTP 404)")))
+assert out.startswith("BLOCKED") and "unreadable" in out and seen == [("review", True), ("blocked", None)], (out, seen)
+print("ok #5851: an empty head-branch read never blocks")
 # #5829: a FIX whose only point is a conflict with main, and main is already merged into the PR (by the script right before the round, or earlier): no fix model, no BLOCKED, the review goes on
 CONFLICT = "VERDICT: FIX the PR conflicts with main: merge origin/main and push"
 def mergeable(yes): return lambda *a, **k: (0, json.dumps({"number": 9, "mergeable": yes, "head": {"sha": "a" * 40, "ref": "lane/x"}})) if a[0] == "api" and a[1].endswith("pulls/9") and "--jq" not in a else (0, "{}")
