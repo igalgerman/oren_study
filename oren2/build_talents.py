@@ -29,6 +29,10 @@ for _tok,_key in (('/*VOICE_SPELL*/{}','spell'),('/*VOICE_CMD*/{}','cmd')):
     assert _tok in idx, _tok
     idx=idx.replace(_tok,json.dumps(_vw[_key],ensure_ascii=False,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
+# #5765 numbers.js goes into the core before its first use (nw, fullSpell)
+nb=(d/'numbers.js').read_text(encoding='utf-8')
+i0,i1=idx.index('/*NUMBERS*/'),idx.index('/*/NUMBERS*/')
+idx=idx[:i0]+'/*NUMBERS*/'+chr(10)+nb+idx[i1:]
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)
 if (d/'gaps-math.js').exists():
     gm=(d/'gaps-math.js').read_text(encoding='utf-8')

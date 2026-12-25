@@ -99,7 +99,7 @@ check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the ex
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
-                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), smart_start=lambda m: m)
+                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m)
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
 real_usage, P.usage_now = P.usage_now, lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
@@ -140,6 +140,9 @@ f, g = stopped(LIMIT); check(g.get("text", "").startswith("WAITING: no provider"
 f = fake(C); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and f.refusals == [9], "a refused cloud start, off: recorded, the old way")
 X.RUN["codex"] = lambda *a: DONE
 f = fake(ON); check("opened" in X.refused(f, issue, "opus", "medium", None, "cloud down") and f.refusals == [9], "a refused cloud start, on: Codex takes the task")
+for err, most in (("connect ECONNREFUSED 1.2.3.4:443", 5), ("cloud down", 15)):      # #5596: a network blip blocks Claude no longer than the cloud pause
+    f = fake(ON); t0 = __import__("time").time(); f.blip_until = lambda e: t0 + 180 if "ECONN" in e else None; X.refused(f, issue, "opus", "medium", None, err)
+    left = (P.state(f.RUNS)["blocks"]["claude/online"]["until"] - t0) / 60; check(most - 3 < left <= most + 0.1, f"{err}: Claude blocked {left:.1f} min")
 
 f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
 
