@@ -1,5 +1,5 @@
 """Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report."""
-import calendar, json, os, sys, time
+import calendar, json, os, sys, threading, time
 from pathlib import Path
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -13,14 +13,43 @@ def mark_reopen(n, runs=None):
         with open(path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "issue": int(n), "lane": "", "event": "reopen"}) + chr(10))
     except Exception: pass
 
-def read_events(path=LOG):
+_EVENTS = globals().get("_EVENTS") or {}                       # path -> the parsed file, kept over a module reload
+_EVENTS_LOCK = globals().get("_EVENTS_LOCK") or threading.Lock()
+_GUARD = 256                                                    # bytes before the read end that must be unchanged for a tail parse
+
+def _parse_lines(data):
     out = []
-    try:
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            try: out.append(json.loads(line))
-            except ValueError: pass
-    except OSError: pass
+    for line in data.decode("utf-8", "replace").splitlines():
+        if not line.strip(): continue
+        try: out.append(json.loads(line))
+        except ValueError: pass
     return out
+
+def read_events(path=LOG):
+    """The events of stats.jsonl. #5847: the file (several MB, read by many steps) is parsed once: an unchanged file is not read again, and of an
+    appended one only the new lines are parsed. -> the caller's own list; the event dicts are shared, so never change one."""
+    with _EVENTS_LOCK:
+        try:
+            st = os.stat(path)
+            key = (st.st_ino, st.st_mtime_ns, st.st_size)
+            c = _EVENTS.get(str(path))
+            if c and c["key"] == key: return c["events"] + c["torn"]
+            with open(path, "rb") as f:
+                if c and c["key"][0] == st.st_ino and st.st_size > c["key"][2]:
+                    f.seek(c["end"] - len(c["guard"]))
+                    if f.read(len(c["guard"])) != c["guard"]: c = None      # rewritten in place, not appended
+                else: c = None
+                if not c: f.seek(0)
+                data = f.read()
+        except OSError:
+            _EVENTS.pop(str(path), None)
+            return []
+        cut = data.rfind(b"\n") + 1                               # a last line with no newline may still be growing: parsed, never kept
+        events = (c["events"] if c else []) + _parse_lines(data[:cut])
+        torn = _parse_lines(data[cut:])
+        _EVENTS[str(path)] = {"key": key, "events": events, "torn": torn, "end": (c["end"] if c else 0) + cut,
+                              "guard": ((c["guard"] if c else b"") + data[:cut])[-_GUARD:]}
+        return events + torn
 
 def _avg(xs): return sum(xs) / len(xs) if xs else None
 
