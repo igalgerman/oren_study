@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other PRs append
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("private_report",)      # #5945
@@ -19,7 +20,6 @@ SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
-SCENARIOS = ("held_cards",) + SCENARIOS      # #5953
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
