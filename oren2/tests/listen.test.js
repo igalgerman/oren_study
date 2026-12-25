@@ -242,9 +242,12 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   const mid = await vl();
   await q3.evaluate(() => window.__fa[1] && window.__fa[1].onended()); await sleep(100);
   ok('#1400 between two parts that play there is no voice false; the end sends it', mid === 'on,on' && (await vl()) === 'on,on,off', mid + ' / ' + await vl());
+  // wait for the question's OWN clip (queued on the current screen): a late clip of the screen before it (the map's auto-read, 300 ms) also fills __fa; cutting
+  // that one let the question start after the cut, and the fake clip never ends, so no hint ever came (#5789)
+  const asked = () => q3.waitForFunction(() => window.__fa.length && window.__sq.cur && window.__sq.cur.scr === window.__sq.scr, null, { timeout: 30000 }).catch(() => {});
   // the friend's silence hint after a hush: once, QUIET after the voice stopped; the cut question does not open the answers early
   await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
-  await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
+  await asked(); await sleep(100);
   await q3.evaluate(() => window.OREN.hush());
   const lk = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); }); await sleep(300);
   const lk2 = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); });
@@ -256,7 +259,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   // #3053 the same with a sentence cut after its first part (the last part never plays): no early open, the hint comes once
   await q3.reload(); await L.noCoach(q3); await q3.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); });   /* a fresh friend: its 30 s line gap is free again */
   await sleep(300); await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
-  await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
+  await asked(); await sleep(100);
   await q3.evaluate(() => { const O = window.OREN; O.emit('voice', false, true); O.emit('voice', true); O.emit('voice', false); O.emit('voice', true); O.hush(); });   /* part 1 ends, part 2 starts and is cut: the last part never ends */
   const cutEarly = await q3.evaluate(() => window.FRIEND.react.log.join()); await q3.waitForFunction(() => window.FRIEND.react.log.join() === 'hint', null, { timeout: 30000 }).catch(() => {}); await sleep(300);   /* #3666 wait for the hint itself, then a short settle: it came once */
   const cutLog = await q3.evaluate(() => window.FRIEND.react.log.join());
