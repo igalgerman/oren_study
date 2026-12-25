@@ -11,8 +11,8 @@ LOW_BUDGET_STEP = 5     # #5019: the tools wait polls this many times slower whe
 
 def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
     """#3676 cheap gates first: no reviewer starts while a test check of the head is pending. -> the pre-check FIX text (a red check or a failed rule: back to the worker, no
-    review) or None (the tests are green: the review starts). Still pending after the wait -> Blocked (auto-resume restarts at the review step); nothing is ever reviewed on unknown-green tests.
-    #5019: one wait budget for the whole gate: a check the pre-check read finds running (it started or restarted after the wait, or the wait could not read) is waited for, not Blocked.
+    review) or None (the tests are green: the review starts). Still pending after the wait -> TestsPending (#5544: held for the head, the review starts when the checks finish); nothing is ever reviewed on unknown-green tests.
+    #5019: one wait budget for the whole gate: a check the pre-check read finds running (it started or restarted after the wait, or the wait could not read) is waited for, not held.
     The gate's reads guard the merge path (R.ghcache.merge_reads): slow budget mode does not refuse them."""
     R = _R()
     sleep = sleep or R.poll_sleep
@@ -24,7 +24,7 @@ def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
     with R.ghcache.merge_reads():
         while True:
             if R.wait_tools_green(n, pr, log=log, sleep=slept, max_wait_s=max(max_wait_s - waited, 0)) == "timeout":
-                raise R.Blocked(f"the tests of PR #{pr} are still pending after the wait: no review is started (#3676)")
+                raise R.TestsPending(f"the tests of PR #{pr} are still pending after the wait: no review is started (#3676)", pr)
             try: return R.precheck_text(n, pr, log)
             except R.TestsPending:
                 if waited >= max_wait_s: raise

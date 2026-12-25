@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "slow_budget_gate", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "slow_budget_gate", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("old_gh_checks",)
@@ -252,6 +252,23 @@ def slow_checks():
     d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
     assert d.get("code") == "TIME-LIMIT", d
     assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def busy_ci_queue():
+    """#5544 (24 Dec, #5529 and #5507): a busy CI queue: a review waits for its tests. Nothing is blocked, the other work runs, a long wait raises ONE line with
+    the queue length, and the review is due again by itself once the checks finish."""
+    steady()
+    n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
+    R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
+    R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
+    held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
+    for _ in range(5):
+        CLOCK[0] += 3600; assert held()
+    assert len(told) == 1 and "CI queue" in told[0], told
+    working("one held review does not stop the others")
+    state["status"] = "COMPLETED"; CLOCK[0] += 120
+    assert not held() and not R._resume_file(n, "tests_hold").exists()
 
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
