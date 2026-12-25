@@ -315,15 +315,14 @@ function seed(st, { votes, choose, review }, said, made) {
 const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || o.st === 'err' || (o.st === 'fix' && !o.at); });
 /* #405: a static pass over every sentence (no network): what the voice is likely to misread.
    spell = a spelling the voice reads wrong (fix it at the source); num-noun = a digit before a plural noun the worker's
-   number gender list (NG in make_worker.py) does not know (the number may get the wrong gender); risky = a homograph
+   number gender list (ng in numbers.js) does not know (the number may get the wrong gender); risky = a homograph
    the parent picks on the listening page; latin = Latin letters inside a Hebrew sentence */
-const SPELL = { 'שוה': 'שווה', 'מלה': 'מילה', 'למלה': 'למילה', 'המלה': 'המילה', 'כסא': 'כיסא', 'הכסא': 'הכיסא', 'מידי': 'מדי' };
-function readNG() { const g = {}; try { const s = fs.readFileSync(path.join(__dirname, 'make_worker.py'), 'utf8');
-  for (const m of s.matchAll(/add\('([^']+)','([mf])'\)/g)) for (const w of m[1].split(' ')) g[w] = m[2]; } catch (e) {} return g; }
+const SPELL = require('../../voice-words.json').check;   /* #5760 the one word list */
+const readNG = () => require('../../numbers.js').ng;   /* #5765 the one list */
 function lint(t, ng) {
   const out = [], P = plain(t), W = tokens(P);
   for (const w of W) if (SPELL[w]) out.push({ rule: 'spell', word: w, fix: SPELL[w] });
-  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !ng[n]) out.push({ rule: 'num-noun', word: n }); }
+  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !(n in ng)) out.push({ rule: 'num-noun', word: n }); }
   const R = new Set(RISKY.map(r => r.w)); for (const w of W) if (R.has(w)) out.push({ rule: 'risky', word: w });
   if (/[א-ת]/.test(P) && /[A-Za-z]/.test(P)) out.push({ rule: 'latin', word: (P.match(/[A-Za-z]+/) || [''])[0] });
   return out.filter((f, i) => out.findIndex(g => g.rule === f.rule && g.word === f.word) === i);

@@ -23,7 +23,16 @@ js=js.replace('/*PA_LABELS*/{}',json.dumps(pa_catalog.panel_labels(),ensure_asci
 _pab=json.dumps({k:e.get('buttons',{}) for k,e in pa_catalog.DATA['panel_actions'].items()},ensure_ascii=False,separators=(',',':'))
 js=js.replace('/*PA_PANEL*/{}',_pab)
 js=js.replace('/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
+# #5760 the client spelling rules read their words from the one list
+_vw=json.loads((d/'voice-words.json').read_text(encoding='utf-8'))
+for _tok,_key in (('/*VOICE_SPELL*/{}','spell'),('/*VOICE_CMD*/{}','cmd')):
+    assert _tok in idx, _tok
+    idx=idx.replace(_tok,json.dumps(_vw[_key],ensure_ascii=False,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
+# #5765 numbers.js goes into the core before its first use (nw, fullSpell)
+nb=(d/'numbers.js').read_text(encoding='utf-8')
+i0,i1=idx.index('/*NUMBERS*/'),idx.index('/*/NUMBERS*/')
+idx=idx[:i0]+'/*NUMBERS*/'+chr(10)+nb+idx[i1:]
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)
 if (d/'gaps-math.js').exists():
     gm=(d/'gaps-math.js').read_text(encoding='utf-8')

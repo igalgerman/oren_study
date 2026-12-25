@@ -200,16 +200,20 @@ for kind, rows_at, kw in (("drift", lambda k: ramp, {"dirs": dirs_c}), ("step", 
 # #4037: a drift on a GREEN metric files nothing and reopens nothing (4 of the week's reopens had a green reading); yellow still files
 for colour, want in (("g", 0), ("y", 1)):
     dg = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear()
-    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
-    HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW + HR_, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
-    assert len([f for f in filed if f[1].endswith("(drift)")]) == want, (colour, filed)
+    drift_out = HR.run(dg, {other: {"c": colour, "v": 1, "since": 0}}, {}, NOW, rows=ramp, prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]})
+    assert other in drift_out["drift"], drift_out
+    assert drift_out["filed"] == [other] * want, drift_out
+    assert len(filed) == want and all(f[1].endswith("(drift)") for f in filed), (colour, filed)
 # #1879: a STEP on a GREEN metric files nothing and calls no filer; yellow still files once
 for colour, want in (("g", 0), ("y", 1)):
     ds = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); sts = {}
     for k in (0, 1):
-        HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
-    assert len([f for f in filed if f[1].endswith("(step)")]) == want, (colour, filed)
-    if not want: assert not sts["regress"].get("filed"), sts
+        step_out = HR.run(ds, {other: {"c": colour, "v": 1, "since": 0}}, sts, NOW + k * HR_, rows=capsteps(k), prs=PR1, ctx={}, filer=filer, acts=set(), dirs={other: cap_ids[other]}, step_only=True)
+    assert other in step_out["steps"], step_out
+    assert step_out["filed"] == [other] * want, step_out
+    assert len(filed) == want and all(f[1].endswith("(step)") for f in filed), (colour, filed)
+    if not want:
+        assert sts["regress"]["filed"] == {} and sts["regress"]["issues"] == [], sts
 # #4037: a filer that says `wait` (a closed issue still inside its metric window) is not recorded as filed: the next hour tries again
 dw = Path(tempfile.mkdtemp(prefix="hd-")); stw = {}; waits = []
 def filer_wait(key, title, body, express): waits.append(key); return ("wait", 5)

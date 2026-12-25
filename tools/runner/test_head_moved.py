@@ -405,6 +405,15 @@ assert out.startswith("RETRY next pass") and seen == [("review", True)], (out, s
 out, seen = flow1219([FIX], n=5852, gh=_nobr((1, "gh: Not Found (HTTP 404)")))
 assert out.startswith("BLOCKED") and "unreadable" in out and seen == [("review", True), ("blocked", None)], (out, seen)
 print("ok #5851: an empty head-branch read never blocks")
+# #5982: modules out of step in that read (#2591): the run does one full reload and tries again next pass; the second time it blocks
+def _mix(*a, **k):
+    if a[:1] == ("api",) and str(a[1]).endswith("/pulls/9"): raise TypeError("gh() got an unexpected keyword argument 'log'")
+    return 0, "{}"
+_fr, _loads = r.fresh_remote, []; r.fresh_remote = lambda force=False: _loads.append(force); r._MISMATCH_RETRIED.discard(5982)
+try: _runs = [flow1219([FIX], n=5982, gh=_mix)[0] for _ in range(2)]
+finally: r.fresh_remote = _fr; r._MISMATCH_RETRIED.discard(5982)
+assert _runs[0].startswith("RETRY next pass") and "TypeError" in _runs[0] and True in _loads and _runs[1].startswith("BLOCKED"), (_runs, _loads)
+print("ok #5982: a code mismatch in the head-branch read reaches the full reload")
 # #5829: a FIX whose only point is a conflict with main, and main is already merged into the PR (by the script right before the round, or earlier): no fix model, no BLOCKED, the review goes on
 CONFLICT = "VERDICT: FIX the PR conflicts with main: merge origin/main and push"
 def mergeable(yes): return lambda *a, **k: (0, json.dumps({"number": 9, "mergeable": yes, "head": {"sha": "a" * 40, "ref": "lane/x"}})) if a[0] == "api" and a[1].endswith("pulls/9") and "--jq" not in a else (0, "{}")
