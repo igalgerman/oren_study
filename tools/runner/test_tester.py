@@ -36,6 +36,12 @@ for s in ("https://pr-640.oren-game.pages.dev", "1366x768", "390x844", "TEST: PA
 assert "two browsers" not in p                                  # only T3 plays kid + parent at once
 assert "two browsers" in T.prompt(618, 640, "T3", T.preview_url(640))
 assert len(T.TOUR) == 7
+# #5906: scenarios from the Acceptance list alone, written before the PR is opened; one is a case the list does not name; each reported pass/fail
+assert "## Acceptance" in p and "3-5 scenarios" in p and "added in the issue comments" in p
+assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("https://pr-640.oren-game.pages.dev"), "scenarios come before the code and the preview"
+assert "Only after" in p and "do not open the PR" in p and "At least one scenario is a case the Acceptance list does not name" in p
+assert "each scenario" in p and "pass or fail" in p
+assert "read only the issue's `## Acceptance` list" in T.prompt(618, 640, "T3", T.preview_url(640))
 print("ok prompt")
 
 # the tester's result: only PASS / FAIL count (not the reviewer's `TEST: T2` level line)
