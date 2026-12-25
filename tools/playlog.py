@@ -102,7 +102,7 @@ def fetch_new(get, frm, to, since):
 
 
 def http_get(key, who="playlog"):
-    ua = f"game-{who}/{'pc' if key else 'cloud'}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
+    ua = f"game-{who}/{'pc' if key and key != os.environ.get('LOG_READ_KEY', '').strip() else 'cloud'}"   # (#5260) a key from the environment is a cloud session's (#715). #5391 the server counts raw log reads per caller: which script, with a key saved on the machine (pc) or not (cloud)
     def get(q):
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
                                      headers=({"x-admin-key": key} if key else {}) | {"user-agent": ua})   # #1567 no key: the cloud proxy adds the network-secret header

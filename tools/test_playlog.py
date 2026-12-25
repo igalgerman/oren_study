@@ -363,12 +363,22 @@ class _R:
 _uo = urllib.request.urlopen; urllib.request.urlopen = lambda req, timeout=0: (sent.append(req.get_header("User-agent")), _R())[1]
 try:
     for args in (("k",), ("",), ("k", "digest"), ("", "digest"), ("k", "health-tick")): P.http_get(*args)({"n": 1})
+    os.environ["LOG_READ_KEY"] = "env-k"; P.http_get("env-k", "digest")({"n": 1}); P.http_get("k")({"n": 1}); del os.environ["LOG_READ_KEY"]   # (#5260) the key of a cloud session is in its environment (#715)
 finally: urllib.request.urlopen = _uo
 ok("#5391 the user-agent names the script and pc / cloud",
-   sent == ["game-playlog/pc", "game-playlog/cloud", "game-digest/pc", "game-digest/cloud", "game-health-tick/pc"], str(sent))
-_tools = Path(__file__).resolve().parent
-ok("#5391 parent_digest and game_health_tick say who they are",
-   'PL.http_get(key, "digest")' in (_tools / "parent_digest.py").read_text(encoding="utf-8") and 'playlog.http_get(key, "health-tick")' in (_tools / "runner" / "game_health_tick.py").read_text(encoding="utf-8"))
+   sent == ["game-playlog/pc", "game-playlog/cloud", "game-digest/pc", "game-digest/cloud", "game-health-tick/pc", "game-digest/cloud", "game-playlog/pc"], str(sent))
+# (#5260) run both callers up to the moment they make their reader, instead of looking for their source text
+import game_health_tick as GT
+class _Stop(Exception): pass
+who = []
+def _named(key, who_="playlog"): who.append((key, who_)); raise _Stop
+_ot = os.environ.pop("OREN_TEST", None); os.environ["LOG_READ_KEY"] = "k5391"; P.http_get = _named
+for call in (lambda: PD.run("2026-11-02"), lambda: GT.tick(now=1.8e9, force=True, home=Path(tempfile.mkdtemp(prefix="ght-", dir=HOME)))):
+    try: call()
+    except _Stop: pass
+P.http_get = _hg; del os.environ["LOG_READ_KEY"]
+if _ot is not None: os.environ["OREN_TEST"] = _ot
+ok("#5391 parent_digest and game_health_tick say who they are", who == [("k5391", "digest"), ("k5391", "health-tick")], str(who))
 
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
