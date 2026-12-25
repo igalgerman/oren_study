@@ -161,6 +161,12 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _placement():
+    """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
+    P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
+    try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
+    finally: P.local_error = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -301,6 +307,7 @@ STATE_FILES = {
     "pc_alarm.json": _pc_tick,
     "pc_fail.json": _pc_tick,
     "pc_mem.jsonl": _pc_mem,
+    "placement.json": _placement,      # #5323
     "plan.json": _usage_mon("plan.json"),
     "pool_wait.json": _pool_wait,
     "privacy_scrub.json": call("scrub", "_load"),
