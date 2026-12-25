@@ -88,9 +88,16 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
-  const tt=T.plainHe(target.textContent.replace(/🔊/g,'')).replace(/\s+/g,' ').trim();if(tt&&O.sayNow){/* #5800 only the word goes, the rest keeps its nikud (a stripped הַמִּלָּה was sent as המלה) */
-    const rx=new RegExp([...tt].map(c=>c===' '?'\\s+':c.replace(/[^א-ת\w]/,'\\$&')+'[\u0591-\u05C7]*').join(''),'g'),cut=s=>s.replace(rx,' ').replace(/\s+/g,' ').trim();
-    const ns=cut(O.sayNow),src=window.__nikSrc&&window.__nikSrc.get(O.sayNow);if(src)window.__nikKeep(ns,cut(src.src),src.how);O.sayNow=/[א-ת]/.test(ns)?ns:'';}
+  const text=target.textContent.replace(/🔊/g,'');
+  const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
+  if(tt&&O.sayNow){
+    /* the word goes in both spellings (#6026: the quiz can already have converted its prompt to full spelling); the rest keeps its nikud
+       (#5800: a stripped הַמִּלָּה was sent as המלה) */
+    const rxs=[...new Set([fs(text).trim(),tt])].filter(Boolean).map(w=>new RegExp([...w].map(c=>c===' '?'\\s+':c.replace(/[^א-ת\w]/,'\\$&')+'[\u0591-\u05C7]*').join(''),'g'));
+    const cut=s=>rxs.reduce((a,rx)=>a.replace(rx,' '),s).replace(/\s+/g,' ').trim();
+    const ns=cut(O.sayNow),src=window.__nikSrc&&window.__nikSrc.get(O.sayNow);if(src)window.__nikKeep(ns,cut(src.src),src.how);
+    O.sayNow=/[א-ת]/.test(ns)?ns:'';
+  }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
   if(lv===2&&btn)btn.classList.add('pulse');
