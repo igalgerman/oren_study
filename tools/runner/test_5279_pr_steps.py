@@ -157,6 +157,67 @@ check(run_cap.token_block(500, {}, RUNS) == "", "many reviews alone do not park 
 stats(tok(500, 400), tok(500, 400, "fix"))
 check(run_cap.token_block(500, {}, RUNS) != "", "worker + fix tokens still count")
 
+# ---------- 4. #5885: an issue with two open PRs: a step is counted on the head of the PR the run is for (the REAL step_head, GitHub read stubbed)
+import watchdog as W
+os.environ["OREN_TEST"] = "0"                                  # step_head reads no head in a test run; the reads below are all stubs
+starts.HEAD_OF, starts.ON_STEP = R.step_head, None
+OIDS = {}                                                      # pr -> head sha ('' = unreadable); PR 5865 is the issue's default PR
+def stub_gh(*args, **kw):
+    if args[:2] == ("pr", "view") and "headRefOid" in args: return 0, json.dumps({"headRefOid": OIDS.get(int(args[2]), "")})
+    return 1, ""
+R.gh = stub_gh
+R.find_pr = lambda n: 5865
+R.remote_review_prompt = lambda *a, **k: "t"
+view = lambda pr: {"number": pr, "headRefName": "lane/%d-b" % (pr // 10000), "headRefOid": OIDS.get(pr, ""), "labels": [], "body": ""}
+def hand(n, pr=None):
+    """--cloud-review [--pr=<pr>] through cloud_job; the start is the real remote.launch with a fake terminal."""
+    start = lambda k, task, cwd, take_as=None, **kw: remote.launch(k, task, cwd, run=fake_run, name=take_as)
+    return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+def heads(k): return [e["head"] for e in starts._read(k, RUNS).get("log", [])]
+def steps(k): return starts._read(k, RUNS).get("steps", {})
+
+def two_prs(k):
+    """Issue k: the default PR 5865 already had 2 review starts on its head; the second PR has its own head."""
+    OIDS[5865], OIDS[k * 10000] = "8" * 40, "9" * 40
+    starts._write(k, {"steps": {"review@" + "8" * 12: 2}}, RUNS)
+    return k * 10000
+
+pr2 = two_prs(600)
+got = hand(600, pr2)
+check(got.startswith("started"), f"#5885: a capped head on one PR does not refuse a review of the other, got {got}")
+check(heads(600) == ["9" * 12], f"#5885: the named PR's head is logged, got {heads(600)}")
+hand(600, pr2)
+try: got = hand(600, pr2)                                      # the third start on the same head of the same PR
+except starts.LimitHit as e: got = e
+check("LIMIT" in str(got) and not str(got).startswith("started"), f"#5885: a third review of the named PR is refused, got {got}")
+check(steps(600) == {"review@" + "8" * 12: 2, "review@" + "9" * 12: 2} and len(heads(600)) == 2, f"#5885: nothing more was started, got {steps(600)} {heads(600)}")
+
+pr2 = two_prs(601); OIDS[pr2] = ""
+got = hand(601, pr2)
+check(got.startswith("started") and heads(601) == [""], f"#5885: an unreadable named head is not counted on another PR, got {got} {heads(601)}")
+check(steps(601) == {"review@" + "8" * 12: 2}, f"#5885: no count moved, got {steps(601)}")
+
+pr2 = two_prs(602); got = hand(602)                            # no --pr=: the default PR, as before
+check("LIMIT" in got, f"#5885: without --pr= the default PR's head is counted, got {got}")
+
+# the other starts that are for one PR: the lane's review and test, the watchdog's resolve
+class Stop(Exception): pass
+def counted(k, what):
+    def start(*a, **kw):
+        starts.take(k, what); raise Stop
+    return start
+def run_step(k, step, what, call):
+    pr = two_prs(k)
+    try: call(pr, counted(k, what))
+    except (Stop, starts.LimitHit) as e: check(isinstance(e, Stop), f"#5885: {step} of the second PR refused: {e}")
+    check(heads(k) == ["9" * 12], f"#5885: {step} is counted on its own PR's head, got {heads(k)}")
+run_step(603, "lane review", "review-603", lambda pr, start: R.remote_review(603, pr, "", start, None, None, None, task="t"))
+run_step(604, "test", "test-604", lambda pr, start: R.remote_tester(604, pr, "T2", start, None, lambda s_: None, lambda: 0))
+R.remote_resolve_prompt = lambda *a, **k: "t"
+run_step(605, "resolve", "resolve-605", lambda pr, start: W.resolve_start({"n": 605, "pr": pr, "round": 1, "branch": "lane/605-b", "repo": ""}, launch=start))
+run_step(606, "approver", "approver-6060000", lambda pr, start: counted(606, "approver-%d" % pr)())
+os.environ["OREN_TEST"] = "1"
+
 if fails:
     print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok: test_5279_pr_steps")

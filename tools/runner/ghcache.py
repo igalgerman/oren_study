@@ -12,8 +12,12 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader.
+#5777: unchanged data is not asked at all: the file / commit lists of a PR (same head and base) and the comment lists (same count and updatedAt, COMMENTS_KEEP at
+most) are kept in .runs/gh_lists/, and one open PR list answers every reader for OPEN_LIST_S. Merge gates, live steps and a read after our own write ask GitHub.
 #5704: beside the cache, .runs/gh_closed.json keeps number, title and state of EVERY closed task (closed_index(); filled one page per refresh). Only the filing warning
-(tools/file.py) reads it: it answers no gh read."""
+(tools/file.py) reads it: it answers no gh read.
+#5802: comments GitHub refused in the big refresh query (RESOURCE_LIMITS_EXCEEDED) are asked again in small queries (_refetch_comments); .runs/gh_refused.log
+says per refresh what was refused, what is left and the points: `python ghcache.py refused [minutes]`."""
 import atomic_io as AW
 import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
@@ -25,6 +29,7 @@ CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_
 REFRESH_LOG = RUNS / "gh_refresh.log"   # #3459: one line per successful cache refresh (time, duration, cache age before), kept KEEP_REFRESH s; also the SLOW / CUT causes
 KEEP_REFRESH = 3 * 86400
 SLOW_S = 120                            # #3459: a refresh that takes longer than this is logged with its cause
+REFUSED_LOG = RUNS / "gh_refused.log"   # #5802: one line per refresh: the parts GitHub refused, what was done about the issue comments among them, the points without / with that; kept KEEP_REFRESH s
 LIVE = {}                               # #3459: the call a running refresh is in right now ({"call": "api graphql", "at": time}); the watchdog names it when it cuts a stuck refresh
 STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
 MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to GitHub: "<ts> <reason> <caller>"
@@ -373,8 +378,9 @@ def is_write(cmd):
         args = cmd[2:]
         for i, a in enumerate(args):
             if a in ("-X", "--method") and i + 1 < len(args): return args[i + 1].upper() != "GET"
+            if a.startswith("--method=") or (a.startswith("-X") and len(a) > 2): return a.split("=", 1)[-1].removeprefix("-X").upper() != "GET"
         if "graphql" in args: return any(a.startswith("query=") and a[6:].lstrip().startswith("mutation") for a in args)
-        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") for a in args)
+        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=", "--input=")) or (a[:2] in ("-f", "-F") and "=" in a) for a in args)      # #5925 the attached spellings too
     return len(cmd) > 2 and cmd[2] in _WRITE_SUB.get(cmd[1], ())
 
 def write_target(cmd):
@@ -611,6 +617,10 @@ def _load_shared():
         _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
         return c
 
+def view():
+    """#5847: the ONE public read-only reader: the shared parsed copy (_load_shared). Never change what it returns; a caller that changes the dict uses load()."""
+    return _load_shared()
+
 def _usable(now, max_age=None):
     """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
     a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
@@ -620,7 +630,7 @@ def _usable(now, max_age=None):
 def freshness(now=None, max_age=None):
     """#1106: ('ok'|'stale'|'missing', age in s) of the shared status file."""
     now = time.time() if now is None else now
-    c = load()
+    c = view()
     if not c: return "missing", None
     age = int(now - c.get("ts", 0))
     return ("ok" if age <= (MAX_AGE if max_age is None else max_age) else "stale"), age
@@ -692,27 +702,34 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
       " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state contexts(first:60){nodes{__typename ... on CheckRun{name conclusion status} ... on StatusContext{context state}}}}}}}" + _DEPLOYS + "} rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
+REFETCH_SIZE = 20          # #5802: issues in one small comments query (~1 point)
+REFETCH_MAX = 8            # ...and such queries in one refresh: at most 8 points a minute; what is left waits for the next refresh
+_SEEN = {"parts": {}, "cost": 0, "extra": 0}      # #5802: of the refresh in progress: {part GitHub refused: times}, points of the refresh queries, points of the small ones
+
 def _nn(conn):
     """#3643, pure: the nodes of a GraphQL connection without the nulls GitHub returns for a part it refused (RESOURCE_LIMITS_EXCEEDED)."""
     return [n for n in ((conn or {}).get("nodes") or []) if isinstance(n, dict)]
 
 def _heal(new, prev):
     """#3643, pure: an entry whose comments GitHub refused (flag _nocomments) takes the comments of the cached entry with the same number
-    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty."""
+    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty.
+    #5892: when the entry changed since that copy (updatedAt), the copy is kept but marked comments_cut: an old FIX verdict was read as the current one."""
     old = {p.get("number"): p for p in prev or [] if isinstance(p, dict)}
     for d in new:
         if not d.pop("_nocomments", False): continue
         o = old.get(d.get("number"))
-        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); o.get("comments_cut") and d.update(comments_cut=True)
+        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); (o.get("comments_cut") or o.get("updatedAt") != d.get("updatedAt")) and d.update(comments_cut=True)
     return new
 
-def _flat(node):
+def _flat(node, issue=False):
+    """issue=True (#5802, the open issues): a comment list with null entries, or empty with a count, is refused too; a PR keeps what it got, marked cut."""
     d = dict(node)
     if isinstance(d.get("labels"), dict): d["labels"] = [{"name": l["name"]} for l in _nn(d["labels"])]
     if "comments" in d and (d["comments"] is None or (isinstance(d["comments"], dict) and d["comments"].get("nodes") is None)):
         d["comments"] = {"nodes": [], "totalCount": 1}; d["_nocomments"] = True      # refused part: cut, healed from the cache
     if isinstance(d.get("comments"), dict):
         cs = d["comments"]; d["comments"] = _nn(cs)             # #3643: a null entry inside the list is dropped too
+        if issue and (len(d["comments"]) < len(cs.get("nodes") or []) or (cs.get("totalCount", 0) and not d["comments"])): d["_nocomments"] = True   # #5802: null entries, or a count without entries: refused too
         if cs.get("totalCount", 0) > len(d["comments"]): d["comments_cut"] = True   # #637: only the last ones cached -> reads of comments go to gh
     if isinstance(d.get("commits"), dict):
         nodes = _nn(d["commits"])
@@ -737,6 +754,15 @@ def lead_json(out):
     """#3643, pure: the leading JSON value of `out` (anything after it, e.g. stderr text, is ignored); None when there is none."""
     try: return json.JSONDecoder().raw_decode((out or "").lstrip())[0]
     except ValueError: return None
+
+def error_parts(ans):
+    """#5802, pure: {part: times} of the GraphQL `errors` of an answer; a part is the error's path with the numbers as * (repository.open.nodes.*.comments), or its type without a path."""
+    out = {}
+    for e in (ans or {}).get("errors") or []:
+        if not isinstance(e, dict): continue
+        k = ".".join("*" if isinstance(x, int) else re.sub(r"^i\d+$", "i*", str(x)) for x in e.get("path") or []) or str(e.get("type") or "?")
+        k = re.sub(r"\s+", "_", k); out[k] = out.get(k, 0) + 1
+    return out
 
 def errors_text(ans, n=200):
     """#3643, pure: the first n chars of the GraphQL `errors` list of an answer ('' when none): the error text, never the data."""
@@ -771,9 +797,11 @@ def _gql(run, cmd, key="repository", label="refresh"):
         if not (isinstance(ans, dict) and (ans.get("data") or {}).get(key)):
             raise RuntimeError(f"gh graphql rc {rc}: {(errors_text(ans) if isinstance(ans, dict) else '') or out.strip()[:200]}")
         note_error(errors_text(ans) or f"rc {rc} with data")
+        for k, v in error_parts(ans).items(): _SEEN["parts"][k] = _SEEN["parts"].get(k, 0) + v     # #5802
     try:
         data = (lead_json(out) or {})["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
+        _SEEN["extra" if label == "refresh-comments" else "cost"] += cost or 0
         observe_gql(data)
         log_cost(label, cost)                                           # #911: measured, `ghcache.py graphql` shows it (#3834: the game query has its own label)
         return data
@@ -882,10 +910,66 @@ def _gated_comments(run, nums):
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
         observe_gql(data)
-        log_cost("refresh", cost)
+        log_cost("refresh", cost); _SEEN["cost"] += cost or 0
         repo = data["repository"]
-        return {n: _flat({"comments": repo[f"i{n}"]["comments"]}) for n in nums if repo.get(f"i{n}")}
+        return {n: _flat({"comments": repo[f"i{n}"]["comments"]}, issue=True) for n in nums if repo.get(f"i{n}")}
     except (ValueError, KeyError, TypeError): return {}
+
+def _refetch_comments(run, opn, prev):
+    """#5802: the open issues whose comments GitHub refused in the big query (flag _nocomments). The cached copy is kept when the issue did not change
+    since; the others are asked again in small queries (in-progress first; what is refused there once more in quarter-size ones), at most REFETCH_MAX per
+    refresh and none while the budget guard is critical. What is still missing keeps any older copy but stays comments_cut (a reader asks GitHub)
+    and carries `comments_refused`, so the next refresh asks again. -> {issues, fetched, kept, left, in_progress_left}."""
+    old = {p.get("number"): p for p in prev or [] if isinstance(p, dict)}
+    def current(d):
+        o = old.get(d["number"]) or {}
+        return "comments" in o and not o.get("comments_refused") and (o["comments"] or not o.get("comments_cut")) and o.get("updatedAt") == d.get("updatedAt")
+    refused = [d for d in opn if d.get("_nocomments")]
+    busy = lambda d: any(l["name"] == "in-progress" for l in d.get("labels") or [])
+    ask = {d["number"]: d for d in sorted((d for d in refused if not current(d)), key=lambda d: not busy(d))}
+    n, calls, (o, r) = len(ask), 0, REPO.split("/", 1)
+    try:
+        for size in (REFETCH_SIZE, REFETCH_SIZE // 4):
+            nums = list(ask)
+            for part in [nums[k:k + size] for k in range(0, len(nums), size)]:
+                if calls >= REFETCH_MAX or budget.level("app", path="graphql") == "critical": break
+                calls += 1
+                q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{x}:issue(number:{x}){{{_COMMENTS}}}" for x in part) + "} rateLimit{cost remaining limit resetAt}}"
+                got = _gql(run, ["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"], label="refresh-comments")["repository"]
+                for x in part:
+                    f = _flat({"comments": (got.get(f"i{x}") or {}).get("comments")}, issue=True)
+                    if f.get("_nocomments"): continue
+                    d = ask.pop(x); d.pop("_nocomments"); d.pop("comments_cut", None); d.update(f)
+    except RuntimeError as e: note_error(f"comments query: {e}")         # GitHub fails now: the rest waits for the next refresh
+    _heal(opn, prev)
+    for d in ask.values(): d.update(comments_cut=True, comments_refused=True)
+    return {"issues": len(refused), "fetched": n - len(ask), "kept": len(refused) - n, "left": len(ask), "in_progress_left": sum(map(busy, ask.values()))}
+
+def note_refused(now, st):
+    """#5802: the gh_refused.log line of one refresh: `ts issues=N fetched=N kept=N left=N in_progress_left=N cost=<refresh>+<small queries> parts=<part>:<times>,...`."""
+    parts = ",".join(f"{k}:{v}" for k, v in sorted(_SEEN["parts"].items(), key=lambda x: (-x[1], x[0]))[:12]) or "-"
+    _append(REFUSED_LOG, f"{now:.0f} " + " ".join(f"{k}={v}" for k, v in st.items()) + f" cost={_SEEN['cost']}+{_SEEN['extra']} parts={parts}")
+    try:
+        keep = [l for l in _lines(REFUSED_LOG) if _ts_ok(l, now - KEEP_REFRESH)]
+        REFUSED_LOG.write_text("".join(x + "\n" for x in keep), encoding="utf-8")
+    except OSError: pass
+
+def refused_report(t0, t1):
+    """#5802: `python3 tools/runner/ghcache.py refused [minutes]`: which parts of the refresh GitHub refused and in how many refreshes, the issues left without current comments, the points without / with the small queries."""
+    rows, parts = [], {}
+    for l in _lines(REFUSED_LOG):
+        m = re.fullmatch(r"(\d+) issues=(\d+) fetched=(\d+) kept=(\d+) left=(\d+) in_progress_left=(\d+) cost=(\d+)\+(\d+) parts=(\S+)", l.strip())
+        if not m or not t0 <= int(m[1]) <= t1: continue
+        rows.append([int(x) for x in m.groups()[:8]])
+        for p in m[9].split(",") if m[9] != "-" else []:
+            k, v = p.rsplit(":", 1); a = parts.setdefault(k, [0, 0]); a[0] += 1; a[1] += int(v)
+    if not rows: return "no refreshes logged in this window"
+    n, tot, last = len(rows), [sum(c) for c in zip(*rows)], rows[-1]
+    hit = sum(1 for l in rows if l[1])
+    return "\n".join([f"issue comments refused in {hit} of {n} refreshes: {tot[1]} in all, {tot[2]} fetched again, {tot[3]} kept (issue unchanged), {tot[4]} left",
+                      f"last refresh: {last[1]} refused, {last[4]} left, {last[5]} of them in progress",
+                      f"cost per refresh: {tot[6] / n:.1f} before, {(tot[6] + tot[7]) / n:.1f} after; in all {tot[6] + tot[7]} points"]
+                     + [f"{a[1]:6d} in {a[0]} refreshes  {k}" for k, a in sorted(parts.items(), key=lambda x: (-x[1][1], x[0]))])
 
 def merge_closed(prev, new, open_nums, keep=CLOSED_KEEP):
     """Pure: closed issues = this refresh's page + the ones kept from before, minus issues open again; newest closedAt first."""
@@ -945,6 +1029,18 @@ def merge_reads():
     try: yield
     finally: _MERGE.n -= 1
 
+_FAIL = threading.local()      # #5685: .last = (rc, text) of this thread's last failed gh call since the caller set it to None
+
+def note_fail(is_gh, rc, out):
+    """#5685: remember a failed gh call, so a tool can name the real reason of its failed read (card_now). -> out, unchanged."""
+    if is_gh and rc: _FAIL.last = (rc, out)
+    return out
+
+def last_fail(clear=False):
+    got = getattr(_FAIL, "last", None)
+    if clear: _FAIL.last = None
+    return got
+
 def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
     read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
@@ -982,23 +1078,25 @@ def _refresh(run, now=None, run_owner=None):
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
     now = time.time() if now is None else now
+    _SEEN.update(parts={}, cost=0, extra=0)
     repo = _query(run, True)
     prev = load() or {}
-    opn, cur = _heal([_flat(i) for i in _nn(repo["open"])], prev.get("open")), repo["open"]["pageInfo"]
+    opn, cur = [_flat(i, issue=True) for i in _nn(repo["open"])], repo["open"]["pageInfo"]
     for _ in range(4):                                                  # > 100 open issues: next pages (issues only)
         if not cur.get("hasNextPage"): break
         page = _query(run, False, open_cur=cur["endCursor"], want_closed=False)["open"]
-        opn += _heal([_flat(i) for i in _nn(page)], prev.get("open")); cur = page["pageInfo"]
+        opn += [_flat(i, issue=True) for i in _nn(page)]; cur = page["pageInfo"]
     open_nums = {i["number"] for i in opn}
     gated = gated_issues(opn)
     if gated:                                                           # #911: reaction users only where an owner gate reads them
         frag = _gated_comments(run, gated)
         for i in opn:
             f = frag.get(i["number"])
-            if f:
-                i["comments"] = f["comments"]
+            if f and not f.get("_nocomments"):
+                i["comments"] = f["comments"]; i.pop("_nocomments", None)
                 if f.get("comments_cut"): i["comments_cut"] = True
                 else: i.pop("comments_cut", None)
+    refused = _refetch_comments(run, opn, prev.get("open"))             # #5802
     closed = merge_closed(prev.get("closed") or [], [_flat(i) for i in _nn(repo["closed"])], open_nums)
     total, ccur = repo["closed"].get("totalCount", len(closed)), repo["closed"]["pageInfo"]
     for _ in range(2):                                                  # first run: fill the closed list once (later: one page a minute)
@@ -1026,6 +1124,7 @@ def _refresh(run, now=None, run_owner=None):
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
+    note_refused(now, refused)                                           # #5802: also when nothing was refused: "how often" needs the total
     try: _index_step(run, closed, open_nums, total, now)                 # #5704: never fails the refresh
     except Exception: pass
     write_main_ci(repo, now)
@@ -1033,6 +1132,7 @@ def _refresh(run, now=None, run_owner=None):
     try:
         CALLS.write_text("".join(x + "\n" for x in keep), encoding="utf-8")
         DIRTY.write_text("".join(x + "\n" for x in _lines(DIRTY)[-200:]), encoding="utf-8")
+        PRLIST_LOG.write_text("".join(x + "\n" for x in _lines(PRLIST_LOG) if _ts_ok(x, now - KEEP_CALLS)), encoding="utf-8")
     except OSError: pass
     return c
 
@@ -1058,7 +1158,7 @@ def _parse(args):
 def _pick(items, fields):
     out = []
     for it in items:
-        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")): return None
+        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")) or ("commits" in fields and not it.get("commits")): return None      # #5892: a PR always has a commit: none = GitHub refused that part
         out.append({f: it[f] for f in fields})
     return out
 
@@ -1544,6 +1644,12 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if hit: return hit
     if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
+    if repo := _open_list_repo(cmd):                             # #5777: one copy of the open PR list for every reader
+        return shared_open_list(cmd, repo, lambda: _send(cmd, raw, now, sleep, alt, who), now)
+    return _send(cmd, raw, now, sleep, alt, who)
+
+def _send(cmd, raw, now, sleep, alt, who):
+    """_call past the caches: the budget guard, the identities and the real call."""
     res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
@@ -1599,6 +1705,86 @@ def _mark_write(cmd, now=None):
     wt = write_target(cmd)
     if wt: mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
 
+# ---------- #5777: unchanged data is not asked again ----------
+LISTS = RUNS / "gh_lists"      # file / commit / comment lists of a PR or issue, and the shared open PR lists
+LISTS_KEEP = 5000              # files kept (oldest dropped when a new one is written)
+COMMENTS_KEEP = 600            # s: an edited comment changes neither the count nor (surely) updatedAt: comment lists are read again after this
+OPEN_LIST_S = 25               # s: one copy of an open PR list answers the runner, the watchdog and the remote pass
+PRLIST_LOG = RUNS / "gh_prlist.log"   # one line per open PR list read: "<ts> github|shared|fresh <caller> <path>"
+
+def fresh_needed():
+    """True for a read that must ask GitHub: a merge gate (merge_reads, gate_read) or a step that reads live (_TICK.nomemo)."""
+    return bool(in_merge_reads() or getattr(_TICK, "gate", False) or getattr(_TICK, "nomemo", False))
+
+def _list_path(*parts): return LISTS / (parts[0] + "-" + hashlib.sha1(json.dumps(parts).encode("utf-8")).hexdigest() + ".json")
+
+def _list_load(f):
+    try: d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) and isinstance(d.get("ts"), (int, float)) else {}
+
+def _list_save(f, d):
+    try:
+        LISTS.mkdir(parents=True, exist_ok=True)
+        AW.write_text(f, json.dumps(d))
+        files = sorted(LISTS.glob("*.json"), key=lambda x: x.stat().st_mtime)
+        for old in files[:-LISTS_KEEP]: old.unlink(missing_ok=True)
+    except OSError: pass
+
+def kept(kind, repo, n, key, fetch, count=None, cap=None, max_age=None, covers=None):
+    """The `kind` list of PR / issue n, kept on disk while `key` (head and base; or updatedAt and comment count) is the same: no request. fetch() reads it
+    (it raises on a failed read, so nothing is stored). Stored only when whole: not empty, as long as `count` says (when known), below GitHub's `cap`.
+    covers(items): False = the stored list lacks something, read again. A read a merge gate needs (fresh_needed) always asks."""
+    if not all(key): return fetch()
+    f = _list_path(kind, repo, int(n))
+    if not fresh_needed():
+        d = _list_load(f)
+        if d.get("key") == list(key) and (max_age is None or time.time() - d["ts"] <= max_age) and (covers is None or covers(d["items"])):
+            return d["items"]
+    t = time.time()
+    items = fetch()
+    if items and isinstance(items, list) and (not isinstance(count, int) or len(items) == count) and (cap is None or len(items) < cap):
+        _list_save(f, {"key": list(key), "ts": t, "items": items})
+    return items
+
+_OPEN_LIST = re.compile(r"/?repos/([^/]+/[^/]+)/pulls\?(?:[^ ]*&)?state=open(?:&|$)")
+
+def _open_list_repo(cmd):
+    """The repo when cmd is a plain REST read of an open PR list, else None."""
+    plan = cond_plan(cmd)
+    m = plan and _OPEN_LIST.match(plan[0])
+    return m[1] if m and plan[2] is None else None
+
+def _own_write_since(ts, repo, rows):
+    """Did a write of ours since `ts` possibly change the open PR list `rows` of `repo`? A PR write, an unknown one, or an issue write on a listed number."""
+    pre = "" if repo == REPO else "g:"
+    dirty = _dirty_since(ts - 0.001)      # write times are kept to the millisecond
+    return bool(dirty & ({"*", pre + "@pr", pre + "new"} | {f"{pre}#issue:{p.get('number')}" for p in rows}))
+
+def _rows(out):
+    try: v = json.loads(out)
+    except ValueError: return None
+    return v if isinstance(v, list) and all(isinstance(p, dict) for p in v) else None
+
+def _whole(path, rows):
+    """A list in one page. Pages of a longer list are not shared: copies of different ages can lose a PR between them."""
+    arg = lambda k, d: int(m[1]) if (m := re.search(rf"[?&]{k}=(\d+)", path)) else d
+    return arg("page", 1) == 1 and len(rows) < arg("per_page", 30)
+
+def shared_open_list(cmd, repo, read, now=None):
+    """read() -> (rc, out) of the open PR list `cmd`, answered from the one copy on disk for OPEN_LIST_S, keyed by the exact request."""
+    path, f = cond_plan(cmd)[0], _list_path("open", list(map(str, cmd)))
+    t = time.time() if now is None else now
+    fresh = fresh_needed()
+    d = {} if fresh else _list_load(f)
+    hit = bool(d) and 0 <= t - d["ts"] < OPEN_LIST_S and not _own_write_since(d["ts"], repo, _rows(d["out"]) or [])
+    _append(PRLIST_LOG, f"{t:.0f} {'fresh' if fresh else 'shared' if hit else 'github'} {caller_of(cmd)} {path}")
+    if hit: return 0, d["out"]
+    rc, out = read()
+    rows = _rows(out) if rc == 0 else None
+    if rows is not None and _whole(path, rows): _list_save(f, {"ts": t, "out": out})
+    return rc, out
+
 # ---------- dashboard ----------
 def status_line(c, calls, now=None, by=None):
     now = time.time() if now is None else now
@@ -1651,4 +1837,6 @@ if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: g
         t = time.time(); print(pr_list_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     elif sys.argv[1:2] == ["age"]:          # #3459: the cache age (median, 90th percentile) over the last N hours (default 24), from gh_refresh.log
         t = time.time(); print(age_report(t - 3600 * float((sys.argv[2:3] or ["24"])[0]), t))
+    elif sys.argv[1:2] == ["refused"]:      # #5802: the parts of the refresh GitHub refused in the last N minutes, and the points
+        t = time.time(); print(refused_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     else: print(__doc__)
