@@ -3,7 +3,7 @@
 (single flight); (3) a changed merge state (checks done/failed, conflict) reads that PR again and only it.
 Run: python3 tools/runner/test_5068_pr_list_reuse.py"""
 import json, os, sys, threading, time
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = __import__("tempfile").mkdtemp(prefix="runs-test-")
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pr_list as PL
@@ -74,7 +74,7 @@ with PL.reusing(300):
     try: waited = PL.read(gh, FIELDS)
     finally: PL._flights[""].release()
     assert views == [7] and len(waited) == 20, (views, waited and len(waited))
-    views.clear(); PL.read(gh, FIELDS); assert len(views) == 19, ("with the lock the normal 300 s reuse holds again", len(views))
+    views.clear(); PL.read(gh, FIELDS); assert len(views) == PL.REFILL_MAX, ("with the lock the 300 s reuse holds again, a part per pass (#5930)", len(views))
 PL.FLIGHT_WAIT_S = wait0; STATE.clear()
 
 # 4. a PR that cannot be read still makes the whole read unreadable (None), and the lock is free after it
@@ -99,4 +99,43 @@ reset(); views = []; gh = fake(3, views)
 with PL.reusing(90):
     PL.read(gh, FIELDS); views.clear(); k = next(k for k in PL._heavy if k[1] == 2); PL._heavy[k] = tuple(PL._heavy[k])
     assert len(PL.read(gh, FIELDS)) == 3 and views == [2], views
+# 7. #5930: many unchanged stale PRs: one pass (several steps) re-reads only REFILL_MAX of them, the oldest first; the next pass takes the next part; a live read (merge path) reads all
+reset(); views = []; gh = fake(30, views)
+def age(sec):
+    for k, v in list(PL._heavy.items()): PL._heavy[k] = v._replace(at=v.at - sec)
+with PL.reusing(300):
+    PL.read(gh, FIELDS)
+    for k, v in list(PL._heavy.items()): PL._heavy[k] = v._replace(at=v.at - 400 - (31 - k[1]) * 10)      # PR 1 is the oldest
+    PL.new_pass(); views.clear()
+    a = PL.read(gh, FIELDS); b = PL.read(gh, FIELDS)
+    assert len(a) == 30 and len(b) == 30 and sorted(views) == list(range(1, PL.REFILL_MAX + 1)), ("one bounded part per pass, oldest first", sorted(views))
+    PL.new_pass(); views.clear(); PL.read(gh, FIELDS)
+    assert sorted(views) == list(range(PL.REFILL_MAX + 1, 2 * PL.REFILL_MAX + 1)), ("the next pass takes the next oldest", sorted(views))
+    # 8. #5930: no reused field is older than WAITED_REUSE_S: all of those are read again, whatever the part; the merge path still reads live
+    age(PL.WAITED_REUSE_S); PL.new_pass(); views.clear(); PL.read(gh, FIELDS)
+    assert len(views) == 30, ("past WAITED_REUSE_S every PR is read", len(views))
+views.clear(); PL.read(gh, FIELDS, reuse_s=0); assert len(views) == 30, ("the merge path reads live", len(views))
+PL._pass["at"] = float("inf")
+
+# 9. #5930: the lock is held the whole time and the step budget is 60 s: the wait ends early enough for the fallback to get the list
+import ghcache
+reset(); views = []; good = fake(20, views)
+with PL.reusing(300): PL.read(good, FIELDS)
+STATE[7] = "BLOCKED"; views.clear()
+clock = [1000.0]
+class Held:
+    """a lock that is never free: a timed wait costs its whole timeout on the step's clock"""
+    def locked(self): return True
+    def acquire(self, blocking=True, timeout=-1): clock[0] += timeout; return False
+    def release(self): raise AssertionError("never held")
+def budgeted(*a, **k):      # as runner.run: with under 1 s of the step budget left no gh call is made
+    if ghcache.quick_left() < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
+    clock[0] += 2; return good(*a)
+clock0, ghcache._clock = ghcache._clock, lambda: clock[0]
+lock0 = PL._flights[""]; PL._flights[""] = Held()
+try:
+    with ghcache.quick(60), PL.reusing(300): got = PL.read(budgeted, FIELDS)
+finally: ghcache._clock = clock0; PL._flights[""] = lock0; STATE.clear()
+assert got and len(got) == 20 and views == [7], ("a list inside the step budget", got and len(got), views)
+
 print("ok #5068 pr_list reuse: shared, single flight, merge state in the signature")
