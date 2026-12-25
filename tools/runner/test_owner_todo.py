@@ -68,7 +68,7 @@ assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 import json as _json
 _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
 # #5668: seed cards that were over, a duplicate or the agents' own work are gone, and one still open on the console closes by its slug
-for _s in ("branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589"):
+for _s in ("branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381"):
     assert _s not in _seed and T.retired({"key": "infra:o.i:" + _s, "check": "x"}), _s
 # #3969: factory-key-shown = the marker the key script writes; the first factory-read-key card (game-site check) is retired, so it closes without a key being looked for
 import playlog as _pl

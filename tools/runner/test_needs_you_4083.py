@@ -205,6 +205,7 @@ seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
 built = []
 for s in seed:
     try: built.append(T.build(s["project"], "o/" + s["project"], s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", "")))
+    except T.NotOwners as e: bad.append(f"seed {s['slug']}: {e}: take it out of owner_todo_seed.json and add its slug to owner_todo.RETIRED_SLUGS")
     except ValueError: bad.append(f"seed {s['slug']}: no check")
 bad += [x for x in T.audit(built) if "no-check" not in x]
 # (b) every code path that adds an item builds one with a check or a reason (the real builders, run with a fake console)
@@ -233,6 +234,9 @@ print("ok #4083 needs-you list")
 
 # ---------------- 6. #5668: a card appears only when it is a KEEP item that no agent can do ----------------
 import owner_why as OW
+_live = OR.load_registry; _E = lambda i, kind, status, reason, **k: dict({"id": i, "file": i + "_x.py", "kind": kind, "status": status, "reason": reason}, **k)
+_ag, _re, _ow, _op = _E("t1", "pc-setting", "pending", "x"), _E("t2", "owner-only", "retired", "settings"), _E("t3", "owner-only", "pending", "delete"), _E("t4", "owner-only", "pending", "settings", optional=True)
+OR.load_registry = lambda path=None: _live(path) + [_ag, _re, _ow, _op]      # our own entries: a live script that changes its status never breaks this part
 def refused(**k):
     a = dict(project="infra", repo="o/i", issue=1, title="צעד", steps="a", check="", no_check_why="r"); a.update(k)
     try: T.build(**a)
@@ -249,12 +253,12 @@ with contextlib.redirect_stderr(_err): assert T.main(_add) == 2 and OW.REFUSAL i
 assert T.main(_add + ["--keep", "secret"]) == 0 and len(opens()) == 1
 # optional steps (the two reported cards: the USB backup key, script 5273) and scripts the agents run are never his, whatever kind they name
 assert "optional" in refused(keep="secret", title="לשמור מפתח גיבוי על דיסק-און-קי (לא חובה)") and "optional" in refused(keep="secret", steps="Optional: copy the key")
-assert "optional" in refused(keep="settings", check="script-done:5273_blocked_by_wording.py"), "script 5273 is marked optional in the registry"
-_ag = next(e for e in reg if e.get("kind") == "pc-setting" and e["status"] == "pending"); assert "agents" in refused(keep="settings", check="script-done:" + _ag["file"]), _ag
+assert "optional" in refused(keep="settings", check="script-done:" + _op["file"]) and refused(keep="settings", check="script-done:5273_blocked_by_wording.py"), "script 5273 makes no card"
+assert "agents" in refused(keep="settings", check="script-done:" + _ag["file"]), _ag
 assert T.build("infra", "o/i", 1, "t", "a", "script-done:" + _ag["file"], keep="settings", gate_refused=True), "the script gate refused it: then it is his"
-_re = next(e for e in reg if e["status"] == "retired"); assert "obsolete" in refused(keep="settings", check="script-done:" + _re["file"]), _re
+assert "obsolete" in refused(keep="settings", check="script-done:" + _re["file"]), _re
 # an owner-only script brings its own kind from the registry
-_ow = next(e for e in reg if e.get("reason") == "delete" and e["status"] == "pending"); assert T.build("infra", "o/i", 1, "t", "a", "script-done:" + _ow["file"])["why"]["keep"] == "delete"
+assert T.build("infra", "o/i", 1, "t", "a", "script-done:" + _ow["file"])["why"]["keep"] == "delete"
 
 # old cards on the console: the tick retires what is not his, silently for him and with ONE line to the orchestrator; what is his stays
 fk.rows.clear(); T._save({}); sent.clear(); told = []; T.TELL = lambda key, text: told.append((key, text))

@@ -56,19 +56,6 @@
   "keep": "secret"
  },
  {
-  "slug": "trigger-secrets-delete-3381",
-  "project": "infra",
-  "issue": 3381,
-  "title_he": "למחוק את שני הסודות של הטריגר בענן שכבר לא בשימוש (אי אפשר לבטל)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: python3 tools/owner_run.py --only 3381 (בתיקיית הריפו) (מבקש להקליד yes; אין גיבוי)",
-   "בדיקה: gh secret list כבר לא מראה את CLAUDE_TRIGGER_URL ו-CLAUDE_TRIGGER_TOKEN; ללחוץ עשיתי"
-  ],
-  "check": "script-done:3381_delete_trigger_secrets.py",
-  "kind": "step",
-  "keep": "delete"
- },
- {
   "slug": "game-cf-token",
   "project": "game",
   "issue": 796,
