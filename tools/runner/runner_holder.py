@@ -12,9 +12,9 @@ def not_here():
     """'' = this machine holds the control block (passes and merges), else why not."""
     return placement.refused(_R().RUNS)
 
-def merge_block(pr, log=None, repo=None, sha=""):
+def merge_block(pr, log=None, repo=None, sha="", no_log=False):
     if why := _R().not_here(): return why      # like an unreadable gate: wait, never BLOCKED
-    with _R().ghcache.merge_reads(): return _R()._merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
+    with _R().ghcache.merge_reads(): return _R()._merge_block(pr, log, repo, sha, no_log)     # #1610: slow mode never holds the guard's reads
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
