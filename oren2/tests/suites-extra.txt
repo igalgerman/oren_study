@@ -44,3 +44,4 @@ clockday
 nikud
 voice-move
 blindtest
+voicelocal
