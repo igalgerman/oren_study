@@ -32,7 +32,7 @@ RECORDED = ("owner-summary", "still-true", "main-red", "auto-batch", "measured",
 # A new true/false key is listed until it is named here or in RECORDED (test_rule_trial.py fails on it). `marking` is a flag no code reads.
 UNWIRED = ("marking",)
 SETTINGS = ("route_to_game", "governor_inputs_fix", "freeze_usage_sample", "auto_lanes", "usage_review", "usage_report", "usage_cuts_3", "cloud_archive", "pregen",
-            "deploy_in_ci", "ci_merge", "review_one_context", "console_answers", "ask_page", "console_msgs", "usage_attribution", "health_card_push", "owner_weekly_push",
+            "deploy_in_ci", "ci_merge", "herdr_update_live", "review_one_context", "console_answers", "ask_page", "console_msgs", "usage_attribution", "health_card_push", "owner_weekly_push",
             "review_effort.tiered", "credit_review.*", "credit_cap.pace_to_expiry", "credit_cap.plan_first", "credit_jobs.*", "governor_agent.enabled",
             "owner_margin.enabled", "credit_cap_normal.*", "mission.*", "providers.*")
 STAT_RULES = {"review_cut": lambda e: e.get("event") == "review_skip", "fix_fresh_session": lambda e: e.get("event") == "fix_done" and e.get("fix_session") == "fresh"}
