@@ -263,6 +263,7 @@ STATE_FILES = {
     "main_only_carry.json": _wd("main_only_carry.json"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
     "mainsync.json": call("mainsync", "load"),
+    "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
     "mergegap_prs.json": lambda: m("journal_events").prs_lines(RUNS, NOW),      # #3448
     "mission.json": call("mission", "load_state"),

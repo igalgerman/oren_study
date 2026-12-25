@@ -69,6 +69,7 @@ RULE_HE = {
     "NET": "בעיית רשת",
     "NIGHTLY-CI": "בדיקות הלילה",
     "OVERLAP": "שני חלונות על אותו תפקיד",
+    "OVERLOAD": "השרת עמוס מדי",
     "OWNER-ANSWER": "תשובת בעלים",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
