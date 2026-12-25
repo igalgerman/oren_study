@@ -18,7 +18,7 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
   HELD scripts (status blocked, the note says what holds them) are refused in every mode (plain, --only, --ready, --cmd) and by the script itself when run directly (tools/owner_scripts/_start.py).
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
-No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296).
+No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296), but not for a secret, money, privacy, delete, gate-refused or waiting script (#5968).
 Run: python3 tools/owner_run.py [--check] [--only ID [--yes] | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
 import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -158,7 +158,7 @@ def one_command(script, registry=None, cfg=None):
     try: reg = load_registry(registry)
     except (OSError, ValueError, KeyError): reg = []
     e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
-    rest = f"tools/owner_run.py --only {e['id']}" + ("" if terminal_only(chain(reg, e)) else " --yes") if e and e.get("status") == "pending" else f"tools/owner_scripts/{key}"
+    rest = f"tools/owner_run.py --only {e['id']}" + yes_flag(chain(reg, e)) if e and e.get("status") == "pending" else f"tools/owner_scripts/{key}"
     return _py.cmd(f"{_py.main_checkout(cfg)}/{rest}", python=_py.python(cfg))
 
 def chain(reg, e):
@@ -168,8 +168,13 @@ def chain(reg, e):
     return out
 
 def terminal_only(entries):
-    """#5296: True when --yes may not answer for these: a secret is typed by hand, an irreversible delete keeps its own typed yes."""
-    return any(e.get("secret") or e.get("reason") == "delete" for e in entries)
+    """#5296, #5968: True when --yes may not answer for these: a secret is typed by hand; a money script and every own step (delete, privacy, gate-refused, waits) keep their own y/N."""
+    return any(e.get("secret") or e.get("reason") == "money" or own_step(e) for e in entries)
+
+def yes_flag(entries):
+    """The end of the ready command: " --yes", or nothing when the owner must answer in a terminal. An agent-kind script gets nothing too (#5968): it is the owner's
+    only when the gate refused it, and its card is written before that refusal is recorded (script_gate.py), so the registry still says agent."""
+    return "" if terminal_only(entries) or any(e.get("kind", "agent") in AGENT_KINDS for e in entries) else " --yes"
 
 def to_clipboard(text):
     """-> True when `text` is now on the clipboard of this PC. Never raises."""
@@ -205,7 +210,7 @@ def paste_step(script, registry=None, cfg=None, admin=False):
     except (OSError, ValueError, KeyError): reg = []
     e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
     if not (e and pc_only(e)): return "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: " + one_command(script, registry, cfg)
-    rest = f"tools/owner_run.py --only {e['id']}" + ("" if terminal_only(chain(reg, e)) else " --yes") if e.get("status") == "pending" else f"tools/owner_scripts/{e['file']}"
+    rest = f"tools/owner_run.py --only {e['id']}" + yes_flag(chain(reg, e)) if e.get("status") == "pending" else f"tools/owner_scripts/{e['file']}"
     return f"במחשב (לא בשרת), מתיקיית הריפו: {ps}python {rest}"
 
 def written_step(step, cfg=None):
@@ -319,7 +324,7 @@ def close_todos(passed, reg, conf=None, owner_todo=None):
 def use_colour(): return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
 def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script, only=None, close=None, yes=False, cfg=None):
-    """#5296: yes = the --yes of the ready command (only with `only`): it answers that run's y/N, never a secret or delete step.
+    """#5296: yes = the --yes of the ready command (only with `only`): it answers that run's y/N, never for a script that is terminal_only().
     #4140: _main plus the verdict block as the LAST lines of the run (also on a refused or empty run). #5060: close(passed ids) = the to-dos of the scripts that passed (only the real run passes it)."""
     rep = {"passed": [], "failed": [], "notrun": []}
     rc = _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only, rep, yes, cfg)
@@ -355,7 +360,7 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
         want = [x["id"] for x in chain(reg, e)]
         pend = [x for x in pend if x["id"] in want]; blocked = []
         if yes and terminal_only(pend):
-            print(f"{e['id']} needs a terminal you type in (a secret, or a delete that cannot be undone): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'))}")
+            print(f"{e['id']} needs a terminal you type in (a secret, money, privacy, a delete, a script the gate refused, or one that waits for something): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'))}")
             rep["notrun"] += [(x["id"], "needs a terminal") for x in pend]; return 1
         if yes: ask = lambda q: print(q + "y (--yes)") or "y"
     if not only and not private_jobs().on_pc(cfg):
@@ -601,7 +606,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: only the checks, change nothing")
     ap.add_argument("--undo", metavar="FOLDER", help="put back every file saved in that backup folder")
     ap.add_argument("--only", metavar="ID", help="run one script (and the pending scripts it needs)")
-    ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret or delete step")
+    ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret, money, privacy, delete, gate-refused or waiting script")
     ap.add_argument("--ready", action="store_true", help="check every pending script, run the ready ones one by one (a y/N each), print one summary table (#4113)")
     ap.add_argument("--cmd", metavar="ID", help="print the owner's one command for that script and copy it to the clipboard; runs nothing")
     return ap.parse_args(argv)
