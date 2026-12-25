@@ -2,7 +2,7 @@
 merged. None of these is a failure of the task. runner.py re-exports every name here (`from runner_ci import *`); names the tests patch on runner are read through _R() at call
 time (test_runner_split.py checks it). Tests: test_runner.py, test_fix_pr_binding.py, test_head_moved.py, test_5523_scenarios.py (queued_ci)."""
 import json, sys
-import pr_rest, precheck
+import precheck
 
 def _R(): return sys.modules["runner"]
 
@@ -114,6 +114,6 @@ def merge_only_done(pr, pm, text, log=None):
     it was merged earlier and GitHub shows no conflict. Nothing is left to fix: no model round, the next review reads the head."""
     if pm not in ("merged", "current") or not precheck.conflict_only(text): return False
     if pm == "merged": return True
-    rc, out = pr_rest.view(pr, _R().cur_repo(), ["mergeable"], lambda c: _R().gh(*c[1:], log=log))
+    rc, out = _R().pr_rest.view(pr, _R().cur_repo(), ["mergeable"], lambda c: _R().gh(*c[1:], log=log))
     try: return not rc and json.loads(out).get("mergeable") == "MERGEABLE"
     except (ValueError, AttributeError): return False
