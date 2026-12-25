@@ -1936,6 +1936,18 @@ def start_pass_lock():
     if any(t.name == PASS_LOCK_THREAD for t in threading.enumerate()): return
     threading.Thread(target=_pass_lock_loop, name=PASS_LOCK_THREAD, daemon=True).start()
 
+def temp_override_tick(now=None, here=None):
+    """#5858: end the temporary config.local.toml overrides that are past their end time (localcfg.temp_tick; a file under .runs, so a restart loses nothing).
+    The keys with a record are read again into this process's settings, so a new or an ended override counts without a restart."""
+    import localcfg
+    here = here or HERE
+    keys = localcfg.temp_tick(now or time.time(), here, R.RUNS, tell, alarm=lambda subject, text: alarm("TEMP-OVERRIDE", subject, text))
+    if not keys: return
+    new = __import__("providers").for_machine(localcfg.load(here))
+    for k in keys:
+        if k in new: R.CFG[k] = new[k]
+        else: R.CFG.pop(k, None)
+
 def owner_q_steps(ts):
     """#4587: the two owner-question steps on ONE background thread, one after the other: they work on the same state and must never run beside each other. Each keeps its own step() limit, log line and alarms."""
     step("answers_tick", lambda: OQ.answers_tick(tell, alarm=lambda t: alarm("OWNER-ANSWER", "late", t)))
@@ -2008,6 +2020,7 @@ def tick():
         step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())   # #4156: a Codex PR with a review FIX, failed check, tester FAIL or conflict is fixed by itself (within the plan limits)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
+        step("temp_override_tick", temp_override_tick)   # #5858: before every step that reads the settings
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
