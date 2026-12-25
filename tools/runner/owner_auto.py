@@ -145,8 +145,7 @@ def _read_live(pr):
 
 def _read_checks(pr):
     import runner as R
-    rc, out = R.gh("pr", "checks", str(pr), "--json", "name,bucket")
-    return json.loads(out or "[]") if rc == 0 else []
+    return R.read_checks(pr)
 
 def gather_evidence(card, runs=None, live=None, checks=None):
     """The evidence decide() needs for a card about a PR (card {pr, head}; head = the head the review judged): review PASS (strict: PASS-NOTES is not PASS) by an Opus
@@ -163,7 +162,8 @@ def gather_evidence(card, runs=None, live=None, checks=None):
     except Exception: pass
     try:
         import runner as R
-        ev["ci"] = "green" if R.checks_green((checks or (lambda: _read_checks(pr)))()) else "not green"
+        try: ev["ci"] = "green" if R.checks_green((checks or (lambda: _read_checks(pr)))()) else "not green"
+        except R.pr_rest.ChecksUnread: ev["ci"] = "unreadable"      # #5949
     except Exception: pass
     try:
         got = (live or (lambda: _read_live(pr)))()
