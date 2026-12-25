@@ -877,13 +877,14 @@ assert OQ.open_list(g9)[0]["en"] == "Is X right? (yes / no)" and OQ.open_list(g9
 # once it is answered, a new question on the same issue is a new decision
 assert OQ.mark_answered(OQ.open_list(g9)[0]["key"], "כן", gh=g9)
 assert OQ.post("#31", "QUESTION: שאלה חדשה?") and len(posts(g9)) == 2
-# a DIFFERENT second question on the same issue: suppressed while the first is open (existing url), asked once the first is answered
+# a DIFFERENT second question on the same issue: added to the open card (existing url); #6060: answered with that card, never asked again
 g9b = FakeGH(); OQ.STATE = tmp / "owner_q_902c.json"; OQ.GH = g9b
 a1 = OQ.post("#40", "QUESTION: צבע כחול או ירוק?"); a2 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
 assert a1 and a2 == a1 and len(posts(g9b)) == 1
 assert OQ.mark_answered(OQ.open_list(g9b)[0]["key"], "כחול", gh=g9b)
 a3 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
-assert a3 and a3 != "" and len(posts(g9b)) == 2 and len(OQ.open_list(g9b)) == 1, "the second question is asked after the first is answered"
+assert a3 == "" and len(posts(g9b)) == 1 and OQ.open_list(g9b) == [], "#6060: the card held both questions, his answer covers both"
+assert OQ.post("#40", "QUESTION: מפה או רשימה?") and len(posts(g9b)) == 2, "a question that was not on the card is still asked"
 OQ.STATE = tmp / "owner_q_902.json"; OQ.GH = g9
 # a merge-OK question is per PR head: never merged into another open question of the issue
 OQ.post("#33", "QUESTION: first?"); n_before = len(posts(g9))
@@ -938,9 +939,34 @@ def _two(name, a, b):
 for name, a, b, n, cards in (("plain", ("#50", ()), ("inspector", (50,)), 50, 2), ("review", ("review-50", ()), ("inspector", (50,)), 50, 2),
                              ("two", ("intake", (50,)), ("inspector", (50, 70)), 70, 2), ("same", ("#50", ()), ("#50", (50,)), 50, 2),
                              ("reviewgate", ("review-50", (50,)), ("inspector", (50,)), 50, 2),      # a reviewer's own question is no gate, also with the marker
-                             ("held", ("intake", (50, 70)), ("inspector", (50,)), 50, 1)):
+                             ("held", ("intake", (50, 70)), ("inspector", (50, 70)), 50, 1),
+                             ("fewer", ("intake", (50, 70)), ("inspector", (50,)), 50, 2)):      # #6060: an answer meant for gate 50 alone must not open 70
     g = _two(name, a, b)
     assert OQ.merge_state(n, [], OQ.comments(OQ.find_issue(g), g)) == "closed" and len(posts(g)) == cards, (name, len(posts(g)))
+# #6060: a question without gates never joins a card that holds a gate (posted now, or while the round holds): its answer opens nothing
+_bot60 = {"login": "oren-study-bot"}; _Out60 = type('B', (io.StringIO,), {'reconfigure': lambda self, **k: None})
+_ans60 = lambda q, text, at: {"body": OQ.answer_body(q["key"], text), "author": _bot60, "createdAt": at}
+for held in (False, True):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{held}.json"; OQ.GH = g
+    OQ.post("intake", "QUESTION: לשחרר את הגרסה?", gates=(50, 70))
+    OQ._round_on = lambda: held; r = OQ.post("#50", "QUESTION: עם מוזיקה או בלי?"); OQ._round_on = _ro
+    if held: assert isinstance(r, OQ.Held) and "more" not in OQ._state() and OQ._state()["pending"], (r, OQ._state()); OQ._save({**OQ._state(), "pending": []}); OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
+    gate60, plain60 = OQ.open_list(g); qcs60 = OQ.comments(OQ.find_issue(g), g)
+    assert len(posts(g)) == 2 and gate60["gates"] == [50, 70] and plain60["gates"] == [] and "more" not in gate60, (gate60, plain60)
+    plain_yes = _ans60(plain60, "כן, עם מוזיקה", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))
+    for n in (50, 70):
+        assert OQ.merge_state(n, [plain_yes], qcs60) == "closed", f"#{n}: the answer to the question without gates opens nothing"
+        assert OQ.merge_state(n, [gate_no, plain_yes], qcs60) == "closed", f"#{n}: nor over a refusal of the gate card"
+        assert OQ.merge_state(n, [gate_yes], qcs60) == "open" and OQ.merge_state(n, [gate_yes, plain_yes], qcs60) == "open", "the gate card's own yes still opens it"
+    # the `gate` command, which every worker reads, says the same
+    _gr = OQ.gate_read
+    for recs, want in (([plain_yes], "CLOSED"), ([gate_no, plain_yes], "CLOSED"), ([gate_yes, plain_yes], "OPEN")):
+        OQ.gate_read = lambda n, **k: (recs, qcs60); out60 = _Out60()
+        with contextlib.redirect_stdout(out60): rc60 = OQ.main(["gate", "#50"])
+        assert out60.getvalue().startswith(want) and rc60 == (want == "CLOSED"), (want, out60.getvalue())
+    OQ.gate_read = lambda n, **k: ([plain_yes], [c for c in qcs60 if plain60["key"] in c["body"]]); out60 = _Out60()
+    with contextlib.redirect_stdout(out60): assert OQ.main(["gate", "#50"]) == 0 and out60.getvalue().startswith("OPEN"), "no gate card at all: an answered question of the task reads OPEN, as before"
+    OQ.gate_read = _gr
 # the added question keeps its keep kind and its urgent mark, and never lowers the card's
 g = FakeGH(); OQ.STATE = tmp / "owner_q_5721_keep.json"; OQ.GH = g
 OQ.post("#50", "QUESTION: צבע? 1) כחול 2) ירוק (מומלץ)", keep="judgment"); OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money", urgent=True); OQ.post("#50", "QUESTION: גודל?", keep="judgment")
@@ -954,6 +980,26 @@ g = FakeGH(); OQ.STATE = tmp / "owner_q_5723.json"; OQ.GH = g
 OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money"); OQ.post("#50", "QUESTION: צבע?", keep="judgment"); OQ.post("intake-50", "QUESTION: צבע?", keep="judgment")
 OQ._round_on = lambda: True; OQ.post("#50", "QUESTION: גודל?", keep="judgment"); OQ._round_on = _ro; OC57.note = _note
 assert len(posts(g)) == 1 and asks == [("question", "money", 50), ("question", "judgment", 50), ("question", "judgment", 50)], asks
+# #6060: the key of an added question is recorded when its card is answered, so a producer that posts it again (remote.status re-reads old QUESTION lines) makes no new card
+Q1, Q2 = "QUESTION: צבע כחול או ירוק?", "QUESTION: כמה שלבים, 3 או 5?"
+def _joined(name):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{name}.json"; OQ.GH = g
+    OQ.post("#50", Q1); OQ.post("remote-50", Q2); [c] = OQ.open_list(g); assert c["more"] and OQ.key_of("#50", Q2) not in OQ._state()["posted"]
+    return g, c["key"], OQ.key_of("#50", Q2)
+def _line(g, key, text): OQ.GH("issue", "comment", str(OQ.find_issue(g)), "--body", f"ANSWERED owner-q:{key} {text}\n{OQ.MARK}"); g.issues[OQ.find_issue(g)]["comments"][-1]["author"] = _bot60
+def _thumb(g, key, text): posts(g)[0]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}]
+def _queued(g, key, text): OQ.queue_answer(OQ.find_issue(g), f"ANSWERED owner-q:{key} {text}")      # the App cannot write now: the record waits in the queue
+for name, close in (("line", _line), ("thumb", _thumb), ("queued", _queued)):
+    for on in (False, True):       # also while the daily round holds new questions
+        g, ck, k2 = _joined(f"{name}_{on}"); close(g, ck, "כחול, 5"); OQ._round_on = lambda: on
+        r = OQ.post("remote-50", Q2); OQ._round_on = _ro
+        assert r == "" and len(posts(g)) == 1 and k2 in OQ._state()["posted"] and not OQ._state().get("pending"), (name, on, r)
+# the watchdog's tick records it by itself, before anybody asks again
+g, ck, k2 = _joined("tick"); _line(g, ck, "כחול, 5"); OQ.answers_tick(lambda t: None, g); assert k2 in OQ._state()["posted"]
+# a card closed with no answer of his (replaced, retired by the runner) records nothing: the added question is asked
+for i, why in enumerate(("replaced by a new card (#2589)", "not an owner decision (#2379), sent to the orchestrator", __import__("merge_ok").CLOSED_BY_RUNNER, "retired: PR #9 has a new head")):
+    g, ck, k2 = _joined(f"closed{i}"); _line(g, ck, why)
+    assert OQ.post("remote-50", Q2) and len(posts(g)) == 2, why
 print("ok owner_q #5721 one card per topic, no whether-to-ask card")
 
 # #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)

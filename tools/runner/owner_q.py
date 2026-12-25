@@ -223,6 +223,22 @@ def answered_keys(comments):
         if m and owner_reacted(c): done.add(m[1])
     return done
 
+# #6060: the ANSWERED texts that close a card with no answer of the owner (replace, sweep, merge_ok.CLOSED_BY_RUNNER, a retired merge card)
+NO_ANSWER_RE = re.compile(r"replaced by a new card|not an owner decision|closed by the runner|retired:")
+
+def owner_answered_keys(comments):
+    """#6060: answered_keys without the cards the factory closed by itself, plus the answers whose record still waits in the queue (#897)."""
+    said = lambda b: {k for k, t in re.findall(r"(?m)^\s*ANSWERED owner-q:([0-9a-f]{12})[ \t]*(.*)$", b) if not NO_ANSWER_RE.match(t)}
+    done = {m[1] for c in trust.only(comments) if (m := KEY_RE.search(c.get("body") or "")) and owner_reacted(c)}
+    return done.union(*(said(c.get("body") or "") for c in comments if trust.answer_ok(c)), *(said(p.get("text") or "") for p in _state().get("pending_answers", [])))
+
+def _settle_added(comments):
+    """#6060: the questions added to a card (`added`: {their key: the card's key}) are recorded as posted once the owner answered that card: never asked again."""
+    s = _state(); added = s.get("added") or {}
+    done = owner_answered_keys(comments) if added else ()
+    new = [k for k, card in added.items() if card in done and k not in s.get("posted", [])]
+    if new: s["posted"] = (s.get("posted", []) + new)[-500:]; _save(s)
+
 def answer_body(key, text, via=""):
     """#608: the owner's answer as recorded on the asking issue (only qwin.answer writes it): the one thing that counts as him.
     #872: `via` (console|chat-card) is named in the visible line only; the marker, and so the gate, stay the same."""
@@ -369,6 +385,21 @@ def approved(answers):
     """Pure (#2838): the gate is open only when the owner's latest answer is not a refusal (answers oldest first, as gate() lists them); no answer = False."""
     return bool(answers) and not refusal(answers[-1])
 
+def _own_cards(n, question_comments):
+    """Pure (#6060): the question comments without the plain questions about n (asked from its window, no `--gates n`, not the reviewer's own, #2114). NOTGATE and ANSWERED lines stay."""
+    plain = lambda b: KEY_RE.search(b) and _card_of(b, n) and n not in gates_of(b) and f"`review-{n}`" not in b
+    return [c for c in question_comments if not plain(c.get("body") or "")]
+
+def own_yes(n, issue_comments, question_comments, local=None):
+    """Pure (#6060): the latest answer to a card that gates n (or to the reviewer's own question) is not a refusal. An answer to a plain question never opens a gate card."""
+    return approved(gate(n, issue_comments, _own_cards(n, question_comments), local))
+
+def held_by_card(n, question_comments):
+    """Pure (#6060): a `--gates n` card about the task exists (no merge-OK card: that is per PR head; no reviewer question; no NOTGATE card)."""
+    import merge_ok as MO
+    ng = notgate_keys(question_comments)
+    return any((m := KEY_RE.search(b := c.get("body") or "")) and m[1] not in ng and n in gates_of(b) and f"`review-{n}`" not in b and not MO.MARK_RE.search(b) for c in trust.only(question_comments))
+
 def gate_child_cmd(n):
     return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
 
@@ -390,7 +421,8 @@ class GateUnreadable(Exception):
 def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
-    Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
+    Once gated, an answer to ANY card of the gate opens it, also to the reviewer's own question with only the **#n** header (#2114); a plain question about #n (no `--gates n`) never opens it (#6060, own_yes),
+    but a later 'no' to it still closes. The reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
     ng = notgate_keys(question_comments)               # #3607
@@ -402,7 +434,7 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
         if len(kept) < len(qs):
             ans = gate(n, issue_comments, question_comments, local)
             if not kept and not ans: return "none"
-            return "open" if approved(ans) else "closed"
+            return "open" if approved(ans) and (not kept or own_yes(n, issue_comments, question_comments, local)) else "closed"
     if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
         import merge_ok as MO
         # #3768: a merge card the runner retired (ANSWERED `retired:` / closed as stale; never an owner answer) is no open gate card: the approver decides. A card the owner answered (a 'no') is not dropped.
@@ -418,8 +450,8 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
         if other and not approved(gate(n, issue_comments, other, local)): return "closed"
         return "open" if approved(ans) or not ans else "closed"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
-    # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
-    return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
+    # #2114: the answer may sit on the reviewer's question with only the '**#n**' header (no gates marker); #6060: never on another plain question
+    return "open" if approved(gate(n, issue_comments, question_comments, local)) and own_yes(n, issue_comments, question_comments, local) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
 
 def _drop_retired_cards(n, pr, head, cards, issue_comments, question_comments, local):
     """#5428: -> the cards that still gate. An answer noted only locally (merge_ok.noted) keeps its card too.
@@ -955,6 +987,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
             and (old is None or old.get("held_until_round")) and _round_on()):
         # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
         if old is None and (url := _add_if_open(window, question, gates, gh)): return url      # #5721: an open card of the topic takes it now, no round wait
+        if key in _state().get("posted", []): return ""      # #6060: _add_if_open found it answered
         if old is None:
             pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
             s["pending"] = _cap_pending(pend); _save(s)
@@ -1162,14 +1195,15 @@ def _held_gates(window, gates):
 
 def _same_decision(window, question, cs, gates=()):
     """#902/#5721: the open question of the SAME topic (any window or session, English or Hebrew), else None. A merge-OK question is per PR head: never merged.
-    Only a card that already holds every gate of the new question: joined to any other card the gate would be lost (merge_state 'none'), so it is its own card."""
+    Only a card that holds exactly the gates of the new question: a gate the card lacks would be lost (merge_state 'none'), and a gate only the card holds would be opened by an
+    answer meant for the new question (#6060)."""
     want = _topic(window, gates)
     if not want or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
     tx, ng, qk = _state().get("texts", {}), notgate_keys(cs), queued_keys()
     for q in open_questions(cs):
         ref = issue_ref(q["window"])
         if (want & (({int(ref[1:])} if ref else set()) | set(q["gates"])) and not q.get("mark") and q["key"] not in ng | qk
-                and _held_gates(window, gates) <= _held_gates(q["source"], q["gates"])
+                and _held_gates(window, gates) == _held_gates(q["source"], q["gates"])
                 and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג")): return q
     return None
 
@@ -1188,6 +1222,8 @@ def _add_to_open(card, question, he, key, window="", gates=()):
     t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0])
     text = " ".join(R.redact(t).split()); line = "שאלה נוספת: " + text
     s = _state(); more = s.setdefault("more", {}); have = more.get(card["key"], [])
+    if key != card["key"]:                      # #6060: whose answer also answers this question (_settle_added)
+        s["added"] = dict([*((k, v) for k, v in (s.get("added") or {}).items() if k != key), (key, card["key"])][-300:]); _save(s)
     base = (s.get("texts", {}).get(card["key"]) or {}).get("text") or card["text"]
     if line in have or text == " ".join(base.split()): return
     more[card["key"]] = (have + [line])[-10:]
@@ -1200,23 +1236,29 @@ def _add_if_open(window, question, gates, gh=None):
     if is_test_window(window): return ""
     n = _state().get("issue")                              # read only: never creates or looks up the issue
     with ghcache.quick(QUICK_S): cs = n and comments(n, gh or GH)
+    if cs: _settle_added(cs)
+    if key_of(window, question) in _state().get("posted", []): return ""      # #6060: answered with the card it was added to
     same = _same_decision(window, question, cs, gates) if cs else None
     if not same: return ""
     _add_to_open(same, question, hebrew_of(question), key_of(window, question), window, gates)
     return same["url"]
 
+def owner_done():
+    """#6060: the keys of every question the owner answered, also one that was added to an answered card. Unreadable -> OSError."""
+    with ghcache.quick(LONG_S): cs = question_comments()
+    if cs is None: raise OSError("the questions issue could not be read")
+    done = owner_answered_keys(cs)
+    return done | {k for k, card in (_state().get("added") or {}).items() if card in done}
+
 def has_question(n):
-    """#5721: True when the question channel holds a question of task n (open, answered, held for the round or queued; a NOTGATE card is none). Unreadable -> OSError."""
+    """#5721: True when the question channel holds a question of task n that waits for him (open, held for the round or queued; #6060: an answered one or a NOTGATE card is none). Unreadable -> OSError."""
     with ghcache.quick(LONG_S):
         q = find_issue()
         cs = comments(q) if q else None
     if cs is None: raise OSError("the questions issue could not be read")
     if any(n in _topic(p["window"], p.get("gates") or ()) for p in _state().get("pending", [])): return True
-    ng = notgate_keys(cs)
-    for c in trust.only(cs):
-        b = c.get("body") or ""; m = KEY_RE.search(b)
-        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): return True
-    return False
+    gone = notgate_keys(cs) | queued_keys()
+    return any(q["key"] not in gone and (q["window"] == f"#{n}" or n in q["gates"]) for q in open_questions(cs))
 
 def _store_text(key, question, tail, he, window):
     t, en = shown_text(question, tail, he, window)
@@ -1258,10 +1300,12 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
+    _settle_added(cs)
+    if key in _state().get("posted", []): return ""       # #6060: it was added to a card the owner has answered since
     same = _same_decision(window, question, cs, gates)
     if same:                                              # #902/#5721: one question per topic: it is added to the open card, print that url
         _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key, window, gates)
-        return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
+        return same["url"]                                # the added key is recorded only when `same` is answered (_settle_added, #6060); a card closed with no answer: this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
     if rc:
@@ -1620,6 +1664,7 @@ def _answers_tick(tell, gh=None, alarm=None):
         n = find_issue(gh)
         cs = comments(n, gh) if n else None
     if cs is None: return
+    _settle_added(cs)                                # #6060
     s = _state(); seen = s.get("seen", len(cs))
     new = new_answers(cs, seen)
     if new:
@@ -1725,6 +1770,8 @@ def main(argv):
         if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
         got = gate(n, ics, qcs, local_chat())
         if got and not approved(got): print("CLOSED: the owner said no / not now for #%d: " % n + " | ".join(got)); return 1     # #2838
+        if got and held_by_card(n, qcs) and not own_yes(n, ics, qcs, local_chat()):      # #6060
+            print(f"CLOSED: only a question without --gates {n} was answered; the card that gates #{n} still waits"); return 1
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         if got: print(f"(about the task, not a PR head; what may merge: owner_q.py gate '#{n}' --pr <PR>)")
         return 0 if got else 1
