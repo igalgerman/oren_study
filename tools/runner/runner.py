@@ -59,6 +59,7 @@ from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: wr
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
+from runner_holder import *   # #5323: not_here, merge_block, unreadable_gate
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
 
@@ -314,10 +315,6 @@ GATE = _gate          # tests swap in a fake
 def _gate_approved(n, pr=None, head=None):
     import owner_q; return owner_q.merge_gate(n, approver_ok=True, pr=pr, head=head)   # #3520
 GATE_APPROVED = _gate_approved          # tests swap in a fake
-
-def unreadable_gate(why):
-    """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR"))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
@@ -641,9 +638,6 @@ def owner_question_open_or_answered(issues):
     """#2837: True when any issue of the PR has an owner question that gates it (owner_q.merge_state: open, closed or unreadable). The no-card rule
     then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
     return any(GATE(n) != "none" for n in issues)
-
-def merge_block(pr, log=None, repo=None, sha=""):
-    with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
 
 def _merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
@@ -5597,6 +5591,7 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
+    if why := not_here(): raise GateUnreadable(why)              # #5323: before anything of the PR is touched (its auto-merge may be the holder's)
     try: pr, br, prrepo = remote.pr_where(n, run=run)            # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
     except remote.ReadRefused as e: raise GateUnreadable(str(e))   # #2075: 3 refused reads = retry next pass, not 'no open PR', not BLOCKED
     if not pr:
@@ -6668,6 +6663,7 @@ def main():
     if "--freeze" in sys.argv or "--unfreeze" in sys.argv: return do_freeze()
     import freeze
     if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
+    if not DRY and (why := not_here()): print(why); return 0      # #5323: another machine holds the runner
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
