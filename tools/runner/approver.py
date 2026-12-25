@@ -12,7 +12,7 @@ Otherwise the approver may approve. A SEPARATE run is enforced (#608 spirit): th
 that session sees (kept in .runs/<n>/approver_<sha12>, never on GitHub). The approval is the PR comment line
 `approver PR #n head <40 hex> APPROVE <code>`; only the FIRST comment that shows the code counts (a later copy, or an edited first comment,
 never does), and only for EXACTLY that head, so any new commit voids it. Pure functions; runner.merge_block / merge_ok_wait wire them in."""
-import re
+import re, secrets
 
 # #4806 (owner, 19 Dec 2026: "i want faster and less approver for me.. the factory should go without me"): the merge system itself (MERGE_SYSTEM: runner, gate, merge-OK,
 # approver, owner questions, console answers, config) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
@@ -428,6 +428,14 @@ def approver_comment(code, comments, trusted=lambda c: True):
             return c if trusted(c) and not _edited(c) else None
     return None
 
+KIND_CODE = "cafe"      # #5927: the one-time code of an approver-first run starts with this, so every later read knows that its REJECT stands
+
+def new_code(kinds):
+    """The one-time code (16 hex) of a new approver run; `kinds` = approver_kinds of the PR ([] = an ordinary PR)."""
+    if kinds: return KIND_CODE + secrets.token_hex(6)
+    while (code := secrets.token_hex(8)).startswith(KIND_CODE): pass
+    return code
+
 def approval_state(pr, head, comments, code, trusted=lambda c: True):
     """Pure: 'approved' | 'rejected' | 'none' for EXACTLY this head, from the approver run the runner started (its one-time `code`)."""
     if not re.fullmatch(r"[0-9a-f]{40}", head or ""): return "none"
@@ -436,6 +444,7 @@ def approval_state(pr, head, comments, code, trusted=lambda c: True):
     m = [m for m in RE_APPROVE.finditer(c.get("body") or "") if m[1] == str(pr) and m[2] == head and m[4] == code]
     if len(m) != 1: return "none"
     if m[0][3] == "APPROVE": return "approved"
+    if code.startswith(KIND_CODE): return "rejected"      # #5927: the kind rules say "REJECT if unsure": the rubric below never turns that into an approval
     import severity     # #3675: one rubric: a REJECT stands only on a failed check (Acceptance, tests, blockers) or a NEW level 1 finding with evidence; levels 2-5 never reject
     return "approved" if severity.approver_decision(c.get("body") or "")[0] == "approve" else "rejected"
 
@@ -496,7 +505,7 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind o
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
             "no code words, no file names) saying what changes for him or the game (if you REJECT, the FIRST sentence is the reason, in plain words), then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`, and below it, on its own plain line (no code quotes), the line `TOKENS: input=N output=N cache_read=N` that `python3 tools/runner/run_tokens.py` prints (run it just before you post, #4840). The code {code} is secret until that comment: "
-            "write it nowhere else. If the decision is not yours to make (" + owner_list + "permissions, keys, money, privacy, deletes, any 'only the owner'), REJECT and write `OWNER-ONLY: yes` on its own line (every REJECT carries `OWNER-ONLY: yes` or `OWNER-ONLY: no`; missing = yes). Never write 'approved' on the owner's behalf in any other form. " + rubric + " " + "".join(KIND_RULES.get(k, "") + " " for k in kinds) + rules).strip()
+            "write it nowhere else. If the decision is not yours to make (" + owner_list + "permissions, keys, money, privacy, deletes, any 'only the owner'), REJECT and write `OWNER-ONLY: yes` on its own line (every REJECT carries `OWNER-ONLY: yes` or `OWNER-ONLY: no`; missing = yes). Never write 'approved' on the owner's behalf in any other form. " + rubric + " " + "".join(KIND_RULES.get(k, "") + " " for k in kinds) + ("For this PR's KIND your REJECT stands even when every CHECKS line is ok (also when you are only unsure). " if kinds else "") + rules).strip()
 
 RE_TOKENS = re.compile(r"^.*TOKENS\W{0,4}[ \t]*:.*$", re.M)
 

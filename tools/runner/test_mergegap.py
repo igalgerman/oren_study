@@ -515,3 +515,22 @@ MG.carry_not_now([pr(87, head=H_MAIN)], _st)
 assert ST.declined_prs([pr(87, head=H_OLD)], _st) == set(), "a later yes clears the recorded 'not now'"
 MG.R._pr_git = _pr_git_was
 print("ok #3952 'not now' survives a merge of main")
+
+# ---- #5927: a PR named for a TEMPORARY reason is tried again on the same head once the reason clears ----
+MG.R._approved_for = lambda pr, sha, issues: False
+def again(first, second, merge_first=(0, "merged"), issues2=()):
+    """Two passes on one head -> the merges of each pass."""
+    a1, c1, al1, path = run_tick([first], merge_rc={first["number"]: merge_first})
+    a2, c2, al2, path = run_tick([second], issues=issues2, state=True)
+    return c1, al1, c2, al2
+c1, al1, c2, al2 = again(pr(300, labels=["blocked"]), pr(300))
+assert c1 == [] and len(al1) == 1 and c2 == ["300"] and al2 == [], ("blocked label removed", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(301, auto=True), pr(301))
+assert c1 == [] and len(al1) == 1 and c2 == ["301"], ("auto-merge taken off", c1, al1, c2)
+c1, al1, c2, al2 = again(pr(302), pr(302), merge_first=(1, "REFUSED: cannot read PR body/labels of #302 (gh exit 1)"))
+assert c1 == ["302"] and len(al1) == 1 and c2 == ["302"] and al2 == [], ("failed read then good read", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(303, labels=["blocked"]), pr(303, labels=["blocked"]))
+assert c2 == [] and al2 == [], "the same reason still holds: named once"
+c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
+assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
+print("ok #5927 merge gap retries after a temporary reason")
