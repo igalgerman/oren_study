@@ -394,6 +394,18 @@ class Hd(Sys):
     def install(self, i, version):
         self.calls.append(("install", version)); self.v = version; return True, ""
 hi = [{"name": "herdr-core", "tool": "herdr"}]
+import urllib.request
+from unittest.mock import patch
+
+# #6007 the release site requires an explicit generic User-Agent.
+def open_herdr_release(request, *, timeout):
+    check(isinstance(request, urllib.request.Request) and request.get_header("User-agent") == "tool-updater",
+          "the release request carries a generic User-Agent")
+    return io.BytesIO(b'{"version": "0.1.24"}')
+
+with patch("urllib.request.urlopen", side_effect=open_herdr_release):
+    check(T.Sys("posix").latest_of(hi[0]) == "0.1.24", "the release version is readable")
+
 s = Hd(installed="0.1.23", latest="0.1.24", busy=True); st, al, _ = run(s, T0, installs=hi)
 check(not s.calls and [a[0] for a in al] == ["HERDR-NOT-UPDATED"], f"running terminals: nothing installed, one alarm {s.calls} {al}")
 check("herdr-core: 0.1.23 (latest 0.1.24)" in T.status_text(st), T.status_text(st))

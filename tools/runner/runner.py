@@ -2032,7 +2032,7 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem, gov_rules.owner_boost(now, RUNS))
     except Exception: return gv
 
 def _open_prs():
@@ -3287,7 +3287,7 @@ def _stall_counts(issues, refuse=None):
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
     held.update({n: "core limit full" for n in sp["core"]})
-    held.update({n: "factory start cap (#3766)" for n in sp.get("factory", ())} | {n: "run cap / token ceiling" for n in sp.get("run_cap", ())})      # #3873 #5222      # #2746: who holds each ready issue the alarm does not count
+    held.update({n: "factory start cap (#3766)" for n in sp.get("factory", ())} | {n: "run cap / token ceiling" for n in sp.get("run_cap", ())} | {n: "rule 11 (3 failed worker attempts)" for n in sp.get("stopped", ())})      # #3873 #5222 #1832      # #2746: who holds each ready issue the alarm does not count
     held.update(__import__("ready_hold").blocked(issues, sys.modules[__name__]))   # #3047: ready work blocked behind another issue is named too (never just 'PC load')
     return {"raw": raw, "ready": ready, "refusal": code, "held": held}
 
