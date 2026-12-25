@@ -47,6 +47,8 @@ def is_pr(cmd, gh, default_repo):
     rc, d = _get(gh, f"repos/{repo}/issues/{p[1][0].lstrip('#')}")
     return not rc and isinstance(d, dict) and "pull_request" in d
 
+class _Failed(Exception): pass
+
 def comments(gh, repo, n):
     """The comments of issue n in the shape gh prints, without reading the issue itself (#5785). -> (0, list) | (rc, error text) | None (not a list)."""
     cs = []
@@ -77,10 +79,14 @@ def read(cmd, gh, default_repo):
         if not isinstance(d, dict) or d.get("number") != n or "pull_request" in d: return None      # a PR number: gh issue view says so itself
         out = _shape(d)
         if "comments" in fields:
-            got = comments(gh, repo, n)
-            if got is None or got[0]: return got
-            cs = got[1]
-            out["comments"] = cs
+            def fetch():      # #5777: kept while the issue's updatedAt and comment count are the same
+                got = comments(gh, repo, n)
+                if got is None: raise _Failed(None, None)
+                if got[0]: raise _Failed(*got)
+                return got[1]
+            import ghcache
+            try: out["comments"] = ghcache.kept("icomments", repo, n, [d.get("updated_at"), d.get("comments")], fetch, count=d.get("comments"), max_age=ghcache.COMMENTS_KEEP)
+            except _Failed as e: return None if e.args[0] is None else e.args
         return 0, json.dumps({k: out[k] for k in fields}, ensure_ascii=False)
     if pos or set(fields) - LIST_FIELDS: return None
     state = (o.get("--state") or o.get("-s") or ["open"])[0].lower()
