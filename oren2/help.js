@@ -26,7 +26,7 @@ const range=(a,b,s=1)=>{const o=[];if(s>0)for(let v=a;v<=b;v+=s)o.push(v);else f
 const E=t=>/^\d+$/.test(String(t))?String(t):`<span class="ltr">${t}</span>`;   /* equations stay left-to-right inside Hebrew */
 const EMO=/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu;/* #622 a picture (emoji) is never sent to the voice */
 const strip=s=>String(s==null?'':s).replace(/<svg[\s\S]*?<\/svg>/g,' ').replace(/<[^>]+>/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
-const plain=s=>strip(s).replace(/[֑-ׇ]/g,'');
+const plain=s=>(window.__nikKeep||(x=>x))(strip(s).replace(/[֑-ׇ]/g,''),strip(s),'\u2062');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event log */
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
