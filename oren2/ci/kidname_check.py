@@ -75,12 +75,18 @@ def scan(root, fs):
         if n: out.append((f, n))
     return out
 
+def shown(path, fs):
+    """#5924: a path as it may be printed: one that holds a form of the name is masked."""
+    if not count(path, fs): return path
+    heb, lat = patterns(fs)
+    return lat.sub("<name>", heb.sub("<name>", path))
+
 def main(argv):
     root = argv[1] if len(argv) > 1 else str(G)
     try: fs, kind = kidname.forms(dict(os.environ, KID_NAME_REQUIRED="1"))
     except RuntimeError as e: print("name check: " + str(e)); return 1
     bad = scan(root, fs)
-    for f, n in bad: print(f"{f}: {n}")
+    for f, n in bad: print(f"{shown(f, fs)}: {n}")
     print(f"name check: the real name appears {sum(n for _, n in bad)} times in {len(bad)} files" if bad else
           "name check: ok, the real name is not in the game source")
     return 1 if bad else 0

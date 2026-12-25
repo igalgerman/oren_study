@@ -56,7 +56,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
@@ -375,7 +375,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     _save(st, path)
     return out
 
-NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ")   # #1067; #1223: a health red is ONE console notice
+NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE")   # #1067; #1223: a health red is ONE console notice
 
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""

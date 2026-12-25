@@ -105,6 +105,7 @@ rc, out = TA.raw(("ls", "--all", "--json"), Back(), T / "runs")
 assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x", "mine", "other"]      # only rows that name another machine of the settings go
 # ---- 7. #5660: a server without the herdr app has no spaces: a shown session gets one fixed herdr.space label, so the PC and phone list it; the rest get none
 import handoff, runner as R
+import placement; placement.read_record = lambda *a: json.dumps({"groups": {}})      # #5323: not split; no GitHub here
 ran, live = [], []
 def fake_hc(*a, **k):
     if a[0] == "run": ran.append(a)
@@ -142,4 +143,8 @@ for installed in (True, False):      # where the herdr app has spaces, they win
     if not installed: app.unlink()
     ran.clear(); assert recover.start_control(R, "inspector") == 0 and label(ran[0]) == "herdr.space=c1"
     assert named("intake-7") == ["--label", "herdr.space=w1"]
+# #5660: the server doc says where a background session is opened; the first-day item for the tab label is gone (proven live)
+doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "two-machines.md").read_text(encoding="utf-8")
+first_day = doc.split("## First day", 1)[1].split("\n## ", 1)[0]
+assert "hc attach <name>" in doc and "does not work yet on a server" not in doc and "Which sessions show" not in first_day
 print("test_window: all ok")

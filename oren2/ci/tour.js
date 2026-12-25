@@ -6,6 +6,7 @@
 const path = require('path'), fs = require('fs'), crypto = require('crypto');
 try { require(path.join(__dirname, '../tests/mute.js')); } catch (e) {}   // silent browser + daytime clock + no teach/lesson/listen holds
 const { chromium } = require('playwright');
+const { hush } = require('./hush');
 const BASE = (process.argv[2] || 'https://oren-game.pages.dev').replace(/\/+$/, '');
 const FAMILY = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0', SHOTS = process.env.SHOTS;
 const VPS = { desktop: { viewport: { width: 1366, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
@@ -19,7 +20,7 @@ async function open(b, vp, tid, parent) {
   const ctx = await b.newContext({ ...VPS[vp], serviceWorkers: 'block' });
   await ctx.route('**/api/**', r => { const q = r.request(), u = q.url();
     if (/\/api\/(log|diag|tts\/stats)/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-    const m = /\/api\/save\/([a-f0-9]{32})/.exec(u); if (!m) return r.continue();
+    const m = /\/api\/save\/([a-f0-9]{32})/.exec(u); if (!m) return r.continue(/\/api\/tts/.test(u) ? { headers: { ...q.headers(), 'x-walk': '1' } } : {});   // #5789 a walk adds no voice clip
     if (m[1] !== FAMILY && m[1] !== tid) return r.abort();                          // never another family
     const o = { url: u.replace(FAMILY, tid) };
     if (q.method() === 'PUT') { try { const j = JSON.parse(q.postData()); j.smoke = 'tour'; o.postData = JSON.stringify(j); } catch (e) {} }
@@ -46,7 +47,7 @@ async function check(id, vp, page, steps, fn) {
   let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = String(e.message || e).split('\n')[0].slice(0, 80); }
   if (SHOTS && page) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${id}-${vp}.png`) }).catch(() => {}); }
   if (r === true) lines.push(`PASS ${id} ${vp}`);
-  else { const rep = steps + (r ? ` (${r})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
+  else { const rep = steps + (r ? ` (${hush(r)})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
   console.log(lines[lines.length - 1]);
 }
 const home = p => p.evaluate(() => { document.querySelectorAll('.tlock,.hlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); const o = document.querySelector('#ov'); if (o) o.hidden = true; window.OREN.showMap(); });

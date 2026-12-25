@@ -1,7 +1,7 @@
 """#5279: a task with an open PR is never stopped by the starts limit, the day limit or the token ceiling at its resolve, review,
 approver, test and merge steps; those steps have their own brake (same step, same head: twice); the token ceiling counts only
 worker and fix tokens. Run: python3 tools/runner/test_5279_pr_steps.py"""
-import os, sys, json, time, tempfile
+import os, re, sys, json, time, tempfile
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-5279-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -106,6 +106,42 @@ res = [remote.start(402, "t", "/tmp", run=no_session, name="review-402", sleep=l
 check(all(not r["ok"] and not r.get("limit") for r in res), f"a start with no session is never refused by the brake, got {res}")
 check(not told and launch(402, "review-402")["ok"], f"a start with no session does not use up the brake, told {told}")
 
+# ---------- 2a. #5857: a task with several PRs: each review counts on the head of the PR it reads, never on the task's first PR
+check([starts.step_pr(w) for w in ("approver-99", "review-12-pr99", "review-12-sec-pr99", "review-12", "review-12-2", "resolve-12-1")] == [99, 99, 99, None, None, None], "the PR a step name carries")
+check([starts.step_name(w) for w in ("review-12-pr99", "review-12-sec-pr99", "review-12-2")] == ["review", "review-sec", "review"], "the PR number is no part of the step")
+real, mine = R.starts.HEAD_OF, {501: "e" * 40, 502: "f" * 40}
+keep = R.head_oid, R.find_pr, os.environ.pop("OREN_TEST")
+R.head_oid, R.find_pr = lambda pr: mine.get(pr, ""), lambda n: 501
+starts.HEAD_OF = R.step_head
+views = lambda pr: {"number": pr, "headRefName": "lane/404-b", "body": "Fixes #404", "headRefOid": mine[pr], "labels": []}
+def begin(n, t, cwd, model=None, effort=None, take_as=None): return remote.launch(n, t, "/tmp", run=fake_run, name=f"review-{n}", take_as=take_as)
+def hand(pr): return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+try:
+    del told[:]
+    got = [hand(501), hand(502), hand(502)]
+    check(all(g.startswith("started") for g in got) and not told, f"one review of the first PR and two of the second: no brake, got {got}, told {told}")
+    check(starts._read(404, RUNS)["steps"] == {"review@" + "e" * 12: 1, "review@" + "f" * 12: 2}, f"each PR has its own count, got {starts._read(404, RUNS)['steps']}")
+    held = lambda info: __import__("runner_resume").step_held(404, info)
+    check(not held({"pr": 501, "sha": mine[501]}), "no brake: not held")
+    check("LIMIT" in hand(502) and told == [(404, "review")] and hand(501).startswith("started"), f"the brake holds the PR that used it up and only that one, told {told}")
+    # the brake is on PR 502; auto_resume looks the task up through its first PR 501: held until 502 moves or is no longer open
+    ghs, state = R.gh, [0, "OPEN"]
+    R.gh = lambda *a, **k: (state[0], json.dumps({"headRefOid": mine[502], "state": state[1]}) if not state[0] else "GitHub budget guard")
+    try:
+        first = {"pr": 501, "sha": mine[501]}
+        check(held(first), "the second PR still has the braked head: held")
+        state[0] = 1; check(held(first), "a refused read is held, looked at again next pass")
+        state[:] = [0, "MERGED"]; check(not held(first), "the braked PR is merged: the task goes on")
+        state[:] = [0, "OPEN"]; mine[502] = "9" * 40; check(not held(first), "the braked PR has a new head: the task goes on")
+        check(held({"pr": 502, "sha": "f" * 40}) and not held({"pr": 502, "sha": mine[502]}), "looked up by the braked PR itself: its own head counts")
+    finally: R.gh = ghs
+    check("could not be read" in R.cloud_job(404, "review", pr=502, start=begin, pr_view=lambda pr: None), "a refused read is said as such, not as 'does not belong'")
+finally:
+    R.head_oid, R.find_pr, os.environ["OREN_TEST"] = keep; starts.HEAD_OF = real
+# every cloud review start inside a run (lane, second security review, re-review) names its PR, so step_pr finds the right head
+starts_ = re.findall(r'with_effort\(remote\.start, plan\["effort"\], plan\["model"\](.*?)\)', open(R.__file__, encoding="utf-8").read())
+check(len(starts_) == 3 and all(re.fullmatch(r', take_as=f"review-\{n\}(-sec)?-pr\{pr\}"', s_) for s_ in starts_), f"a review start without its PR: {starts_}")
+
 # ---------- 2b. #5342: a limit refusal on a RETRY of the review start stops at once, as on the first try (no "start failed" block)
 answers = [{"ok": False, "error": "timeout"}, {"ok": False, "limit": True, "error": "LIMIT: #403"}, {"ok": False, "error": "asked again"}]
 asked = []
@@ -120,6 +156,67 @@ stats(tok(500, 100), *[tok(500, 5000, r) for r in ("reviewer", "resolver", "test
 check(run_cap.token_block(500, {}, RUNS) == "", "many reviews alone do not park a task")
 stats(tok(500, 400), tok(500, 400, "fix"))
 check(run_cap.token_block(500, {}, RUNS) != "", "worker + fix tokens still count")
+
+# ---------- 4. #5885: an issue with two open PRs: a step is counted on the head of the PR the run is for (the REAL step_head, GitHub read stubbed)
+import watchdog as W
+os.environ["OREN_TEST"] = "0"                                  # step_head reads no head in a test run; the reads below are all stubs
+starts.HEAD_OF, starts.ON_STEP = R.step_head, None
+OIDS = {}                                                      # pr -> head sha ('' = unreadable); PR 5865 is the issue's default PR
+def stub_gh(*args, **kw):
+    if args[:2] == ("pr", "view") and "headRefOid" in args: return 0, json.dumps({"headRefOid": OIDS.get(int(args[2]), "")})
+    return 1, ""
+R.gh = stub_gh
+R.find_pr = lambda n: 5865
+R.remote_review_prompt = lambda *a, **k: "t"
+view = lambda pr: {"number": pr, "headRefName": "lane/%d-b" % (pr // 10000), "headRefOid": OIDS.get(pr, ""), "labels": [], "body": ""}
+def hand(n, pr=None):
+    """--cloud-review [--pr=<pr>] through cloud_job; the start is the real remote.launch with a fake terminal."""
+    start = lambda k, task, cwd, take_as=None, **kw: remote.launch(k, task, cwd, run=fake_run, name=take_as)
+    return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+def heads(k): return [e["head"] for e in starts._read(k, RUNS).get("log", [])]
+def steps(k): return starts._read(k, RUNS).get("steps", {})
+
+def two_prs(k):
+    """Issue k: the default PR 5865 already had 2 review starts on its head; the second PR has its own head."""
+    OIDS[5865], OIDS[k * 10000] = "8" * 40, "9" * 40
+    starts._write(k, {"steps": {"review@" + "8" * 12: 2}}, RUNS)
+    return k * 10000
+
+pr2 = two_prs(600)
+got = hand(600, pr2)
+check(got.startswith("started"), f"#5885: a capped head on one PR does not refuse a review of the other, got {got}")
+check(heads(600) == ["9" * 12], f"#5885: the named PR's head is logged, got {heads(600)}")
+hand(600, pr2)
+try: got = hand(600, pr2)                                      # the third start on the same head of the same PR
+except starts.LimitHit as e: got = e
+check("LIMIT" in str(got) and not str(got).startswith("started"), f"#5885: a third review of the named PR is refused, got {got}")
+check(steps(600) == {"review@" + "8" * 12: 2, "review@" + "9" * 12: 2} and len(heads(600)) == 2, f"#5885: nothing more was started, got {steps(600)} {heads(600)}")
+
+pr2 = two_prs(601); OIDS[pr2] = ""
+got = hand(601, pr2)
+check(got.startswith("started") and heads(601) == [""], f"#5885: an unreadable named head is not counted on another PR, got {got} {heads(601)}")
+check(steps(601) == {"review@" + "8" * 12: 2}, f"#5885: no count moved, got {steps(601)}")
+
+pr2 = two_prs(602); got = hand(602)                            # no --pr=: the default PR, as before
+check("LIMIT" in got, f"#5885: without --pr= the default PR's head is counted, got {got}")
+
+# the other starts that are for one PR: the lane's review and test, the watchdog's resolve
+class Stop(Exception): pass
+def counted(k, what):
+    def start(*a, **kw):
+        starts.take(k, what); raise Stop
+    return start
+def run_step(k, step, what, call):
+    pr = two_prs(k)
+    try: call(pr, counted(k, what))
+    except (Stop, starts.LimitHit) as e: check(isinstance(e, Stop), f"#5885: {step} of the second PR refused: {e}")
+    check(heads(k) == ["9" * 12], f"#5885: {step} is counted on its own PR's head, got {heads(k)}")
+run_step(603, "lane review", "review-603", lambda pr, start: R.remote_review(603, pr, "", start, None, None, None, task="t"))
+run_step(604, "test", "test-604", lambda pr, start: R.remote_tester(604, pr, "T2", start, None, lambda s_: None, lambda: 0))
+R.remote_resolve_prompt = lambda *a, **k: "t"
+run_step(605, "resolve", "resolve-605", lambda pr, start: W.resolve_start({"n": 605, "pr": pr, "round": 1, "branch": "lane/605-b", "repo": ""}, launch=start))
+run_step(606, "approver", "approver-6060000", lambda pr, start: counted(606, "approver-%d" % pr)())
+os.environ["OREN_TEST"] = "1"
 
 if fails:
     print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
