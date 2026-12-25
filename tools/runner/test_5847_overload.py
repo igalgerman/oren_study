@@ -135,7 +135,7 @@ with W.R.FileLock("integrate", note="test"):                                    
 assert W.memory_tick(900) is True and exits == [3]                                   # two in a row (lock free now): exit 3
 assert W.restarts_today() == 1 and alarms[-1][:2] == ("OVERLOAD", 60) and "1 today" in alarms[-1][2], alarms
 assert any("900 MB" in l and "exit" in l for l in logs)
-assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.tick()", 1)[1][:200]   # between ticks
+assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.turn()", 1)[1][:200]   # between ticks
 
 # ---------- 6b. a heavy poller takes no new pick ----------
 def heavy_drive(retired_others):
