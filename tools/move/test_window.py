@@ -124,6 +124,7 @@ def labels_of(*roles):
     return {r[r.index("--name") + 1]: label(r) for r in ran}
 def named(name): R._SPACE = None; return R.space_args(name)
 
+assert recover.space_label("c1") == ["--label", "herdr.space=c1"] and recover.space_label("") == []      # #5672
 assert labels_of("inspector", "orchestrator", "watchdog") == {"inspector": "herdr.space=factory", "orchestrator": "", "watchdog": ""}
 assert named("intake-7") == ["--label", "herdr.space=factory"] and named("run-7") == [] and named("") == []
 
@@ -146,4 +147,7 @@ for installed in (True, False):      # where the herdr app has spaces, they win
 doc = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "two-machines.md").read_text(encoding="utf-8")
 first_day = doc.split("## First day", 1)[1].split("\n## ", 1)[0]
 assert "hc attach <name>" in doc and "does not work yet on a server" not in doc and "Which sessions show" not in first_day
+# #5672: the top of the doc does not deny what was seen on the real server
+top = doc.split("\n## ", 1)[0]
+assert "there is none yet" not in top and "Nothing here was tried" not in top and "seen on the real server" in top and "seen on the real server, herdr" in doc and "fakes" in top, top
 print("test_window: all ok")

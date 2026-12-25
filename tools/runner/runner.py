@@ -4066,19 +4066,17 @@ def space_args(name=""):
     gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space).
     #5510: a named session show_sessions does not list runs in the background (no tab). #5660: recover.tab_space, also for a server."""
     global _SPACE
-    if name:
-        import recover
-        if not recover.shown(name, CFG): return []
+    import recover
+    if name and not recover.shown(name, CFG): return []
     if _SPACE is None:
         _SPACE = ""
         try:
             rc, out = run([HERDR_APP, "ls"], timeout=30)      # herdr-only UI mod: space ls
-            import recover                            # #331: falls back to the old 'Oren workers' space, never makes a new one
             _SPACE = recover.pick_space({sp.get("name"): sp.get("id") for sp in json.loads(out).get("spaces", [])},
-                                        CFG["herdr_space"])
+                                        CFG["herdr_space"])      # #331: falls back to the old names (herdr_space_old), never makes a new space
         except Exception:
             pass
-    return ["--label", f"herdr.space={s}"] if (s := recover.tab_space(name, CFG, _SPACE) if name else _SPACE) else []
+    return recover.space_label(recover.tab_space(name, CFG, _SPACE) if name else _SPACE)
 
 _HERDR = term_adapter.Herdr(lambda: HC, lambda argv, timeout=None: run(argv, timeout=timeout))
 
