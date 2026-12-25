@@ -11,7 +11,7 @@ RULE_HE = {
     "GH-CACHE-RECOVERED": "מטמון GitHub חזר", "GOAL": "יעד שלא התקדם", "GOV-WORKERS-OFF": "המגבלה עצרה את העובדים", "GOVERNOR-AGENT-SILENT": "סוכן המגבלה שותק",
     "GOVERNOR-OVER-ALLOWED": "יותר עובדים ממה שמותר", "HANDOFF": "העברת תפקיד", "HEALTH": "בדיקת בריאות", "HEALTH-DAILY": "בדיקת בריאות יומית",
     "HEALTH-WEEKLY": "בדיקת בריאות שבועית", "IDLE": "עובדים לא עסוקים", "IDLE-FREE": "נתיב פנוי בלי עבודה", "INSPECTOR": "המפקח", "INTAKE-IDLE": "קבלת הבקשות לא פעילה",
-    "LANES-COUNT": "מספר הנתיבים לא תואם", "LIVE-BUILD": "הגרסה החיה", "LOCK": "נעילת מיזוג", "LOOP-SLOW": "הסבב איטי", "MAIN-IDLE": "הענף הראשי עומד",
+    "LANES-COUNT": "מספר הנתיבים לא תואם", "LIVE-BUILD": "הגרסה החיה", "LOCK": "נעילת מיזוג", "LOOP-SLOW": "הסבב איטי", "MAIN-IDLE": "הענף הראשי עומד", "OVERLOAD": "השרת עמוס מדי",
     "MERGE-ACTIONS": "מיזוג בבדיקות", "MERGE-GAP": "אישור שלא מוזג", "MIRROR": "שיקוף המשחק", "MIRROR-PAUSED": "שיקוף המשחק נעצר", "MISSION": "משימת בעלים", "NET": "בעיית רשת",
     "NIGHTLY-CI": "בדיקות הלילה", "OVERLAP": "שני חלונות על אותו תפקיד", "OWNER-ANSWER": "תשובת בעלים", "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה", "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה", "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",

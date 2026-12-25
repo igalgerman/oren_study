@@ -33,6 +33,7 @@ def tick():                                                # a tick + the thread
 def errors(): return [m for m in logs if "error" in m.lower() or "Error(" in m or "attribute" in m]
 
 # 1. every tick step, real modules: no exception, nothing logged as an error
+W.MAX_LIVE_STEPS = 10**6      # #5847: no step is left out here: each one runs on every tick
 tick()
 assert not errors(), errors()
 
