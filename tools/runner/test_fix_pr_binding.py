@@ -41,6 +41,18 @@ assert r.run_branch(7, None) == "lane/7"                # no PR: as today
 r.gh = lambda *a, **k: (1, "refused")        # an unreadable PR: blocked, never the issue-number branch
 try: r.run_branch(7, 82); assert False, "must block"
 except r.Blocked: pass
+# #5829: a read the budget guard refused is tried again after the time it names; still refused = a transient ReadRefused (retried next pass), never Blocked
+GUARD = "GitHub budget guard: under 40% left for the time to the reset (core), runner reads at most every 15 s, retry in 12 s"
+naps = []; remote._sleep = naps.append
+answers = iter([(1, GUARD), (0, "lane/7-waiting\n")]); r.gh = lambda *a, **k: next(answers)
+assert r.run_branch(7, 82) == "lane/7-waiting" and naps == [12], naps
+for refusal in ((1, GUARD), (1, "gh: API rate limit exceeded (HTTP 403)"), (124, "timed out after 60 s"), (1, "gh: HTTP 502")):
+    r.gh = lambda *a, **k: refusal
+    try: r.run_branch(7, 82); assert False, "must not go on without a branch"
+    except remote.ReadRefused as e: assert r.is_transient(e) and "PR #82" in str(e), e
+r.gh = lambda *a, **k: (1, "gh: Not Found (HTTP 404)")      # a PR that is really not readable stays blocked
+try: r.run_branch(7, 82); assert False, "must block"
+except r.Blocked: pass
 # the run loop code of every round names run_branch, and none looks the branch up by issue number any more
 import re as _re
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")).read()
