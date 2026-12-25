@@ -7,6 +7,12 @@ LIGHT = {"number", "state", "isDraft", "mergeable", "headRefOid", "headRefName",
          "labels", "author", "url", "baseRefName", "isCrossRepository"}
 PAGES = 30
 
+def cross(pr):
+    """True when the head of a REST PR is not in its base repo; a head repo that is gone (null) counts too (#5883)."""
+    head = pr.get("head") or {}
+    if "repo" not in head: return False
+    return not head["repo"] or head["repo"].get("full_name") != ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+
 def parse(cmd):
     """`gh pr view <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field and a heavy one is asked, else None."""
     c = [str(x) for x in cmd]
@@ -67,7 +73,8 @@ def _checks(call, repo, sha):
     out = []
     for c in _pages(call, f"repos/{repo}/commits/{sha}/check-runs", "check_runs"):
         out.append({"__typename": "CheckRun", "name": c.get("name", ""), "workflowName": names.get((c.get("check_suite") or {}).get("id"), ""),
-                    "status": (c.get("status") or "").upper(), "conclusion": (c.get("conclusion") or "").upper()})
+                    "status": (c.get("status") or "").upper(), "conclusion": (c.get("conclusion") or "").upper(),
+                    "startedAt": c.get("started_at") or "", "detailsUrl": c.get("details_url") or ""})
     return out
 
 def view(n, repo, fields, call, default_repo=None):
@@ -83,20 +90,54 @@ def view(n, repo, fields, call, default_repo=None):
                 "baseRefName": (pr.get("base") or {}).get("ref", ""), "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
                 "createdAt": pr.get("created_at"), "updatedAt": pr.get("updated_at"), "mergedAt": pr.get("merged_at"), "closedAt": pr.get("closed_at"),
                 "author": {"login": (pr.get("user") or {}).get("login", "")}, "labels": [{"name": l.get("name", "")} for l in pr.get("labels") or []],
-                "isCrossRepository": bool((pr.get("head") or {}).get("repo") and pr["head"]["repo"].get("full_name") != (pr.get("base") or {}).get("repo", {}).get("full_name"))}
+                "isCrossRepository": cross(pr)}
         out = {f: full[f] for f in fields if f in full}
         if "commits" in fields:
             out["commits"] = [{"oid": c.get("sha", ""), "committedDate": ((c.get("commit") or {}).get("committer") or {}).get("date", ""),
                                "messageHeadline": ((c.get("commit") or {}).get("message") or "").split("\n")[0]} for c in _pages(call, f"repos/{repo}/pulls/{n}/commits")]
         if "comments" in fields:
             out["comments"] = [{"author": {"login": (c.get("user") or {}).get("login", "")}, "body": c.get("body") or "", "createdAt": c.get("created_at", ""),
-                                "url": c.get("html_url", "")} for c in _pages(call, f"repos/{repo}/issues/{n}/comments")]
+                                "url": c.get("html_url", ""),
+                                **({"includesCreatedEdit": True} if c.get("updated_at") not in (None, c.get("created_at")) else {})}      # #5924: approver._edited
+                               for c in _pages(call, f"repos/{repo}/issues/{n}/comments")]
         if "files" in fields:
             out["files"] = [{"path": f.get("filename", ""), "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)} for f in _pages(call, f"repos/{repo}/pulls/{n}/files")]
         if "statusCheckRollup" in fields: out["statusCheckRollup"] = _checks(call, repo, sha) if sha else []
         return 0, json.dumps(out, ensure_ascii=False)
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
         return 1, f"pr_rest: {e}"
+
+# #5949: `gh pr checks --json` does not exist in every gh (2.45.0 on the server: "unknown flag"), so runner.run answers it from REST too
+class ChecksUnread(Exception):
+    """The checks of a PR could not be read: never the same as 'no checks'."""
+
+CHECK_FIELDS = {"name", "bucket", "state", "link", "workflow", "startedAt"}
+BUCKETS = {"SUCCESS": "pass", "SKIPPED": "skipping", "NEUTRAL": "skipping", "CANCELLED": "cancel",
+           **dict.fromkeys(("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"), "fail")}      # as gh; every other state = pending
+
+def parse_checks(cmd):
+    """`gh pr checks <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field, else None (gh as before)."""
+    c = [str(x) for x in cmd]
+    if c[:3] != ["gh", "pr", "checks"]: return None
+    n = repo = fields = None; i = 3
+    while i < len(c):
+        if c[i] in ("--repo", "-R") and i + 1 < len(c): repo = c[i + 1]; i += 2
+        elif c[i] == "--json" and i + 1 < len(c): fields = c[i + 1].split(","); i += 2
+        elif c[i].startswith("-") or n is not None: return None
+        else: n = c[i].lstrip("#"); i += 1
+    return (n, repo, fields) if n and n.isdigit() and fields and set(fields) <= CHECK_FIELDS else None
+
+def checks(n, repo, fields, call, default_repo=None):
+    """-> (rc, json text) like `gh pr checks --json` of a gh that has it: the newest run of every check of the PR's head. No checks = `[]`; rc 1 and the reason = a failed read."""
+    import merge_rules
+    rc, out = view(n, repo, ["statusCheckRollup"], call, default_repo)
+    if rc: return rc, out
+    got = []
+    for c in merge_rules.latest_checks(json.loads(out)["statusCheckRollup"]):
+        state = c["conclusion"] if c["status"] == "COMPLETED" else c["status"]
+        full = {"name": c["name"], "bucket": BUCKETS.get(state, "pending"), "state": state, "link": c["detailsUrl"], "workflow": c["workflowName"], "startedAt": c["startedAt"]}
+        got.append({f: full[f] for f in fields})
+    return 0, json.dumps(got, ensure_ascii=False)
 
 def _default_repo():
     import runner

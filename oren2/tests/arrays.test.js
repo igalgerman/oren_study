@@ -27,6 +27,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  ok('levels 1-5: facts within 6x6; 1-2 arrays, 3 exact sharing, 4-5 sharing with a left over',!G.length,G.join(','));
  // (c) play level 4 (share with a left over)
  const open=lv=>p.evaluate(lv=>{document.querySelector('#ov').hidden=true;window.LEARN.setLevel('a:array-share',lv);window.TAL.ACT['array-share'].run(()=>{});},lv);
+ // #5963 the sharing question, shown and spoken, says "groups" once (every level that shares)
+ for(const lv of [3,4]){await open(lv);await sleep(250);
+  const Q=await p.evaluate(()=>{const n=s=>(s.match(/קְ?בוּצוֹת/g)||[]).length,t=document.querySelector('#sTal .arr .arq').textContent,v=window.OREN.sayNow;return {shown:n(t),spoken:n(v),phrase:v.split('\u2063').map(x=>x.trim()).join(' ').includes('כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין '+window.__arr.b+'. קְבוּצוֹת'),t,v};});
+  ok('level '+lv+': the sharing question says "groups" once on screen and once in the voice, with nikud',Q.shown===1&&Q.spoken===1&&Q.phrase,JSON.stringify(Q));}
  const setT=(k,n)=>p.evaluate(([k,n])=>{const st=document.querySelector('#sTal .arr [data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}},[k,n]);
  const answer=z=>setT('t',z.op==='×'?z.res:z.res).then(()=>z.needLeft?setT('o',z.left):0);
  await open(4);await sleep(250);

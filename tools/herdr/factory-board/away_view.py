@@ -45,6 +45,11 @@ def _down(runs, to, now):
     if old.get("at") and now - old["at"] <= GAP_S: return
     _board(runs, {**old, "link_down": to}); _meta(runs, to, False, old.get("at") or 0)
 
+def _inside(view, name):
+    """#5925 a file name from the other machine stays inside the view folder, on Windows too (no backslash, no drive)."""
+    if "\\" in name or ":" in name: return False
+    return view.resolve() in (view / name).resolve().parents
+
 def pull(runs, cfg, call=_call, clock=time.time):
     """One round -> 'off' (the factory is here: nothing written) | 'ok' | 'down'."""
     runs = Path(runs); to = F.moved(runs)
@@ -65,7 +70,7 @@ def pull(runs, cfg, call=_call, clock=time.time):
     for p in [*view.glob("*.json*"), *view.glob("*.toml"), *view.glob("*/where")]:
         if p.name != "meta.json" and p.relative_to(view).as_posix() not in kept: p.unlink(missing_ok=True)
     for name, text in files.items():
-        if ".." not in name.split("/") and not Path(name).is_absolute(): _write(view / name, text)
+        if _inside(view, name): _write(view / name, text)
     try: b = json.loads(got.get("board") or "")
     except ValueError: b = None
     at = b.get("at") if isinstance(b, dict) else None
@@ -89,8 +94,14 @@ def _spawn(runs):
         slack_io.spawn_detached([beatcheck.pythonw(), str(HERE / "away_view.py"), "--loop"], log, cwd=str(TOOLS.parent))
 
 def ensure(runs, cfg=None, spawn=_spawn, alive=None):
-    """Start the loop when the factory is away, there is a link to it and no loop runs."""
+    """Start the loop when the factory is away, there is a link to it and no loop runs.
+    #5849: the factory's board writer does not run here while it is away, so the installed panel copy is refreshed here (board.view_sync)."""
     to = F.moved(runs)
+    if to:
+        try:
+            import board
+            board.view_sync(Path(runs))
+        except Exception as e: print(f"away_view: panel view not updated: {e!r}", file=sys.stderr, flush=True)
     if not to or not link.machines(link.load_cfg() if cfg is None else cfg)[1].get(to, {}).get("switch"): return
     try: pid = int((Path(runs) / f"{LOCK}.lock").read_text(encoding="utf-8").split("\n")[0])
     except (OSError, ValueError): pid = 0
