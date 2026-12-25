@@ -2,6 +2,7 @@
 import contextlib, io, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from unittest.mock import patch
 import name_guard as G
 
 NAMES = ["Zivo", "זיבו", "זִיבוֹ"]                       # invented dummy, not the real name
@@ -12,6 +13,40 @@ def run(*a, **kw):
     b = io.StringIO()
     with contextlib.redirect_stdout(b): rc = G.main(list(a), **kw)
     return rc, b.getvalue()
+
+# #6054: Git prefixes the physical diff line once, even when its content has a CR.
+def test_lone_cr():
+    def subprocess_run(command, **kwargs):
+        output = "COMMIT abc\nmessage\ndiff --git a/cr.txt b/cr.txt\n@@ -0,0 +1 @@\n+first\rZivo\n"
+        if kwargs.get("text") or kwargs.get("encoding"):
+            output = output.replace("\r", "\n")
+        else:
+            output = output.encode("utf-8")
+        return subprocess.CompletedProcess(command, 0, stdout=output)
+
+    with patch("subprocess.run", side_effect=subprocess_run):
+        rc, out = run("--strict", "main..HEAD", names=NAMES, env={}, project_names=[],
+                      count=lambda text, he, en: text.count(en[0]))
+    assert rc == 1 and "cr.txt: 1" in out and "Zivo" not in out, (rc, out)
+
+
+test_lone_cr()
+
+def test_log_error_message():
+    for version, expected in (("2.35.8.windows.1", "requires Git 2.36 or newer"),
+                              ("2.36.0", "git log failed")):
+        def subprocess_run(command, **kwargs):
+            if command == ["git", "--version"]:
+                return subprocess.CompletedProcess(command, 0, stdout=f"git version {version}\n".encode())
+            return subprocess.CompletedProcess(command, 128, stdout=b"", stderr=b"")
+
+        with patch("subprocess.run", side_effect=subprocess_run):
+            rc, out = run("--strict", "main..HEAD", names=NAMES, env={}, project_names=[],
+                          count=lambda text, he, en: text.count(en[0]))
+        assert rc == 1 and expected in out, (rc, out)
+
+
+test_log_error_message()
 
 NO_TREE = not G.counter_available()     # CI step "tests again with the game tree removed" (#1378): INFRA must pass without oren2/
 with tempfile.TemporaryDirectory() as d:

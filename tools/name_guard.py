@@ -57,7 +57,8 @@ def scan_log(log, hes, ens, count=None):
         n = count("\n".join(buf), hes, ens) if buf else 0
         if n: out.append((commit, shown, n))
         buf.clear()
-    for line in log.splitlines():
+    # Git diff records end at LF. A CR inside a record belongs to its content.
+    for line in log.split("\n"):
         if line.startswith("COMMIT "): flush(); commit, path, shown, body = line[7:].strip(), "<message>", "<message>", False
         elif line.startswith("diff --git "):
             flush(); path, body = line.split(" b/", 1)[-1], False
@@ -74,10 +75,16 @@ def scan_log(log, hes, ens, count=None):
 
 def git_log(rng, cwd=ROOT):
     # #5926: remerge = what a merge commit adds by itself (a plain log -p shows no diff for a merge); quotepath off = a Hebrew path stays readable
+    creationflags = 0x08000000 if os.name == "nt" else 0
     r = subprocess.run(["git", "-c", "core.quotepath=false", "log", "-p", "-U0", "--no-color", "--diff-merges=remerge", "--format=COMMIT %h%n%B", rng], cwd=cwd,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
-    if r.returncode: raise RuntimeError("git log failed for " + rng)
-    return r.stdout
+                       capture_output=True, creationflags=creationflags)
+    if r.returncode:
+        version = subprocess.run(["git", "--version"], cwd=cwd, capture_output=True, creationflags=creationflags)
+        match = re.match(rb"git version (\d+)\.(\d+)", version.stdout)
+        if version.returncode == 0 and match and tuple(map(int, match.groups())) < (2, 36):
+            raise RuntimeError("checking merge commits requires Git 2.36 or newer")
+        raise RuntimeError("git log failed for " + rng)
+    return r.stdout.decode("utf-8", errors="replace")
 
 def pushed_commits(rng, cwd=ROOT):
     """#5254: short ids in `a..HEAD` that origin's copy of this branch holds NOW. Origin is asked live (ls-remote): the local
