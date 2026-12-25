@@ -520,6 +520,19 @@
   "keep": "settings"
  },
  {
+  "slug": "play-data-setup-5698",
+  "project": "infra",
+  "issue": 5698,
+  "title_he": "להקים בשרת את משימות יומן המשחק (מפתחות והתחברות)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter (בדיקה בלבד, לא משנה כלום): ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory --check",
+   "להריץ את אותה שורה בלי --check, להתחבר עם ssh -o User=root factory ולהריץ את הפקודות שבשורות MISSING; בסוף שוב השורה עם --check, עד שכתוב רק nothing to change",
+   "אין צורך ללחוץ: הכרטיס נסגר לבד כשהטיימרים פעילים ובדיקת הבריאות השעתית מצליחה"
+  ],
+  "check": "play-timers",
+  "kind": "step"
+ },
+ {
   "slug": "codex-server-5755",
   "project": "infra",
   "issue": 5755,
