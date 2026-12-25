@@ -712,12 +712,13 @@ def _nn(conn):
 
 def _heal(new, prev):
     """#3643, pure: an entry whose comments GitHub refused (flag _nocomments) takes the comments of the cached entry with the same number
-    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty."""
+    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty.
+    #5892: when the entry changed since that copy (updatedAt), the copy is kept but marked comments_cut: an old FIX verdict was read as the current one."""
     old = {p.get("number"): p for p in prev or [] if isinstance(p, dict)}
     for d in new:
         if not d.pop("_nocomments", False): continue
         o = old.get(d.get("number"))
-        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); o.get("comments_cut") and d.update(comments_cut=True)
+        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); (o.get("comments_cut") or o.get("updatedAt") != d.get("updatedAt")) and d.update(comments_cut=True)
     return new
 
 def _flat(node, issue=False):
@@ -1157,7 +1158,7 @@ def _parse(args):
 def _pick(items, fields):
     out = []
     for it in items:
-        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")): return None
+        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")) or ("commits" in fields and not it.get("commits")): return None      # #5892: a PR always has a commit: none = GitHub refused that part
         out.append({f: it[f] for f in fields})
     return out
 
