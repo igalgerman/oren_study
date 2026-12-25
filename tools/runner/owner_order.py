@@ -86,10 +86,11 @@ def _args(words, valued, bare=()):
         flags.setdefault(valued[name], []).append(value)
     return pos, flags
 
-def _is_comment(words):
-    """`gh issue comment <n>` with the text inline: no --body-file, --edit-last or --delete-last."""
+def _is_comment(words, own=None):
+    """`gh issue comment <n>` with the text inline: no --body-file, --edit-last or --delete-last. own = (repo, issue): only that issue (#5924)."""
     a = _args(words[1:], {"--body": "body", "-b": "body", "--repo": "repo", "-R": "repo"})
-    return words[:1] == ["gh"] and a is not None and len(a[0]) == 3 and a[0][:2] == ["issue", "comment"]
+    if not (words[:1] == ["gh"] and a is not None and len(a[0]) == 3 and a[0][:2] == ["issue", "comment"]): return False
+    return not own or (a[0][2] == str(own[1]) and all(r == own[0] for r in a[1].get("repo", [])))
 
 def _is_api(words, own):
     """`gh api` of this repo (own = (repo, issue) of the order): a GET of an issue or its comments, or a new comment on the order's own issue."""
@@ -114,7 +115,7 @@ def refuses_write(call, own=None, shell="Bash"):
     cmd = m.group(1).strip()
     words = _words(cmd)
     if shell != "Bash" and re.search(r"[;&|<>`$\n\r\u2018-\u201f]", cmd): words = None     # PowerShell quotes differently: no such character at all
-    if words and (_is_comment(words) or (shell == "Bash" and _is_api(words, own))): return False
+    if words and (_is_comment(words, own) or (shell == "Bash" and _is_api(words, own))): return False
     if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$\n\r]", cmd): return False
     return bool(_WRITE_CMD.search(re.sub(r"[\\'\"]", "", cmd)))      # r''m and \rm are rm
 
