@@ -14,7 +14,7 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 
 ## Linux (#5317)
 
-The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`; the scripts need `python3` 3.11 or newer.
+The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`. The scripts need `python3` 3.12 or newer.
 
 - Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
 - Add `--write-only` to write the files without switching them on; run `--install` again to switch on.

@@ -1,7 +1,8 @@
 """#5321 tools/backup/drive.py on a fake Google (sign-in + Drive) and made-up folders only; no network, no real private folder.
 Run: python3 tools/test_backup_drive.py"""
-import calendar, contextlib, io, json, os, re, signal, subprocess, sys, tempfile, time, urllib.parse
+import calendar, contextlib, http.client, io, json, os, re, signal, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = Path(tempfile.mkdtemp(prefix="backup-drive-test-"))
 os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(TMP / "runs-guard"), OREN_HOME=str(TMP / "pc/private"))
@@ -140,7 +141,27 @@ if os.name != "nt": assert drive.token_file().stat().st_mode & 0o077 == 0
 g.log.clear(); st = tick(NOW)
 assert st["checked_at"] == NOW and len(g.files) == 1 and alarms == [], (st, g.files, alarms)
 (first,) = g.files; f = g.files[first]
-assert f["appProperties"] == {"checked": "1"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+assert f["appProperties"] == {"checked": "1", "held": "0"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+# A client exception while starting the upload produces a CLI error and a failure record.
+class TokenResponse(io.BytesIO):
+    status, headers = 200, {}
+
+def broken_upload(req, **kwargs):
+    if req.full_url.endswith("/token"):
+        return TokenResponse(b'{"access_token": "at"}')
+    assert req.full_url == drive.UPLOAD
+    raise http.client.IncompleteRead(b"partial response")
+
+error_state = TMP / "http-error.json"
+with (patch.dict(os.environ, {"OREN_TEST": ""}),
+      patch.object(drive, "http", real_http),
+      patch.object(urllib.request, "urlopen", broken_upload)):
+    rc, out, err = cli("upload", "--state", error_state)
+error = "Google could not be reached (IncompleteRead)"
+assert rc == 1 and error in err, (rc, out, err)
+assert json.loads(error_state.read_text())["error"] == error
+assert f"backup to Drive failed: {error}" in (TMP / "watchdog.log").read_text()
+
 n = len(g.log); tick(NOW + 23 * H); assert len(g.log) == n, "once a day"
 g.log.clear(); tick(NOW + 24 * H)
 assert len(g.files) == 2 and first in g.files, "the copy of yesterday stays (#5490)"
@@ -163,7 +184,7 @@ assert order.index("GET") < order.index("PATCH") < order.index("DELETE"), g.log
 g.before_list = lambda: drive.upload(NOW + 16 * 24 * H + 60)
 drive.upload(NOW + 16 * 24 * H + 30)
 both = {"factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(NOW + 16 * 24 * H + t)) + ".bin" for t in (30, 60)}
-assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
+assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1", "held": "0"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
 
 # 4. a failed or partial upload removes nothing, also when the copies are older than 14 days; ONE alarm with a named action after 26 h; success ends it
 base = NOW + 17 * 24 * H; tick(base); late = base + 30 * 24 * H; good = dict(g.files)
@@ -275,6 +296,17 @@ assert "old21" in g.files and st["counts"] == full and st["held"]["files"] == 13
 assert len(alarms) == 1 and alarms[0][0] == "BACKUP", alarms
 text = alarms[0][2]
 assert all(str(n) in text for n in (full["bytes"], st["held"]["bytes"], 13)) and f"{backup.TALK}: 1" in text and "secretname" not in text and "Who must act" in text, text
+# A marked held copy is skipped. A legacy copy without the mark is reported.
+latest = max(g.files.values(), key=lambda f: f["createdTime"])
+assert latest["appProperties"] == {"checked": "1", "held": "1"}
+restore_key = TMP / "usb/shrink.pem"
+rc, out, err = cli("restore", "--key", restore_key, "--to", TMP / "before-hold")
+assert rc == 0 and latest["name"] not in out, (rc, out, err)
+assert (TMP / "before-hold/runs/secretname2.txt").read_text() == "x" * 1000
+del latest["appProperties"]["held"]
+rc, out, err = cli("restore", "--key", restore_key, "--to", TMP / "legacy-hold")
+assert rc == 0 and latest["name"] in out and "no held mark" in err, (rc, out, err)
+latest["appProperties"]["held"] = "1"
 # the next day is still held (the shrunk run is not the new measure), by the CLI too; no second alarm
 st = tick(T + 72 * H); assert "old21" in g.files and len(alarms) == 1, (alarms, g.files)
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
