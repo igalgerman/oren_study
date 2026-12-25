@@ -13589,11 +13589,11 @@ function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const
     const grid=h('div','e2bgrid'+(o.mirror?' mirror':''));grid.style.gridTemplateColumns=`repeat(${C},var(--bc))`;
     const draw=()=>{grid.innerHTML='';for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=cur[y][x];const b=h('button','e2bc'+(c!=='.'?' on':'')+(o.mirror&&x>=half?' lock':''));b.style.direction='ltr';if(c!=='.')b.style.setProperty('--c',BC[c]);b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',c!=='.'?BN[c]:'ריק');grid.appendChild(b);}};
     grid.style.direction='ltr';grid.onclick=e=>{const b=e.target.closest('.e2bc');if(!b||b.classList.contains('lock'))return;const x=+b.dataset.x,y=+b.dataset.y;
-      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;we++;if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:we});sfx.no();}else sfx.pop(2);}draw();check();};
+      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;if(!we++&&O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:0});/* #5962 a round is one answer: the first wrong cell records it, the finish only a clean round */sfx.no();}else sfx.pop(2);}draw();check();};
     wrap.appendChild(grid);card.appendChild(wrap);
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
-    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
+    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(!we&&O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:0});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
       setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
@@ -16211,7 +16211,7 @@ window.PLACE={says,gen,stages,blocks,LEVELS};
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='array-share',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5;
 const INTRO='בּוֹא נְסַדֵּר בְּשׁוּרוֹת, וּנְחַלֵּק בְּשָׁוֶה!';
-const ROWS='שׁוּרוֹת',EACHROW='בְּכָל שׁוּרָה',SHARE='כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה לִקְבוּצוֹת',GROUPS='קְבוּצוֹת';
+const ROWS='שׁוּרוֹת',EACHROW='בְּכָל שׁוּרָה',SHARE='כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין',GROUPS='קְבוּצוֹת';
 const ASKM='כַּמָּה נְקֻדּוֹת יֵשׁ בְּסַךְ הַכֹּל?',ASKS='כַּמָּה כּוֹכָבִים בְּכָל קְבוּצָה?',ASKL='כַּמָּה כּוֹכָבִים בְּכָל קְבוּצָה, וְכַמָּה נִשְׁאֲרוּ בַּצַּד?',HOW='בְּחַר, וְאַחַר כָּךְ בְּדֹק.';
 const LOOKM='כִּמְעַט! נִסְפֹּר שׁוּרָה אַחַר שׁוּרָה, וּנְנַסֶּה שׁוּב.',LOOKS='כִּמְעַט! נַחֲלֹק כּוֹכָב לְכָל קְבוּצָה, וּנְנַסֶּה שׁוּב.';
 const OKM='יָפֶה! כָּל הַשּׁוּרוֹת שָׁווֹת.',OKS='יָפֶה! כָּל הַקְּבוּצוֹת שָׁווֹת.',OKL='מַה שֶּׁנִּשְׁאַר בַּצַּד, זֶה בְּסֵדֶר גָּמוּר!';

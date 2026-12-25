@@ -2,8 +2,9 @@
 """#2635 D1 meter reader: D1 rows_read of the last 24 h, ONE line. READ ONLY: one GraphQL analytics QUERY with the read-only token saved by
 tools/owner_scripts/2635_cf_read_token.py (~/.oren/cf_read.token). No write call anywhere. The daily rows_read alarm (#2623 step 2) calls line() / read_meter().
   python3 tools/d1_meter.py     -> 'D1 rows_read last 24h: N (rows_written M)'  or  'D1 meter: no token ...' (exit 1)
+  python3 tools/d1_meter.py --writers YYYY-MM-DD   -> the statements that wrote the most rows on that UTC day (#5818), as 'INSERT events @1a2b3c4d 60%, ...' (@ = the first 8 characters of the database id: `wrangler d1 list` has the names)
 The token is never printed. It reads a row count of the account, no play data."""
-import json, os, sys, time, urllib.error, urllib.request
+import calendar, json, os, re, sys, time, urllib.error, urllib.request
 from pathlib import Path
 ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "4c3b50ff49c164a76d735099e5d0e932")
 HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
@@ -11,6 +12,10 @@ TOKEN_FILE = "cf_read.token"
 URL = "https://api.cloudflare.com/client/v4/graphql"
 QUERY = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
          "d1AnalyticsAdaptiveGroups(limit:1000,filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){sum{rowsRead rowsWritten}}}}}")
+# #5818 rows written per statement and database, of all the account's databases (the write limit is the account's)
+WRITERS = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
+           "d1QueriesAdaptiveGroups(limit:1000,orderBy:[sum_rowsWritten_DESC],filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){dimensions{query databaseId} sum{rowsWritten}}}}}")
+STATEMENT = re.compile(r"""^\s*(INSERT|REPLACE|UPDATE|DELETE)\b(?:\s+OR\s+\w+)?(?:\s+(?:INTO|FROM))?\s+["`]?(\w+)""", re.I)
 
 def read_token(home=None):
     try: return (Path(home or HOME) / TOKEN_FILE).read_text(encoding="utf-8").strip()
@@ -37,6 +42,37 @@ def read_meter(home=None, call=None, now=None, window=86400):
         return sum(g["sum"]["rowsRead"] for g in groups), sum(g["sum"]["rowsWritten"] for g in groups)
     except Exception: return None
 
+def top_writers(home=None, call=None, now=None, window=86400, n=5):
+    """#5818 -> [("INSERT events @<database id, 8 characters>", percent of all rows written), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
+    Only the verb, the table and the database of a statement leave here, never its text."""
+    tok = read_token(home)
+    if not tok: return None
+    t = time.time() if now is None else now; iso = lambda x: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(x))
+    st, d = (call or post)({"query": WRITERS, "variables": {"a": ACC, "s": iso(t - window), "e": iso(t)}}, tok)
+    try:
+        by = {}
+        for g in d["data"]["viewer"]["accounts"][0]["d1QueriesAdaptiveGroups"]:
+            m = STATEMENT.match(g["dimensions"]["query"]); k = (f"{m[1].upper()} {m[2]}" if m else "other") + " @" + g["dimensions"]["databaseId"][:8]
+            by[k] = by.get(k, 0) + g["sum"]["rowsWritten"]
+        total = sum(by.values())
+        return [(k, round(v * 100 / total)) for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))[:n] if v] if total else []
+    except Exception: return None
+
+def writers_text(top): return ", ".join(f"{k} {p}%" for k, p in top)
+
+def is_day(s):
+    """A date that exists, written YYYY-MM-DD."""
+    try: return bool(re.fullmatch(r"\d{4}-\d\d-\d\d", s)) and bool(time.strptime(s, "%Y-%m-%d"))
+    except ValueError: return False
+
+def writers_line(day, home=None, call=None):
+    """-> (text, exit code) for one UTC day."""
+    end = calendar.timegm(time.strptime(day, "%Y-%m-%d")) + 86400
+    if not read_token(home): return "D1 meter: no token saved (run tools/owner_scripts/2635_cf_read_token.py)", 1
+    top = top_writers(home, call, now=end)
+    if top is None: return "D1 meter: Cloudflare gave no usable answer", 1
+    return f"D1 top writers {day} (UTC): " + (writers_text(top) or "no writes"), 0
+
 def line(home=None, call=None, now=None):
     """-> (text, exit code): the one line to print."""
     if not read_token(home): return "D1 meter: no token saved (run tools/owner_scripts/2635_cf_read_token.py)", 1
@@ -45,4 +81,6 @@ def line(home=None, call=None, now=None):
     return "D1 rows_read last 24h: %d (rows_written %d)" % r, 0
 
 if __name__ == "__main__":
-    t, rc = line(); print(t); sys.exit(rc)
+    a = sys.argv[1:]
+    if a and (len(a) != 2 or a[0] != "--writers" or not is_day(a[1])): print("usage: d1_meter.py [--writers YYYY-MM-DD]", file=sys.stderr); sys.exit(2)
+    t, rc = writers_line(a[1]) if a else line(); print(t); sys.exit(rc)
