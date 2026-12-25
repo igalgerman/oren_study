@@ -489,7 +489,7 @@ const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִי�
 /* free building: tap a tower to make it taller (or the floor to start one) */
 const FW=6,FD=5,FH=5;
 function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').split(',');if(cells.length!==FW*FD)cells=Array(FW*FD).fill('');let sel='R',erase=false,placed=0;
-  O.setScreen('sTal','city',back);T.hudT('בְּנִיָּה חָפְשִׁית');O.sayNow='בנה מה שאתה רוצה. לוחצים על הרצפה או על מגדל';const s=$('#sTal');s.innerHTML='';
+  O.setScreen('sTal','city',back);T.hudT('בְּנִיָּה חָפְשִׁית');O.sayNow='בְּנֵה מָה שֶׁאַתָּה רוֹצֶה. לוֹחֲצִים עַל הָרִצְפָּה אוֹ עַל מִגְדָּל';const s=$('#sTal');s.innerHTML='';
   const board=h('div','e2free');const pal=h('div','e2pal');s.append(h('div','lsent','לוֹחֲצִים עַל הָרִצְפָּה אוֹ עַל מִגְדָּל כְּדֵי לִבְנוֹת.'),board,pal);
   const cols=()=>Array.from({length:FD},(_,z)=>Array.from({length:FW},(_,x)=>cells[z*FW+x]));
   const draw=()=>{board.innerHTML=cab(cols(),{s:40,floor:true,maxH:FH});};

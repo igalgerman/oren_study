@@ -27,6 +27,8 @@ if (!m) ok('fullSpell found in index.html', false); else {
   for (const [w, want] of [['שָׁוֶה','שווה'],['שָׁוֶה בְּשָׁוֶה','שווה בשווה'],['שָׁוִים','שווים'],['מִדַּי','מדי'],['מִלִּים','מילים'],['הַמִּלִּים','המילים'],['לְמִלִּים','למילים']]) { const got = fullSpell(w); ok('spell ' + want + ' (#405)', got === want, got); }
   ok('the quiz reads its question aloud in full spelling, not with the nikud only stripped (#405: מלה → מילה)', /O\.sayNow=\(q\.say\|\|spoken\(q\.pr\)\)/.test(fs.readFileSync(path.join(L.ROOT, 'talents.js'), 'utf8')));
   for (const [w, want] of [['אוֹפַנַּיִם?','אופניים?'],['אוֹפַנַּיִם.','אופניים.']]) { const got = fullSpell(w); ok('spell ' + want + ' (final yod before punctuation, #2774)', got === want, got); }
+  // #5800 left (שמאל) was sent as the name שמואל; the number words keep their full spelling
+  for (const [w, want] of [['מִשְּׂמֹאל לְיָמִין','משמאל לימין'],['בְּצַד שְׂמֹאל','בצד שמאל'],['לִשְׂמֹאל','לשמאל'],['מָאתַיִם וַחֲמִשִּׁים','מאתיים וחמישים'],['שִׁשִּׁים וּשְׁתַּיִם','שישים ושתיים'],['פּוֹתְרִים בִּמְאֻנָּךְ, מֵהָאֲחָדוֹת.','פותרים במאונך, מהאחדות.']]) { const got = fullSpell(w); ok('spell ' + want, got === want, got); }
   ok('text without nikud is unchanged', fullSpell('ברכה שלום') === 'ברכה שלום');
   // #1000 keep: the parent's own words go to the voice exactly as typed (with his nikud); the rest of the text is spelled as always
   const K = (t, k) => fullSpell(t, k);

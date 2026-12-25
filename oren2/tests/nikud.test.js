@@ -63,6 +63,9 @@ function mainPage() {
   const list = NK.listed(WORDS);
   // the rule itself, on made-up sentences
   ok('self-check: a bare sentence is a guessed one; one bare letter, a number and a Latin word too', ['בוא נשחק', 'הַיּוֹם ו', 'יֵשׁ 3 כַּדּוּרִים', 'זֶה Minecraft'].every(s => NK.guessed(s, list)));
+  ok('self-check: a letter said by its name passes, the same letter as a loose word does not (#5800)',
+    ['ב', 'אוֹ מ', 'כְּתֹב מִלָּה בְּ-ב.', 'אֶת הָאוֹת מ חָמֵשׁ', 'יֵשׁ ם סוֹפִית', 'ס״מ', 'ט״וּ בִּשְׁבָט', 'גִּ׳ינְגִ׳י'].every(s => !NK.guessed(s, list))
+    && ['הַיּוֹם ב', 'יֵשׁ ב-', 'כַּמָּה יֵשׁ ל שָׁבוּעוֹת', 'ד״ש'].every(s => NK.guessed(s, list)));
   ok('self-check: full nikud and a word-list entry pass', !NK.guessed('בּוֹא נְשַׂחֵק!', list) && !NK.guessed('\u2062אַתָּה\u2062 כפול', list));
 
   const b = await chromium.launch();
@@ -144,6 +147,9 @@ function mainPage() {
   const base = new Set(fs.existsSync(BASE) ? fs.readFileSync(BASE, 'utf8').split('\n').filter(Boolean) : []);
   const fresh = found.filter(x => !base.has(x)), fixed = [...base].filter(x => !found.includes(x));
   ok(`no new sentence the voice has to guess (${found.length} known)`, !fresh.length, `${fresh.length} without full nikud or a voice-words.json entry:\n  ` + fresh.join('\n  '));
+  // #5800 only a number or a Latin word may keep a line in the baseline (#5765 gives those their spoken form)
+  const left = [...base].filter(x => NK.guessed(x.replace(/#|[A-Za-z]+/g, ' '), list) || !/#|[A-Za-z]/.test(x));
+  ok('the baseline holds only sentences with a number or a Latin word, every Hebrew word in them has nikud or an entry', !left.length, `${left.length}:\n  ` + left.slice(0, 40).join('\n  '));
   ok('no baseline line that no longer fails (remove it from tests/nikud-baseline.txt)', !fixed.length, `${fixed.length}:\n  ` + fixed.join('\n  '));
   L.finish('nikud', res);
 })();

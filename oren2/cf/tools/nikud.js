@@ -50,13 +50,18 @@ function keep(dir, key, pairs, idOf) {
 
 const unmark = n => String(n).replace(/[\u2062\u2064]/g, '');
 /* every word of the one word list, without nikud: a sentence word found here has a pronunciation entry */
-const listed = words => new Set(['spell', 'cmd', 'check', 'site'].flatMap(k => Object.keys(words[k] || {})).map(w => w.replace(/[\u0591-\u05C7]/g, '')));
-/* true = a sentence the voice has to guess: a Hebrew word (also one letter) with no nikud, a number or a Latin word, and no word-list entry */
+const listed = words => new Set(['spell', 'cmd', 'check', 'site', 'names'].flatMap(k => Object.keys(words[k] || {})).map(w => w.replace(/[\u0591-\u05C7]/g, '')));
+/* #5800 a single letter has an entry (its name) only where it stands for the letter itself: alone ("ב", "אוֹ ב"), a final form, after a hyphen (בְּ-ב)
+   or after אות / האות / כל / פעמים. Anywhere else a bare letter is a prefix or a word that lost its nikud. */
+const asLetter = (t, i) => /[ךםןףץ]/.test(t[i]) || /[א-ת\u05B0-\u05BC]-$/.test(t.slice(0, i))
+  || (b => (!b || b === 'או') && !/[א-ת\d]/.test(t.slice(i + 1)) && !/^-/.test(t.slice(i + 1)) || /(^|[^א-ת])(ה?אות|כל|פעמים)$/.test(b))(t.slice(0, i).replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, '').trim());
+/* true = a sentence the voice has to guess: a Hebrew word (also one letter) with no nikud, a number or a Latin word, and no word-list entry.
+   A word with a geresh or gershayim inside (גִּ׳ינְגִ׳י, ט״וּ) is one word. */
 function guessed(n, list) {
   const t = unmark(n).replace(/<[^>]+>/g, ' ');
-  for (const [w] of t.matchAll(/[א-ת][א-ת\u0591-\u05BD\u05BF\u05C1\u05C2\u05C7]*|\d+|[A-Za-z]+/g)) {
+  for (const { 0: w, index } of t.matchAll(/[א-ת](?:[א-ת\u0591-\u05BD\u05BF\u05C1\u05C2\u05C7]|[׳״](?=[א-ת]))*|\d+|[A-Za-z]+/g)) {
     if (/[\u05B0-\u05BC\u05C7]/.test(w)) continue;
-    if (!list.has(w.replace(/[\u0591-\u05C7]/g, ''))) return true; }
+    if (!list.has(w.replace(/[\u0591-\u05C7]/g, '')) || (/^[א-ת]$/.test(w) && !asLetter(t, index))) return true; }
   return false;
 }
 /* one baseline line: numbers become # (random questions give new numbers every time) */

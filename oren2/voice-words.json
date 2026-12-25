@@ -1,5 +1,5 @@
 {
- "about": "#5760 the one list of pronunciation overrides. spell: nikud word -> full spelling (client, core fullSpell, also after a prefix). cmd: command at a sentence start -> the plural (client). check: plain spellings the voice misreads (voicecheck.js). site: a copy of the site's dictionary (GET /api/tts/fix, applied by the server). No names, none of the parent's words.",
+ "about": "#5760 the one list of pronunciation overrides. spell: nikud word -> full spelling (client, core fullSpell, also after a prefix). cmd: command at a sentence start -> the plural (client). check: plain spellings the voice misreads (voicecheck.js). site: a copy of the site's dictionary (GET /api/tts/fix, applied by the server). names: a letter or a short form -> how it is said, with nikud (a letter only where it stands for the letter itself, cf/tools/nikud.js); the text sent to the voice stays the same. No names of people, none of the parent's words.",
  "spell": {
   "בְּרֵכָה": "בריכה",
   "בְּרֵכוֹת": "בריכות",
@@ -20,6 +20,8 @@
   "שָׁוֶה": "שווה",
   "שָׁוִים": "שווים",
   "מִדַּי": "מדי",
+  "שְׂמֹאל": "שמאל",
+  "שְּׂמֹאל": "שמאל",
   "מִלִּים": "מילים",
   "מִּלִּים": "מילים"
  },
@@ -75,5 +77,35 @@
   "מסמן": "מסומן",
   "עים": "עִים",
   "שארית": "שאי-רית"
+ },
+ "names": {
+  "א": "אָלֶף",
+  "ב": "בֵּית",
+  "ג": "גִּימֶל",
+  "ד": "דָּלֶת",
+  "ה": "הֵא",
+  "ו": "וָו",
+  "ז": "זַיִן",
+  "ח": "חֵית",
+  "ט": "טֵית",
+  "י": "יוֹד",
+  "כ": "כַּף",
+  "ך": "כַף סוֹפִית",
+  "ל": "לָמֶד",
+  "מ": "מֵם",
+  "ם": "מֵם סוֹפִית",
+  "נ": "נוּן",
+  "ן": "נוּן סוֹפִית",
+  "ס": "סָמֶךְ",
+  "ע": "עַיִן",
+  "פ": "פֵּא",
+  "ף": "פֵא סוֹפִית",
+  "צ": "צָדִי",
+  "ץ": "צָדִי סוֹפִית",
+  "ק": "קוֹף",
+  "ר": "רֵישׁ",
+  "ש": "שִׁין",
+  "ת": "תָּו",
+  "ס״מ": "סֶנְטִימֶטֶר"
  }
 }
