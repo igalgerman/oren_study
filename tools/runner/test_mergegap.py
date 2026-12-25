@@ -122,7 +122,7 @@ assert calls == [] and len(alarms) == 1 and "auto-merge" in alarms[0][2], (calls
 assert MG.tick(lambda *a, **k: (1, ""), lambda *a, **k: (0, ""), lambda *a, **k: None, Path(os.environ["RUNNER_RUNS"]) / "x.json", now=NOW) == []
 # the watchdog runs it every tick and never a gate in its place: runner.merge_block still decides inside merge.merge_pr
 import merge as M, inspect
-assert "R.merge_block" in inspect.getsource(M.merge_pr)
+assert "_R().merge_block" in inspect.getsource(M.merge_pr)
 src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
 # ---- #5691: the diff decides the tester level before a merge (tester.effective_level, the runner's rule) ----

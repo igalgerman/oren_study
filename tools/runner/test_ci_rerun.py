@@ -70,7 +70,7 @@ r.ghauth.apply(c, e, cfg=r.CFG); assert "GH_TOKEN" not in e and r.ghauth.OWNER n
 # _ci_integrate wires rerun_failed as the rerun call (the list stays on the normal call)
 import inspect
 src = inspect.getsource(r._ci_integrate)
-assert "ci_rerunner(" in src and "rerun_failed(rid, cur_repo(), log=log)" in src, "_ci_integrate must rerun through rerun_failed"
+assert "ci_rerunner(" in src and "rerun_failed(rid, _R().cur_repo(), log=log)" in src, "_ci_integrate must rerun through rerun_failed"
 # the rerun command is a literal argument of run() itself: test_no_gh_bypass passes in substance, not by a variable's name
 sys.path.insert(0, str(r.ROOT / "tools")); import test_no_gh_bypass as B
 assert B.scan("runner.py", inspect.getsource(r.ci_rerunner)) == [] and "\"gh\", \"run\", \"rerun\"" not in inspect.getsource(r.ci_rerunner)

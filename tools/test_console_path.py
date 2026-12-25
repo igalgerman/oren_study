@@ -68,5 +68,5 @@ if GAME.is_dir():  # game-tree-ok
     dep = (GAME / "cf" / "tools" / "deploy.sh").read_text(encoding="utf-8")
     assert '"$CONSOLE_DIR"/migrations/*.sql' in dep, "deploy.sh does not apply the console migrations"
 assert "oren2/cf/tools/console_part.js" not in (ROOT / "tools/runner/runner.py").read_text(encoding="utf-8")
-assert "tools/console/" in (ROOT / "tools/runner/runner.py").read_text(encoding="utf-8")
+assert "tools/console/" in (ROOT / "tools/runner/merge.py").read_text(encoding="utf-8")
 print("PASS test_console_path")

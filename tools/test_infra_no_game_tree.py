@@ -36,6 +36,7 @@ READ_CMD = re.compile(r"""(?:python3?|node|bash|sh|cd|source)\s+(?:\./)?oren2?\b
 MENTION_ONLY = {
     "projects.toml": "the registry: the game project's paths and commands (data, #956)",
     "tools/runner/runner.py": "worker/reviewer prompts for GAME PRs and path lists; game files are reached only through game_tree_file() (#1378)",
+    "tools/runner/merge.py": "names the two built files and the rebuild command in comments and one path list (#3009); reads no game file",
     "tools/runner/tester.py": "classifies a PR diff by `oren2/` paths and names the tour in the tester prompt; reads no game file",
     "tools/runner/recover.py": "prompt text of the inbox role",
     "tools/runner/mechsync.py": "works in the worktree it is given (a GAME PR's, #1376); every game file is checked with exists() first",

@@ -20,7 +20,7 @@ One line per term, as the repo uses it. Rules live in `FLOW.md`; this file only 
 - **Lane** — three different things, always say which: (1) **lane label** = the kind of an issue, one label each: `core` (core files, max `max_core` at once), `pack` (one pack file + its test, parallel), `review` (read-only report); (2) **running lane** = a running slot of the runner (`remote_lanes`, `auto_lanes`, `governor_floor` in `tools/runner/config.toml`; "idle lane" alarms in `watchdog.py`); (3) **lane branch** = `lane/<n>` (next line). In a sentence say "lane label", "running lane" or "lane branch", never bare "lane".
 - **Lane branch** — `lane/<n>`: the branch (and worktree `wt-<n>`) where issue n is built.
 - **Express** — label for a tiny issue that goes first in the queue (e.g. the canary).
-- **Runner** — `tools/runner/runner.py`: takes ready issues and drives worker → reviewer → merge → deploy → close.
+- **Runner** — `tools/runner/runner.py`: takes ready issues and drives worker → reviewer → merge → deploy → close. The merge gate itself is `tools/runner/merge.py` (#5713).
 - **Pass** — one runner run over the ready queue (`run-pass-*`); **run-<n>** — the runner window for one issue.
 - **Watchdog** — `tools/runner/watchdog.py`: every minute checks windows, starts passes, opens intake, restarts finished control tabs.
 - **Worker** / **Reviewer** — the Claude sessions in `issue-<n>` / `review-<n>`; the reviewer gives a verdict (GREEN/BLUE/PURPLE/RED).
