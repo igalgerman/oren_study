@@ -9,7 +9,8 @@ from pathlib import Path
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
-SCENARIOS += ("owner_merge_approver",)
+SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("owner_merge_approver",)      # #5937
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -567,6 +568,23 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def shared_pr_fix():
+    """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
+    head, started = ["a" * 40], []
+    R.head_oid = R.head_oid_live = lambda pr: head[0]
+    R.pr_is_open = lambda pr: True
+    R.kick_pass = lambda: None
+    locks = {n: R.fix_lock(n, 850, f"run-{n}") for n in (701, 702, 703)}
+    for n, (take, _release, started_mark) in locks.items():
+        if take()[0]: started_mark(); started.append(n)
+    assert started == [701], started
+    def holder_pushes(s):
+        head[0] = "b" * 40
+        locks[701][1]()
+        CLOCK[0] += s
+        assert CLOCK[0] < T0 + 3600, "the waiter never woke"
+    assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
 
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
