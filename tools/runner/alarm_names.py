@@ -17,7 +17,7 @@ RULE_HE = {
     "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים", "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה", "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה", "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
     "OWNER-Q-STATE-UNREADABLE": "מצב השאלות לא נקרא", "OWNER-RUN-PENDING": "סקריפט בעלים מחכה", "OWNER-WORKER-": "עובד של הבעלים", "OWNER-WORKER-BURN": "עובד של הבעלים שורף שימוש",
     "PARKED": "משימה בהמתנה", "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "REVIEWER-EVAL": "מבחן סוקר הקוד ירד", "ROLE-SILENT": "תפקיד שותק",
-    "BACKUP": "הגיבוי היומי לא הצליח", "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SERVER-DOWN": "השרת הפסיק לדווח", "SERVER-LOGIN": "פג תוקף ההתחברות בשרת", "SERVER-UP": "השרת חזר לדווח", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",
+    "BACKUP": "הגיבוי היומי לא הצליח", "PLACEMENT": "לא ברור איזה מחשב מחזיק בתפקיד", "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SERVER-DOWN": "השרת הפסיק לדווח", "SERVER-LOGIN": "פג תוקף ההתחברות בשרת", "SERVER-UP": "השרת חזר לדווח", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",
     "STUCK": "חלון תקוע", "TEMP-OVERRIDE": "מתג זמני לא הוחזר", "STUCK-LIST": "רשימת משימות תקועות", "SYNC": "סנכרון הענף הראשי", "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
     "TICK": "סבב איטי", "GROOM-FAILED": "המנקה נכשל או לא רץ", "TILE-STALE": "נתון ישן בלוח", "USAGE-": "שימוש", "USAGE-ENTITY": "שימוש גבוה של תפקיד",
     "USAGE-HOOKS": "קריאת השימוש", "USAGE-IDLE": "שימוש נמוך", "USAGE-LANES-SHORT": "פחות עובדים מהנדרש", "GOV-UNFIXED-LANES-SHORT": "פחות עובדים מהנדרש", "USAGE-OVERUSE": "שימוש מעל הקצב", "USAGE-READ-STUCK": "קריאת השימוש תקועה", "USAGE_REVIEW": "סקירת שימוש",
@@ -29,6 +29,7 @@ RULE_HE = {
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "ZERO-LANES": "אין אף עובד כשיש עבודה",
     "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
+    "HEAD-READ": "הענף של בקשת מיזוג לא נקרא",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",
 }
 GENERIC = "התראה של סוכן"
