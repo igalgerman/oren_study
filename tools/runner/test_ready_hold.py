@@ -88,8 +88,8 @@ import sys; sys.argv.append("--dry-run")
 import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
-_load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
-ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
+_view = ghcache.view; _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
+ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
@@ -110,7 +110,7 @@ try:
     finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
     assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
 
 # #2730: an issue whose PR waits for the owner's merge-OK is owner-held with NO label on the PR (the runner's hold file)
@@ -121,7 +121,7 @@ import runner as _RN
 assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
 # #2730: LANES IDLE counts only startable work: owner-held and core-held issues are not 'ready'
 fake2 = {"ts": __import__("time").time(), "open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
-ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
+ghcache.load = ghcache.view = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
@@ -129,7 +129,7 @@ try:
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
 
 # #2712: F1 (ready wait) also counts only startable work: an owner-held ready issue (open Tier R PR) never starts, so its age is not a wait
@@ -195,12 +195,12 @@ print("ok6")
 # #3643: a stale cache is not a silent STARVE: one alarm that names the last error and says the check is blind
 _al = []; _alarm, _lerr = W.alarm, ghcache.last_error
 W.alarm = lambda *a: _al.append(a); ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
-ghcache.load = lambda *a, **k: {"ts": 1.0, "open": []}
+ghcache.load = ghcache.view = lambda *a, **k: {"ts": 1.0, "open": []}
 try:
     assert W.gh_stale_tick(__import__("time").time()) is True and len(_al) == 1 and "boom text" in _al[0][2] and "cache stale" in _al[0][2], _al
     W.gh_stale_tick(__import__("time").time()); assert len(_al) == 1, "one per episode"
 finally:
-    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; W._ghstale.clear()
+    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; ghcache.view = _view; W._ghstale.clear()
 print("ok #3643 stale alarm")
 
 # #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
@@ -302,12 +302,12 @@ assert "token ceiling" in RH.reasons([iss(64)], [], 1, runner=_RN)[64]
 assert "#64 run_cap" in RH.text(r)
 # (d) the start counters read the cached open PRs, never an empty or missing list
 import ghcache as _GC
-_old_load = _GC.load
-_GC.load = lambda: {"prs": [_done(62, "lane/60")]}
+_old_load, _old_view = _GC.load, _GC.view
+_GC.load = _GC.view = lambda: {"prs": [_done(62, "lane/60")]}
 try:
     assert RH.startable_now([iss(62), iss(65)], 1, 0, runner=_RN) == 1
     assert _RN.ready_count([iss(62), iss(65)]) == 1
-finally: _GC.load = _old_load
+finally: _GC.load, _GC.view = _old_load, _old_view
 _src5 = open(_o.path.join(_D, "runner.py"), encoding="utf-8").read()
 assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").split(') == 1, "only _stall_counts splits by itself; the counters go through startable_now"
 assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)

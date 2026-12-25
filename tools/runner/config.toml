@@ -75,6 +75,9 @@ stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
 # watchdog_step_timeout_seconds = 120     # #1871: a watchdog tick step running longer is abandoned (one log line; the loop goes on)
 # watchdog_step_hung_exit_seconds = 900   # #1871: an abandoned step still running this long = hung for good: the loop exits, beatcheck restarts it
+# watchdog_max_live_steps = 4             # #5847: with this many step threads live, a step is left out of the tick (never the merge / review / fast steps)
+# watchdog_max_rss_mb = 800               # #5847: the watchdog over this twice in a row (no merge lock held) exits 3; beatcheck restarts it
+# poller_max_rss_mb = 600                 # #5847: a lanes poller over this takes no new pick, ends once its lanes finish, and the overload alarm names it
 usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
 stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no sign of life this long is stopped (RESULT: STUCK, the normal retry/escalation follows; 0 = off). Was: up to 3 h
@@ -159,7 +162,7 @@ live_retry_s = 120              # ... waiting this many seconds between tries; s
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
 review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true = the cloud reviewer works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list + diff pasted in; false = today's review
-ci_timeout_minutes = 60
+ci_timeout_minutes = 60      # a PR that shows no checks at all this long = 'CI timed out'; queued or running checks are waited for (#5829)
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
 fix_narrow = true                # #4338: true = a fix round gets ONLY the review points and the PR diff (narrow_fix.py), and wording / CI-rule points a script can fix get no model; same model and effort as before. The quality guard (.runs/fix_narrow_guard.json) switches it off when the second-FIX share rises > 5 points over 30 rounds. false = the #3349 brief

@@ -22,7 +22,7 @@ RESULT_AFTER = 3 * 86400                   # no result line after this long: one
 QUOTE = re.compile(r'(.*\S)\s+(?:"([^"]*)"|“([^”]*)”)', re.S)
 # #3353 DO-only deny words (plain words for settings / approvals / gates), on top of dot_ops.hard_stop
 DO_DENY = re.compile(r"(?i)(\bsettings?\b|\bapprov\w*|\bgates?\b|\bowner[- ]?(merge|order|q)\b|\bsign[- ]?off\b|\bswitch\b|\bauthori[sz]\w*|הגדרות|הגדרה|אישור|לאשר|אשר\b|שער אישור)")
-# Hebrew hard stops (dot_ops.DENY is English only): money, secrets, permissions, force push, merge
+# Hebrew hard stops for DO, wider than dot_ops.DENY (also a bare 'pay' / 'secret'): money, secrets, permissions, force push, merge
 DO_DENY_HE = re.compile(r"(תשלום|לשלם|שלם\b|חשבונית|רכישה|לקנות|כרטיס אשראי|סיסמ|טוקן|מפתח ?api|מפתח סודי|סודי|הרשאות|הרשאה|דחיפה בכוח|מיזוג|למזג|למרג|מרג'|מרג\b)", re.I)
 USAGE = 'usage: DO <task> "<the owner\'s words>"'
 
@@ -218,8 +218,9 @@ def _fetch(n):
     try: cs = json.loads(out) if rc == 0 else None
     except ValueError: cs = None
     if not isinstance(cs, list): return None
+    import trust
     line = ""
-    for c in cs:
+    for c in trust.only(cs):      # #5925 the repo is public: only the owner's and the bot's lines count
         for x in str((c or {}).get("body") or "").splitlines():
             if re.match(r"\s*(RESULT|VERDICT):", x): line = x.strip()
     return iss.get("state", "open"), line

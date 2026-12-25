@@ -381,8 +381,9 @@ def is_write(cmd):
         args = cmd[2:]
         for i, a in enumerate(args):
             if a in ("-X", "--method") and i + 1 < len(args): return args[i + 1].upper() != "GET"
+            if a.startswith("--method=") or (a.startswith("-X") and len(a) > 2): return a.split("=", 1)[-1].removeprefix("-X").upper() != "GET"
         if "graphql" in args: return any(a.startswith("query=") and a[6:].lstrip().startswith("mutation") for a in args)
-        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") for a in args)
+        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=", "--input=")) or (a[:2] in ("-f", "-F") and "=" in a) for a in args)      # #5925 the attached spellings too
     return len(cmd) > 2 and cmd[2] in _WRITE_SUB.get(cmd[1], ())
 
 def write_target(cmd):
@@ -620,6 +621,10 @@ def _load_shared() -> GhCache | None:
         _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
         return c
 
+def view() -> GhCache | None:
+    """#5847: the ONE public read-only reader: the shared parsed copy (_load_shared). Never change what it returns; a caller that changes the dict uses load()."""
+    return _load_shared()
+
 def _usable(now, max_age=None) -> GhCache | None:
     """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
     a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
@@ -629,7 +634,7 @@ def _usable(now, max_age=None) -> GhCache | None:
 def freshness(now=None, max_age=None):
     """#1106: ('ok'|'stale'|'missing', age in s) of the shared status file."""
     now = time.time() if now is None else now
-    c = load()
+    c = view()
     if not c: return "missing", None
     age = int(now - c.get("ts", 0))
     return ("ok" if age <= (MAX_AGE if max_age is None else max_age) else "stale"), age
