@@ -18,7 +18,7 @@ RULE_HE = {
     "OWNER-Q-STATE-UNREADABLE": "מצב השאלות לא נקרא", "OWNER-RUN-PENDING": "סקריפט בעלים מחכה", "OWNER-WORKER-": "עובד של הבעלים", "OWNER-WORKER-BURN": "עובד של הבעלים שורף שימוש",
     "PARKED": "משימה בהמתנה", "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "REVIEWER-EVAL": "מבחן סוקר הקוד ירד", "ROLE-SILENT": "תפקיד שותק",
     "BACKUP": "הגיבוי היומי לא הצליח", "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SERVER-DOWN": "השרת הפסיק לדווח", "SERVER-LOGIN": "פג תוקף ההתחברות בשרת", "SERVER-UP": "השרת חזר לדווח", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",
-    "STUCK": "חלון תקוע", "STUCK-LIST": "רשימת משימות תקועות", "SYNC": "סנכרון הענף הראשי", "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
+    "STUCK": "חלון תקוע", "TEMP-OVERRIDE": "מתג זמני לא הוחזר", "STUCK-LIST": "רשימת משימות תקועות", "SYNC": "סנכרון הענף הראשי", "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
     "TICK": "סבב איטי", "GROOM-FAILED": "המנקה נכשל או לא רץ", "TILE-STALE": "נתון ישן בלוח", "USAGE-": "שימוש", "USAGE-ENTITY": "שימוש גבוה של תפקיד",
     "USAGE-HOOKS": "קריאת השימוש", "USAGE-IDLE": "שימוש נמוך", "USAGE-LANES-SHORT": "פחות עובדים מהנדרש", "GOV-UNFIXED-LANES-SHORT": "פחות עובדים מהנדרש", "USAGE-OVERUSE": "שימוש מעל הקצב", "USAGE-READ-STUCK": "קריאת השימוש תקועה", "USAGE_REVIEW": "סקירת שימוש",
     "USE-IT-IDLE": "מכסה לא מנוצלת", "WAITING": "חלון מחכה לבעלים", "WAITING-FIX": "תיקון מחכה", "WAITING-REVIEW": "סקירה מחכה", "WEEK-FILL": "מילוי השבוע",
