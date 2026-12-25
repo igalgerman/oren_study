@@ -15,6 +15,7 @@ SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
+SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
@@ -696,6 +697,62 @@ def queued_ci():
     rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
     assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
     assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
+
+
+def owner_only_card():
+    """#5680 (24 Dec, PR 5560): the approver rejected the head as owner-only, the PR had no owner label, the card sweep skipped it: no card, no way to say yes.
+    Also: an older 'FIX pre-check: CI failed' line on a head whose checks are now green does not block the card."""
+    import merge_ok as M, owner_q as OQ
+    K, H = "0123456789abcdef", "a" * 40
+    cm = lambda body, at: {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+    passed = cm(f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS", "2030-01-02T00:00:00Z")
+    bounce = lambda pts: cm(f"VERDICT: FIX pre-check (no review was started): {pts}\nFix these points.", "2030-01-03T00:00:00Z")
+    ci = bounce("CI check failed: tools (reproduce: python3 tools/run_tool_tests.py)")
+    reject = lambda n, flag: cm(f"It changes who may say yes.\nOWNER-ONLY: {flag}\napprover PR #{n} head {H} REJECT {K}", "2030-01-04T00:00:00Z")
+    prs, cards, added = {}, [], []
+    def pr(n, *comments, rejected="", red=False):
+        if rejected:
+            comments += (reject(n, rejected),)
+            mark = R._approver_mark(n, H, [n + 100]); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(K, encoding="utf-8")
+        prs[n] = {"number": n, "title": "t", "labels": [], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": H, "body": f"Fixes #{n + 100}", "state": "OPEN", "baseRefName": "main",
+                  "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE" if red else "SUCCESS"}], "files": [{"path": "tools/x.py"}],
+                  "commits": [{"committedDate": "2030-01-01T00:00:00Z"}], "comments": list(comments)}
+        return prs[n]
+    def gh(*a, **k):
+        if a[:2] == ("pr", "view"): return 0, json.dumps({f: prs[int(a[2])].get(f) for f in a[a.index("--json") + 1].split(",")})
+        if a[:3] == ("api", "-X", "POST") and a[3].endswith("/labels"): added.append((int(a[3].split("/")[-2]), a[-1])); return 0, "[]"
+        return 1, "not faked"
+    R.gh, R.APPROVER_FIRST = gh, lambda *a, **k: ""
+    OQ.post = lambda target, text, **k: cards.append(text) or f"url-{len(cards)}"
+    OQ.question_comments = lambda *a, **k: []
+    M.auto_carry_live = lambda *a, **k: False
+    M.card_info = lambda n: ("ok", "tools", "")      # the file list read (R.run) is outside this scenario
+    sweep = lambda p: R.merge_ok_sweep([p], issue_labels=lambda n: [])
+    # rejected as owner-only, no owner label: the label is added and the card says who rejected
+    assert sweep(pr(1, passed, rejected="yes")) == [1], cards
+    assert added == [(1, "labels[]=owner-merge")] and len(cards) == 1 and M.is_rejection(cards[0]), (added, cards)
+    # the same for an approver-first kind (its approver run is in the review log)
+    import review_log
+    added.clear(); cards.clear(); R.APPROVER_FIRST = lambda *a, **k: "merge-system"
+    p = pr(8, passed, rejected="yes"); review_log.record(8, H, "opus", "medium", "approver", "", R.RUNS)
+    assert sweep(p) == [8] and len(added) == 1 and M.is_rejection(cards[0]), (added, cards)
+    R.APPROVER_FIRST = lambda *a, **k: ""
+    # a fixable rejection (OWNER-ONLY: no) is the worker's: no label, no card
+    added.clear(); cards.clear()
+    assert sweep(pr(2, passed, rejected="no")) == [] and not added and not cards, (added, cards)
+    # an older 'CI failed' pre-check on a head that is green now: the card is posted, with and without the rejection
+    assert sweep(pr(3, passed, ci, rejected="yes")) == [3] and len(cards) == 1, cards
+    cards.clear(); p = pr(4, passed, ci); p["labels"] = [{"name": "owner-merge"}]
+    assert sweep(p) == [4] and len(cards) == 1, cards
+    cards.clear(); p = pr(5, passed, ci); p["labels"] = [{"name": "owner-merge"}]      # the held head's ask (no rollup in its own read)
+    real, R.gh = R.gh, lambda *a, **k: (0, json.dumps([{"name": "tools", "bucket": "pass"}])) if a[:2] == ("pr", "checks") else real(*a, **k)
+    R.merge_ok_post_if_green(5, H, [105]); R.gh = real
+    assert len(cards) == 1, cards
+    # the other half: still red, or a pre-check with another point, blocks as before
+    cards.clear()
+    for n, p in ((6, pr(6, passed, ci, red=True)), (7, pr(7, passed, bounce("CI check failed: tools; the PR body has no `Fixes #107` line")))):
+        p["labels"] = [{"name": "owner-merge"}]
+        assert sweep(p) == [] and not cards, (n, cards)
 
 def shared_pr_fix():
     """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""

@@ -65,11 +65,15 @@ def carried_verdict(pj):
 def pr_resume_info(pj):
     """Pure but for the two carries: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
     review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line. #5149: a head with no
-    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since."""
+    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since. #5680: with a green statusCheckRollup a pre-check
+    FIX that only says 'CI check failed' does not hide an earlier PASS of this head."""
     R = _R()
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     since = [c.get("body", "") for c in R.trust.only(pj.get("comments") or []) if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = R.remote.verdict_from(since)
+    if R.precheck.only_ci_failed(line) and R.merge_rules.rollup_green(pj.get("statusCheckRollup")):      # #5680: the checks are green now: the 'CI failed' pre-check is out of date, a PASS of this head behind it counts
+        older = R.remote.verdict_from([b for b in since if not R.precheck.only_ci_failed(R.remote.verdict_from([b])[0])])
+        if R.parse_verdict(older[0])[0] in ("pass", "notes"): line, body = older
     if not line or R.precheck.is_bounce(line):      # #5149: a bounce started no review: a carried PASS beats it, else it stands
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
