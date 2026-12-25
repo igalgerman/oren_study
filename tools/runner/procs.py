@@ -1,7 +1,7 @@
 """#5318: processes by their id, one copy for the runner, the watchdog and the lane poller: is it running, stop it, when did it start, list them.
 Windows asks tasklist / taskkill / PowerShell (os.kill there ENDS a process, also with signal 0, #2982); Linux reads /proc and sends SIGTERM.
 Nothing is ever stopped by name. No import of the runner: the poller and the load watch use this file alone."""
-import os, signal, subprocess, time
+import faulthandler, os, signal, subprocess, sys, time
 from pathlib import Path
 
 PROC = Path("/proc")
@@ -83,6 +83,38 @@ def started(pid):
     r = row(pid)
     try: return time.time() - float((PROC / "uptime").read_text().split()[0]) + r["start"] if r else None
     except (OSError, ValueError, IndexError): return None
+
+def rss_mb(pid=None):
+    """#5847: resident memory of a process (ours) in MB; None where there is no /proc."""
+    r = row(pid or os.getpid())
+    return r["rss"] / 1024 ** 2 if r else None
+
+def limit_arenas(n=2, libc=None):
+    """#5847: at most n malloc arenas (glibc M_ARENA_MAX, the same limit as MALLOC_ARENA_MAX=n, set from inside: every way of starting the
+    process gets it). Call before the threads start. -> True when glibc took it."""
+    if libc is None:
+        if not sys.platform.startswith("linux"): return False
+        try: import ctypes; libc = ctypes.CDLL(None)
+        except OSError: return False
+    try: return libc.mallopt(-8, n) == 1      # -8 = M_ARENA_MAX
+    except AttributeError: return False
+
+_STACKS = globals().get("_STACKS") or [None]      # the open file, kept over a module reload (faulthandler writes to its descriptor)
+
+def dump_stacks_on_signal(runs):
+    """#5847: `kill -USR1 <pid>` writes every thread's stack to <runs>/stacks-<pid>.log and the process goes on. -> the file; None where there is no SIGUSR1."""
+    if not hasattr(signal, "SIGUSR1"): return None
+    path = Path(runs) / f"stacks-{os.getpid()}.log"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _STACKS[0] = open(path, "a", encoding="utf-8")
+    except OSError: return None
+    faulthandler.register(signal.SIGUSR1, file=_STACKS[0], all_threads=True)
+    return path
+
+def long_running(runs):
+    """#5847: what the watchdog and the lanes poller do once at their start."""
+    limit_arenas(); dump_stacks_on_signal(runs)
 
 def load(wait=1.0):
     """Linux: {cpu %, ram_total, ram_avail in bytes} from /proc, None when it cannot be read."""
