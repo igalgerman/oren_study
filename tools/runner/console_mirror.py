@@ -109,10 +109,13 @@ def question_payload(q, project, repo=None, base=None):
     """The console row of one open question (the shape of POST /api/console/question).
     #3035: `base` = the console address of the local config (never in the repo): a merge card then carries the link that opens exactly that card."""
     text, opts, _ = QW.headline(q)
-    rec = next((re.sub(r"\s*[(\[]?(מומלץ|recommended)[)\]]?\s*", " ", o, flags=re.I).strip() for o in opts if re.search(r"מומלץ|recommended", o, re.I)), None)
+    mark = r"\s*[(\[]?(מומלץ|recommended)[)\]]?\s*"
+    ri = next((i for i, o in enumerate(opts) if re.search(r"מומלץ|recommended", o, re.I)), None)
+    if ri is not None and not re.sub(mark, " ", opts[ri], flags=re.I).strip(): ri = None     # #5734: an option that is only the marker word recommends nothing
     n = QW.issue_no(q)
     if QW.is_merge_ok(q): opts = [__import__("merge_ok").plain_option(o) for o in opts]      # #3500: the console answer is the option's own text ('מאשר מיזוג' / 'לא עכשיו'), the star shows the recommended one
     text, opts = SC.scrub(text or q.get("text") or ""), [SC.scrub(o) for o in opts]     # #971: nothing reaches D1 unscrubbed
+    rec = None if ri is None else cut(opts[ri], 200) or None   # #5748: the option as sent (the console stars the equal one); #5734: the server refuses an empty one or one over 200; scrubbed above, so a cut never leaves a part of a name
     p = {"repo": repo or R.REPO, "project": _issue_project(n, project, repo), "key": q["key"], "text_he": cut(text, 2000), "options": opts[:10],
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
