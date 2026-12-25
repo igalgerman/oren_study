@@ -112,7 +112,9 @@ def view(n, repo, fields, call, default_repo=None):
         if "comments" in fields:
             out["comments"] = ghcache.kept("comments", repo, n, [pr.get("updated_at"), pr.get("comments")], lambda: [
                 {"author": {"login": (c.get("user") or {}).get("login", "")}, "body": c.get("body") or "", "createdAt": c.get("created_at", ""),
-                 "url": c.get("html_url", "")} for c in _pages(call, f"repos/{repo}/issues/{n}/comments")], count=pr.get("comments"), max_age=ghcache.COMMENTS_KEEP)
+                 "url": c.get("html_url", ""),
+                 **({"includesCreatedEdit": True} if c.get("updated_at") not in (None, c.get("created_at")) else {})}      # #5924: approver._edited
+                for c in _pages(call, f"repos/{repo}/issues/{n}/comments")], count=pr.get("comments"), max_age=ghcache.COMMENTS_KEEP)
         if "files" in fields:
             out["files"] = ghcache.kept("files", repo, n, _head_base(pr), lambda: [
                 {"path": f.get("filename", ""), "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)}

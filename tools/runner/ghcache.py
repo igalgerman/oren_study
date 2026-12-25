@@ -378,8 +378,9 @@ def is_write(cmd):
         args = cmd[2:]
         for i, a in enumerate(args):
             if a in ("-X", "--method") and i + 1 < len(args): return args[i + 1].upper() != "GET"
+            if a.startswith("--method=") or (a.startswith("-X") and len(a) > 2): return a.split("=", 1)[-1].removeprefix("-X").upper() != "GET"
         if "graphql" in args: return any(a.startswith("query=") and a[6:].lstrip().startswith("mutation") for a in args)
-        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") for a in args)
+        return any(a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=", "--input=")) or (a[:2] in ("-f", "-F") and "=" in a) for a in args)      # #5925 the attached spellings too
     return len(cmd) > 2 and cmd[2] in _WRITE_SUB.get(cmd[1], ())
 
 def write_target(cmd):
