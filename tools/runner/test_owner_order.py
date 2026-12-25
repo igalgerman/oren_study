@@ -255,6 +255,14 @@ refused(["gh api repos/a/b/issues/5", f"gh api repos/{OWN}/pulls/5", f"gh api re
 # the lists above (#1860, #4493) stay refused in a session that knows its own issue
 for tool, inp in WRITES: assert pre("laneA-2", tool, inp)[0] == 2, (tool, inp)
 refused(MORE_WRITES)
+# #5889: the token count the stop hook asks for: exactly the plain call, nothing joined or added
+RT = "python3 tools/runner/run_tokens.py"
+passes([RT, RT + "\n"])
+refused([RT + " x.jsonl", RT + " --codex f", RT + "; rm f", RT + " && ls", RT + " | sh", RT + " > f", RT + " 2>&1", RT + "\nrm f", "cd . && " + RT, "X=1 " + RT,
+         RT + " $(rm f)", "timeout 5 " + RT, "python3 -c 1 tools/runner/run_tokens.py", "python3 ./tools/runner/run_tokens.py", "python3 tools/runner/run_tokens.py.bak"])
+assert f"Bash({RT})" in O.LANE_A_TOOLS, "the local lane A allow list has the same plain call"
+# #5889: joined reads are refused, so both review orders say: each prescribed read as its own command
+for t in (wp, cp): assert "each prescribed read as its own command, one per call" in t, t[-600:]
 # #5290: a command on a new line does not ride on the view.py read
 refused(["python3 tools/runner/view.py issue 5\nrm f", "python3 tools/runner/view.py issue 5\r\nrm f", "python3 tools/runner/view.py issue 5 \nls"])
 passes(["python3 tools/runner/view.py issue 5", "python3 tools/runner/view.py issue 5\n"])
@@ -281,9 +289,9 @@ assert O.reportable(_cache("b" * 40), NOW, asked=asked) == {5316: "in review"}
 # the watchdog tick passes the card record
 import watchdog as W, ghcache, merge_ok
 sent5369, W._send_to = [], lambda w, t: sent5369.append(t)
-_load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
-ghcache.load = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
+_view = ghcache.view; _load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
+ghcache.load = ghcache.view = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
 W.owner_order_tick(); assert sent5369 == [], sent5369
-ghcache.load = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
-ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al
+ghcache.load = ghcache.view = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
+ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al; ghcache.view = _view
 print("test_owner_order: OK")

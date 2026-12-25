@@ -6,9 +6,9 @@ loops-desktop 60            # #2388 learning loops: pure checks (< 1 s) + 6 roun
 routes-desktop 120          # #3178 walks every route from home by real taps (25 routes, one reload-free page): ~65 s
 routes-phone 120            # same file on the phone viewport
 loops-phone 60              # same file on the phone viewport
-explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s)
+explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s) ; #5962 +6 builder rounds (under 1 s)
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
-explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s
+explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s ; #5962 +6 builder rounds (under 1 s)
 edge-cases 90             # real-speed level transitions and timers: ~68 s
 help-desktop 90           # every generated question's explainer: ~68 s
 help-phone 90             # same file on the phone viewport: ~67 s
@@ -132,3 +132,4 @@ voice-move 60              # #5789 worker bundle on a fake D1: ~3 s
 leave 60                    # #5928 20 activities x 3 walks (leave, leave after the last round, stay), side by side, each waits out its delayed step: ~25 s
 resetsync 90                # #5928 a parent reset over two synced devices, four orders: ~30 s
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
+nikud 220                   # #5760 static lists twice (this build and main) + one walk of ~480 screens on a fake clock: ~110 s alone in a cloud box, more under load

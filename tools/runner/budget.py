@@ -31,6 +31,7 @@ GQL_MAX_AGE = 150                   # #2095: a real GraphQL answer's reading old
 GQL_ROOM_PCT = 50                   # #5758: single PR reads leave GraphQL below this: the rest stays for the shared refresh
 WINDOW_S, MIN_SHARE = 3600, 0.15     # #5758: the REST hour; the limits never shrink below this part of themselves
 GROUP_S, PATH_KEEP_S = 2, 86400     # #5758: resets this close are one group (GitHub's answers differ by 1 s); a path not read for a day is forgotten
+FRESH_S = 300                       # #5758: this long after its budget's reset a path counts as having a new one, unless an answer says otherwise
 STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
 def parse_headers(text):
@@ -112,7 +113,7 @@ def _core_groups(d, who, now, path):
     al = {k: v for k, v in ((d.get("_groups") or {}).get(who) or {}).items() if int(k) > now and v[1]}
     key = ((d.get("_paths") or {}).get(who) or {}).get(path) if path else None
     if key is None: return al, False                                                        # no path / never seen: the lowest of all
-    if int(key) <= now: return {}, True                                                      # its hour is over: a new budget, the next answer says how much
+    if int(key) <= now: return ({}, True) if now - int(key) <= FRESH_S else (al, False)      # its hour is over: a new budget, the next answer says how much; no answer with a count since then (a plain read has no headers) = like a path never seen
     return {k: v for k, v in al.items() if k == key}, key in al
 
 def _paced(who, now, path=None):
@@ -137,6 +138,10 @@ def _paced(who, now, path=None):
 def level(who=None, now=None, path=None):
     p = _paced(who, time.time() if now is None else now, path)[0]
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
+
+def low_pool(who=None, now=None, path=None):
+    """#5758: the pool that decided level() ('app:core'), '' when unknown. pool() is the one with the lowest raw count: late in the hour that can be another one."""
+    return _paced(who, time.time() if now is None else now, path)[1]
 
 def graphql_room(who="app", now=None):
     """#5758: True when a fresh reading says GraphQL still has GQL_ROOM_PCT or more: then a single PR is read there. Unknown = False (REST as before)."""
@@ -172,7 +177,7 @@ def allow(reader, who=None, now=None, merge_path=False, path=None):
     now = time.time() if now is None else now
     lv = level(who, now, path)
     if lv == "normal" or reader in CRITICAL_OK or (merge_path and lv == "slow"): return True, ""
-    pl = _paced(who, now, path)[1]                                  # the pool that refused, not the one with the lowest raw count
+    pl = low_pool(who, now, path)                             # the pool that refused, not the one with the lowest raw count
     if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left for the time to the reset ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
     wait = gap(reader) - (now - last.get(reader, 0))

@@ -348,7 +348,8 @@ async function diag(req,env,u){
    (#641; on a summary read, and on a batch at most once an hour). #5379 summary and digest answers may be up to 5 minutes old (evCached).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
    With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page.
-   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days. */
+   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days.
+   #5974 the caller ends with what started the read (-worker, -review, -tester, -retro, -other) when the user-agent says it; a cloud playlog.py gets 429 after EV_OLD_PAGES pages a UTC day (per caller, every page counts: meta raw:<UTC day>:<caller>:oldpages) of ranges that ended over 3 days ago. */
 const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
@@ -391,14 +392,17 @@ function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1]
  return Object.values(D).sort((a,b)=>a.day<b.day?1:-1).map(d=>{d.sessions=Object.keys(d._s).length;delete d._s;d.min=Math.round(d.min*10)/10;
   const v=d.voice,n=v.google+v.browser+v.claude;v.share=n?Math.round(v.google/n*100)/100:null;
   for(const x of Object.values(d.missions)){x.ms=x._n?Math.round(x._ms/x._n):0;delete x._ms;delete x._n;}return d;});}
-/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud> (tools/playlog.py http_get). */
-function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)$/.exec(ua);if(m)return m[1]==='health-tick'?m[1]:m[1]+'-'+m[2];
+/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud>/<what started it> (tools/playlog.py http_get, STARTERS). */
+/* #5974 pages of old ranges a cloud playlog.py may read a UTC day, per caller: a day is a few pages (a page looks at up to 3000 rows), so a review of two weeks fits several times over, and all callers together stay under half of the daily read limit (5 million rows). */
+const EV_OLD_PAGES=100;
+function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)(?:\\/(worker|review|tester|retro|other))?$/.exec(ua);if(m)return(m[1]==='health-tick'?m[1]:m[1]+'-'+m[2])+(m[3]?'-'+m[3]:'');
  return /^Mozilla\\//.test(ua)?'browser':/^curl\\//i.test(ua)?'curl':/^python/i.test(ua)?'python':/^(node|undici)/i.test(ua)?'node':'other';}
 async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);
  if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const q=u.searchParams,num=k=>{const v=q.get(k);return v!=null&&v!==''&&isFinite(+v)?+v:null;};
- if(!q.get('after')&&!q.get('before'))try{const now=Date.now(),end=num('to'),k='raw:'+new Date(now).toISOString().slice(0,10)+':'+rawCaller(req.headers.get('user-agent')||'')+':'+(end!=null&&end<now-3*864e5?'old':'new');
-  await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1").bind(k).run();}catch(e){}
+ const now=Date.now(),end=num('to'),old=end!=null&&end<now-3*864e5,who=rawCaller(req.headers.get('user-agent')||''),mk='raw:'+new Date(now).toISOString().slice(0,10)+':'+who+':',INC="INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1";
+ if(!q.get('after')&&!q.get('before'))try{await env.DB.prepare(INC).bind(mk+(old?'old':'new')).run();}catch(e){}
+ if(old&&who.startsWith('playlog-cloud'))try{const c=await env.DB.prepare(INC+' RETURNING v').bind(mk+'oldpages').first();if(c&&+c.v>EV_OLD_PAGES)return J({error:'daily limit of old days'},429);}catch(e){}/* a failed count does not fail the read */
  const from=num('from'),to=num('to'),sid=q.get('sid')||'',kk=q.get('k')||'',n=Math.max(1,Math.min(5000,Math.round(num('n')||5000))),asc=from!=null;
  /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
@@ -713,7 +717,7 @@ const noClip=why=>new Response('{"ok":false,"why":"'+(why==='walk'?'walk':'voice
 async function sizes(env){const v=voiceDbs(env)||[];return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
-   is kept and replaces the old one, as a new recording always did. Only tts_audio, no COUNT. Small batches: D1 allows 50 queries a call and the free plan
+   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
 const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
@@ -721,8 +725,9 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
  const v=voiceDbs(env);if(!v)return J({ok:false,why:'no voice databases'});
  await dbInit(env);for(const d of v)await voiceInit(d);
  const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
+ const left=async()=>u.searchParams.has('left')?{left:(await env.DB.prepare('SELECT COUNT(*) AS n FROM tts_audio').first()).n}:{};
  const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
- if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily',...await left()});
  const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
  let moved=0,bad=0;
  for(const r of rows){if(r.bin==null){bad++;continue;}
@@ -732,7 +737,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
   if(c&&c.bin!=null&&(c.created>r.created||sameBytes(toAB(c.bin),src))){await env.DB.prepare('DELETE FROM tts_audio WHERE key=?').bind(r.key).run();moved++;}
   else{bad++;await to.prepare('DELETE FROM tts_audio WHERE key=? AND created IS ?').bind(r.key,r.created).run();}}
  if(rows.length)await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(excluded.v AS INTEGER) AS TEXT)').bind(day,String(rows.length)).run();
- return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n});}
+ return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n,...await left()});}
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
    Kept per day in 'vstat:YYYY-MM-DD' = {n:{google,claude,browser},r:{reason:n},ev:[last 50]}. GET = the parent's page, ?json = data. */

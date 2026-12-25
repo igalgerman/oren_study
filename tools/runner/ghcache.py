@@ -12,6 +12,8 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader.
+#5777: unchanged data is not asked at all: the file / commit lists of a PR (same head and base) and the comment lists (same count and updatedAt, COMMENTS_KEEP at
+most) are kept in .runs/gh_lists/, and one open PR list answers every reader for OPEN_LIST_S. Merge gates, live steps and a read after our own write ask GitHub.
 #5704: beside the cache, .runs/gh_closed.json keeps number, title and state of EVERY closed task (closed_index(); filled one page per refresh). Only the filing warning
 (tools/file.py) reads it: it answers no gh read.
 #5802: comments GitHub refused in the big refresh query (RESOURCE_LIMITS_EXCEEDED) are asked again in small queries (_refetch_comments); .runs/gh_refused.log
@@ -36,7 +38,7 @@ ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a 
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
 ETAG_KEEP = 5000           # files kept, the least recently USED dropped first (~55 KB each). #5758: 400 lasted 70 s with 24 lanes, shorter than one pass, so unchanged data was paid for again
 ETAG_PRUNE_S = 60          # s: the store is counted at most this often, not at every write
-ETAG_ERR_MAX = 20_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON
+ETAG_ERR_MAX = 25_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON (24,000), plus the etag and the time
 ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
@@ -615,6 +617,10 @@ def _load_shared():
         _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
         return c
 
+def view():
+    """#5847: the ONE public read-only reader: the shared parsed copy (_load_shared). Never change what it returns; a caller that changes the dict uses load()."""
+    return _load_shared()
+
 def _usable(now, max_age=None):
     """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
     a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
@@ -624,7 +630,7 @@ def _usable(now, max_age=None):
 def freshness(now=None, max_age=None):
     """#1106: ('ok'|'stale'|'missing', age in s) of the shared status file."""
     now = time.time() if now is None else now
-    c = load()
+    c = view()
     if not c: return "missing", None
     age = int(now - c.get("ts", 0))
     return ("ok" if age <= (MAX_AGE if max_age is None else max_age) else "stale"), age
@@ -706,12 +712,13 @@ def _nn(conn):
 
 def _heal(new, prev):
     """#3643, pure: an entry whose comments GitHub refused (flag _nocomments) takes the comments of the cached entry with the same number
-    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty."""
+    (or stays comments_cut -> readers go to gh); good cached data is never replaced by empty.
+    #5892: when the entry changed since that copy (updatedAt), the copy is kept but marked comments_cut: an old FIX verdict was read as the current one."""
     old = {p.get("number"): p for p in prev or [] if isinstance(p, dict)}
     for d in new:
         if not d.pop("_nocomments", False): continue
         o = old.get(d.get("number"))
-        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); o.get("comments_cut") and d.update(comments_cut=True)
+        if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); (o.get("comments_cut") or o.get("updatedAt") != d.get("updatedAt")) and d.update(comments_cut=True)
     return new
 
 def _flat(node, issue=False):
@@ -1022,6 +1029,18 @@ def merge_reads():
     try: yield
     finally: _MERGE.n -= 1
 
+_FAIL = threading.local()      # #5685: .last = (rc, text) of this thread's last failed gh call since the caller set it to None
+
+def note_fail(is_gh, rc, out):
+    """#5685: remember a failed gh call, so a tool can name the real reason of its failed read (card_now). -> out, unchanged."""
+    if is_gh and rc: _FAIL.last = (rc, out)
+    return out
+
+def last_fail(clear=False):
+    got = getattr(_FAIL, "last", None)
+    if clear: _FAIL.last = None
+    return got
+
 def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
     read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
@@ -1113,6 +1132,7 @@ def _refresh(run, now=None, run_owner=None):
     try:
         CALLS.write_text("".join(x + "\n" for x in keep), encoding="utf-8")
         DIRTY.write_text("".join(x + "\n" for x in _lines(DIRTY)[-200:]), encoding="utf-8")
+        PRLIST_LOG.write_text("".join(x + "\n" for x in _lines(PRLIST_LOG) if _ts_ok(x, now - KEEP_CALLS)), encoding="utf-8")
     except OSError: pass
     return c
 
@@ -1138,7 +1158,7 @@ def _parse(args):
 def _pick(items, fields):
     out = []
     for it in items:
-        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")): return None
+        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")) or ("commits" in fields and not it.get("commits")): return None      # #5892: a PR always has a commit: none = GitHub refused that part
         out.append({f: it[f] for f in fields})
     return out
 
@@ -1624,6 +1644,12 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if hit: return hit
     if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
+    if repo := _open_list_repo(cmd):                             # #5777: one copy of the open PR list for every reader
+        return shared_open_list(cmd, repo, lambda: _send(cmd, raw, now, sleep, alt, who), now)
+    return _send(cmd, raw, now, sleep, alt, who)
+
+def _send(cmd, raw, now, sleep, alt, who):
+    """_call past the caches: the budget guard, the identities and the real call."""
     res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
@@ -1678,6 +1704,86 @@ _SUB = threading.local()      # #2290: set while rest_issue sends the REST calls
 def _mark_write(cmd, now=None):
     wt = write_target(cmd)
     if wt: mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
+
+# ---------- #5777: unchanged data is not asked again ----------
+LISTS = RUNS / "gh_lists"      # file / commit / comment lists of a PR or issue, and the shared open PR lists
+LISTS_KEEP = 5000              # files kept (oldest dropped when a new one is written)
+COMMENTS_KEEP = 600            # s: an edited comment changes neither the count nor (surely) updatedAt: comment lists are read again after this
+OPEN_LIST_S = 25               # s: one copy of an open PR list answers the runner, the watchdog and the remote pass
+PRLIST_LOG = RUNS / "gh_prlist.log"   # one line per open PR list read: "<ts> github|shared|fresh <caller> <path>"
+
+def fresh_needed():
+    """True for a read that must ask GitHub: a merge gate (merge_reads, gate_read) or a step that reads live (_TICK.nomemo)."""
+    return bool(in_merge_reads() or getattr(_TICK, "gate", False) or getattr(_TICK, "nomemo", False))
+
+def _list_path(*parts): return LISTS / (parts[0] + "-" + hashlib.sha1(json.dumps(parts).encode("utf-8")).hexdigest() + ".json")
+
+def _list_load(f):
+    try: d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) and isinstance(d.get("ts"), (int, float)) else {}
+
+def _list_save(f, d):
+    try:
+        LISTS.mkdir(parents=True, exist_ok=True)
+        AW.write_text(f, json.dumps(d))
+        files = sorted(LISTS.glob("*.json"), key=lambda x: x.stat().st_mtime)
+        for old in files[:-LISTS_KEEP]: old.unlink(missing_ok=True)
+    except OSError: pass
+
+def kept(kind, repo, n, key, fetch, count=None, cap=None, max_age=None, covers=None):
+    """The `kind` list of PR / issue n, kept on disk while `key` (head and base; or updatedAt and comment count) is the same: no request. fetch() reads it
+    (it raises on a failed read, so nothing is stored). Stored only when whole: not empty, as long as `count` says (when known), below GitHub's `cap`.
+    covers(items): False = the stored list lacks something, read again. A read a merge gate needs (fresh_needed) always asks."""
+    if not all(key): return fetch()
+    f = _list_path(kind, repo, int(n))
+    if not fresh_needed():
+        d = _list_load(f)
+        if d.get("key") == list(key) and (max_age is None or time.time() - d["ts"] <= max_age) and (covers is None or covers(d["items"])):
+            return d["items"]
+    t = time.time()
+    items = fetch()
+    if items and isinstance(items, list) and (not isinstance(count, int) or len(items) == count) and (cap is None or len(items) < cap):
+        _list_save(f, {"key": list(key), "ts": t, "items": items})
+    return items
+
+_OPEN_LIST = re.compile(r"/?repos/([^/]+/[^/]+)/pulls\?(?:[^ ]*&)?state=open(?:&|$)")
+
+def _open_list_repo(cmd):
+    """The repo when cmd is a plain REST read of an open PR list, else None."""
+    plan = cond_plan(cmd)
+    m = plan and _OPEN_LIST.match(plan[0])
+    return m[1] if m and plan[2] is None else None
+
+def _own_write_since(ts, repo, rows):
+    """Did a write of ours since `ts` possibly change the open PR list `rows` of `repo`? A PR write, an unknown one, or an issue write on a listed number."""
+    pre = "" if repo == REPO else "g:"
+    dirty = _dirty_since(ts - 0.001)      # write times are kept to the millisecond
+    return bool(dirty & ({"*", pre + "@pr", pre + "new"} | {f"{pre}#issue:{p.get('number')}" for p in rows}))
+
+def _rows(out):
+    try: v = json.loads(out)
+    except ValueError: return None
+    return v if isinstance(v, list) and all(isinstance(p, dict) for p in v) else None
+
+def _whole(path, rows):
+    """A list in one page. Pages of a longer list are not shared: copies of different ages can lose a PR between them."""
+    arg = lambda k, d: int(m[1]) if (m := re.search(rf"[?&]{k}=(\d+)", path)) else d
+    return arg("page", 1) == 1 and len(rows) < arg("per_page", 30)
+
+def shared_open_list(cmd, repo, read, now=None):
+    """read() -> (rc, out) of the open PR list `cmd`, answered from the one copy on disk for OPEN_LIST_S, keyed by the exact request."""
+    path, f = cond_plan(cmd)[0], _list_path("open", list(map(str, cmd)))
+    t = time.time() if now is None else now
+    fresh = fresh_needed()
+    d = {} if fresh else _list_load(f)
+    hit = bool(d) and 0 <= t - d["ts"] < OPEN_LIST_S and not _own_write_since(d["ts"], repo, _rows(d["out"]) or [])
+    _append(PRLIST_LOG, f"{t:.0f} {'fresh' if fresh else 'shared' if hit else 'github'} {caller_of(cmd)} {path}")
+    if hit: return 0, d["out"]
+    rc, out = read()
+    rows = _rows(out) if rc == 0 else None
+    if rows is not None and _whole(path, rows): _list_save(f, {"ts": t, "out": out})
+    return rc, out
 
 # ---------- dashboard ----------
 def status_line(c, calls, now=None, by=None):
