@@ -1,11 +1,17 @@
 """#2274: `gh pr view --json commits,comments,files,statusCheckRollup` sends GraphQL that asks for up to 1,000,000 nodes (GitHub's limit is 500,000), so
-the merge reads of big PRs failed (230 a day). These fields are built here from REST instead (the PR itself by our own small GraphQL query while that budget has room, #5758), in the shape gh prints. Pure + one injected caller."""
+the merge reads of big PRs failed (230 a day). These fields are built here from REST instead (the PR itself by our own small GraphQL query while that budget has room, #5758), in the shape gh prints. One injected caller; #5777: unchanged lists come from ghcache.kept."""
 import json, re
 
 HEAVY = {"commits", "comments", "files", "statusCheckRollup"}
 LIGHT = {"number", "state", "isDraft", "mergeable", "headRefOid", "headRefName", "title", "body", "createdAt", "updatedAt", "mergedAt", "closedAt",
          "labels", "author", "url", "baseRefName", "isCrossRepository"}
 PAGES = 30
+
+def cross(pr):
+    """True when the head of a REST PR is not in its base repo; a head repo that is gone (null) counts too (#5883)."""
+    head = pr.get("head") or {}
+    if "repo" not in head: return False
+    return not head["repo"] or head["repo"].get("full_name") != ((pr.get("base") or {}).get("repo") or {}).get("full_name")
 
 def parse(cmd):
     """`gh pr view <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field and a heavy one is asked, else None."""
@@ -62,13 +68,30 @@ def _pull_gql(call, repo, n):
                 "commits": p["commits"]["totalCount"], "comments": p["comments"]["totalCount"]}
     except (ValueError, TypeError, KeyError, AttributeError): return None
 
-def _checks(call, repo, sha):
-    names = {r.get("check_suite_id"): r.get("name", "") for r in _pages(call, f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")}
-    out = []
-    for c in _pages(call, f"repos/{repo}/commits/{sha}/check-runs", "check_runs"):
-        out.append({"__typename": "CheckRun", "name": c.get("name", ""), "workflowName": names.get((c.get("check_suite") or {}).get("id"), ""),
-                    "status": (c.get("status") or "").upper(), "conclusion": (c.get("conclusion") or "").upper()})
-    return out
+def _checks(call, repo, n, sha):
+    """The check runs are read each time (they change on the same head). #5777: the workflow name of a check suite never changes, so the runs are read only
+    when a suite has no kept name."""
+    import ghcache
+    runs = _pages(call, f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
+    suites = {(c.get("check_suite") or {}).get("id") for c in runs} - {None}
+    names = dict(ghcache.kept("suites", repo, n, [sha], lambda: [[r.get("check_suite_id"), r.get("name", "")] for r in
+                 _pages(call, f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")], covers=lambda got: suites <= {s for s, _ in got}))
+    return [{"__typename": "CheckRun", "name": c.get("name", ""), "workflowName": names.get((c.get("check_suite") or {}).get("id"), ""),
+             "status": (c.get("status") or "").upper(), "conclusion": (c.get("conclusion") or "").upper(),
+             "startedAt": c.get("started_at") or "", "detailsUrl": c.get("details_url") or ""} for c in runs]
+
+def commit_rows(call, repo, n):
+    return [{"oid": c.get("sha", ""), "committedDate": ((c.get("commit") or {}).get("committer") or {}).get("date", ""),
+             "messageHeadline": ((c.get("commit") or {}).get("message") or "").split("\n")[0]} for c in _pages(call, f"repos/{repo}/pulls/{n}/commits")]
+
+def kept_commits(call, repo, pr):
+    """#5777: the commit list of a PR (`pr` = the REST pull), kept while its head and base are the same (GitHub lists at most 250)."""
+    import ghcache
+    return ghcache.kept("commits", repo, pr["number"], _head_base(pr), lambda: commit_rows(call, repo, pr["number"]), count=pr.get("commits"), cap=250)
+
+def _head_base(pr):
+    head, base = pr.get("head") or {}, pr.get("base") or {}
+    return [head.get("sha"), base.get("ref"), base.get("sha")]
 
 def view(n, repo, fields, call, default_repo=None):
     """-> (rc, json text) like `gh pr view`; rc 1 and the reason when any REST read fails (the caller treats it as unreadable)."""
@@ -83,20 +106,56 @@ def view(n, repo, fields, call, default_repo=None):
                 "baseRefName": (pr.get("base") or {}).get("ref", ""), "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
                 "createdAt": pr.get("created_at"), "updatedAt": pr.get("updated_at"), "mergedAt": pr.get("merged_at"), "closedAt": pr.get("closed_at"),
                 "author": {"login": (pr.get("user") or {}).get("login", "")}, "labels": [{"name": l.get("name", "")} for l in pr.get("labels") or []],
-                "isCrossRepository": bool((pr.get("head") or {}).get("repo") and pr["head"]["repo"].get("full_name") != (pr.get("base") or {}).get("repo", {}).get("full_name"))}
+                "isCrossRepository": cross(pr)}
         out = {f: full[f] for f in fields if f in full}
-        if "commits" in fields:
-            out["commits"] = [{"oid": c.get("sha", ""), "committedDate": ((c.get("commit") or {}).get("committer") or {}).get("date", ""),
-                               "messageHeadline": ((c.get("commit") or {}).get("message") or "").split("\n")[0]} for c in _pages(call, f"repos/{repo}/pulls/{n}/commits")]
+        import ghcache      # #5777: the lists are kept while unchanged
+        if "commits" in fields: out["commits"] = kept_commits(call, repo, {**pr, "number": int(n)})
         if "comments" in fields:
-            out["comments"] = [{"author": {"login": (c.get("user") or {}).get("login", "")}, "body": c.get("body") or "", "createdAt": c.get("created_at", ""),
-                                "url": c.get("html_url", "")} for c in _pages(call, f"repos/{repo}/issues/{n}/comments")]
+            out["comments"] = ghcache.kept("comments", repo, n, [pr.get("updated_at"), pr.get("comments")], lambda: [
+                {"author": {"login": (c.get("user") or {}).get("login", "")}, "body": c.get("body") or "", "createdAt": c.get("created_at", ""),
+                 "url": c.get("html_url", ""),
+                 **({"includesCreatedEdit": True} if c.get("updated_at") not in (None, c.get("created_at")) else {})}      # #5924: approver._edited
+                for c in _pages(call, f"repos/{repo}/issues/{n}/comments")], count=pr.get("comments"), max_age=ghcache.COMMENTS_KEEP)
         if "files" in fields:
-            out["files"] = [{"path": f.get("filename", ""), "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)} for f in _pages(call, f"repos/{repo}/pulls/{n}/files")]
-        if "statusCheckRollup" in fields: out["statusCheckRollup"] = _checks(call, repo, sha) if sha else []
+            out["files"] = ghcache.kept("files", repo, n, _head_base(pr), lambda: [
+                {"path": f.get("filename", ""), "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)}
+                for f in _pages(call, f"repos/{repo}/pulls/{n}/files")], count=pr.get("changed_files"), cap=3000)
+        if "statusCheckRollup" in fields: out["statusCheckRollup"] = _checks(call, repo, n, sha) if sha else []
         return 0, json.dumps(out, ensure_ascii=False)
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
         return 1, f"pr_rest: {e}"
+
+# #5949: `gh pr checks --json` does not exist in every gh (2.45.0 on the server: "unknown flag"), so runner.run answers it from REST too
+class ChecksUnread(Exception):
+    """The checks of a PR could not be read: never the same as 'no checks'."""
+
+CHECK_FIELDS = {"name", "bucket", "state", "link", "workflow", "startedAt"}
+BUCKETS = {"SUCCESS": "pass", "SKIPPED": "skipping", "NEUTRAL": "skipping", "CANCELLED": "cancel",
+           **dict.fromkeys(("FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"), "fail")}      # as gh; every other state = pending
+
+def parse_checks(cmd):
+    """`gh pr checks <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field, else None (gh as before)."""
+    c = [str(x) for x in cmd]
+    if c[:3] != ["gh", "pr", "checks"]: return None
+    n = repo = fields = None; i = 3
+    while i < len(c):
+        if c[i] in ("--repo", "-R") and i + 1 < len(c): repo = c[i + 1]; i += 2
+        elif c[i] == "--json" and i + 1 < len(c): fields = c[i + 1].split(","); i += 2
+        elif c[i].startswith("-") or n is not None: return None
+        else: n = c[i].lstrip("#"); i += 1
+    return (n, repo, fields) if n and n.isdigit() and fields and set(fields) <= CHECK_FIELDS else None
+
+def checks(n, repo, fields, call, default_repo=None):
+    """-> (rc, json text) like `gh pr checks --json` of a gh that has it: the newest run of every check of the PR's head. No checks = `[]`; rc 1 and the reason = a failed read."""
+    import merge_rules
+    rc, out = view(n, repo, ["statusCheckRollup"], call, default_repo)
+    if rc: return rc, out
+    got = []
+    for c in merge_rules.latest_checks(json.loads(out)["statusCheckRollup"]):
+        state = c["conclusion"] if c["status"] == "COMPLETED" else c["status"]
+        full = {"name": c["name"], "bucket": BUCKETS.get(state, "pending"), "state": state, "link": c["detailsUrl"], "workflow": c["workflowName"], "startedAt": c["startedAt"]}
+        got.append({f: full[f] for f in fields})
+    return 0, json.dumps(got, ensure_ascii=False)
 
 def _default_repo():
     import runner

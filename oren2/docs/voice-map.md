@@ -102,13 +102,14 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 4. Audio files and fetches around the voice
 
-- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:51`), `/api/tts?…` audio
-  from the saved copy first (`cf/public/sw.js:52`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:66`),
-  status saved at install (`cf/public/sw.js:11`). This is how the Google voice keeps working offline.
+- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:55`), `/api/tts?…` audio
+  from the saved copy first (`cf/public/sw.js:56`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:70`),
+  status saved at install (`cf/public/sw.js:13`). This is how the Google voice keeps working offline.
 - Voice stats: `voiceLog` / `voiceFlush` `index.html:1628-1631` send counts to `/api/tts/stats` (no audio).
 - Server (Cloudflare worker, built by `cf/tools/make_worker.py`): `tts()` `cf/tools/make_worker.py:284`, Google synth
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
-- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/voicecheck.js`
+- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/blindtest.js` (the blind listening test that chooses the voice, #5759),
+  `cf/tools/voicecheck.js`
   (pronunciation check), `cf/tools/voicemissing.js` (missing-recording report).
 
 ## 5. Not speech
