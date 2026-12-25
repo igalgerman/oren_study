@@ -20,6 +20,7 @@ SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
+SCENARIOS += ("held_pr_file_taken",)      # #5830
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -112,6 +113,7 @@ def run(cmd, *a, **k):
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
 REAL_GH, REAL_RUN = R.gh, R.run
+REAL_WAITS = R.pr_waits, R.held_refuse
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -839,6 +841,36 @@ def empty_branch_read():
         asked.clear(); healthy.append(1)
         assert R.run_branch(701, 9) == "lane/701", asked
     assert "PR #9" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
+
+def held_pr_file_taken():
+    """#5830 (25 Dec): a task whose PR waited for the merge OK read ready, blocked, ready four times in 90 min: a run that took one of its files, or one unread gate, ended its mark.
+    The real watchdog pass, pick rules and pr_waits: the mark stays through both and goes when the gate opens."""
+    import watchdog as W
+    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x"}}
+    pr = {"number": 9, "state": "OPEN", "headRefName": "lane/702", "labels": [], "body": ""}
+    def gh(*a):
+        if a[0] == "label": return 0, ""
+        i = by[int(a[2])]
+        for flag, val in zip(a[3::2], a[4::2]):
+            if flag == "--add-label": i["labels"].append(val)
+            elif flag == "--remove-label": i["labels"].remove(val)
+            else: i["body"] = Path(val).read_text(encoding="utf-8")
+        return 0, ""
+    R.gh, R.MERGE_OK, R.MERGE_OK_POST, R._mark_refused = gh, lambda *a: gate[0], lambda *a: None, lambda *a: None
+    R.pr_waits, R.held_refuse = REAL_WAITS
+    R.resume_lookup = lambda n: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": sha, "review": "", "test": "", "ci_red": []} if n == 702 else None
+    hold = R.RUNS / "702" / "merge_ok_hold"; hold.parent.mkdir(parents=True, exist_ok=True)
+    def one(state):
+        gate[0] = state; hold.write_text(json.dumps({"pr": 9, "sha": sha}), encoding="utf-8"); (R.RUNS / "auto_wait_pr.json").unlink(missing_ok=True)
+        W.auto_wait_pass({"open": json.loads(json.dumps(list(by.values()))), "prs": [pr]}, by.get, lambda t: None)
+        return set(by[702]["labels"])
+    held = {"blocked", "auto-wait"}
+    assert one("closed") == held, by
+    by[703] = {"number": 703, "state": "OPEN", "labels": ["in-progress"], "body": "Files: tools/a.py"}
+    assert one("closed") == held, "a run took its file: still held for the merge OK"
+    del by[703]
+    assert one("error") == held, "one unread gate ends no wait"
+    assert one("open") == {"ready-for-agent"}, by
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
