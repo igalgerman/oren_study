@@ -761,14 +761,14 @@ kl = OQ.key_of("#5", "QUESTION: x", LEARN)
 assert kl == hashlib.sha1(f"{LEARN}|#5|QUESTION: x".encode()).hexdigest()[:12] and kl != OQ.key_of("#5", "QUESTION: x") and kl != OQ.key_of("#5", "QUESTION: x", "igalgerman/family-vault")
 # ask --repo learn: the question lands in LEARN's own "Questions for the owner" issue, not in the main repo's
 OQ.TRANSLATE = lambda t: None
-assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0
-assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0         # twice: one comment
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? 1) כחול 2) ירוק", "--why", "בדיקה", "--keep", "judgment"]) == 0
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? 1) כחול 2) ירוק", "--why", "בדיקה", "--keep", "judgment"]) == 0         # twice: one comment
 assert OQ.main(["ask", "--repo", "nope", "#5", "x"]) == 2
-assert OQ.main(["ask", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0                        # same window + text, main repo
+assert OQ.main(["ask", "#5", "אשר את הצבע? 1) כחול 2) ירוק", "--why", "בדיקה", "--keep", "judgment"]) == 0                        # same window + text, main repo
 lq, mq = posts(mg.of(LEARN)), posts(mg.of(MAIN))
 assert len(lq) == 1 and len(mq) == 1, (lq, mq)
 lkey, mkey = OQ.KEY_RE.search(lq[0]["body"])[1], OQ.KEY_RE.search(mq[0]["body"])[1]
-assert lkey == OQ.key_of("#5", "QUESTION: אשר את הצבע? (כחול / ירוק)", LEARN) and lkey != mkey, (lkey, mkey)
+assert lkey == OQ.key_of("#5", "QUESTION: אשר את הצבע? 1) כחול 2) ירוק", LEARN) and lkey != mkey, (lkey, mkey)
 assert all(t["title"] == OQ.TITLE for t in mg.of(LEARN).issues.values()) and len(mg.of(LEARN).issues) == 1
 with OQ.in_repo(LEARN): lopen = OQ.open_list()
 assert [q["key"] for q in lopen] == [lkey] and [q["key"] for q in OQ.open_list()] == [mkey], (lopen, OQ.open_list())
@@ -953,7 +953,7 @@ for held in (False, True):
     if held: assert isinstance(r, OQ.Held) and "more" not in OQ._state() and OQ._state()["pending"], (r, OQ._state()); OQ._save({**OQ._state(), "pending": []}); OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
     gate60, plain60 = OQ.open_list(g); qcs60 = OQ.comments(OQ.find_issue(g), g)
     assert len(posts(g)) == 2 and gate60["gates"] == [50, 70] and plain60["gates"] == [] and "more" not in gate60, (gate60, plain60)
-    plain_yes = _ans60(plain60, "כן, עם מוזיקה", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))
+    plain_yes = _ans60(plain60, "כן", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))
     for n in (50, 70):
         assert OQ.merge_state(n, [plain_yes], qcs60) == "closed", f"#{n}: the answer to the question without gates opens nothing"
         assert OQ.merge_state(n, [gate_no, plain_yes], qcs60) == "closed", f"#{n}: nor over a refusal of the gate card"
@@ -976,22 +976,22 @@ for rg in ((50,), ()):
         if late: GQ()
         cards = {q["url"]: q for q in OQ.open_list(g)}; qcs = OQ.comments(OQ.find_issue(g), g)
         assert len(cards) == 3 and pu != ru and not any("more" in q for q in cards.values()), (rg, late, cards)
-        assert OQ.merge_state(50, [_ans60(cards[pu], "כן, עם מוזיקה", "2026-12-24T10:00:00Z")], qcs) == "closed", (rg, late)
+        assert OQ.merge_state(50, [_ans60(cards[pu], "כן", "2026-12-24T10:00:00Z")], qcs) == "closed", (rg, late)
         assert OQ.merge_state(50, [_ans60(cards[ru], "כן", "2026-12-24T10:00:00Z")], qcs) == "open", "#2114: the reviewer's question still opens it"
 # #6060 review: the approver_ok and no_owner_ok branches: a plain yes never opens over his refusal of a gate card (here an older head's merge card / the reviewer's question)
 _mk60 = lambda key, window, gates, extra="": {"body": OQ.body(key, window, "QUESTION: x" + extra, gates=gates), "author": _bot60, "reactionGroups": []}
 old60, plain_c, rev60 = _mk60("a" * 12, "merge-7", (50,), "\nmerge-ok PR #7 head " + "1" * 40), _mk60("b" * 12, "#50", ()), _mk60("c" * 12, "review-50", ())
 rec60 = lambda k, t, h: _ans60({"key": k * 12}, t, f"2026-12-24T{h}:00:00Z"); AP60 = dict(approver_ok=True, pr=7, head="2" * 40)
 assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09")], [old60, plain_c], **AP60) == "closed"
-assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן, כחול", "10")], [old60, plain_c], **AP60) == "closed", "a plain yes after the refusal"
-assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן, כחול", "10"), rec60("a", "מאשר מיזוג", "11")], [old60, plain_c], **AP60) == "open", "his own later yes on the card"
-assert OQ.merge_state(50, [rec60("b", "כן, כחול", "10")], [old60, plain_c], **AP60) == "open", "#3520: an unanswered card of an older head is no gate, as before"
+assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן", "10")], [old60, plain_c], **AP60) == "closed", "a plain yes after the refusal"
+assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן", "10"), rec60("a", "מאשר מיזוג", "11")], [old60, plain_c], **AP60) == "open", "his own later yes on the card"
+assert OQ.merge_state(50, [rec60("b", "כן", "10")], [old60, plain_c], **AP60) == "open", "#3520: an unanswered card of an older head is no gate, as before"
 ret60 = {"body": "ANSWERED owner-q:" + "a" * 12 + " retired: PR #7 has a new head", "author": _bot60}; NO60 = dict(no_owner_ok=True, pr=7, head="2" * 40)
 assert OQ.merge_state(50, [], [old60, ret60, plain_c, rev60], **NO60) == "none" and OQ.merge_state(50, [rec60("b", "כן", "10")], [old60, ret60, plain_c, rev60], **NO60) == "open"
 assert OQ.merge_state(50, [rec60("c", "לא", "09"), rec60("b", "כן", "10")], [old60, ret60, plain_c, rev60], **NO60) == "closed"
 # #6060 review: the `gate` line holds only the answers to the gate's own cards: a thumbs-up there plus a plain yes is no real yes for yes_gate
 gc60 = {**_mk60("d" * 12, "intake", (50,)), "reactionGroups": [{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}], "reactions": {"nodes": [{"content": "THUMBS_UP", "createdAt": "2026-12-24T09:00:00Z", "user": {"login": "igalgerman"}}]}}
-for recs, yes in (([rec60("b", "כן, כחול", "10")], False), ([rec60("b", "כחול", "10"), rec60("d", "כן", "11")], True)):
+for recs, yes in (([rec60("b", "כן", "10")], False), ([rec60("b", "כחול", "10"), rec60("d", "כן", "11")], True)):
     OQ.gate_read = lambda n, **k: (recs, [gc60, plain_c]); out60 = _Out60()
     with contextlib.redirect_stdout(out60): assert OQ.main(["gate", "#50"]) == 0
     assert out60.getvalue().startswith("OPEN: ") and "כחול" not in out60.getvalue() and OQ.yes_in(out60.getvalue()) == yes, out60.getvalue()
@@ -1330,8 +1330,11 @@ print("ok owner_q #2634 local chat gate + alarm reason")
 _gq = [{"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), "reactionGroups": []}]
 for _a in ("לא", "לא עכשיו", "לא, לא עכשיו", "no", "No, not now", "not now", "later", "אחר כך"):
     assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "closed", f"#2838: the answer {_a!r} keeps the gate closed"
-for _a in ("כן", "yes", "מאשר מיזוג", "approve", "1) כן", "A: simple one", "2) blue"):
+for _a in ("כן", "yes", "מאשר מיזוג", "approve", "1) כן"):
     assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "open", f"#2838: the answer {_a!r} opens the gate"
+for _a in ("A: simple one", "2) blue"):      # #5701: a pick counts as an option of its card, never as loose text
+    assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "closed", f"#5701: {_a!r} on a card without such an option"
+    assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a, card="which? 1) simple one 2) blue")}], _gq) == "open", f"#2838: the pick {_a!r} opens the gate"
 _t = lambda a, at: {"body": OQ.answer_body(QK, a), "createdAt": at}   # #2965: real comments carry a time; an untimed refusal always closes
 assert OQ.merge_state(64, [_t("no", "2026-12-08T08:00:00Z"), _t("yes", "2026-12-08T09:00:00Z")], _gq) == "open", "#2838: a later yes opens it"
 assert OQ.merge_state(64, [_t("yes", "2026-12-08T08:00:00Z"), _t("no", "2026-12-08T09:00:00Z")], _gq) == "closed", "#2838: a later no closes it again"
@@ -1857,3 +1860,85 @@ try:
     assert gate_state() == "open" and CLOCK[0] - start < OQ.LONG_S and len(g.calls) <= 2, (CLOCK[0] - start, g.calls)
     print("ok owner_q #5312 merge gate read inside its budget with slow pages")
 finally: time.time, ghcache._clock, OQ.READ_SLEEP, OQ.GH = _t, _clk, _rs, R.gh
+
+# ---------- #5701: a gate opens only on a real yes or a picked option of the card; any other free text is unclear and opens nothing ----------
+import owner_apply as _OAP, owner_auto as _OAU
+NO_YES = ("dont do it", "do not merge", "cancel", "never", "i said no", "please wait", "?", "what is this", "don't", "leave it", "not today",      # the 8 English phrases of the issue + 3
+          "אל תמזג", "בטל", "אין צורך", "רגע אחד")                                                                                        # its 4 Hebrew ones
+assert len(NO_YES) == 15
+_57 = lambda key, text: OQ._save({**OQ._state(), "texts": {**OQ._state().get("texts", {}), key: {"text": text, "en": ""}}})      # the private text of a card
+_57k, _57p = "57" * 6, "58" * 6
+_57q = {"body": OQ.body(_57k, "remote-64", "QUESTION: x", gates=[64])}; _57plain = {"body": OQ.body(_57p, "remote-64", "QUESTION: x")}
+def _57r(a, at=T1, key=_57k): return {"body": OQ.answer_body(key, a), "author": {"login": "oren-study-bot"}, "createdAt": at}
+def _57cli(*argv, ics=(), qcs=()):
+    """The real CLI (exit code, output): the child owner_apply / owner_auto start, over fixed reads."""
+    keep = OQ.gate_read, OQ.local_chat; OQ.gate_read = lambda n, **kw: (list(ics), list(qcs)); OQ.local_chat = lambda: {}
+    o = _Out()
+    try:
+        with contextlib.redirect_stdout(o): rc = OQ.main(["gate", *argv])
+    finally: OQ.gate_read, OQ.local_chat = keep
+    return rc, o.getvalue()
+def _57child(mod, ics, qcs):
+    """owner_apply.gate_open / owner_auto.gate_open with their real command line, the child replaced by the CLI in this process."""
+    keep = mod.subprocess.run
+    mod.subprocess.run = lambda cmd, **kw: type("P", (), {"returncode": _57cli("#64", *cmd[4:], ics=ics, qcs=qcs)[0] if Path(cmd[1]).name == "owner_q.py" and cmd[2:4] == ["gate", f"#{mod.ISSUE}"] else 9})()
+    try: return mod.gate_open()
+    finally: mod.subprocess.run = keep
+for _card in ("", "להמשיך? 1) כן, להמשיך (מומלץ) 2) להשאיר כמו שזה", "איזה צבע? 1) אדום 2) כחול"):      # an unknown card, a yes card, a choice card
+    _57(_57k, _card)
+    for _a in NO_YES:
+        assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed", ("#5701 merge_state", _card, _a)
+        assert OQ.merge_state(64, [_57r("כן", T1), _57r(_a, T2)], [_57q]) == "closed", ("#5701: after a yes too", _card, _a)
+        assert OQ.merge_state(64, [{**_57r("x"), "body": OQ.chat_answer_body(_57k, _a, "q") + f"\n<!-- owner-answer-final:{_57k} -->"}], [_57q]) == "closed", ("#5701 chat", _a)
+        assert OQ.merge_state(64, [], [_57q], {_57k: {"answer": _a, "final": True, "at": T1}}) == "closed", ("#5701 local chat", _a)
+        assert not _57child(_OAP, [_57r(_a)], [_57q]) and not _57child(_OAU, [_57r(_a)], [_57q]), ("#5701 owner_apply / owner_auto", _card, _a)
+    for _a in ("כן", "yes", "Yes, go ahead", "מאשר", "approve", "reaction THUMBS_UP", *([] if "אדום" in _card else ["1) כן"])):
+        assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "open" and _57child(_OAP, [_57r(_a)], [_57q]) and _57child(_OAU, [_57r(_a)], [_57q]), ("#5701 a real yes", _card, _a)
+    assert OQ.merge_state(64, [_57r("cancel", T1), _57r("כן", T2)], [_57q]) == "open", "#5701: a later yes opens it"
+    for _a in ("yes, but not now", "כן? לא הבנתי", "ok wait"): assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed", ("#5701 no real yes", _a)
+# review of PR 6064: a yes word and then other words is no real yes, whatever the words are (also with the curly apostrophe of a phone)
+for _a in ("ok, reject it", "ok, tomorrow", "בסדר, מחר", "yes don\u2019t do it", "כן, תסגור את זה", "sure, close the PR"):
+    assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed" and not _57child(_OAP, [_57r(_a)], [_57q]), ("#5701 no real yes", _a)
+for _a in ("ok, merge it", "yes please", "כן, למזג", "כן בבקשה", "כן 1a2b3c4d", "yes, approve #64", "👍"): assert OQ.answer_kind(_a) == "yes", ("#5701 a real yes", _a)
+# ... and the declining option of a card without a yes option opens nothing, but the orchestrator hears of it (unclear, not a silent no)
+for _c, _a in (("PR? 1) merge 2) reject", "2"), ("PR? 1) merge 2) leave it", "leave it"), ("PR? 1) למזג 2) להשאיר כמו שזה", "2"), ("PR? 1) למזג 2) לדחות", "לדחות"), ("PR? 1) merge 2) close it", "2")):
+    _57(_57k, _c); assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed" and OQ.answer_kind(_a, _c) == "", ("#5701 a declining option", _c)
+    assert OQ.merge_state(64, [_57r("1")], [_57q]) == "open", _c
+_57(_57k, "")
+# the CLOSED reason is about the answer that decided, not a later answer to an ordinary question
+_rc, _o = _57cli("#64", ics=[_57r("לא", T1), _57r("it is in the drawer", T2, _57p)], qcs=[_57q, _57plain]); assert _rc == 1 and "said no" in _o and "unclear" not in _o, _o
+# the CLI says it is unclear, not 'the owner said no'
+_rc, _o = _57cli("#64", ics=[_57r("what is this")], qcs=[_57q]); assert _rc == 1 and _o.startswith("CLOSED") and "unclear" in _o, _o
+_rc, _o = _57cli("#64", ics=[_57r("לא עכשיו")], qcs=[_57q]); assert _rc == 1 and _o.startswith("CLOSED") and "unclear" not in _o, _o
+# the card's options: a yes card opens on its yes option only (text, number or both); the other button is a no, not unclear
+_57(_57k, "להמשיך? 1) כן, להפעיל ולא לחכות (מומלץ) 2) להשאיר כמו שזה")
+for _a, _w in (("כן, להפעיל ולא לחכות", "open"), ("כן, להפעיל ולא לחכות (מומלץ)", "open"), ("1", "open"), ("1) כן, להפעיל ולא לחכות", "open"), ("2", "closed"), ("להשאיר כמו שזה", "closed"), ("2) להשאיר כמו שזה", "closed"), ("3", "closed")):
+    assert OQ.merge_state(64, [_57r(_a)], [_57q]) == _w, ("#5701 yes card", _a)
+assert OQ.answer_kind("להשאיר כמו שזה", OQ.card_text(_57k)) == "no" and OQ.answer_kind("אולי", OQ.card_text(_57k)) == ""
+# a choice card (no yes option): his pick opens the task's gate, never owner_apply / owner_auto (they carry out a yes); a refusing option opens nothing
+_57(_57k, "איזה צבע? 1) אדום (מומלץ) 2) כחול 3) לבטל את המשימה")
+for _a in ("כחול", "2", "2) כחול", "אדום"):
+    assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "open" and _57cli("#64", ics=[_57r(_a)], qcs=[_57q])[0] == 0, ("#5701 a pick", _a)
+    assert not _57child(_OAP, [_57r(_a)], [_57q]) and not _57child(_OAU, [_57r(_a)], [_57q]), ("#5701 a pick is no yes", _a)
+for _a in ("3", "לבטל את המשימה", "ירוק", "2) ירוק"): assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed", ("#5701", _a)
+# a cloud session has no card texts: the record written on the PC says what the pick was
+_pc = {**_57r("x"), "body": OQ.answer_body(_57k, "כחול", card=OQ.card_text(_57k))}; _pn = {**_57r("x"), "body": OQ.answer_body(_57k, "3", card=OQ.card_text(_57k))}
+_ch = {**_57r("x"), "body": OQ.chat_answer_body(_57k, "2", "his words", card=OQ.card_text(_57k)) + f"\n<!-- owner-answer-final:{_57k} -->"}
+assert OQ.record_answer(_pc["body"]) == (_57k, "כחול") and OQ.chat_record(_ch["body"]) == (_57k, "2", "his words"), "the mark is never part of the answer"
+assert OQ.answer_body(_57k, "כן", card=OQ.card_text(_57k)) == OQ.answer_body(_57k, "כן"), "a plain yes needs no mark"
+_57(_57k, "")
+assert OQ.merge_state(64, [_57r("כחול")], [_57q]) == "closed", "no card text and no mark: unclear"
+assert OQ.merge_state(64, [_pc], [_57q]) == "open" and OQ.merge_state(64, [_ch], [_57q]) == "open" and OQ.merge_state(64, [_pn], [_57q]) == "closed"
+assert not _57child(_OAP, [_pc], [_57q]), "a marked pick is still no yes"
+assert OQ.merge_state(64, [{**_pc, "author": {"login": "someone"}}], [_57q]) == "closed", "only the App bot's record counts"
+_late = OQ.late_text({"text": _pc["body"], "at": 1}); assert OQ.record_answer(_late) == (_57k, "כחול") and OQ.merge_state(64, [{**_pc, "body": _late}], [_57q]) == "open", "a record posted late keeps the mark"
+# an ordinary worker question (no --gates): its free-text answer neither opens the gate nor takes back his yes; his 'no' there still closes it
+assert OQ.merge_state(64, [_57r("it is in the drawer", T1, _57p)], [_57q, _57plain]) == "closed"
+assert OQ.merge_state(64, [_57r("כן", T1), _57r("it is in the drawer", T2, _57p)], [_57q, _57plain]) == "open"
+assert OQ.merge_state(64, [_57r("כן", T1), _57r("לא", T2, _57p)], [_57q, _57plain]) == "closed"
+assert _57cli("#64", ics=[_57r("it is in the drawer", T1, _57p)], qcs=[_57plain])[0] == 1, "alone it opens nothing"
+_cr = {"approver_ok": True, "pr": 9, "head": _H}
+assert OQ.merge_state(64, [_57r("it is in the drawer", T1, _57p)], [_mother, _57plain], **_cr) == "none", "a sibling's card + an ordinary answer: still no gate"
+# no readable time: an unclear answer never lets a timed yes stand
+assert OQ.merge_state(64, [_57r("כן", T1), {**_57r("cancel"), "createdAt": None}], [_57q]) == "closed"
+print("ok owner_q #5701 free text opens no gate")
