@@ -9,6 +9,8 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   5. the PR carries no `blocked` label
   6. (#5282) at most 10 changed files (tests, docs and built files not counted), else a `Cannot split: <why>` line in the PR body
   7. (#5282) a proof line in the PR body for each `## Acceptance` point of the issue (`new_fails`; LIVE points are proven after the merge)
+  8. (#5904) the PR does not quietly test less (weakened.py: a deleted test file, a net loss of checks, a new skip), else a `Tests removed: <why>` line in the PR body,
+     which the reviewer judges. Follows config `precheck_tests`: "log" (default: only recorded, stats event precheck_weak), "on" or "off".
   6 and 7 follow config `precheck_new`: "log" (default: the would-be refusal is only recorded, stats event precheck_would), "on" (refused) or "off".
 #5349: when the only finding is a closing word where `Refs` is needed (rule 4), the runner rewrites the word itself (`refs_rewrite`) and reviews; no fix round.
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
@@ -16,7 +18,7 @@ import json, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import merge_rules
+import merge_rules, weakened
 from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
@@ -40,18 +42,20 @@ def ci_green(pr):
     ran = any((c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
     return ran and not tests_pending(pr) and not failed_names(pr)
 
-def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log"):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
-    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new))
+    if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new, tests))
     if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
-    fails = check(pr, issue, max_lines, info, new)
+    fails = check(pr, issue, max_lines, info, new, tests)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
-def gate_logged(pr, issue, cfg, info, record):
+def gate_logged(pr, issue, cfg, info, record, record_weak=None):
     """#5282: review_gate with the config's size cap and `precheck_new`; in log mode `record(rule names, text)` gets the would-be refusal of a head that is not waiting."""
     new = cfg.get("precheck_new", "log")
-    gate, text = review_gate(pr, issue, cfg_max_lines(cfg), info=info, new=new)
+    tests = cfg.get("precheck_tests", "log")
+    gate, text = review_gate(pr, issue, cfg_max_lines(cfg), info=info, new=new, tests=tests)
+    if tests == "log" and gate != "wait" and record_weak and (weak := weak_fails(pr)): record_weak(weak[0])
     if new == "log" and gate != "wait" and (would := new_rules(pr, info)): record([k for k, _ in would], "; ".join(t for _, t in would))
     return gate, text
 
@@ -141,12 +145,31 @@ def new_rules(pr, info=None):
 
 def new_fails(pr, info=None): return [line for _, line in new_rules(pr, info)]
 
+TESTS_REMOVED = re.compile(r"(?im)^[ \t>*-]*Tests removed:\**[ \t]*[^\s*]")
+TESTS_NOTE = (" #5904: if the PR body has a `Tests removed: <why>` line, judge the reason against the diff: a reason that does not justify every deleted test, "
+              "lost check or new skip is a RED point.")
+
+def weak_fails(pr):
+    """Pure (#5904): [one line] when the PR tests less and its body gives no `Tests removed:` reason. pr["test_files"] = the REST file list (test_files); none = []."""
+    if TESTS_REMOVED.search(pr.get("body") or ""): return []
+    found = weakened.findings(pr.get("test_files"))
+    if not found: return []
+    return [f"the PR tests less: {'; '.join(found[:5])}{f' (+{len(found) - 5} more)' if len(found) > 5 else ''}: put the tests back, or add one line `Tests removed: <why>` to the PR body"]
+
+def with_test_files(n, pr, repo, call, cfg=None):
+    """#5904: `pr` plus test_files = the REST file list (with status and patch) of PR `n`, read only when the rule is on or logging and a changed path can make
+    it test less; else or unreadable: `pr` as it is."""
+    if (cfg or {}).get("precheck_tests", "log") == "off" or not any(weakened.relevant(f.get("path") or "") for f in pr.get("files") or [] if isinstance(f, dict)): return pr
+    import pr_rest
+    try: return {**pr, "test_files": pr_rest._pages(call, f"repos/{repo}/pulls/{n}/files")}
+    except (OSError, ValueError, TypeError): return pr
+
 def would_counts(events, since):
     """Pure (#5282): the log-mode record since `since` -> (PRs with a would-be refusal, {rule: PRs}); each PR counts once per rule."""
     seen = {(e.get("pr"), r) for e in events if e.get("event") == "precheck_would" and e.get("ts", 0) >= since for r in e.get("rules") or []}
     return len({p for p, _ in seen}), {r: sum(1 for _, x in seen if x == r) for r in ("files", "proof")}
 
-def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
+def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log"):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
     out = []
     bad = failed_names(pr)
@@ -169,6 +192,7 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     if new == "on": out += new_fails(pr, info)
+    if tests == "on": out += weak_fails(pr)
     return out
 
 def refs_rewrite(pr, issue, info, max_lines=DEFAULT_MAX_LINES, new="log"):
@@ -202,7 +226,7 @@ def run(pr, issue, cfg=None, info=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
     if cfg.get("precheck", True) is False: return None
-    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info, cfg.get("precheck_new", "log"))
+    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info, cfg.get("precheck_new", "log"), cfg.get("precheck_tests", "log"))
     return verdict_text(fails) if fails else None
 
 def cfg_max_lines(cfg=None):
@@ -213,6 +237,11 @@ def cfg_max_lines(cfg=None):
 def cfg_new_mode(cfg=None):
     """#5282: `precheck_new` of the CLI; unreadable config = log."""
     try: return _cfg(cfg).get("precheck_new", "log")
+    except Exception: return "log"
+
+def cfg_tests_mode(cfg=None):
+    """#5904: `precheck_tests` of the CLI; unreadable config = log."""
+    try: return _cfg(cfg).get("precheck_tests", "log")
     except Exception: return "log"
 
 def _cfg(cfg):
@@ -228,12 +257,14 @@ def main(argv):
         rc, out = pr_rest.view(argv[1], None, ["body", "labels", "files", "statusCheckRollup", "mergeable"], lambda cmd: _gh(cmd))
         if rc: print("pre-check: unreadable: " + str(out)[:200]); return 2
         pr, issue = json.loads(out), int(argv[2])
+        pr = with_test_files(argv[1], pr, pr_rest._default_repo(), _gh)
     elif len(argv) == 2 and not argv[0].startswith("-"):
         pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
     else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
     info = issue_info(issue)
-    mode = cfg_new_mode()
-    f = check(pr, issue, cfg_max_lines(), info=info, new=mode)
+    mode, tests = cfg_new_mode(), cfg_tests_mode()
+    f = check(pr, issue, cfg_max_lines(), info=info, new=mode, tests=tests)
+    if tests == "log": print("".join(f"log mode, not refused yet (#5904): {x}\n" for x in weak_fails(pr)), end="")
     if mode == "log": print("".join(f"log mode, not refused yet (#5282): {x}\n" for x in new_fails(pr, info)), end="")
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
