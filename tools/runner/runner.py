@@ -9,7 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import no_lane as NL, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import no_lane as NL, auto_wait, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = __import__("providers").for_machine(localcfg.load(HERE))                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1612,8 +1612,8 @@ CORE_NOTICE = None     # #903: text -> the owner notice (tests swap in a fake; N
 
 def core_waiting(issues, gv, core_held_n=0):
     """#903: the ready core issues that select() leaves out ONLY because of the core limit (not blocked, Acceptance list present, not held
-    by the pace rule): select with the limit vs select without it, both with unlimited lanes."""
-    pool, _ = gate(issues)
+    by the pace rule): select with the limit vs select without it, both with unlimited lanes. #5830: a task marked auto-wait still waits: judged without the mark."""
+    pool, _ = gate(auto_wait.view(issues))
     hold = None
     if gv.get("pace_far"):
         import pace
@@ -1773,7 +1773,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                            open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due), bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due) + [i for i in issues if auto_wait.file_marked(i)], bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
             if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
                 if c["number"] in bad | set(clash) and c["number"] not in dropped: PICK_REFUSED[c["number"]] = w = clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv); count_only() or log_line(f"{now()} pick #{c['number']} refused: " + w)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)
@@ -4563,11 +4563,12 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     """#134: the reviewer as a cloud session; get_verdict() = remote.review_status of this round. -> (comment, VERDICT line) like agent(); '' line = none.
     backoff (#289): the sleep for the start retries (default sleep; the poll sleep is aligned to the minute)."""
     task = task or remote_review_prompt(n, pr, round1)
-    s = start(n, task, CFG.get("main_checkout", "."))
-    for wait in REVIEW_START_RETRY_S:              # #322: a transient start failure (timeout) is retried, never a local reviewer
-        if s.get("ok") or s.get("limit"): break
-        (backoff or sleep)(wait)
+    with starts.for_pr(pr):                        # #5885: the starts count on this PR's head
         s = start(n, task, CFG.get("main_checkout", "."))
+        for wait in REVIEW_START_RETRY_S:          # #322: a transient start failure (timeout) is retried, never a local reviewer
+            if s.get("ok") or s.get("limit"): break
+            (backoff or sleep)(wait)
+            s = start(n, task, CFG.get("main_checkout", "."))
     if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))      # #5279 / #5342: a limit refusal (first try or a retry) is a park, never "no VERDICT"
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
@@ -4610,7 +4611,8 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
+        with starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
+            s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
                   name=tester.session_name(n), model=__import__("provider_run").tester(sys.modules[__name__], n, tester_model(level)))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")
@@ -5267,13 +5269,7 @@ def day_park(n, limit):
     tell_orchestrator(f"DAYCAP #{n}: more than {limit} model starts (worker or fix) in one Israel day; blocked + manual, no model call. To go on: python3 tools/runner/starts.py reset {n} and remove blocked + manual; to keep it parked: python3 tools/runner/starts.py confirm {n}")
 starts.ON_DAY = day_park
 
-def step_head(n, what):
-    """#5279 (starts.HEAD_OF): the head of the PR a resolve / review / approver / test start works on ('' = unreadable)."""
-    if os.environ.get("OREN_TEST") == "1": return ""      # a test never reads GitHub for this
-    try: pr = starts.step_pr(what) or find_pr(n)
-    except SystemExit: return ""
-    return head_oid(pr) if pr else ""
-starts.HEAD_OF = step_head
+starts.HEAD_OF = step_head = functools.partial(starts.step_head, sys.modules[__name__])      # #5279, #5857, #5885
 run_cap.HAS_PR = lambda n: bool(find_pr(n)) if (prs := cached_prs()) is None else any(remote.belongs(n, p.get("headRefName"), p.get("body")) for p in prs)      # #5857: a status line asks the cached list
 hold_rules.STOP, hold_rules.TELL, hold_rules.LOG = lambda n, why: run_cap.on_cap(n, why, **cap_adapters()), tell_orchestrator, lambda t: log_line(t)      # #5280; #5279: the run cap and the token ceiling never stop a run of a task with an open PR
 
@@ -6293,7 +6289,7 @@ def process_locked(issue, where="local"):
                 if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=sinces[-1])      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
                 ran = {"model": rm, "effort": reff}
-                rv, verdict = review_ask_again(lambda: agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), lane_cwd(n, wt, log), READ_TOOLS,
+                with starts.for_pr(pr): rv, verdict = review_ask_again(lambda: agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), lane_cwd(n, wt, log), READ_TOOLS,
                                                              d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff))      # #3848
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
@@ -6301,7 +6297,7 @@ def process_locked(issue, where="local"):
                     if where == "remote":
                         since_ = utc()
                         return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
-                    return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
+                    with starts.for_pr(pr): return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
                                     state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""),
@@ -6441,11 +6437,11 @@ def process_locked(issue, where="local"):
                 _, _, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: no_call(n, "resolver"); return False      # #4884: no session started: the resolve_done line made no model call
-                r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
+                with starts.for_pr(pr): r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
                                  lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"])      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
-            o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
+            with starts.for_pr(pr): o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
             return r_.startswith("RESULT: DONE")
         outcome = integrate_with_resolve(integrate, resolve, 2, main_red=main_red_checks)
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
