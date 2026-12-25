@@ -14,7 +14,7 @@ ACC = "## Acceptance\n- [ ] The orchestrator has the private report and each of 
 TITLE = "Private report: code reviews, messaging and console points (9)"
 
 GH, PRS, CLOUD = {}, {}, []      # the issues on GitHub, the open PRs, the cloud starts
-def put(n, title=TITLE, body=FIX + ACC, labels=("ready-for-agent", "in-progress", "pack", "P2")): GH[n] = {"number": n, "title": title, "body": body, "labels": list(labels), "state": "OPEN"}
+def put(n, title=TITLE, body=FIX + ACC, labels=("ready-for-agent", "in-progress", "pack", "P2")): GH[n] = {"number": n, "author": {"login": "igalgerman"}, "title": title, "body": body, "labels": list(labels), "state": "OPEN"}
 def set_labels(n, add=(), remove=()): GH[n]["labels"] = [l for l in GH[n]["labels"] if l not in remove and l not in add] + list(add); return True
 R.set_labels = set_labels
 R.issue_by_number = lambda n: GH.get(n)
