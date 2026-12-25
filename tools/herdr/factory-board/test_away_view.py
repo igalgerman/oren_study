@@ -128,4 +128,10 @@ for run, want in ((slow, "no answer in 150 s"),
     with contextlib.redirect_stderr(err): assert S._call(["ssh", "factory"], {}, timeout=150) is None
     assert want in err.getvalue(), (want, err.getvalue())
 utf8run.run, testguard.run = real
+# 5849: the heartbeat check (a fresh process) also brings the installed panel up to the checkout, so nobody has to do it by hand
+app = T / "app" / "mods" / "factory-board"; app.mkdir(parents=True)
+(app / "main.js").write_text(f'const BOARD = "{(pc / "panel" / "board.json").as_posix()}";\n// old view\n', encoding="utf-8")
+os.environ["HERDR_APP_HOME"] = str(T / "app")
+F.set_moved(pc, "server"); A.ensure(pc, CFG, lambda r: None, alive=lambda pid: True)
+assert (app / "board.js").read_text(encoding="utf-8") == (HERE / "board.js").read_text(encoding="utf-8").replace("\r\n", "\n"), "the panel copy is refreshed"
 print("test_away_view: all ok")
