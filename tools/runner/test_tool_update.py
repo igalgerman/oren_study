@@ -397,11 +397,30 @@ link.load_cfg = keep_cfg
 h.out = '{"terminals": [{"name": "x"}]}'; check(h.busy(hrow), "an unknown state counts as running")
 h.out = "nonsense"; check(h.busy(hrow) and not h.health(hrow)[0], "unreadable list: busy, unhealthy")
 h.out, h.rc = '{"terminals": []}', 1; check(h.busy(hrow), "failed list: busy")
+# the setting: once a live test showed that terminals survive `hc update`, running terminals no longer hold it back; anything but true = the hold
+keep_load, h.rc, h.out = T.localcfg.load, 0, '{"terminals": [{"state": "live"}]}'
+for val, held in ((True, False), (False, True), (None, True), ("yes", True)):
+    T.localcfg.load = lambda here=None: {"herdr_update_live": val}
+    check(h.busy(hrow) is held, f"herdr_update_live={val!r}: held {held}")
+class Live(Hc):
+    v = "0.1.23"
+    def _run(self, i, argv, timeout=300):
+        super()._run(i, argv)
+        if argv[1:] == ["update"]: self.v = "0.1.24"; return 0, ""
+        return (0, f"hc {self.v}") if argv[1:] == ["--version"] else (0, '{"terminals": [{"state": "live"}]}')
+    def download(self, url): return b'{"version": "0.1.24"}'
+for val, done in ((True, True), (False, False)):
+    T.localcfg.load = lambda here=None: {"herdr_update_live": val}
+    l = Live("posix"); st, al, _ = run(l, T0, installs=hi)
+    check((["/x/hc", "update"] in l.ran) is done and st["herdr-core"]["version"] == ("0.1.24" if done else "0.1.23"), f"a live terminal, setting {val}: {st}")
+    check([a[0] for a in al] == ([] if done else ["HERDR-NOT-UPDATED"]), f"alarm only when held {al}")
+T.localcfg.load = keep_load
 h.rc, h.out = 0, "hc 0.1.23\n"; check(h.installed(hrow) == "0.1.23" and h.ran[-1] == ["/x/hc", "--version"], f"installed {h.ran}")
-urls = []; h.download = lambda u: urls.append(u) or b'{"tag_name": "v0.1.24", "name": "herdr-core 9.9.9"}'
-check(h.latest_of(hrow) == "0.1.24" and urls == [T.HERDR_LATEST], f"latest from the release tag {urls}")
+urls = []; h.download = lambda u: urls.append(u) or b'{"generation": 7, "version": "0.1.24", "notes": "since 9.9.9"}'
+check(h.latest_of(hrow) == "0.1.24" and urls == ["https://releases.herdr.dev/core/latest.json"], f"latest from herdr's own release file {urls}")
+h.download = lambda u: b'{"generation": 7}'; check(h.latest_of(hrow) is None, "no version field: unknown latest")
 h.download = lambda u: None; check(h.latest_of(hrow) is None, "no answer: unknown latest")
-h.download = lambda u: b'{"tag_name": "v0.1.24"}'; h.latest_of(hrow); h.ran = []
+h.download = lambda u: b'{"version": "0.1.24"}'; h.latest_of(hrow); h.ran = []
 check(h.install(hrow, "0.1.24") == (True, "") and h.ran == [["/x/hc", "update"]], f"hc update {h.ran}")
 h.ran = []; ok, why = h.install(hrow, "0.1.23"); check(not ok and not h.ran and why, "herdr cannot be set back: no command runs")
 T.hc_path = lambda: None
@@ -409,5 +428,16 @@ check("herdr-core" not in [i["name"] for i in T.load_installs(lx / "no-installs.
 T.hc_path = lambda: "/x/hc"
 check("herdr-core" in [i["name"] for i in T.load_installs(lx / "no-installs.json", "posix")] and "herdr-core" in [i["name"] for i in T.load_installs(lx / "no-installs.json", "nt")], "herdr-core is in the default list on both")
 T.hc_path = keep_hc
+
+# an install that was never checked (a new tool in the list) is checked at the next tick, not a day later; the others wait for their day
+both = [*INST, *hi]; s = Hd(installed="0.1.23", latest="0.1.23")
+st = {"_last_run": T0 - 60, "owner-claude": {"version": "0.1.23", "checked": 1}}
+T.tick(T0, s, lambda *a: None, lambda m: None, installs=both, state=st)
+check(st["herdr-core"]["latest"] == "0.1.23" and st["owner-claude"]["checked"] == 1 and st["_last_run"] == T0 - 60, f"only the new one is checked {st}")
+class Boom(Hd):
+    def installed(self, i): self.calls.append("asked"); raise RuntimeError("x")
+s = Boom(); st = {"_last_run": T0 - 60}
+for k in range(3): T.tick(T0 + k * 60, s, lambda *a: None, lambda m: None, installs=hi, state=st)
+check(s.calls == ["asked"], f"one that breaks is not tried again every minute {s.calls}")
 
 print("PASS")
