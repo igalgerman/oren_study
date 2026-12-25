@@ -724,6 +724,22 @@ def _post_5282(text):
     rc, out = R.gh("issue", "comment", "5282", "--body", text)
     if rc: raise RuntimeError(out)
 
+def weak_log_report(st, events, now, mode, post):
+    """#5904: once, 3 days after the first night in log mode, `post` every PR the tests-weakened rule would have refused, to be judged. st keeps the start and the done mark."""
+    if mode != "log" or st.get("precheck_weak_posted"): return
+    since = st.setdefault("precheck_weak_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    found = {e.get("pr"): e.get("found", "") for e in events if e.get("event") == "precheck_weak" and e.get("ts", 0) >= since}
+    try: post("\n".join([f"Tests-weakened check, log mode, {int((now - since) // 86400)} days: would have refused {len(found)} PRs. Nothing was refused.",
+                         *[f"- #{p}: {w[:200]}" for p, w in list(found.items())[:50]],
+                         'Orchestrator: judge each line; if false alarms are under 1 in 10, set `precheck_tests = "on"` in tools/runner/config.toml, else file the fix.']))
+    except Exception: return       # not posted: tried again the next night
+    st["precheck_weak_posted"] = True
+
+def _post_5904(text):
+    rc, out = R.gh("issue", "comment", "5904", "--body", text)
+    if rc: raise RuntimeError(out)
+
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
     ready-for-agent with its reason (batch #N / later until X / waiting for owner question / ...); no reason = ALARM."""
@@ -738,6 +754,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
     except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
+    try:
+        import stats; weak_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_tests", "log"), _post_5904); save_state(st)      # #5904
+    except Exception as e: log(f"night report: #5904 tests-weakened log report failed: {e!r}")
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
