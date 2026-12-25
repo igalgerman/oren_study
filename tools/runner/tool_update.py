@@ -10,8 +10,9 @@ are removed, #4870; a failed check keeps the old exe). #5525: on Linux the same 
 is there (without it nothing is looked at). A running tool is skipped (never killed or restarted). #5715: except Claude Code on Linux, where
 role sessions always run: the new version is installed BESIDE the running one (~/.local/share/factory-claude/<version>), asked --version, and only
 then ~/.local/bin/claude is pointed at it (atomic; health fails -> pointed back); running sessions keep their files, a version a process uses
-is never removed. herdr-core (`hc`): `hc update` is not proven to keep terminals alive, so it runs only when no local terminal runs; else
-nothing is installed and HERDR-NOT-UPDATED alarms once per release. Alarms: TOOL-BEHIND (behind
+is never removed. herdr-core (`hc`): `hc update` runs also while terminals run when config.toml says herdr_update_live = true
+(set only after a live test showed that they survive it); without it a running local terminal holds it back: nothing is installed and
+HERDR-NOT-UPDATED alarms once per release. Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
@@ -32,7 +33,7 @@ BEHIND_DAYS, IDLE_DAYS, DAY = 3, 2, 86400
 PKG = {"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}
 BIN = {"claude": "claude", "codex": "codex"}
 TOOLS = (*PKG, "herdr")          # #5715 herdr-core is not an npm package
-HERDR_LATEST = "https://api.github.com/repos/herdrdev/herdr-core/releases/latest"
+HERDR_LATEST = "https://releases.herdr.dev/core/latest.json"      # its field `version`; the GitHub releases address answers 404
 DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-codex", "tool": "codex"},
                     {"name": "codex-user", "tool": "codex", "codex_user": True},
                     {"name": "herdr-core", "tool": "herdr"}]
@@ -151,7 +152,7 @@ class Sys:
         return m.group() if rc == 0 and m else None
     def latest_of(self, i):
         if i["tool"] == "herdr":
-            try: m = VER.search(str(json.loads(self.download(HERDR_LATEST) or b"")["tag_name"]))
+            try: m = VER.search(str(json.loads(self.download(HERDR_LATEST) or b"")["version"]))
             except (ValueError, KeyError, TypeError): return None
             if m: self.seen[i["name"]] = m.group()
             return m.group() if m else None
@@ -159,7 +160,8 @@ class Sys:
         except Exception: return None
         m = VER.search(out or ""); return m.group() if m else None
     def busy(self, i):
-        if i["tool"] == "herdr": return self._hc_live(i) is not False      # cannot tell: treat as running
+        if i["tool"] == "herdr":      # a terminal holds the update back until the setting says that terminals survive it; cannot tell = running
+            return localcfg.load().get("herdr_update_live") is not True and self._hc_live(i) is not False
         try:
             cmd = ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"] if os.name == "nt" else ["ps", "-eo", "args"]
             out = utf8run.run(cmd, capture_output=True, text=True, timeout=60).stdout
@@ -406,11 +408,13 @@ def tick(now, system, alarm, log, installs=None, state=None, force=False, dry=Fa
     st = load_state() if state is None else state
     try:
         if idle_check: watch(now, st, alarm)
-        if not (force or due(now, st)): return st
-        for i in installs or load_installs():
+        rows, full = installs or load_installs(), force or due(now, st)
+        if not full: rows = [i for i in rows if i["name"] not in st]      # #5715 a tool new in the list does not wait a day for its first check
+        if not rows: return st
+        for i in rows:
             try: st[i["name"]] = one(i, now, system, st.get(i["name"], {}), alarm, log, dry)
-            except Exception as e: log(f"tool update {i.get('name')} failed: {e!r}"[:200])
-        st["_last_run"] = now
+            except Exception as e: st.setdefault(i["name"], {}); log(f"tool update {i.get('name')} failed: {e!r}"[:200])
+        if full: st["_last_run"] = now
         log("TOOL UPDATES: " + "; ".join(f"{n} {v.get('version')} {v.get('result')}" for n, v in sorted(st.items()) if not n.startswith("_")))
         if state is None: save_state(st)
     except Exception as e: log(f"tool update failed: {e!r}"[:200])
