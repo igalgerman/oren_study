@@ -212,13 +212,13 @@ json.loads = real_loads
 assert len(parsed) == 3, ("3 lines, each parsed once", len(parsed))
 # the reader: appended lines only, a half-written line waits, a rewritten file is read again
 f = R.RUNS / "s.jsonl"; f.write_bytes(b'{"a": 1}\n{"a": 2}')
-assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2]
+assert [e["a"] for e in R.stats.read_events(f)] == [1, 2]
 with open(f, "ab") as h: h.write(b'\n{"a": 3')
-assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2]
+assert [e["a"] for e in R.stats.read_events(f)] == [1, 2]
 with open(f, "ab") as h: h.write(b'}\n')
-assert [e["a"] for e in R.stats.read_appended(f)] == [1, 2, 3]
-f.write_bytes(b'{"a": 7}\n' * 9); assert [e["a"] for e in R.stats.read_appended(f)] == [7] * 9
-assert R.stats.read_appended(R.RUNS / "none.jsonl") == []
+assert [e["a"] for e in R.stats.read_events(f)] == [1, 2, 3]
+f.write_bytes(b'{"a": 7}\n' * 9); assert [e["a"] for e in R.stats.read_events(f)] == [7] * 9
+assert R.stats.read_events(R.RUNS / "none.jsonl") == []
 print("ok stats parsed once per pass")
 
 # 10. #5687: a pick refused earlier in the fill is not selected again and is logged once per pass

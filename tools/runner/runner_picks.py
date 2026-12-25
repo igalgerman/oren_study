@@ -232,7 +232,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         for i in [i for i in sorted(ready, key=order) if _R().fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
-    n = dict(_R().side_counts(_R().stats.read_appended(_R().RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
+    n = dict(_R().side_counts(_R().stats.read_events(_R().RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
     def start(i):
         nonlocal slots, core_running, exp_free
         if glass_ok(i["labels"], glass) and exp_free > 0:

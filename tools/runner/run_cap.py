@@ -45,7 +45,7 @@ def load_events(runs=None, tail=30000):
     key = (str(f), st.st_mtime_ns, st.st_size)
     if _cache.get("k") == key: return _cache["v"]
     import stats
-    out = stats.read_appended(f)[-tail:]      # #5687: a start appends a line: only that line is parsed again
+    out = stats.read_events(f)[-tail:]      # #5687: a start appends a line: only that line is parsed again
     _cache.update(k=key, v=out)
     return out
 

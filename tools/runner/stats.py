@@ -13,40 +13,43 @@ def mark_reopen(n, runs=None):
         with open(path, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "issue": int(n), "lane": "", "event": "reopen"}) + chr(10))
     except Exception: pass
 
-def read_events(path=LOG):
+_EVENTS = globals().get("_EVENTS") or {}                       # path -> the parsed file, kept over a module reload
+_EVENTS_LOCK = globals().get("_EVENTS_LOCK") or threading.Lock()
+_GUARD = 256                                                    # bytes before the read end that must be unchanged for a tail parse
+
+def _parse_lines(data):
     out = []
-    try:
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            try: out.append(json.loads(line))
-            except ValueError: pass
-    except OSError: pass
-    return out
-
-_SEEN, _SEEN_LOCK = {}, threading.Lock()      # path -> (stat, bytes parsed, the last of them, their events)
-
-def read_appended(path=LOG):
-    """#5687: read_events() for the pick step, which asks many times in one pass: a line is parsed once per process, later calls parse only what was appended.
-    A rewritten file is read again. The list is the caller's; the event dicts are shared, so only read them."""
-    with _SEEN_LOCK:
-        try:
-            with open(path, "rb") as f:
-                st = os.fstat(f.fileno()); old, done, end, out = _SEEN.get(str(path)) or (None, 0, b"", [])
-                same = old and (old.st_dev, old.st_ino) == (st.st_dev, st.st_ino) and (st.st_size > old.st_size or (st.st_size, st.st_mtime_ns) == (old.st_size, old.st_mtime_ns))
-                if same: f.seek(done - len(end)); same = f.read(len(end)) == end
-                if not same: done, end, out = 0, b"", []; f.seek(0)
-                new = f.read()
-        except OSError: return []
-        cut = new.rfind(b"\n") + 1      # a last line without its newline may still be being written: parsed now, not kept
-        out = out + _parse(new[:cut])
-        _SEEN[str(path)] = (st, done + cut, (end + new[:cut])[-64:], out)
-        return out + _parse(new[cut:])
-
-def _parse(data):
-    out = []
-    for line in data.splitlines():
+    for line in data.decode("utf-8", "replace").splitlines():
+        if not line.strip(): continue
         try: out.append(json.loads(line))
         except ValueError: pass
     return out
+
+def read_events(path=LOG):
+    """The events of stats.jsonl. #5847: the file (several MB, read by many steps) is parsed once: an unchanged file is not read again, and of an
+    appended one only the new lines are parsed. -> the caller's own list; the event dicts are shared, so never change one."""
+    with _EVENTS_LOCK:
+        try:
+            st = os.stat(path)
+            key = (st.st_ino, st.st_mtime_ns, st.st_size)
+            c = _EVENTS.get(str(path))
+            if c and c["key"] == key: return c["events"] + c["torn"]
+            with open(path, "rb") as f:
+                if c and c["key"][0] == st.st_ino and st.st_size > c["key"][2]:
+                    f.seek(c["end"] - len(c["guard"]))
+                    if f.read(len(c["guard"])) != c["guard"]: c = None      # rewritten in place, not appended
+                else: c = None
+                if not c: f.seek(0)
+                data = f.read()
+        except OSError:
+            _EVENTS.pop(str(path), None)
+            return []
+        cut = data.rfind(b"\n") + 1                               # a last line with no newline may still be growing: parsed, never kept
+        events = (c["events"] if c else []) + _parse_lines(data[:cut])
+        torn = _parse_lines(data[cut:])
+        _EVENTS[str(path)] = {"key": key, "events": events, "torn": torn, "end": (c["end"] if c else 0) + cut,
+                              "guard": ((c["guard"] if c else b"") + data[:cut])[-_GUARD:]}
+        return events + torn
 
 def _avg(xs): return sum(xs) / len(xs) if xs else None
 
