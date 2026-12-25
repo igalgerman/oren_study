@@ -191,6 +191,14 @@ check(P(events(done=False, extra=[{"type": "turn.failed", "error": {"code": "usa
 check(P(events("the rate limit code", done=False), "boom", 1, False)["status"] == "failed", "the agent's text is never a limit")
 check(P("", "Your workspace is out of credits", 1, False)["status"] == "limit", "out of credits on stderr")
 check(P("", "", 0, True)["why"] == "timed out", "a timeout")
+# #5997: the line codex 0.180.0 really writes when its host is not next to it (exit 0, the turn completes)
+HOSTLESS = {"type": "item.completed", "item": {"id": "item_1", "type": "error", "severity": "warning", "message": "Code Mode is unavailable because failed to spawn code-mode host /opt/codex/codex-code-mode-host: host executable was not found. "
+            "Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."}}
+for said, rc in (("RESULT: DONE", 0), ("RESULT: FAILED no tool works here", 0), ("QUESTION: which login?", 0), ("", 0), ("RESULT: FAILED rate limit", 1)):
+    got = P(events(said, extra=[HOSTLESS]), "", rc, False)
+    check((got["status"], got["why"]) == ("failed", T.NO_HOST), f"no code mode host = one fixed reason, whatever Codex wrote ({said!r}): {got}")
+quoted = [{"type": "item.completed", "item": {"type": "command_execution", "aggregated_output": HOSTLESS["item"]["message"]}}, {"type": "item.completed", "item": {"type": "error", "message": "Under-development features enabled: code_mode."}}]
+check(P(events("I read: " + HOSTLESS["item"]["message"] + "\nRESULT: DONE", extra=quoted), "", 0, False)["status"] == "ok", "the same words in a file Codex read or in its own text, and another warning, are no failure")
 
 # ---------------------------------------------------------------- the hand-off
 SRC = TMP / "src"
