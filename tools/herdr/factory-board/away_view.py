@@ -17,7 +17,6 @@ VIEW = "away_view"
 LOCK = "away_view"       # .runs/away_view.lock: one loop (switch.op_running leaves it out)
 EVERY_S = 60             # the other machine writes its board once a minute; the pane there reads at the same rate
 PULL_S = 150             # one answer of the other machine: it asks GitHub and its terminal tool (30 + 30 + 60 s at most)
-TAIL = 3000              # lines of stats.jsonl that travel
 GAP_S = 300              # #5749: a missed fetch marks the link down only when the last data is older than this
 
 def _call(argv, request):
@@ -60,8 +59,9 @@ def pull(runs, cfg, call=_call, clock=time.time):
         if not F.moved(runs): return "off"
         _down(runs, to, clock()); return "down"
     if not F.moved(runs): return "off"      # `back` ran while we waited
-    files, view = got.get("files") or {}, runs / VIEW
-    kept = set(files) | set(got.get("missing") or [])      # #5749: a file whose command was slow there keeps its last copy here
+    files, missing, view = got.get("files") or {}, got.get("missing") or [], runs / VIEW
+    if missing: print(f"away_view: {time.strftime('%H:%M:%S')} old copy kept: {', '.join(missing)}", file=sys.stderr, flush=True)      # #5260
+    kept = set(files) | set(missing)      # #5749: a file whose command was slow there keeps its last copy here
     for p in [*view.glob("*.json*"), *view.glob("*.toml"), *view.glob("*/where")]:
         if p.name != "meta.json" and p.relative_to(view).as_posix() not in kept: p.unlink(missing_ok=True)
     for name, text in files.items():

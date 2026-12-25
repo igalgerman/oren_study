@@ -2,7 +2,7 @@
 """#5327: while the factory is on another machine, the PC's board and panel files hold that machine's data; with the link down they hold the time of the
 last data and say so. A fake remote: the real switch.Side over a temp folder with a fake terminal tool; the link is a function that passes JSON.
 Run: python3 tools/herdr/factory-board/test_away_view.py"""
-import json, os, sys, tempfile, time
+import json, os, re, sys, tempfile, time
 from pathlib import Path
 T = Path(tempfile.mkdtemp(prefix="away-"))
 os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(T / "none"), OREN_HOME=str(T / "home"))
@@ -46,7 +46,7 @@ for rel in ("board.json", "panel/board.json"):
     assert b["at_local"] == time.strftime("%H:%M", time.localtime(AT)), "the time is said in this machine's zone"
 meta = json.loads(view("meta.json")); assert meta == {"to": "server", "ok": True, "at": AT}, meta
 assert view("gh_cache.json") == '{"ts": 1}' and view("governor.json") == '{"text": "g"}' and view("7/where") == "cloud"
-assert len(view("stats.jsonl").splitlines()) == A.TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
+assert len(view("stats.jsonl").splitlines()) == S.VIEW_TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
 assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("questions.json")) == 1
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
@@ -111,7 +111,8 @@ one = lambda bad, how: lambda script, *a: how() if script == bad else Io(srv).cl
 for n, over in (("cloud.json", {"cli": one("remote.py", slow)}), ("cloud.json", {"cli": one("remote.py", lambda: None)}),
                 ("questions.json", {"cli": one("owner_q.py", slow)}), ("windows.json", {"terminals": slow})):
     put(srv, board_DOT_json=json.dumps({"at": AT + 7, "open_prs": 6})); put(pc, board_DOT_json=json.dumps({"at": AT - 9000}))
-    assert A.pull(pc, CFG, side(**over)) == "ok", n
+    with contextlib.redirect_stderr(_io.StringIO()) as err: assert A.pull(pc, CFG, side(**over)) == "ok", n
+    assert re.search(rf"away_view: .*old copy kept: {re.escape(n)}$", err.getvalue(), re.M), (n, err.getvalue())      # #5260: the PC's log says which file is old
     assert board()["open_prs"] == 6 and board()["at"] == AT + 7 and not board().get("link_down"), n
     assert view(n) == kept[n], n
     assert view("governor.json") == '{"text": "g"}' and all((pc / A.VIEW / k).exists() for k in kept), n
