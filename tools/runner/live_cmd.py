@@ -69,7 +69,7 @@ def run_check(cmd, run, cwd, py, day, timeout=60):
     if prog == "grep": a = [_grep(), *a[1:]]
     try: rc, out = run(a, cwd=str(cwd), timeout=timeout)
     except FileNotFoundError: return None, f"{MISSING}{prog}"
-    except Exception as e: return False, f"LIVE-CHECK failed ({day}): {str(e)[:150]}"
-    tail = " ".join((out or "").strip().split())[-160:]
-    if rc == 0: return True, f"LIVE: LIVE-CHECK ok on main ({day}): `{cmd}` exit 0" + (f"; output: {tail}" if tail else "")
-    return False, f"LIVE-CHECK failed ({day}): `{cmd}` exit {rc}" + (f"; output: {tail}" if tail else "")
+    except Exception as e: return False, f"LIVE-CHECK failed ({day}): {type(e).__name__}"
+    # #5924: the command's output never goes into the line: the line is a comment on a public issue and the command reads this machine's files
+    if rc == 0: return True, f"LIVE: LIVE-CHECK ok on main ({day}): `{cmd}` exit 0"
+    return False, f"LIVE-CHECK failed ({day}): `{cmd}` exit {rc}"
