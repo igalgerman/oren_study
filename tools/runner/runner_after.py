@@ -1,0 +1,126 @@
+"""#5562: a PR the runner's own run brought to a review PASS, then merged outside a run (held for the merge-OK, merged by hand), gets the after-merge
+step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. Until it ran, no start path takes the
+issue (runner.due_hold asks after_hold). It runs once per merged PR: finish_issue (`@after_step`) writes .runs/<n>/after_merge when its writes went
+through (a failed GitHub write or a crash = no mark, tried again next pass); only a PR merged later counts again.
+New code beside runner.py (#4912), which re-exports every name here (`from runner_after import *`); runner's names are read through _R() at call time."""
+import functools, json, sys
+from time import gmtime, strftime, time as _clock
+
+def _R(): return sys.modules["runner"]
+
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at']
+
+AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
+SEEN_TTL_S = 60      # a merge can happen at any moment
+DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
+
+def _marker(n): return _R().RUNS / str(n) / "after_merge"
+
+def _done_until(n):
+    """The time (ISO) until which every merged PR of issue n had its step, else ''."""
+    try: return _marker(n).read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
+_FAILED = set()      # issues with a failed GitHub read or write in the finish_issue that runs now
+
+def after_ok(n, ok):
+    """Pass on the result of a read or write that decides issue n's outcome; False = the step is not done."""
+    if not ok: _FAILED.add(n)
+    return ok
+
+def after_step(finish):
+    """Around finish_issue (in a run, by hand or by the step): when its outcome reached GitHub, every PR merged until its start is done."""
+    @functools.wraps(finish)
+    def step(n, *a, **k):
+        _FAILED.discard(n); start = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime())
+        out = finish(n, *a, **k)
+        AFTER_SEEN.pop(n, None)
+        if n not in _FAILED:
+            try:
+                _marker(n).parent.mkdir(parents=True, exist_ok=True)
+                _marker(n).write_text(start, encoding="utf-8")
+            except OSError: pass
+        return out
+    return step
+
+_PASSED = [None, set()]      # [(path, mtime, size) of stats.jsonl, its issues]: read again only when it changed
+
+def _passed():
+    """The issues a run here brought to a review PASS (local: no GitHub read for any other issue)."""
+    R = _R(); p = R.RUNS / "stats.jsonl"
+    try: st = p.stat(); key = (str(p), st.st_mtime_ns, st.st_size)
+    except OSError: return set()
+    if _PASSED[0] != key: _PASSED[:] = [key, {e.get("issue") for e in R.stats.read_events(p) if e.get("event") == "review_pass"}]
+    return _PASSED[1]
+
+def _merged_pr(n):
+    """-> the number of issue n's PR that waits for the after-merge step, or None. Raises when GitHub cannot be read."""
+    R = _R()
+    import review_log
+    if R.remote.pr_for(n, run=R.run)[0]: return None
+    done = _done_until(n)
+    since = max(R.reopened_at(n, 0, strict=True), done)      # past the mark too: a handled lane/<n> must not hide a later lane/<n>-2
+    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt", merged_since=since or None)[0]
+    if not p: return None
+    if done and (p.get("mergedAt") or "") <= done: return None
+    last = [r for r in review_log.rows(R.RUNS) if r.get("pr") == int(p["number"]) and r.get("kind") in ("review", "rereview")]
+    return p["number"] if last and last[-1].get("verdict") in review_log.COVERED else None
+
+def reopened_at(n, min_closed=3600, strict=False):
+    """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
+    a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
+    #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
+    R = _R()
+    try:
+        items = []
+        for page in range(1, 51):
+            rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/timeline?per_page=100&page={page}")
+            if rc: raise ValueError("timeline unreadable")
+            got = json.loads(out); items += got
+            if len(got) < 100: break
+        closed, merge_close, live, last = None, False, False, ""
+        for e in sorted(items, key=lambda e: e.get("created_at") or ""):
+            t = e.get("created_at") or ""
+            if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and R.LIVE_RE.search(e.get("body") or ""): live = True
+            elif e.get("event") == "reopened" and closed and (R.iso_ts(t) - R.iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
+        return last
+    except Exception:
+        if strict: raise      # #5562: 'unknown' is not 'never reopened'
+        return ""
+
+def after_hold(n, now=None):
+    """-> '' or why issue n gets no worker: its after-merge step is due, or GitHub cannot say (nothing is started, asked again next pass)."""
+    now = _clock() if now is None else now
+    hit = AFTER_SEEN.get(n)
+    if hit and 0 <= now - hit[0] < SEEN_TTL_S: return hit[1]
+    if n not in _passed(): return ""
+    try: pr = _merged_pr(n)
+    except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"
+    why = DUE % pr if pr else ""
+    AFTER_SEEN[n] = (now, why)
+    return why
+
+def after_pending(issues):
+    """The ready issues whose after-merge step is due now (a future `Due:` holds it; an unreadable GitHub answer is not 'due')."""
+    R = _R()
+    import due
+    ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "later"} & set(i["labels"])
+             and not R.NL.no_lane(i["labels"]) and not ((d := due.due_of(i.get("body"))) and d[1] > _clock())]
+    if not ready: return []
+    return [i for i in ready if R.after_hold(i["number"]).startswith(DUE.split("#%s")[0])]
+
+def after_merge_step(issues):
+    """Run the closing gate for every due issue, as the runner's own merge does. The rules of finish_issue do not change."""
+    R = _R()
+    for i in after_pending(issues):
+        n = i["number"]
+        try:
+            with R.FileLock(f"issue-{n}"):
+                live = R.live_proof_retry() if R.merged_is_game(n) else None
+                closed = R.finish_issue(n, f"Merged outside a runner run; the after-merge step ran by itself (#5562).{R.merged_proof(n)}", live=live)
+                if closed: R.starts.end_run(n)
+                R.log_line(f"{R.now()} #{n}: after-merge step (merged outside a run): " + ("closed" if closed else "not closed, see the issue"))
+        except R.Blocked: pass      # a run holds the issue: it runs the step itself
+        except Exception as e: R.log_line(f"{R.now()} #{n}: after-merge step failed, the next pass tries again: {e!r}")
