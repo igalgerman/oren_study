@@ -60,8 +60,14 @@ const BODY = { '/api/tts/fix': { t: 'שלום', words: { 'שלום': 'שָׁלו
   '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום' }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
 const before = dump(), g0 = google.length;
 for (const p of [...JSON.parse(ROUTES), '/api/tts/try?t=x', '/api/tts/listen/data?marks', '/api/tts/some-new-route', '/api/ttsx']) for (const M of ['GET', 'POST', 'PUT', 'DELETE']) { if (OPEN.has(M + ' ' + p)) continue;
+  if (p === '/api/tts/listen/blind') continue;   // its own keys, checked below
   for (const h of [{}, { 'x-admin-key': 'wrong' }, { 'x-voice-key': 'w'.repeat(64) }, { cookie: 'dk=wrong' }]) {
     const r = await f(p, { method: M, headers: h, ...(M === 'GET' ? {} : { body: JSON.stringify(BODY[p] ?? {}) }) }); ok('closed: ' + M + ' ' + p, r.status === 401, r.status + ' ' + JSON.stringify(h)); } }
+// the blind listening test (#5759) has its own keys: the test's key k to read and mark, the parent key for the rest
+for (const [M, p, s] of [['GET', '', 404], ['GET', '?k=wrong', 404], ['GET', '/clip?k=wrong&n=1', 404], ['POST', '/mark', 404], ['GET', '/results', 401], ['POST', '/set', 401], ['POST', '/clip?n=1', 401]])
+  ok('blind: ' + M + ' ' + p, (await f('/api/tts/listen/blind' + p, { method: M, ...(M === 'POST' ? { body: '{"k":"wrong"}' } : {}) })).status === s);
+ok('blind: its link opens the page', (await f('/api/tts/listen?b=x')).status === 200);
+ok('blind: the link opens nothing else', (await f('/api/tts/listen/data?b=x')).status === 401 && (await f('/api/tts/listen?b=')).status === 401);
 ok('the refused calls changed nothing and used no quota', dump() === before && google.length === g0 && gem.length === 0);
 for (const [M, p] of JSON.parse(CLOSED)) ok('smoke list: ' + M + ' ' + p, (await f(p, { method: M, ...(M === 'POST' ? { body: '' } : {}) })).status === 401);
 

@@ -22,6 +22,7 @@
    while RESERVE (default 5) of each model's DAILY (default 20) Gemini calls are left for targeted runs (--pages).
    Env: SITE, PER_MIN (default 8), WRITES (KV writes this script may use a day, default 250), MAX_MIN (stop after n min)                    */
 const path = require('path'), fs = require('fs'), os = require('os');
+const { sid, errLine } = require('./shortid.js');   // #5770 output holds counts and short ids only; full findings go to the review page
 const MAIN = require.main === module;   // required by tests: only the functions, no run
 if (MAIN && process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag
   const c = require('child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' } });
@@ -124,12 +125,12 @@ async function gemini(p, body) {      // paced; another model when one is busy o
       S.gone = S.gone || {}; S.gone[MODELS[mi]] = qday(); save(); log(`  ${MODELS[mi]}: daily limit reached`);
       if (!next()) throw new Stop('every Gemini model is at its daily limit'); continue; }
     if (j && (j.status === 429 || j.status === 503 || j.status === 404)) {
-      if (++gStreak > 40) throw new Stop('Gemini keeps refusing: ' + why.slice(0, 200));
+      if (++gStreak > 40) throw new Stop('Gemini keeps refusing: ' + j.status);
       if (j.status === 404) { S.gone = S.gone || {}; S.gone[MODELS[mi]] = qday(); if (!next()) throw new Stop('no Gemini model'); continue; }
       if (++busy % 2 === 0 && next()) { log(`  gemini busy, trying ${MODELS[mi]}`); continue; }
-      log(`  gemini ${j.status} (${MODELS[mi]}), waiting… ${why.slice(0, 80)}`); await sleep(20000 * Math.min(4, busy)); continue;
+      log(`  gemini ${j.status} (${MODELS[mi]}), waiting…`); await sleep(20000 * Math.min(4, busy)); continue;
     }
-    log(`  ${p} failed (${status}): ${why.slice(0, 160)}`);
+    log(`  ${p} failed (${status})`);
     if (status >= 500 || status === 0 || (j && j.status >= 500)) { await sleep(20000); continue; }
     return null;
   }
@@ -139,7 +140,7 @@ async function fix(t, words, only) {
   for (let i = 0; i < 4; i++) {
     const { status, j, tx } = await call('/api/tts/fix', { t, words: words || {}, only: only || {} });
     if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); S.dirty = 1; save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
-    log(`  fix failed (${status}): ${(j && j.why) || tx.slice(0, 160)}`);
+    log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
     return null;
   }
@@ -204,15 +205,15 @@ async function applyVotes() {
       const vars = [...new Set([...own, ...(vo.half || []), ...fresh])].slice(0, 4);
       S.retry = S.retry || []; const nid = w + '#' + (100 + S.retry.length);
       if (vars.length) S.retry.push({ id: nid, w, s: q.s, want: q.want, vars, global, t: q.t, forms: q.forms, hint: vo.note || 'חצי נכון: ' + vo.half.join(', ') });
-      S.applied[k] = sig; log(`choice ${k}: half/comment "${vo.note}" → new variants ${vars.join(', ')}`); save(); continue; }
-    if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${k}: as it is`); save(); continue; }   // the plain one is right
-    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${k}: none is right`); save(); continue; }
+      S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
+    if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
+    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${sid(k)}: none is right`); save(); continue; }
     if (S.writes + 3 > WRITES) { log('write budget for today used up; the other choices are applied next run'); break; }
-    if (!global) { if (!q) continue; const r = await fix(q.t || q.s, {}, { [w]: v }); if (r) { S.applied[k] = sig; markFix(q.t || q.s, w, v); log(`choice ${k} → ${v}: ${r.sent}`); } save(); continue; }
+    if (!global) { if (!q) continue; const r = await fix(q.t || q.s, {}, { [w]: v }); if (r) { S.applied[k] = sig; markFix(q.t || q.s, w, v); log(`choice ${sid(k)} applied to sentence ${sid(q.t || q.s)}`); } save(); continue; }
     const forms = { [w]: v }; for (const [f, fv] of Object.entries((q && q.forms) || {})) forms[f] = fv;   // only forms listed by hand: מפתח is not מ+פתח
     // (no automatic prefixed forms)
     const L = SAID.filter(x => x.v.startsWith('he-') && (tokens(x.t).some(t => t in forms) || (q && q.t === x.t)));   // q.t: a word made from digits
-    log(`choice ${w} → ${v}: ${Object.keys(forms).join(', ')} in ${L.length} sentences`);
+    log(`choice ${sid(k)}: ${Object.keys(forms).length} forms in ${L.length} sentences`);
     let first = true, all = true;
     for (const x of L) { if (S.writes + 1 > WRITES) { all = false; break; } const r = await fix(x.t, first ? forms : {}, {}); if (!r) { all = false; break; } first = false; markFix(x.t, w, v); }
     if (all && L.length) S.applied[k] = sig; save();
@@ -274,7 +275,10 @@ async function bump() {
     const m = `audio version bump failed: ${e.why || e.name}`; log(m); if (process.env.GITHUB_ACTIONS) console.log('::warning::' + m); }
 }
 async function review() {
-  const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => ({ t: x.t, n: x.n || x.t, st: x.st, note: x.note || '', v: x.v, r: x.r }));
+  const ng = readNG(), MARK = ' · בדיקה: ';   // #5770 the static findings are shown here, not in the CI output
+  const found = x => x.v.startsWith('he-') ? lint(x.t, ng).map(f => f.rule + ' ' + f.word + (f.fix ? ' → ' + f.fix : '')).join(', ') : '';
+  const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
+    return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
   log(`review: ${L.length} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
@@ -326,16 +330,16 @@ function lint(t, ng) {
   if (/[א-ת]/.test(P) && /[A-Za-z]/.test(P)) out.push({ rule: 'latin', word: (P.match(/[A-Za-z]+/) || [''])[0] });
   return out.filter((f, i) => out.findIndex(g => g.rule === f.rule && g.word === f.word) === i);
 }
-/* the findings list (markdown): coverage of the pregen list, then each finding with its sentences */
+/* the findings list (markdown) of the CI output: coverage of the pregen list, then counts and short ids only (#5770) */
 function report(said, items, ng) {
   const he = said.filter(x => x.v.startsWith('he-')), done = said.filter(x => { const o = items[id(x)]; return o && ['ok', 'fix', 'bad'].includes(o.st); });
-  const F = {}; for (const x of he) for (const f of lint(x.t, ng)) { const k = f.rule + ' ' + f.word; (F[k] = F[k] || { ...f, s: [] }).s.push(x.t); }
+  const F = {}; for (const x of he) for (const f of lint(x.t, ng)) { const G = F[f.rule] || (F[f.rule] = { n: 0, ids: new Set() }); G.n++; G.ids.add(sid(x.t)); }
   const bad = said.filter(x => (items[id(x)] || {}).st === 'bad');
+  const some = ids => ids.slice(0, 20).join(' ') + (ids.length > 20 ? ` (+${ids.length - 20})` : '');
   const L = [`voicecheck: ${said.length} sentences in the pregen list · ${done.length} checked · ${said.length - done.length} to check`, ''];
   const names = { spell: 'spelling the voice misreads', 'num-noun': 'number before a noun of unknown gender', risky: 'homograph (parent picks on the listen page)', latin: 'Latin letters in Hebrew' };
-  for (const r of Object.keys(names)) { const G = Object.values(F).filter(f => f.rule === r).sort((a, b) => b.s.length - a.s.length); if (!G.length) continue;
-    L.push(`### ${names[r]} (${G.length})`); for (const f of G) L.push(`- ${f.word}${f.fix ? ' → ' + f.fix : ''} · ${f.s.length}× · e.g. ${f.s[0].slice(0, 90)}`); L.push(''); }
-  if (bad.length) { L.push(`### heard wrong (${bad.length})`); for (const x of bad) L.push(`- ${x.t.slice(0, 90)} — ${(items[id(x)] || {}).note || ''}`); L.push(''); }
+  for (const r of Object.keys(names)) if (F[r]) L.push(`### ${names[r]} (${F[r].n} in ${F[r].ids.size} sentences)`, some([...F[r].ids]), '');
+  if (bad.length) L.push(`### heard wrong (${bad.length})`, some(bad.map(x => sid(x.t))), '');
   return L.join('\n');
 }
 if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
@@ -382,7 +386,7 @@ else (async () => {
       const r = await check(it); const o = S.items[id(it)] || {};
       S.items[id(it)] = { t: it.t, v: it.v, r: it.r, st: r.st, n: r.n, note: r.note || '', pend: r.pend || [], at: Date.now() };
       if (o.st === 'fix' && r.st === 'ok') { S.items[id(it)].st = 'fix'; S.items[id(it)].note = o.note; }   // fixed by a choice, now heard right
-      save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${it.t.slice(0, 70)}${r.note ? '  — ' + r.note : ''}`);
+      save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${sid(it.t)}`);
       if (n % 20 === 0) { const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
         log(`progress ${n}/${Q.length} · ${Math.round((Date.now() - T0) / 60000)} min · ${JSON.stringify(c)} · writes ${S.writes}`);
         SWEEP = false; const nv = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT; marks = nv.marks; votes = nv.votes; await pages(votes, marks); SWEEP = true; }   // the parent may be choosing right now
@@ -391,6 +395,6 @@ else (async () => {
   SWEEP = false; note(sweepNote('reserve', RESERVE));
   await bump(); await pages(votes, marks); await review();
   const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
-  log('done: ' + JSON.stringify(c) + ' · dictionary: ' + JSON.stringify(DICT));
+  log('done: ' + JSON.stringify(c) + ` · dictionary: ${Object.keys(DICT).length} words`);
   rep();
-})().catch(e => { log('crashed: ' + (e && e.stack || e)); save(); process.exitCode = 1; });
+})().catch(e => { log('crashed: ' + (e instanceof NoKey ? e.message : errLine(e))); save(); process.exitCode = 1; });
