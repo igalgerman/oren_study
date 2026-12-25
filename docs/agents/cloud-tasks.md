@@ -46,7 +46,7 @@ Test: `tools/console/tests/api.test.js` ('pc-watch'); the push line the phone sh
 
 ## Play log (#715, #1567)
 Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
-`python3 tools/playlog.py day <date>` or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
+`python3 tools/playlog.py day <date> --by <worker|review|tester|retro|other>` (what started the read, #5974; the retro says `--by retro`) or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
 `cloud log key missing`, go on without the log. Post aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## AI observer
@@ -95,7 +95,7 @@ HANDOFF-ORCHESTRATOR:
 ## Game retro
 (#2434, owner decision 5 Dec: A) NOT a claude.ai scheduled task: a session cannot create one (the API refuses with 401) and the cloud has no play-log key. The watchdog
 (`tools/runner/game_retro.py`, step `game_retro_tick`) starts ONE headless read-only Opus run (effort medium) on the PC at 23:30 Asia/Jerusalem, after the Factory retro.
-The run reads the private play summaries (`python3 tools/playlog.py day <date>`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
+The run reads the private play summaries (`python3 tools/playlog.py day <date> --by retro`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
 (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key; the same report is saved under the private `HOME/reports/` (outside the repo). No GitHub issue for the report itself, no Slack with data (play data never goes to GitHub, #786).
 The report ends with at most 3 closed-form lines `ACTION: <check id> | <area id> | <kind>`; Python (`game_health_file.file_report`, #3305) files each valid line as a neutral task through `tools/file.py` (duplicate check, at most 3 new issues a day shared with the game-health red filer); a line that does not fit the closed lists is dropped and never reaches GitHub; no ACTION line = nothing filed. A failed run is retried every 6 h.
 No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
@@ -110,7 +110,7 @@ A failed run is retried every 6 h. No report in the drop by Monday 12:00 = ONE a
 Evidence of a run: the watchdog.log line `game health weekly <week>: the report is in the private drop game-health-<date>` and the runner state file `game_health_weekly.json` in `.runs` (`last_drop`, `last_date`).
 You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit, merge, label, close or open anything. Say 'the kid', never the real name.
 1. Read the weekly page json the health step wrote on this PC: `~/.oren/game_health/page.json` (the Read tool; the private folder, outside the repo). Take every red or yellow check and every flagged session in it.
-2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all`, the private play log) and answer ONE question per flag: is this a real problem in the game,
+2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all --by retro`, the private play log) and answer ONE question per flag: is this a real problem in the game,
    or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
 3. Your output is the report: English, with details allowed (it goes only to the private drop), and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
    recommendation).
